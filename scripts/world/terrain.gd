@@ -112,7 +112,7 @@ func is_sea(p: Vector2) -> bool:
 	return sea[z * nx + x] == 1
 
 
-func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_height := 0.0, drainage := false) -> void:
+func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_height := 0.0, drainage := false, landform := "") -> void:
 	var b := track.bounds().grow(210.0)
 	# Keep the grid under ~240k cells whatever the stage size.
 	cell = maxf(5.0, sqrt(b.size.x * b.size.y / 240000.0))
@@ -200,6 +200,12 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 	noise.frequency = 1.0 / 170.0
 	noise.fractal_octaves = 4
 	noise.fractal_gain = 0.45 * roughness
+	var ynoise := FastNoiseLite.new()
+	ynoise.seed = seed_v + 31
+	ynoise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	ynoise.frequency = 1.0 / 170.0
+	ynoise.fractal_octaves = 2
+	var wind := Vector2(cos(0.55), sin(0.55))
 	h.resize(total)
 	far.resize(total)
 	_mind.resize(total)
@@ -226,6 +232,12 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 			if drainage:
 				var hollow := smoothstep(2.8, 5.8, edge) * (1.0 - smoothstep(6.2, 11.0, edge))
 				v -= (0.55 + sector * 0.35) * hollow * smoothstep(-0.15, 0.24, noise.get_noise_2d(wx * 2.0 - 630.0, wz * 2.0))
+		if landform == "yardang":
+			# Wind-carved ridges: long parallel fins with flat corridors between them, kept well back from the road.
+			var along := wx * wind.x + wz * wind.y
+			var across := -wx * wind.y + wz * wind.x
+			var ridge := smoothstep(-0.02, 0.36, ynoise.get_noise_2d(along * 0.16, across * 1.15))
+			v += ridge * (22.0 + nv * 5.0) * smoothstep(hw + 20.0, hw + 95.0, d)
 		if d < hw + 2.5:
 			# Keep the sampled terrain clear of the circuit's banked bridge approaches.
 			v = road_e[k] - (0.42 if track.circuit else 0.1)

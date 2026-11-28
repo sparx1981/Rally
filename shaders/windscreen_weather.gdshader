@@ -1,0 +1,121 @@
+// Rain drops, a dust film and a wiper sweep, all drawn in the plane of the windscreen. Positions are metres across and
+// up the glass, so the drops sit and slide at the glass's own rake, and the view through each drop bends along the
+// glass axes projected into the camera.
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
+
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform vec2 glass = vec2(1.2, 0.5);        // width, height of the glass (m)
+uniform vec3 ex_dir = vec3(1.0, 0.0, 0.0);  // across the glass, model space
+uniform vec3 ey_dir = vec3(0.0, 1.0, 0.0);  // up the slope, model space
+uniform float rain = 0.0;
+uniform float dust = 0.0;
+uniform vec3 dust_col : source_color = vec3(0.80, 0.66, 0.46);
+uniform float clock = 0.0;
+uniform float wip = -1.1;          // blade angle (rad, 0 = straight up the glass)
+uniform float wip_start = -1.1;    // where this stroke began
+uniform float wip_age = 99.0;      // seconds since the stroke ended
+uniform float omega = 2.75;        // blade speed (rad/s)
+uniform float regrow = 1.4;        // seconds for the cleared glass to get wet or dusty again
+uniform float blade_on = 0.0;
+uniform vec2 pivot = vec2(0.6, -0.16);
+
+varying vec2 st;
+varying vec2 ex_s;
+varying vec2 ey_s;
+
+void vertex() {
+	st = UV;
+	vec3 ex_v = (MODELVIEW_MATRIX * vec4(ex_dir, 0.0)).xyz;
+	vec3 ey_v = (MODELVIEW_MATRIX * vec4(ey_dir, 0.0)).xyz;
+	float depth = max(-(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z, 0.2);
+	vec2 k = vec2(0.5 * PROJECTION_MATRIX[0][0], -0.5 * PROJECTION_MATRIX[1][1]) / depth;
+	ex_s = ex_v.xy * k;
+	ey_s = ey_v.xy * k;
+}
+
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vn(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) { return 0.5 * vn(p) + 0.25 * vn(p * 2.03 + 7.1) + 0.125 * vn(p * 4.1 + 3.3); }
+
+// Over-composite a layer (colour c, coverage a) onto the running result.
+void over(inout vec3 col, inout float alpha, vec3 c, float a) {
+	float oa = a + alpha * (1.0 - a);
+	col = (c * a + col * alpha * (1.0 - a)) / max(oa, 1e-4);
+	alpha = oa;
+}
+
+// One layer of drops. cell = grid size in metres. Returns the refracted colour, coverage and a highlight.
+void drops(vec2 P, float cell, float seed, float density, out vec2 shift, out float cover, out float hl) {
+	vec2 g = P / cell;
+	vec2 id = floor(g);
+	vec2 f = fract(g) - 0.5;
+	shift = vec2(0.0); cover = 0.0; hl = 0.0;
+	float h = h21(id + seed);
+	if (h > density) return;
+	float life = fract(clock * 0.06 + h21(id + seed + 9.0));
+	float grow = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.82, 0.95, life));
+	vec2 off = (vec2(h21(id + seed + 1.7), h21(id + seed + 3.1)) - 0.5) * 0.4;
+	// a drop that has grown heavy slides down the glass (towards -v) leaving a thin trail above it
+	float slide = smoothstep(0.55, 0.9, life) * h21(id + seed + 6.0) * 0.38;
+	off.y -= slide;
+	float rad = mix(0.11, 0.28, h21(id + seed + 5.3)) * grow;
+	vec2 q = (f - off) / max(rad, 0.001);
+	q.y /= 1.2;
+	float d = length(q);
+	float body = smoothstep(1.0, 0.85, d);
+	float trail = step(0.0, f.y - off.y) * smoothstep(slide + 0.05, 0.0, f.y - off.y - 0.0) * step(0.001, slide)
+		* smoothstep(rad * 0.45, rad * 0.12, abs(f.x - off.x));
+	cover = max(body, trail * 0.55);
+	vec2 n = q * body;
+	shift = -(ex_s * n.x + ey_s * n.y) * rad * cell * 0.95;
+	vec3 N = normalize(vec3(n, sqrt(max(1.0 - dot(n, n), 0.0))));
+	hl = pow(clamp(dot(N, normalize(vec3(-0.35, 0.65, 0.65))), 0.0, 1.0), 20.0) * body;
+}
+
+void fragment() {
+	vec2 P = st * glass;
+	float ang = atan(P.x - pivot.x, P.y - pivot.y);
+	float rad_p = length(P - pivot);
+	float lo = min(wip_start, wip);
+	float hi = max(wip_start, wip);
+	float swept = step(lo, ang) * step(ang, hi) * step(rad_p, 0.95);
+	float age = abs(wip - ang) / omega + wip_age;
+	float clean = swept * (1.0 - smoothstep(0.0, regrow, age));
+	vec3 col = vec3(0.0);
+	float alpha = 0.0;
+	if (dust > 0.0) {
+		vec3 blur = textureLod(screen_tex, SCREEN_UV, 3.0).rgb;
+		float film = fbm(P * 9.0) * 0.8 + 0.3 * fbm(P * 40.0) + 0.12;
+		film = smoothstep(0.30, 0.95, film) * dust * (1.0 - clean);
+		float lum = dot(blur, vec3(0.3, 0.55, 0.15));
+		over(col, alpha, mix(blur, dust_col * (0.5 + lum * 0.7), 0.7), film * 0.50);
+	}
+	if (rain > 0.0) {
+		vec3 blur = textureLod(screen_tex, SCREEN_UV, 2.5).rgb;
+		float mist = smoothstep(0.35, 0.8, fbm(P * 22.0)) * 0.30 * rain * (1.0 - clean);
+		over(col, alpha, blur, mist);
+		vec2 sh; float cv; float hl; vec3 rc;
+		drops(P, 0.060, 21.0, 0.60 * rain, sh, cv, hl);
+		rc = texture(screen_tex, SCREEN_UV + sh).rgb * 0.96;
+		over(col, alpha, rc + hl * 0.30, cv * 0.85 * (1.0 - clean));
+		drops(P, 0.034, 9.0, 0.55 * rain, sh, cv, hl);
+		rc = texture(screen_tex, SCREEN_UV + sh).rgb * 0.96;
+		over(col, alpha, rc + hl * 0.35, cv * 0.85 * (1.0 - clean));
+		drops(P, 0.015, 3.0, 0.50 * rain, sh, cv, hl);
+		rc = texture(screen_tex, SCREEN_UV + sh).rgb * 0.96;
+		over(col, alpha, rc + hl * 0.25, cv * 0.80 * (1.0 - clean));
+	}
+	// the blade and its arm, in the plane of the glass
+	float arc = abs(ang - wip) * rad_p;
+	float blade = blade_on * step(0.10, rad_p) * step(rad_p, 0.98) * smoothstep(0.011, 0.005, arc);
+	float arm = blade_on * step(rad_p, 1.1) * smoothstep(0.005, 0.0015, arc);
+	over(col, alpha, vec3(0.04, 0.035, 0.03), max(blade, arm * 0.7));
+	float edge = smoothstep(0.0, 0.04, min(st.x, 1.0 - st.x)) * smoothstep(0.0, 0.06, min(st.y, 1.0 - st.y));
+	ALBEDO = col;
+	ALPHA = alpha * edge;
+}

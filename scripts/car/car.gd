@@ -840,6 +840,76 @@ func spray(v: float) -> void:
 	_crown(v)
 
 
+var _water_level := 0.0
+var _wake: Array = []
+var _wake_clock := 0.0
+static var _wake_mat: StandardMaterial3D
+
+
+## A wake: rings of ripple shed at the front wheels and left behind in the water, so they spread into a V.
+func _update_wake(delta: float) -> void:
+	if Settings.fx_level() < 1 or (not in_water and _wake.is_empty()):
+		return
+	var spd := absf(v_long)
+	if in_water and spd > 4.0 and get_parent() != null:
+		_wake_clock -= delta
+		if _wake_clock <= 0.0:
+			_wake_clock = clampf(2.0 / spd, 0.05, 0.22)
+			for side: float in [-1.0, 1.0]:
+				_wake_spawn(Vector3(global_position.x, _water_level + 0.04, global_position.z) + fwd3() * (half_len * 0.55) + right_axis3() * side * half_wid * 0.9, spd)
+	for w: Dictionary in _wake:
+		var node: MeshInstance3D = w.node
+		if not node.visible:
+			continue
+		w.t = float(w.t) + delta
+		var k: float = float(w.t) / float(w.life)
+		if k >= 1.0:
+			node.visible = false
+			continue
+		var rad: float = lerpf(0.25, float(w.reach), sqrt(k))
+		node.scale = Vector3(rad, 1.0, rad)
+		node.transparency = clampf(0.35 + k * 0.65, 0.0, 1.0)
+
+
+func _wake_spawn(at: Vector3, spd: float) -> void:
+	if _wake.is_empty():
+		if _wake_mat == null:
+			_wake_mat = StandardMaterial3D.new()
+			_wake_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_wake_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_wake_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			_wake_mat.albedo_color = Color(0.93, 0.97, 1.0, 0.8)
+			_wake_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			_wake_mat.disable_fog = true
+		for i in 22:
+			var ring := MeshInstance3D.new()
+			var tm := TorusMesh.new()
+			tm.inner_radius = 0.9
+			tm.outer_radius = 1.0
+			tm.rings = 14
+			tm.ring_segments = 3
+			ring.mesh = tm
+			ring.material_override = _wake_mat
+			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ring.top_level = true
+			ring.visible = false
+			add_child(ring)
+			_wake.append({"node": ring, "t": 0.0, "life": 1.0, "reach": 1.0})
+	var pick: Dictionary = _wake[0]
+	for w: Dictionary in _wake:
+		if not (w.node as MeshInstance3D).visible:
+			pick = w
+			break
+		if float(w.t) > float(pick.t):
+			pick = w
+	var node: MeshInstance3D = pick.node
+	node.global_position = at
+	node.visible = true
+	pick.t = 0.0
+	pick.life = 1.1
+	pick.reach = clampf(0.9 + spd * 0.05, 1.0, 2.3)
+
+
 var _crown_drops: CPUParticles3D
 var _crown_sheet: MeshInstance3D
 var _crown_tween: Tween
@@ -1240,6 +1310,7 @@ func _crush_point(original: Vector3, current: Vector3, center: Vector3, outward:
 
 ## The in-car view rig (dashboard, wheel, rev needle), shown only in the cockpit camera.
 var _screen_cracks: WindscreenCracks
+var _screen_weather: WindscreenWeather
 var _screen_hits: Array = []   # Vector3(u, v, power) per hit that cracked the windscreen
 
 
@@ -1267,6 +1338,17 @@ func cockpit(show: bool) -> void:
 			if OS.get_cmdline_user_args().has("--crack"):
 				_screen_hits = [Vector3(0.35, 0.45, 12.0), Vector3(0.72, 0.3, 9.0), Vector3(0.55, 0.7, 16.0)]
 			_screen_cracks.set_hits(_screen_hits)
+			var wx_kind := stage.kind() if stage != null else "dry"
+			var demo_rain := OS.get_cmdline_user_args().has("--glassrain")
+			var demo_dust := OS.get_cmdline_user_args().has("--glassdust")
+			var rain_amt := 1.0 if (wx_kind == "rain" or demo_rain) else (0.35 if wx_kind == "snow" else 0.0)
+			var dust_amt := 0.42 if ((wx_kind == "dry" or demo_dust) and not demo_rain) else 0.0
+			if rain_amt > 0.0 or dust_amt > 0.0:
+				_screen_weather = WindscreenWeather.new()
+				_screen_weather.car = self
+				var dcol := Color(stage.def["pal"]["road"]).lerp(Color(0.82, 0.7, 0.5), 0.5) if stage != null else Color(0.8, 0.66, 0.46)
+				_screen_weather.setup(_cockpit["screen"], rain_amt, dust_amt, dcol)
+				(_cockpit["root"] as Node3D).add_child(_screen_weather)
 	if not _cockpit.is_empty():
 		_cockpit["root"].visible = show
 	var body_mesh: Node3D = _body.get_child(0)
@@ -1550,6 +1632,8 @@ func step(dt: float) -> void:
 		splashed.emit(absf(vel.dot(fwd())))
 	in_water = water
 	_ford_depth = maxf(0.0,float(track.feature_at(s,"splash",3.0).water_y)-track.surface_height(pos,s,lat)-Stage.ROAD_Y) if water else 0.0
+	if water:
+		_water_level = float(track.feature_at(s, "splash", 3.0).get("water_y", y))
 	# Vertical: follow the road over crests and ramps; leave it when it falls away faster than gravity.
 	# The station used for road height follows the projected station smoothly: inside a tight hairpin the
 	# projection stalls and then jumps, which would otherwise step the road height under the car.
@@ -1778,6 +1862,7 @@ func _sync_visual(delta: float) -> void:
 	_update_tyre_smoke()
 	_update_backfire(delta)
 	_update_beam_dust()
+	_update_wake(delta)
 	if is_player and OS.get_cmdline_user_args().has("--crowndemo") and Engine.get_process_frames() % 12 == 5:
 		spray(22.0)
 	# Dust / spray / snow from the wheels.

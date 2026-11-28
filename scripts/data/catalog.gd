@@ -309,6 +309,8 @@ static func stages() -> Array:
 				st["id"] = "%s_%s" % [loc["id"], VARIANTS[v][0].to_lower()]
 				st["loc_id"] = loc["id"]
 				st["stacked"] = loc.id == "gorge" and v == 1
+				if loc.id == "canyon" and v == 2:
+					st["landform"] = "yardang"   # trial of wind-carved ridges on one desert stage
 				st["name"] = loc["name"]
 				st["variant_name"] = VARIANTS[v][0]
 				st["length"] = float(VARIANTS[v][1])

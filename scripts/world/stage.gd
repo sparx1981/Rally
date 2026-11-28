@@ -120,7 +120,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 		track.build_barriers(int(def["seed"]), def.get("barriers", []))
 	track.terrain = Terrain.new()
 	var bank_height: float = {"gorge": 8.5, "canyon": 6.4, "alpine": 7.2, "moor": 3.2, "autumn": 4.2, "pinewood": 2.6}.get(def["loc_id"], 0.0)
-	track.terrain.build(track, float(ep.get("hills", 10.0)), int(def["seed"]) + 5, 1.0, bank_height, def["loc_id"] in ["meadow", "moor", "pinewood", "autumn"])
+	track.terrain.build(track, float(ep.get("hills", 10.0)), int(def["seed"]) + 5, 1.0, bank_height, def["loc_id"] in ["meadow", "moor", "pinewood", "autumn"], str(def.get("landform", "")))
 	if def.has("coast"):
 		var cst: Dictionary = def["coast"]
 		var lo := INF
