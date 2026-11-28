@@ -1343,7 +1343,7 @@ func cockpit(show: bool) -> void:
 			var demo_dust := OS.get_cmdline_user_args().has("--glassdust")
 			var rain_amt := 1.0 if (wx_kind == "rain" or demo_rain) else (0.35 if wx_kind == "snow" else 0.0)
 			var dust_amt := 0.42 if ((wx_kind == "dry" or demo_dust) and not demo_rain) else 0.0
-			if rain_amt > 0.0 or dust_amt > 0.0:
+			if (rain_amt > 0.0 or dust_amt > 0.0) and bool(Settings.g("glass_fx")):
 				_screen_weather = WindscreenWeather.new()
 				_screen_weather.car = self
 				var dcol := Color(stage.def["pal"]["road"]).lerp(Color(0.82, 0.7, 0.5), 0.5) if stage != null else Color(0.8, 0.66, 0.46)

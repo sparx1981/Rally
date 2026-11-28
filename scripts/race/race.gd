@@ -663,7 +663,7 @@ func _log_tick(dt: float) -> void:
 	_log_t = 1.0
 	var p := player
 	var pos := _positions().find(p) + 1 if mode != Game.Mode.TIME_TRIAL else 0
-	GameLog.event("SAMPLE", "t=%.0f s=%.0f lat=%.1f v=%.1f g=%d thr=%.1f brk=%.1f slip=%.2f %s%s%s y=%.1f pos=%d lap=%d fps=%d scale=%.2f mem=%dMB" % [race_time, p.s, p.lat, p.speed(), p.gear, p.throttle, p.service_brake, p.slip, "road" if p.on_road else "OFF", " air" if p.airborne else "", " water" if p.in_water else "", p.y, pos, p.lap + 1, int(Engine.get_frames_per_second()), get_viewport().scaling_3d_scale, int(OS.get_static_memory_usage() / 1048576)])
+	GameLog.event("SAMPLE", "t=%.0f s=%.0f lat=%.1f v=%.1f g=%d thr=%.1f brk=%.1f slip=%.2f %s%s%s y=%.1f pos=%d lap=%d fps=%d scale=%.2f mem=%dMB light[key=%.2f amb=%.2f fog=%.4f exp=%.2f glow=%.2f phase=%.2f] nodes=%d" % [race_time, p.s, p.lat, p.speed(), p.gear, p.throttle, p.service_brake, p.slip, "road" if p.on_road else "OFF", " air" if p.airborne else "", " water" if p.in_water else "", p.y, pos, p.lap + 1, int(Engine.get_frames_per_second()), get_viewport().scaling_3d_scale, int(OS.get_static_memory_usage() / 1048576), stage.key_light.light_energy, stage.env.ambient_light_energy, stage.env.fog_density, float(stage.wx.get("exposure", 0.0)), float(stage.wx.get("glow", 0.0)), stage._cur_phase, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))])
 
 
 func _update_recovery(delta: float) -> void:
