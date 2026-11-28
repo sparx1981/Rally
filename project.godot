@@ -19,6 +19,7 @@ Settings="*res://scripts/autoload/settings.gd"
 Game="*res://scripts/autoload/game.gd"
 Haptics="*res://scripts/autoload/haptics.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
+GameLog="*res://scripts/autoload/game_log.gd"
 
 [display]
 

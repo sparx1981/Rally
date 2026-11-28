@@ -87,6 +87,7 @@ func _freeze_results_world(r: Race) -> void:
 
 
 func _start_attract(stage_i: int, startup := false) -> void:
+	GameLog.end_level("left the level")
 	Catalog.apply_weather(stage_i, -1)
 	_clear_race()
 	if startup:
@@ -386,6 +387,10 @@ func _start_race() -> void:
 		race.sim_dt = 1.0 / 30.0
 	world.add_child(race)
 	race.setup(Game.stage_index, Game.mode, entrants, false, Game.race_tod(), Game.race_moves())
+	GameLog.begin_level("%s - %s" % [sdef.get("name", "?"), sdef.get("variant_name", "")], {
+		"stage_index": Game.stage_index, "stage_id": sdef.get("id", "?"), "seed": sdef.get("seed", 0), "mode": ["time trial", "championship", "race"][int(Game.mode)],
+		"car": Catalog.cars()[Game.car_index].get("id", "?"), "weather": sdef.get("weather", "?"), "time_of_day": Game.race_tod(),
+		"opponents": entrants.size() - 1, "length_m": sdef.get("length", 0)})
 	race.lighting_changed.connect(_apply_post)
 	race.finished.connect(_on_race_finished)
 	race.pause_requested.connect(_pause)
@@ -1989,6 +1994,7 @@ func _pause() -> void:
 	if _paused or race == null or race.attract:
 		return
 	_paused = true
+	GameLog.event("PAUSE", "paused")
 	get_tree().paused = true
 	race.set_overlay_visible(false)
 	Haptics.stop()
@@ -2003,6 +2009,7 @@ func _pause_menu() -> void:
 	v.add_child(_button("Resume", _resume, 340))
 	v.add_child(_button("Restart stage", _start_race, 340))
 	v.add_child(_button("Photo mode", _photo_mode, 340))
+	v.add_child(_button("Debug log", func(): _log_view(_pause_menu), 340))
 	v.add_child(_button("Settings", func():
 		_settings_return = _pause_menu
 		_settings(), 340))
@@ -2045,6 +2052,7 @@ func _photo_mode() -> void:
 
 func _resume() -> void:
 	_paused = false
+	GameLog.event("PAUSE", "resumed")
 	if race:
 		race.set_overlay_visible(true)
 	_clear_menu()
@@ -2055,6 +2063,42 @@ func _resume() -> void:
 
 
 # --- settings -------------------------------------------------------------------------------------
+
+## The level log: shows the newest lines and copies the whole thing to the clipboard to paste into a bug report.
+func _log_view(back: Callable) -> void:
+	var pg := _page("Debug log", back, true)
+	var content: VBoxContainer = pg["content"]
+	var status := "This level: %d lines recorded." % GameLog.line_count() if GameLog.active else "No level is running. The log of the last level you played is shown."
+	content.add_child(_note(status + " The log restarts each time a level loads. It is saved every couple of seconds, so it survives a crash."))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	content.add_child(row)
+	var copy_btn := _button("Copy this level's log", func(): pass, 360)
+	copy_btn.pressed.connect(func():
+		var txt := GameLog.text()
+		DisplayServer.clipboard_set(txt)
+		copy_btn.text = "Copied %d KB" % maxi(1, txt.length() / 1024))
+	row.add_child(copy_btn)
+	if GameLog.prev_unclean and GameLog.prev_text != "":
+		var prev_btn := _button("Copy log from when the app closed unexpectedly", func(): pass, 560)
+		prev_btn.pressed.connect(func():
+			DisplayServer.clipboard_set(GameLog.prev_text)
+			prev_btn.text = "Copied %d KB" % maxi(1, GameLog.prev_text.length() / 1024))
+		row.add_child(prev_btn)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+	var lbl := Label.new()
+	lbl.text = GameLog.text(150)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", 15)
+	var mono := SystemFont.new()
+	mono.font_names = PackedStringArray(["monospace", "Courier New", "DejaVu Sans Mono"])
+	lbl.add_theme_font_override("font", mono)
+	scroll.add_child(lbl)
+
 
 func _settings() -> void:
 	var pg := _page("Settings", func(): _settings_return.call(), true)
@@ -2115,6 +2159,7 @@ func _settings() -> void:
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Automatic resolution", ["Off", "On (keeps the frame rate steady)"], 1 if Settings.g("dynamic_res") else 0, func(i): Settings.set_value("dynamic_res", i == 1)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
+			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
 			list.add_child(_choice("Debug panel (for bug reports)", ["Off", "On"], 1 if Settings.g("debug_hud") else 0, func(i): Settings.set_value("debug_hud", i == 1)))
 			list.add_child(_choice("Light glow (night)", ["Off", "On"], 1 if Settings.g("light_halos") else 0, func(i): Settings.set_value("light_halos", i == 1)))
 			list.add_child(_note("Shows car, track, sector, surface and speed in the corner of the race screen. Include it in screenshots when reporting a problem."))
@@ -2829,6 +2874,42 @@ func _run_shot() -> void:
 	var stage_i: int = _shot.get("stage", 0)
 	Game.stage_index = stage_i
 	_shot["autopilot"] = true
+	if view == "stuck":
+		# Dev test: drop the player at a station / lateral offset / heading offset and drive flat out.
+		Game.mode = Game.Mode.RACE
+		await _start_race()
+		var sp: Car = race.player
+		for c in race.cars:
+			if c != sp:
+				c.place_at(5.0, 0.0)
+				c.frozen = true
+		race.state = Race.State.RACING
+		race.drivers.clear()
+		sp.frozen = false
+		var at_s: float = _shot.get("at", 232.0)
+		sp.place_at(at_s, float(_shot.get("lat", -4.77)))
+		sp.h += deg_to_rad(_arg_float("--hdg=", 0.0))
+		if OS.get_cmdline_user_args().has("--props"):
+			print("STUCK car pos=", sp.pos, " tang=", race.stage.track.tang[sp.track_i])
+			var xs: Array = []
+			for o in race.stage.scenery.props_near(sp.pos):
+				if absf(float(o[1]) - (sp.pos.y + 4.0)) < 2.0 and str(o[5]) == "rx":
+					xs.append(float(o[0]))
+			xs.sort()
+			print("STUCK wall x range ", xs[0] if not xs.is_empty() else 0, " .. ", xs[-1] if not xs.is_empty() else 0, " n=", xs.size(), " road centre x=", race.stage.track.point_at(sp.s).x, " width=", race.stage.track.width)
+			for f in race.stage.track.features:
+				if absf(float(f.s) - sp.s) < 60.0:
+					print("STUCK feature ", f)
+		var mode_rev := OS.get_cmdline_user_args().has("--reverse")
+		for k in int(_arg_float("--frames=", 240.0)):
+			sp.throttle = 0.0 if mode_rev else 1.0
+			sp.brake = 1.0 if mode_rev else 0.0
+			sp.steer = _arg_float("--steer=", 0.0)
+			await get_tree().process_frame
+			if k % 20 == 0:
+				print("STUCK k=%d speed=%.1f v_long=%.1f s=%.1f lat=%.2f y=%.2f h=%.2f grounded=%s on_road=%s" % [k, sp.speed(), sp.v_long, sp.s, sp.lat, sp.y, sp.h, str(not sp.airborne), str(sp.on_road)])
+		get_tree().quit()
+		return
 	if view == "crash":
 		Game.mode = Game.Mode.RACE
 		await _start_race()

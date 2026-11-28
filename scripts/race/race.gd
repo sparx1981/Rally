@@ -14,6 +14,7 @@ const FIXED := 1.0 / 120.0
 const CO_DRIVER_SCRIPT := "res://scripts/race/co_driver_voice.gd"
 const CROSSING_AUDIO_SCRIPT := "res://scripts/race/crossing_audio.gd"
 const RECOVERY_WARNING := 10.0
+const STUCK_AFTER := 4.0   # seconds pinned on the road with the pedals held before the reset button appears
 const RECOVERY_LIMIT := 15.0
 
 var stage_index := 0
@@ -43,6 +44,9 @@ var _last_count := 4
 var _done_t := 0.0
 var _reset_cd := 0.0
 var _off_track_time := 0.0
+var _stuck_time := 0.0
+var _log_t := 0.0
+var _log_state := State.COUNTDOWN
 var _laps := 0
 var _circuit_progress := {}
 var _lap_log := {}       # car -> race time at each completed lap
@@ -107,6 +111,8 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 		if car.is_player:
 			player = car
 			car.gear_changed.connect(_on_gear)
+			if not attract:
+				car.impact.connect(func(v): if v > 4.0: GameLog.event("IMPACT", "strength=%.1f at s=%.1f lat=%.1f speed=%.1f" % [v, car.s, car.lat, car.speed()]))
 		else:
 			drivers[car] = AIDriver.new(car, float(e["skill"]) * (1.0 if attract else Game.difficulty_factor()))
 	if attract:
@@ -270,8 +276,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _reset_player() -> void:
 	if state != State.RACING or _reset_cd > 0.0 or get_tree().paused:
 		return
+	GameLog.event("RESET", "player reset at s=%.1f lat=%.2f speed=%.1f on_road=%s stuck=%.1fs" % [player.s, player.lat, player.speed(), str(player.on_road), _stuck_time])
 	player.reset_to_track()
 	_off_track_time = 0.0
+	_stuck_time = 0.0
 	_sync_circuit_station(player)
 	_seek_stage_audio()
 	_reset_cd = 1.5
@@ -291,6 +299,8 @@ func _process(delta: float) -> void:
 	if not attract and state != State.DONE and not autopilot:
 		input.apply(player, dt)
 	_update_state(dt)
+	if not attract:
+		_log_tick(dt)
 	_acc += dt
 	var steps := 0
 	var leaves := stage.leaf_litter
@@ -590,6 +600,7 @@ func _update_state(dt: float) -> void:
 	elif state == State.DONE:
 		_done_t += dt
 		if _done_t > 5.0 and _done_t - dt <= 5.0:
+			GameLog.event("DONE", "race finished, time=%.2f" % player.finish_time)
 			finished.emit(_results())
 
 
@@ -641,8 +652,32 @@ func _sync_circuit_station(car: Car) -> void:
 		_circuit_progress[car].previous = car.s
 
 
+## Once a second: where the player is and how the frame rate is doing, for the level log.
+func _log_tick(dt: float) -> void:
+	if state != _log_state:
+		_log_state = state
+		GameLog.event("STATE", "race state -> %s" % ["countdown", "racing", "done"][int(state)])
+	_log_t -= dt
+	if _log_t > 0.0 or state == State.DONE:
+		return
+	_log_t = 1.0
+	var p := player
+	var pos := _positions().find(p) + 1 if mode != Game.Mode.TIME_TRIAL else 0
+	GameLog.event("SAMPLE", "t=%.0f s=%.0f lat=%.1f v=%.1f g=%d thr=%.1f brk=%.1f slip=%.2f %s%s%s y=%.1f pos=%d lap=%d fps=%d scale=%.2f mem=%dMB" % [race_time, p.s, p.lat, p.speed(), p.gear, p.throttle, p.service_brake, p.slip, "road" if p.on_road else "OFF", " air" if p.airborne else "", " water" if p.in_water else "", p.y, pos, p.lap + 1, int(Engine.get_frames_per_second()), get_viewport().scaling_3d_scale, int(OS.get_static_memory_usage() / 1048576)])
+
+
 func _update_recovery(delta: float) -> void:
 	_off_track_time = 0.0 if player.on_road else _off_track_time + delta
+	# Pinned against a barrier or prop on the road: the pedals are down but the car is not moving.
+	if state == State.RACING and player.speed() < 0.8 and (player.throttle > 0.4 or player.brake > 0.4):
+		_stuck_time += delta
+		if _stuck_time >= STUCK_AFTER and _stuck_time - delta < STUCK_AFTER:
+			GameLog.event("STUCK", "pinned at s=%.1f lat=%.2f h=%.2f surf=%s; offering reset" % [player.s, player.lat, player.h, str(player.patch_kind)])
+		if _stuck_time >= STUCK_AFTER:
+			# Count the same warning-then-reset sequence as being off the road: reset button at 5 s stuck, automatic at 10 s.
+			_off_track_time = maxf(_off_track_time, RECOVERY_LIMIT - (STUCK_AFTER + 6.0 - _stuck_time))
+	else:
+		_stuck_time = 0.0
 	if _off_track_time >= RECOVERY_LIMIT:
 		_reset_player()
 
@@ -666,6 +701,8 @@ func _update_circuit(car: Car) -> void:
 	if progress.gate == 0:
 		if progress.started:
 			progress.completed += 1
+			if car == player:
+				GameLog.event("LAP", "lap %d complete" % int(progress.completed))
 			car.lap = int(progress.completed)
 			_lap_log[car].append(race_time)
 		progress.started = true
@@ -718,6 +755,8 @@ func _update_joker(c: Car) -> void:
 		st.run = 0.0
 	if float(st.run) >= 0.5 * (float(tr.joker.s1) - float(tr.joker.s0)):
 		c.joker_taken = true
+		if c == player:
+			GameLog.event("JOKER", "Joker lane taken on lap %d" % (c.lap + 1))
 		if c == player and not attract:
 			hud.show_hint_timed("JOKER LAP TAKEN", 2.2)
 
