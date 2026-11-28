@@ -116,7 +116,10 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 	skids = SkidMarks.new()
 	add_child(skids)
 	var kind := stage.kind()
-	skids.setup(Color("#3a2c22") if kind == "dry" else (Color("#2a2420") if kind == "rain" else Color("#7d86a0")))
+	skids.setup(Color("#3a2c22") if kind == "dry" else (Color("#2a2420") if kind == "rain" else Color("#7d86a0")), kind == "snow")
+	skids.light = stage.key_light
+	skids.focus = player
+	skids.attach_targets([stage.road_mat, stage.ground_mat])
 	camera = ChaseCamera.new()
 	add_child(camera)
 	camera.target = player
@@ -326,6 +329,8 @@ func _process(delta: float) -> void:
 		skids.advance(dt)
 		for c in cars:
 			var hard: bool = not c.in_water and not c.airborne and absf(c.v_long) > 7.0 and (c.slip > 0.18 or c.handbrake > 0.5 or (c.service_brake > 0.5 and c.v_long > 10.0))
+			if skids.snow and not c.in_water and not c.airborne and absf(c.v_long) > 2.0:
+				hard = true   # snow keeps every tyre track
 			skids.feed(c, hard)
 	if ghost and state == State.RACING:
 		ghost.record(race_time, player)

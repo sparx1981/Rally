@@ -837,6 +837,87 @@ func spray(v: float) -> void:
 	_spray.amount = roundi(clampi(int(v * 2.0), 20, 60) * (0.6 if _low_view else 1.0))
 	_spray.initial_velocity_max = 4.0 + v * 0.3
 	_spray.restart()
+	_crown(v)
+
+
+var _crown_drops: CPUParticles3D
+var _crown_sheet: MeshInstance3D
+var _crown_tween: Tween
+
+
+## The crown of a splash: a flared sheet of water thrown up around the nose, with bright droplets flying out of it.
+func _crown(v: float) -> void:
+	if Settings.fx_level() < 1:
+		return
+	var k := clampf(v / 24.0, 0.35, 1.2) * (0.7 if _low_view else 1.0)
+	if _crown_drops == null:
+		var p := CPUParticles3D.new()
+		p.one_shot = true
+		p.emitting = false
+		p.amount = 36
+		p.lifetime = 0.75
+		p.explosiveness = 1.0
+		p.local_coords = false
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+		p.emission_ring_axis = Vector3(0, 1, 0)
+		p.emission_ring_radius = 1.0
+		p.emission_ring_inner_radius = 0.75
+		p.emission_ring_height = 0.05
+		p.direction = Vector3(0, 1, 0)
+		p.spread = 32.0
+		p.gravity = Vector3(0, -13.0, 0)
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.13, 0.13)
+		var dm := StandardMaterial3D.new()
+		dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		dm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		dm.albedo_color = Color(0.95, 0.98, 1.0, 0.95)
+		dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		dm.disable_fog = true
+		qm.material = dm
+		p.mesh = qm
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.position = Vector3(0, 0.12, half_len * 0.55)
+		add_child(p)
+		_crown_drops = p
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 1.0
+		cyl.bottom_radius = 0.55
+		cyl.height = 0.5
+		cyl.radial_segments = 14
+		cyl.rings = 1
+		cyl.cap_top = false
+		cyl.cap_bottom = false
+		var sm := StandardMaterial3D.new()
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.albedo_color = Color(0.92, 0.97, 1.0, 0.0)
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		sm.disable_fog = true
+		cyl.material = sm
+		var sh := MeshInstance3D.new()
+		sh.mesh = cyl
+		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sh.position = Vector3(0, 0.1, half_len * 0.55)
+		sh.visible = false
+		add_child(sh)
+		_crown_sheet = sh
+	_crown_drops.initial_velocity_min = 3.0 * k
+	_crown_drops.initial_velocity_max = 6.2 * k
+	_crown_drops.scale_amount_min = 0.7 * k
+	_crown_drops.scale_amount_max = 1.5 * k
+	_crown_drops.restart()
+	_crown_drops.emitting = true
+	var mat: StandardMaterial3D = (_crown_sheet.mesh as CylinderMesh).material
+	if _crown_tween != null and _crown_tween.is_valid():
+		_crown_tween.kill()
+	_crown_sheet.visible = true
+	_crown_sheet.scale = Vector3(0.5, 0.4, 0.5) * k
+	mat.albedo_color.a = 0.5
+	_crown_tween = create_tween().set_parallel(true)
+	_crown_tween.tween_property(_crown_sheet, "scale", Vector3(1.9, 1.5, 1.9) * k, 0.42).set_ease(Tween.EASE_OUT)
+	_crown_tween.tween_property(mat, "albedo_color:a", 0.0, 0.42)
+	_crown_tween.chain().tween_callback(func(): _crown_sheet.visible = false)
 
 
 ## A puff of exhaust smoke (backfires, launches).
@@ -1697,6 +1778,8 @@ func _sync_visual(delta: float) -> void:
 	_update_tyre_smoke()
 	_update_backfire(delta)
 	_update_beam_dust()
+	if is_player and OS.get_cmdline_user_args().has("--crowndemo") and Engine.get_process_frames() % 12 == 5:
+		spray(22.0)
 	# Dust / spray / snow from the wheels.
 	if _dust:
 		var spd := absf(v_long)

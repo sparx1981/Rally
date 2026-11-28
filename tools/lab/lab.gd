@@ -26,6 +26,7 @@ func _save(name: String) -> void:
 func _go(test: String) -> void:
 	if test in ["all", "glass"]: await _glass()
 	if test in ["all", "snow"]: await _snow()
+	if test == "surfaces": await _surfaces()
 	if test in ["all", "water"]: await _water()
 	if test in ["all", "land"]: await _land()
 	quit()
@@ -328,3 +329,44 @@ func _heightfield(kind: String) -> ArrayMesh:
 					st.add_vertex(p)
 	st.generate_normals()
 	return st.commit()
+
+func _surfaces() -> void:
+	var defs := {
+		"snow": {"col": Color("#f0f4ff"), "tc": Color("#cfe0ff"), "tm": 0.85, "depth": 0.11, "rim": 0.055, "edge": 0.10, "rw": 0.10, "rough": 0.92, "na": 0.012, "nf": 5.0, "sky": Color("#cfdcee")},
+		"sand": {"col": Color("#e6c48f"), "tc": Color("#c9a06a"), "tm": 0.55, "depth": 0.07, "rim": 0.05, "edge": 0.24, "rw": 0.17, "rough": 0.95, "na": 0.02, "nf": 3.0, "sky": Color("#efd9b8")},
+		"mud": {"col": Color("#5b3f2b"), "tc": Color("#241811"), "tm": 0.92, "depth": 0.16, "rim": 0.10, "edge": 0.05, "rw": 0.07, "rough": 0.12, "na": 0.035, "nf": 3.0, "sky": Color("#b9b4ad")},
+		"gravel": {"col": Color("#9d9486"), "tc": Color("#82796c"), "tm": 0.6, "depth": 0.05, "rim": 0.045, "edge": 0.14, "rw": 0.10, "rough": 0.95, "na": 0.025, "nf": 16.0, "sky": Color("#d6d2c8")},
+	}
+	for k in defs.keys():
+		var d: Dictionary = defs[k]
+		var scene := _stage_env(d["sky"], (d["sky"] as Color).lerp(Color.WHITE, 0.3), -16.0, 35.0)
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(14, 60)
+		pm.subdivide_width = 280
+		pm.subdivide_depth = 600
+		var mi := MeshInstance3D.new()
+		mi.mesh = pm
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://tools/lab/lab_snow.gdshader")
+		mat.set_shader_parameter("mode", 1)
+		mat.set_shader_parameter("snow", d["col"])
+		mat.set_shader_parameter("trough_col", d["tc"])
+		mat.set_shader_parameter("trough_mix", d["tm"])
+		mat.set_shader_parameter("depth", d["depth"])
+		mat.set_shader_parameter("rim", d["rim"])
+		mat.set_shader_parameter("edge", d["edge"])
+		mat.set_shader_parameter("rim_w", d["rw"])
+		mat.set_shader_parameter("rough_t", d["rough"])
+		mat.set_shader_parameter("noise_amp", d["na"])
+		mat.set_shader_parameter("noise_freq", d["nf"])
+		mi.material_override = mat
+		scene.add_child(mi)
+		var cam := Camera3D.new()
+		cam.fov = 52
+		cam.position = Vector3(0.2, 1.25, -7.0)
+		scene.add_child(cam)
+		cam.look_at(Vector3(0.6, 0.0, 3.0))
+		cam.current = true
+		await _save("surf_" + k)
+		scene.queue_free()
+		await _frames(2)

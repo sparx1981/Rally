@@ -17,6 +17,8 @@ uniform int lamp_n = 0;
 uniform float refl = 0.0;
 uniform vec3 sky_tint : source_color = vec3(0.7, 0.78, 0.88);
 
+#include "res://shaders/track_depth.gdshaderinc"
+
 varying vec3 wpos;
 
 void vertex() {
@@ -47,6 +49,9 @@ void fragment() {
 			c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;
 		}
 	}
+	vec3 nv = NORMAL;
+	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);
+	NORMAL = nv;
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;

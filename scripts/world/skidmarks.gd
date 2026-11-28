@@ -4,6 +4,16 @@ extends MultiMeshInstance3D
 ## braking. A fixed ring of instances, so old marks are recycled and the cost never grows.
 
 const MAX_MARKS := 1500   # marks last across several laps before being recycled
+const SNOW_MARKS := 3200  # pressed snow tracks are laid all the time, so the ring is larger
+var snow := false
+var light: DirectionalLight3D
+var _tone_t := 0.0
+const WIN_HALF := 48.0   # the depth map covers 96 m around the player
+const MAP_PX := 1024
+var focus: Node3D
+var targets: Array = []   # materials (road, ground) that shade the pressed tracks
+var _depth_vp: SubViewport
+var _depth_cam: Camera3D
 const SEG := 0.7
 
 const WET_RUN := 16.0
@@ -15,7 +25,8 @@ var _next := 0
 var _last := {}   # key (car id + wheel) -> Vector3 last point
 
 
-func setup(col: Color) -> void:
+func setup(col: Color, snowy := false) -> void:
+	snow = snowy
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(1, 1)
 	_ink.shader = preload("res://shaders/tyre_marks.gdshader")
@@ -25,14 +36,78 @@ func setup(col: Color) -> void:
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_custom_data = true
 	multimesh.mesh = pm
-	multimesh.instance_count = MAX_MARKS
+	multimesh.instance_count = SNOW_MARKS if snow else MAX_MARKS
+	_ink.set_shader_parameter("snow", snow)
 	multimesh.visible_instance_count = 0
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if snow:
+		_build_depth_rig()
+
+
+## A top-down camera that sees only the track writers and fills the depth map the road and ground shaders read.
+func _build_depth_rig() -> void:
+	_depth_vp = SubViewport.new()
+	_depth_vp.size = Vector2i(MAP_PX, MAP_PX)
+	_depth_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_depth_vp.msaa_3d = Viewport.MSAA_DISABLED
+	_depth_vp.own_world_3d = false
+	add_child(_depth_vp)
+	_depth_cam = Camera3D.new()
+	_depth_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_depth_cam.size = WIN_HALF * 2.0
+	_depth_cam.near = 1.0
+	_depth_cam.far = 140.0
+	_depth_cam.cull_mask = 1 << 20
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color.BLACK
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	_depth_cam.environment = env
+	_depth_vp.add_child(_depth_cam)
+	_depth_cam.rotation_degrees = Vector3(-90, 0, 0)
+	var writer := MultiMeshInstance3D.new()
+	writer.multimesh = multimesh
+	writer.layers = 1 << 20
+	writer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var wm := ShaderMaterial.new()
+	wm.shader = preload("res://shaders/track_write.gdshader")
+	writer.material_override = wm
+	add_child(writer)
+	writer.extra_cull_margin = 4000.0
+
+
+## Call once the road and ground materials exist.
+func attach_targets(mats: Array) -> void:
+	targets = mats
+	if _depth_vp == null:
+		return
+	for m: ShaderMaterial in targets:
+		m.set_shader_parameter("track_map", _depth_vp.get_texture())
+
+
+func _update_depth_window() -> void:
+	if _depth_cam == null or focus == null:
+		return
+	var step := WIN_HALF * 2.0 / float(MAP_PX)
+	var cx := floorf(focus.global_position.x / step) * step
+	var cz := floorf(focus.global_position.z / step) * step
+	_depth_cam.global_position = Vector3(cx, 60.0, cz)
+	var win := Vector4(cx, cz, WIN_HALF, 1.0)
+	for m: ShaderMaterial in targets:
+		m.set_shader_parameter("track_win", win)
+	_ink.set_shader_parameter("win", win)
 
 
 func advance(seconds: float) -> void:
+	_update_depth_window()
 	_clock += seconds
 	_ink.set_shader_parameter("clock_s", _clock)
+	_tone_t -= seconds
+	if snow and light != null and _tone_t <= 0.0:
+		_tone_t = 0.5
+		_ink.set_shader_parameter("sun_dir", light.global_transform.basis.z)
+		var e := clampf(0.62 + 0.6 * light.light_energy, 0.7, 1.15)
+		_ink.set_shader_parameter("tone", Color(light.light_color.r * e, light.light_color.g * e, light.light_color.b * e))
 
 
 ## Call each frame per car. marking = whether the tyres are scrubbing hard right now.
@@ -77,9 +152,9 @@ func feed(car: Car, marking: bool) -> void:
 			continue
 		var mid = (a + p) * 0.5
 		var dir = d.normalized()
-		var basis := Basis(Vector3(dir.z, 0, -dir.x).normalized() * lerpf(0.17,0.34,maxf(car.slip,wet/WET_RUN)), Vector3.UP, dir * d.length())
+		var basis := Basis(Vector3(dir.z, 0, -dir.x).normalized() * (0.62 if snow else lerpf(0.17,0.34,maxf(car.slip,wet/WET_RUN))), Vector3.UP, dir * d.length())
 		multimesh.set_instance_custom_data(_next, Color(wet / WET_RUN, _clock, 1.0 if wet > 0.0 else 0.0, 0.0))
 		multimesh.set_instance_transform(_next, Transform3D(basis, mid))
-		_next = (_next + 1) % MAX_MARKS
-		multimesh.visible_instance_count = maxi(multimesh.visible_instance_count, _next if _next > 0 else MAX_MARKS)
+		_next = (_next + 1) % multimesh.instance_count
+		multimesh.visible_instance_count = maxi(multimesh.visible_instance_count, _next if _next > 0 else multimesh.instance_count)
 		_last[key] = p
