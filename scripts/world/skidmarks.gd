@@ -40,7 +40,7 @@ func setup(col: Color, snowy := false) -> void:
 	_ink.set_shader_parameter("snow", snow)
 	multimesh.visible_instance_count = 0
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if snow:
+	if snow and bool(Settings.g("snow_depth")):
 		_build_depth_rig()
 
 

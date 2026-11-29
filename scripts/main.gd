@@ -1067,6 +1067,7 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 		Settings.set_value("time_moves", orig["time_moves"])
 		Settings.set_value("glass_fx", orig.get("glass_fx", true))
 		Settings.set_value("opponents", orig.get("opponents", 5))
+		Settings.set_value("snow_depth", true)
 		for gk in ["shadows", "msaa", "render_scale"]:
 			if orig.has(gk):
 				Settings.set_value(gk, orig[gk])
@@ -1140,6 +1141,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		if hz != "":
 			race.skip_to_hazard(hz)
 			GameLog.event("TEST", "start moved to the first %s" % hz)
+	var last_probe := Time.get_ticks_msec()
 	var next_bump := float(sc.get("bump", 0))
 	var stuck_events := 0
 	GameLog.note("TEST", "scenario start: %s (stage %d, %d s)" % [str(sc["label"]), int(sc["stage"]), int(sc["secs"])])
@@ -1166,6 +1168,9 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			worst = maxf(worst, ms)
 			if ms > 50.0:
 				hitches += 1
+		if now - last_probe > 3000:
+			last_probe = now
+			_autotest_probe(float(now - t0) / 1000.0)
 		draws = maxi(draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 		vram = maxf(vram, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)
 		if absf(race.player.s - last_s) > 3.0 or race.state != Race.State.RACING:
@@ -1183,6 +1188,12 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			var side := 1.0 if int(next_bump) % 2 == 0 else -1.0
 			pl.vel += race.stage.track.nrm[pl.track_i] * side * 22.0
 			GameLog.event("TEST", "forced knock towards the %s side" % ("right" if side > 0.0 else "left"))
+	if frames.is_empty():
+		res["result"] = "STOPPED"
+		GameLog.end_level("autotest scenario stopped")
+		_clear_race()
+		await get_tree().process_frame
+		return res
 	var sorted := frames.duplicate()
 	sorted.sort()
 	var mean := 0.0
@@ -1211,6 +1222,41 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	return res
 
 
+## Looks at what is really on screen every few seconds: a mostly black frame or a frame that never changes is logged, so a
+## display glitch shows up in the log even when the game itself keeps running normally.
+var _probe_prev := -1.0
+
+
+func _autotest_probe(t: float) -> void:
+	var img := get_viewport().get_texture().get_image()
+	if img == null or img.is_empty():
+		GameLog.event("SCREEN", "t=%.0f could not read the screen" % t)
+		return
+	img.resize(32, 18, Image.INTERPOLATE_NEAREST)
+	var sum := 0.0
+	var dark := 0
+	var orange := 0
+	for y in 18:
+		for x in 32:
+			var c := img.get_pixel(x, y)
+			var l := c.get_luminance()
+			sum += l
+			if l < 0.03:
+				dark += 1
+			if c.r > 0.15 and c.g < c.r * 0.7 and c.b < 0.1:
+				orange += 1
+	var mean := sum / 576.0
+	var tag := "SCREEN"
+	var note := ""
+	if dark > 520:
+		note = "  MOSTLY BLACK"
+		tag = "BLANK"
+	if absf(mean - _probe_prev) < 0.00001:
+		note += "  UNCHANGED since last look"
+	_probe_prev = mean
+	GameLog.event(tag, "t=%.0f brightness=%.3f dark_cells=%d/576 orange_cells=%d%s" % [t, mean, dark, orange, note])
+
+
 func _autotest_view(back: Callable, exported := "") -> void:
 	var pg := _page("Automatic test", back, true)
 	var content: VBoxContainer = pg["content"]
@@ -1226,6 +1272,7 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 12)
 	content.add_child(row2)
+	row2.add_child(_button("Black-screen hunt (21 runs, about 25 min)", func(): _autotest_run(_autotest_new("hunt2")), 560))
 	row2.add_child(_button("Crash hunt (18 runs, about 25 min)", func(): _autotest_run(_autotest_new("hunt")), 520))
 	row2.add_child(_button("Variety (30 runs, about 30 min)", func(): _autotest_run(_autotest_new("mix")), 480))
 	row2.add_child(_button("Variety long (60 runs, about 55 min)", func(): _autotest_run(_autotest_new("mixlong")), 520))

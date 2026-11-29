@@ -101,7 +101,33 @@ static func hunt() -> Array:
 	return out
 
 
+## Second hunt, after screens went black with orange lines (the look of the snow-track depth map) on two runs.
+static func hunt2() -> Array:
+	var n := Catalog.stages().size()
+	var out: Array = []
+	var cases := [
+		["Bauxite snow night cockpit +rivals +knocks", 50, {"cam": 4, "tod": 2, "wx": -1, "mode": 2, "opp": 3, "bump": 9}],
+		["Bauxite snow night, snow depth map OFF", 50, {"cam": 4, "tod": 2, "wx": -1, "mode": 2, "opp": 3, "bump": 9, "set": {"snow_depth": false}}],
+		["Frozen Lakes snow night cockpit", 24, {"cam": 4, "tod": 2, "wx": -1, "bump": 9}],
+		["Frozen Lakes snow night, snow depth map OFF", 24, {"cam": 4, "tod": 2, "wx": -1, "bump": 9, "set": {"snow_depth": false}}],
+		["Coastal Cliffs rain dawn moves +hazard", 36, {"cam": 3, "tod": 3, "wx": 1, "moves": true, "hazard": true, "bump": 0}],
+		["Coastal Cliffs rain dawn moves, windscreen fx off", 36, {"cam": 3, "tod": 3, "wx": 1, "moves": true, "hazard": true, "bump": 0, "glass": false}],
+		["Coastal Cliffs rain dawn, time fixed", 36, {"cam": 3, "tod": 3, "wx": 1, "moves": false, "hazard": true, "bump": 0}],
+	]
+	for round_i in 3:
+		for c in cases:
+			var sc := {"cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 60, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false, "car": 11}
+			for k in (c[2] as Dictionary):
+				sc[k] = (c[2] as Dictionary)[k]
+			sc["stage"] = mini(int(c[1]), n - 1)
+			sc["label"] = "HUNT2 r%d %s" % [round_i + 1, str(c[0])]
+			out.append(sc)
+	return out
+
+
 static func suite(name: String) -> Array:
+	if name == "hunt2":
+		return hunt2()
 	if name == "hunt":
 		return hunt()
 	if name.begins_with("mix") and name.substr(3).is_valid_int():
