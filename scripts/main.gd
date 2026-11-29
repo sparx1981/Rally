@@ -420,6 +420,11 @@ func _start_race() -> void:
 					bolt._mat.albedo_color = Color(1, 1, 1, 1))
 	if OS.get_cmdline_user_args().has("--dolly"):
 		race.camera.dev_air = 1.0
+	if _arg_float("--turn=", -1.0) >= 0.0:
+		var tv := _arg_float("--turn=", 0.0)
+		get_tree().create_timer(0.3).timeout.connect(func() -> void:
+			if is_instance_valid(race):
+				race.stage.dev_turn(tv))
 	if _arg_float("--scan=", 0.0) > 0.0:
 		var sr := _arg_float("--scan=", 0.0)
 		var sc := ScanPulse.new()
@@ -1747,7 +1752,7 @@ func _stage_details(location: int) -> void:
 	var sd: Dictionary = Catalog.stages()[circuit_index] if circuit else Catalog.locations()[location]
 	var ai_race := Game.mode == Game.Mode.RACE
 	var selection := {"variant": int(Catalog.stages()[Game.stage_index].variant), "time": Game.time_of_day, "laps": Game.circuit_laps,
-		"weather": Game.weather_override, "moves": Game.race_moves(), "contact": Game.ai_contact, "ghost": Game.show_ghost}
+		"weather": Game.weather_override, "moves": Game.race_moves(), "turns": bool(Settings.g("weather_turns")), "contact": Game.ai_contact, "ghost": Game.show_ghost}
 	var ui := {"open": false, "tab": "course"}
 	_clear_menu()
 
@@ -2016,6 +2021,10 @@ func _stage_details(location: int) -> void:
 			selection.moves = v
 			refresh_chips.call()
 			fn.rebuild.call()))
+		body.add_child(_toggle_button("Weather turns (dry stages)", bool(selection.turns), func(v: bool):
+			selection.turns = v
+			refresh_chips.call()))
+		body.add_child(_note("A dry stage clouds over about a third of the way in and the rain moves in. Grip drops, the road shines and the glass fills with rain."))
 		var mode: int = int(sd.get("tod", 0)) if int(selection.time) < 0 else int(selection.time)
 		var nxt: int = [1, 2, 3, 0][clampi(mode, 0, 3)]
 		var moves_note := _note(("%s becomes %s during the event." % [Catalog.TOD_NAMES[mode], Catalog.TOD_NAMES[nxt]]) if bool(selection.moves) else ("Stays %s the whole way." % String(Catalog.TOD_NAMES[mode]).to_lower()))
@@ -2141,6 +2150,7 @@ func _stage_details(location: int) -> void:
 		Game.time_of_day = int(selection.time)
 		Game.weather_override = int(selection.weather)
 		Settings.set_value("time_moves", bool(selection.moves))
+		Settings.set_value("weather_turns", bool(selection.turns))
 		if ai_race:
 			Game.ai_contact = bool(selection.contact)
 		else:

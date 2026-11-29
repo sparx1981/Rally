@@ -71,6 +71,8 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 	stage.name = "Stage"
 	add_child(stage)
 	stage.build(Catalog.stages()[stage_i], tod, moves and not attract_v)
+	if bool(Settings.g("weather_turns")) and not attract_v and mode != Game.Mode.CHAMPIONSHIP:
+		stage.enable_turn()
 	var tr := stage.track
 	_laps = clampi(Game.circuit_laps, 3, 12) if tr.circuit else 0
 	var n := entrants.size()
@@ -393,6 +395,7 @@ func _process(delta: float) -> void:
 		player.set_headlight_level(stage.headlight_level)
 		lighting_changed.emit()
 	stage.update(dt, vf[0], float(vf[1]), player.s, camera)
+	_weather_turn_step()
 	stage.set_tails(player, player.service_brake)
 	var threats: Array = []
 	for c in cars:
@@ -665,6 +668,21 @@ func _sync_circuit_station(car: Car) -> void:
 
 ## Once a second: where the player is and how the frame rate is doing, for the level log.
 var _log_n := 0
+var _turn_started := false
+
+
+## A stage set to "weather turns" clouds over a third of the way in; the rain arrives over about 35 seconds.
+func _weather_turn_step() -> void:
+	if not stage.turn_enabled:
+		return
+	if not _turn_started and state == State.RACING and race_time > maxf(22.0, float(medals[0]) * 0.28):
+		_turn_started = true
+		stage.begin_turn(35.0)
+		if hud:
+			hud.show_hint_timed("Clouds are rolling in. Rain soon, grip will drop.", 5.0)
+		GameLog.event("WEATHER", "weather turning: dry to rain over 35 s at s=%.0f" % player.s)
+	if _turn_started and player != null:
+		player.set_glass_rain(stage.weather_t)
 
 
 ## One line saying which optional effects are really switched on for this level (for "feature not applied" reports).

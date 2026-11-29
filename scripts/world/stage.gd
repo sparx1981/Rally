@@ -376,6 +376,78 @@ func _update_wet_reflections(focus: Vector3) -> void:
 	road_mat.set_shader_parameter("refl", _lamp_level if n > 0 else 0.0)
 
 
+## --- Weather that turns mid-stage: a dry stage clouds over and rain moves in ------------------------------------------
+signal weather_turning
+var turn_enabled := false
+var weather_t := 0.0                # 0 dry .. 1 raining
+var _turn_len := 0.0
+var _dry_presets: Array = []
+var _rain_presets: Array = []
+var _rain_built := false
+var _rain_amt_step := -1
+
+
+func enable_turn() -> void:
+	if kind() != "dry" or turn_enabled:
+		return
+	turn_enabled = true
+	_dry_presets = _light_presets.duplicate(true)
+	_rain_presets = [Catalog.lighting("rain_overcast", 0), Catalog.lighting("rain_overcast", 1), Catalog.lighting("rain_overcast", 2)]
+	if _moves or _lighting_mode == Catalog.DAWN:
+		_rain_presets[1].elev = 9.0
+
+
+## Start the change; `seconds` is how long the sky takes to turn.
+func begin_turn(seconds: float) -> void:
+	if turn_enabled and _turn_len <= 0.0:
+		_turn_len = seconds
+		weather_turning.emit()
+
+
+static func _blend_preset(a: Dictionary, b: Dictionary, t: float) -> Dictionary:
+	var out := a.duplicate()
+	for k in a.keys():
+		var va: Variant = a[k]
+		var vb: Variant = b.get(k, va)
+		if va is float or va is int:
+			out[k] = lerpf(float(va), float(vb), t)
+		elif va is Color or va is Vector3:
+			out[k] = va.lerp(vb, t)
+		elif t > 0.5:
+			out[k] = vb
+	return out
+
+
+func _update_turn(dt: float) -> void:
+	if _turn_len <= 0.0 or weather_t >= 1.0:
+		return
+	weather_t = minf(1.0, weather_t + dt / _turn_len)
+	for i in 3:
+		_light_presets[i] = _blend_preset(_dry_presets[i], _rain_presets[i], weather_t)
+	wx["kind"] = "rain" if weather_t > 0.45 else "dry"
+	wx["particles"] = "rain" if weather_t > 0.15 else ""
+	wx["grip"] = lerpf(float(_dry_presets[tod]["grip"]), float(_rain_presets[tod]["grip"]), weather_t)
+	_apply_lighting(_cur_phase)
+	road_mat.set_shader_parameter("wet", weather_t)
+	if weather_t > 0.15 and not _rain_built:
+		_rain_built = true
+		_make_weather(true)
+		_rain_amt_step = -1
+	if _particles != null:
+		var step := int(clampf((weather_t - 0.15) / 0.6, 0.1, 1.0) * 8.0)
+		if step != _rain_amt_step:
+			_rain_amt_step = step
+			_particles.amount = maxi(16, int(float(_particles.get_meta("base_amount")) * float(Settings.g("particles")) * (float(step) / 8.0)))
+
+
+## Dev: jump straight to a point in the change.
+func dev_turn(t: float) -> void:
+	enable_turn()
+	_turn_len = 1.0e9   # held there: the change does not carry on
+	weather_t = clampf(t, 0.0, 0.999)
+	_update_turn(0.0)
+
+
 ## The player's tail lamps for the wet-road reflection (only used on rain stages in low light).
 func set_tails(car: Car, brake: float) -> void:
 	var dark := maxf(_lamp_level, 0.35 if tod > 0 else 0.0)
@@ -2407,12 +2479,14 @@ func _make_leaves() -> void:
 	_wind_leaves = lp
 
 
-func _make_weather() -> void:
+func _make_weather(rebuild := false) -> void:
+	if weather_fx != null:
+		weather_fx.queue_free()
 	weather_fx = Node3D.new()
 	add_child(weather_fx)
 	var kind: String = wx["particles"]
 	Sfx.set_ambience(kind)
-	if def.get("leaves", false):
+	if def.get("leaves", false) and not rebuild:
 		_make_leaves()
 		leaf_litter = LeafLitter.new()
 		leaf_litter.name = "LeafLitter"
@@ -2813,6 +2887,7 @@ func set_bonnet(on: bool) -> void:
 func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Camera3D) -> void:
 	_time += dt
 	_stones_step(dt)
+	_update_turn(dt)
 	if _sky_mat:
 		_sky_mat.set_shader_parameter("t", _time)
 	if helicopter:

@@ -1363,6 +1363,11 @@ func glass_state() -> String:
 	return _screen_weather.state_text() if _screen_weather else "none"
 
 
+func set_glass_rain(t: float) -> void:
+	if _screen_weather != null:
+		_screen_weather.set_rain_amount(t)
+
+
 func has_glass_weather() -> bool:
 	return _screen_weather != null
 
