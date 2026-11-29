@@ -425,6 +425,8 @@ func _start_race() -> void:
 	if _arg_float("--phase=", -1.0) >= 0.0:
 		race.stage._apply_lighting(_arg_float("--phase=", 0.0))   # dev: freeze the sky at a point of the dawn-to-night journey
 		race.player.set_headlight_level(race.stage.headlight_level)
+	if governor != null:
+		governor.new_level()
 	GameLog.event("FEATURES", race.feature_report())
 	race.lighting_changed.connect(_apply_post)
 	race.finished.connect(_on_race_finished)

@@ -14,6 +14,13 @@ var _cool := 0.0
 var _up_ok := 0.0
 var _changes: Array = []   # times (s) of recent scale changes
 var _hold_until := 0.0
+# Changing the 3D render size makes the phone's graphics driver rebuild its render targets, and the test logs showed the
+# game dying (about one run in four in the heaviest night scenes) after such changes. So resolution may only settle in the
+# first seconds of a level, with at most two changes, and is then locked until the next level.
+const SETTLE_SECONDS := 20.0
+const MAX_LEVEL_CHANGES := 2
+var _level_t := 0.0
+var _level_changes := 0
 var _bench_running := false
 # Frame-pacing guard: a 90/120 fps cap that cannot be held bounces between 8, 17 and 25 ms frames, which looks
 # like stutter. When many frames overrun, lock to an even 60 fps for a while instead.
@@ -24,6 +31,14 @@ var _pace_locked_until := 0.0
 var _pace_user_cap := -1
 signal benchmark_progress(fraction: float)
 signal benchmark_done(result: Dictionary)
+
+
+## Called when a level starts: the resolution may settle again.
+func new_level() -> void:
+	_level_t = 0.0
+	_level_changes = 0
+	_cool = 0.0
+	_up_ok = 0.0
 
 
 func is_benchmarking() -> bool:
@@ -94,12 +109,16 @@ func _process(delta: float) -> void:
 	_n += 1
 	_t += delta
 	_cool = maxf(0.0, _cool - delta)
+	_level_t += delta
 	var ceiling := _user_scale()
 	if _scale > ceiling or absf(vp.scaling_3d_scale - _scale) > 0.2:
 		_scale = ceiling
 	var target := _target_ms()
 	if _t < 1.0:
 		return
+	if _level_t > SETTLE_SECONDS or _level_changes >= MAX_LEVEL_CHANGES:
+		_t = 0.0
+		return   # locked: no more render-size changes this level
 	var now := Time.get_ticks_msec() / 1000.0
 	if now < _hold_until:
 		_t = 0.0
@@ -110,6 +129,7 @@ func _process(delta: float) -> void:
 		_up_ok = 0.0
 		_t = 0.0
 		vp.scaling_3d_scale = _scale
+		_level_changes += 1
 		_note_change(now)
 	elif _avg < target * 0.85 and _scale < ceiling and _cool <= 0.0:
 		_up_ok += 1.0
@@ -117,6 +137,7 @@ func _process(delta: float) -> void:
 			_scale = minf(ceiling, _scale + 0.08)
 			_up_ok = 0.0
 			vp.scaling_3d_scale = _scale
+			_level_changes += 1
 			_note_change(now)
 		_t = 0.0
 	else:
