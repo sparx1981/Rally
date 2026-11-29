@@ -42,7 +42,8 @@ func begin_level(title: String, info: Dictionary) -> void:
 	_hitches = 0
 	_t0 = Time.get_ticks_msec()
 	active = true
-	_header.append("PAPER RALLY LEVEL LOG  %s" % Time.get_datetime_string_from_system())
+	var build_id := FileAccess.get_file_as_string("res://build_id.txt").strip_edges() if FileAccess.file_exists("res://build_id.txt") else "unknown"
+	_header.append("PAPER RALLY LEVEL LOG  %s  build=%s" % [Time.get_datetime_string_from_system(), build_id])
 	_header.append("LEVEL  %s" % title)
 	for k in info.keys():
 		_header.append("  %s = %s" % [k, str(info[k])])

@@ -430,6 +430,7 @@ func _apply_post() -> void:
 	m.set_shader_parameter("taps", 0 if bonnet else [0, 8, 16][clampi(ts, 0, 2)])
 	m.set_shader_parameter("max_blur_px", (10.0 if ts == 1 else 15.0) * h / 1080.0)
 	m.set_shader_parameter("grain", 0.01 if bool(Settings.g("paper_detail")) else 0.0)
+	m.set_shader_parameter("highlight_roll", 1.0 if bonnet else 0.45)
 	if race and race.stage:
 		var wx: Dictionary = race.stage.wx
 		m.set_shader_parameter("exposure", wx["exposure"])

@@ -2678,7 +2678,7 @@ func set_bonnet(on: bool) -> void:
 		return
 	_bonnet = on
 	if _sky_mat:
-		_sky_mat.set_shader_parameter("haze_gain", 0.12 if on else 1.0)   # no blinding sun from the cockpit, bonnet or low view
+		_sky_mat.set_shader_parameter("haze_gain", 0.04 if on else 1.0)   # no blinding sun from the cockpit, bonnet or low view
 	env.fog_enabled = on
 	env.fog_density = 0.0042 if tod < 2 else 0.003
 	env.fog_sky_affect = 0.16

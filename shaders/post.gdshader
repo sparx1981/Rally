@@ -28,6 +28,7 @@ uniform vec2 disc_c = vec2(-1.0);
 uniform vec2 disc_d = vec2(-1.0);
 uniform float road_haze = 0.0;     // 0..1: heat shimmer along the distant road on a hot day
 uniform float haze_y = 0.45;       // screen height of the horizon
+uniform float highlight_roll = 0.0;   // 0..1: rolls everything above ~75% brightness off towards a ceiling, so no sun or haze can blow out
 uniform float god = 0.0;           // sunset light shafts through gaps (High)
 uniform vec2 sun_uv = vec2(0.5, 0.3);
 uniform float speed_blur = 0.0;   // 0..1: mild radial blur toward the screen edges (High only)
@@ -124,6 +125,13 @@ void fragment() {
 		col += glow * bloom * 0.28;
 	}
 	col *= exposure * tint;
+	if (highlight_roll > 0.0) {
+		float hi = max(col.r, max(col.g, col.b));
+		if (hi > 0.72) {
+			float rolled = 0.72 + (1.0 - exp(-(hi - 0.72) * 2.6)) * 0.2;
+			col *= mix(1.0, rolled / hi, highlight_roll);
+		}
+	}
 	float l = dot(col, vec3(0.299, 0.587, 0.114));
 	col = mix(vec3(l), col, saturation);
 	col = (col - 0.42) * contrast + 0.42;
