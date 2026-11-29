@@ -24,6 +24,7 @@ uniform vec3 sand : source_color = vec3(0.9, 0.84, 0.68);
 
 #include "res://shaders/track_depth.gdshaderinc"
 
+uniform float winter = 0.0;
 varying vec3 wpos;
 varying vec3 wnrm;
 
@@ -79,6 +80,10 @@ void fragment() {
 	float cl = texture(noise, p * 0.006 + vec2(TIME * 0.004, TIME * 0.0025)).r;
 	float cs = smoothstep(0.55, 0.68, cl) * cloud_amount;
 	c = mix(c, c * leak * 1.3, cs);
+	if (winter > 0.0) {
+		float flat_ground = smoothstep(0.55, 0.88, wnrm.y);
+		c = mix(c, vec3(0.80, 0.85, 0.94), winter * (0.55 + 0.4 * flat_ground));
+	}
 	vec3 nv = NORMAL;
 	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);
 	NORMAL = nv;

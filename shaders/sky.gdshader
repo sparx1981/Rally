@@ -23,6 +23,7 @@ uniform float flash = 0.0;
 uniform float rainbow = 0.0;
 uniform float night_amount = 0.0;
 uniform float glow_amount = 0.0;
+uniform float haze_gain = 1.0;   // the sun's additive haze; turned down for road-level cameras that look straight at it
 uniform bool peaks;
 uniform bool snowcaps;
 uniform sampler2D paper_noise : repeat_enable, filter_linear_mipmap;
@@ -65,7 +66,7 @@ void sky() {
 
 	// Sunrise / sunset: a hot band under the sun, a wide soft wash around it.
 	float az = max(dot(normalize(dir.xz + vec2(0.0001)), normalize(sun.xz + vec2(0.0001))), 0.0);
-	base += glow_ink.rgb * glow_amount * (pow(az, 5.0) * exp(-height * 4.5) * 0.85 + pow(az, 1.5) * exp(-height * 1.6) * 0.16);
+	base += glow_ink.rgb * glow_amount * haze_gain * (pow(az, 5.0) * exp(-height * 4.5) * 0.7 + pow(az, 1.5) * exp(-height * 1.6) * 0.14);
 
 	float sd = dot(dir, sun);
 	float md = dot(dir, moon);
@@ -94,12 +95,12 @@ void sky() {
 	// Light that dominates the clouds: the sun by day, the moon by night.
 	vec3 lamp = light_ink.rgb * day + moon_ink.rgb * night * 0.8;
 	vec2 ldir = normalize(mix(sun.xz, moon.xz, night) + vec2(0.0001, 0.0));
-	float align = pow(max(mix(sd, md, night), 0.0), 3.0);
+	float align = pow(max(mix(sd, md, night), 0.0), 3.0) * (0.35 + 0.65 * haze_gain);
 	vec3 ink = cloud_ink.rgb;
 	vec3 shade = mix(ink * 0.60, zenith.rgb * 0.85, 0.30);
 	shade = mix(shade, shade * vec3(0.55, 0.58, 0.65), storm);
 	// Sunset: undersides glow warm and the paper blushes.
-	float blush = glow_amount * (1.0 - storm);
+	float blush = glow_amount * (1.0 - storm) * (0.35 + 0.65 * haze_gain);
 	shade += glow_ink.rgb * 0.32 * blush;
 	vec3 mid = mix(ink, glow_ink.rgb * 0.92, blush * 0.45);
 	vec3 lit = mix(ink, lamp, 0.5 + 0.3 * glow_amount) * (1.0 + 0.12 * day);
@@ -159,7 +160,7 @@ void sky() {
 	float n1 = texture(paper_noise, vec2(cos(ang), sin(ang)) * 0.28 + 0.5 + vec2(t * 0.0025, 0.0)).r;
 	float ray = smoothstep(0.40, 0.72, n1);
 	float vis = (0.25 + 0.75 * cloudiness) * (1.0 - storm * 0.6) * smoothstep(-0.12, 0.05, L.y);
-	float strength = mix(0.30 + 0.5 * glow_amount, 0.20, night);
+	float strength = mix(0.30 + 0.5 * glow_amount, 0.20, night) * (0.25 + 0.75 * haze_gain);
 	col += lamp * ray * pow(ld, 3.0) * vis * strength * fade;
 	}
 

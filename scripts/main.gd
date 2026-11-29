@@ -391,6 +391,10 @@ func _start_race() -> void:
 		"stage_index": Game.stage_index, "stage_id": sdef.get("id", "?"), "seed": sdef.get("seed", 0), "mode": ["time trial", "championship", "race"][int(Game.mode)],
 		"car": Catalog.cars()[Game.car_index].get("id", "?"), "weather": sdef.get("weather", "?"), "time_of_day": Game.race_tod(),
 		"opponents": entrants.size() - 1, "length_m": sdef.get("length", 0)})
+	if _arg_float("--winter=", 0.0) > 0.0:
+		race.stage.set_winter(_arg_float("--winter=", 0.0))   # dev preview of the season blend
+	if _arg_float("--phase=", -1.0) >= 0.0:
+		race.stage._apply_lighting(_arg_float("--phase=", 0.0))   # dev: freeze the sky at a point of the dawn-to-night journey
 	race.lighting_changed.connect(_apply_post)
 	race.finished.connect(_on_race_finished)
 	race.pause_requested.connect(_pause)

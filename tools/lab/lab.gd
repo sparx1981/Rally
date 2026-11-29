@@ -27,6 +27,8 @@ func _go(test: String) -> void:
 	if test in ["all", "glass"]: await _glass()
 	if test in ["all", "snow"]: await _snow()
 	if test == "surfaces": await _surfaces()
+	if test == "lens": await _lens()
+	if test == "wake": await _wake_trail()
 	if test in ["all", "water"]: await _water()
 	if test in ["all", "land"]: await _land()
 	quit()
@@ -370,3 +372,63 @@ func _surfaces() -> void:
 		await _save("surf_" + k)
 		scene.queue_free()
 		await _frames(2)
+
+func _lens() -> void:
+	var tex := ImageTexture.create_from_image(Image.load_from_file(_base))
+	for v in [["lens_a", 0.0, 0.55], ["lens_b", 3.0, 0.8], ["lens_c", 7.0, 1.0]]:
+		var layer := CanvasLayer.new()
+		root.add_child(layer)
+		var rect := ColorRect.new()
+		rect.size = Vector2(1280, 720)
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://tools/lab/lab_lens.gdshader")
+		sm.set_shader_parameter("scene", tex)
+		sm.set_shader_parameter("phase", v[1])
+		sm.set_shader_parameter("intensity", v[2])
+		rect.material = sm
+		layer.add_child(rect)
+		await _save(v[0])
+		layer.queue_free()
+		await _frames(2)
+
+# a wake that follows the path the boat actually took: each trail point sheds a ring that widens with age
+func _wake_trail() -> void:
+	var s2 := _stage_env(Color("#e9cfae"), Color("#c9d3e0"), -30.0, 20.0)
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(90, 90)
+	var mi := MeshInstance3D.new()
+	mi.mesh = pm
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://tools/lab/lab_trail.gdshader")
+	var trail: PackedVector4Array = PackedVector4Array()
+	# a car swinging through a right-hand bend at 14 m/s, sampled every 0.22 s for 6 s
+	var pos := Vector2(0, 0)
+	var heading := 0.0
+	var pts: Array = []
+	for i in 28:
+		pts.append(Vector4(pos.x, pos.y, float(i) * 0.22, 0.0))
+		heading += 0.045 + (0.02 if i < 10 else 0.0)
+		pos -= Vector2(cos(heading), sin(heading)) * 14.0 * 0.22
+	for p in pts:
+		trail.append(p)
+	while trail.size() < 32:
+		trail.append(Vector4(0, 0, 99.0, 0))
+	mat.set_shader_parameter("trail", trail)
+	mi.material_override = mat
+	s2.add_child(mi)
+	var car := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(4.0, 0.9, 1.7)
+	car.mesh = bm
+	var cm := StandardMaterial3D.new()
+	cm.albedo_color = Color("#efe3c8")
+	car.material_override = cm
+	car.position = Vector3(0, 0.6, 0)
+	s2.add_child(car)
+	var cam := Camera3D.new()
+	cam.fov = 55
+	cam.position = Vector3(8, 14, 14)
+	s2.add_child(cam)
+	cam.look_at(Vector3(-8, 0, -4))
+	cam.current = true
+	await _save("wake_trail")

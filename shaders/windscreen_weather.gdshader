@@ -95,7 +95,7 @@ void fragment() {
 		float lum = dot(blur, vec3(0.3, 0.55, 0.15));
 		// Dust only ever dulls and tints the view: it must never be brighter than what is behind it, or a low sun blows out.
 		vec3 dusty = dust_col * clamp(0.40 + lum * 0.38, 0.0, 0.92);
-		over(col, alpha, min(mix(blur, dusty, 0.65), blur * 1.0 + 0.0), film * 0.50);
+		over(col, alpha, min(mix(blur, dusty, 0.65), blur * 1.0 + 0.0), film * 0.62);
 	}
 	if (rain > 0.0) {
 		vec3 blur = textureLod(screen_tex, SCREEN_UV, 2.5).rgb;

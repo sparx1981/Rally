@@ -2635,10 +2635,34 @@ func apply_haze() -> void:
 	env.fog_aerial_perspective = 0.0
 
 
+## Season blend (0 = the stage's own look, 1 = full winter): snow settles on everything that faces up, foliage greys,
+## the sky and light go cool. One value drives all of it, so it can ease in and out.
+func set_winter(amount: float) -> void:
+	for m in [paper_mat, ground_mat, road_mat]:
+		if m != null:
+			m.set_shader_parameter("winter", amount)
+	var cool := _sky_colors_for_kind("snow")
+	var sm := env.sky.sky_material as ShaderMaterial
+	sm.set_shader_parameter("horizon", Color(sm.get_shader_parameter("horizon")).lerp(cool[0], amount))
+	sm.set_shader_parameter("zenith", Color(sm.get_shader_parameter("zenith")).lerp(cool[1], amount))
+	sm.set_shader_parameter("cloud_ink", Color(sm.get_shader_parameter("cloud_ink")).lerp(cool[2], amount))
+	key_light.light_color = key_light.light_color.lerp(Color("#e6eeff"), amount * 0.7)
+	env.ambient_light_color = env.ambient_light_color.lerp(Color("#dfe6f2"), amount * 0.6)
+	env.fog_light_color = env.fog_light_color.lerp(cool[0], amount)
+
+
+func _sky_colors_for_kind(k: String) -> Array[Color]:
+	if k == "snow":
+		return [Color("#e3e7ed"), Color("#8499b8"), Color("#f4f1ea")]
+	return [Color("#f1dfc3"), Color("#5f93bf"), Color("#fff2d8")]
+
+
 func set_bonnet(on: bool) -> void:
 	if on == _bonnet:
 		return
 	_bonnet = on
+	if _sky_mat:
+		_sky_mat.set_shader_parameter("haze_gain", 0.12 if on else 1.0)   # no blinding sun from the cockpit, bonnet or low view
 	env.fog_enabled = on
 	env.fog_density = 0.008 if tod < 2 else 0.005
 	env.fog_sky_affect = 0.16

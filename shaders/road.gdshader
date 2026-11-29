@@ -18,6 +18,7 @@ uniform float refl = 0.0;
 uniform vec3 sky_tint : source_color = vec3(0.7, 0.78, 0.88);
 
 #include "res://shaders/track_depth.gdshaderinc"
+uniform float winter = 0.0;
 
 varying vec3 wpos;
 
@@ -48,6 +49,9 @@ void fragment() {
 			float f = texture(fibre, wpos.xz * 0.5).r * 0.6 + texture(fibre, wpos.xz * 1.83 + vec2(0.37, 0.11)).r * 0.4;
 			c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;
 		}
+	}
+	if (winter > 0.0 && COLOR.r >= 0.5) {
+		c = mix(c, vec3(0.68, 0.72, 0.82), winter * 0.55);   // packed snow with the ruts left darker
 	}
 	vec3 nv = NORMAL;
 	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);
