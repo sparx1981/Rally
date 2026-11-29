@@ -424,6 +424,8 @@ func _apply_lighting(phase: float) -> void:
 	for key: String in ["key_e", "fill_e", "amb_e", "wrap", "glow", "vig", "contrast", "exposure", "sat", "green_pull"]:
 		wx[key] = lerpf(left[key], right[key], mix_amount)
 
+	# The low sun must not wash the picture out: exposure eases down as the sky warms, and the haze is capped.
+	wx["exposure"] = float(wx["exposure"]) * (1.0 - 0.16 * sin(clampf(phase, 0.0, 2.0) * PI * 0.5) * (1.0 - smoothstep(1.0, 2.0, phase)))
 	var altitude := lerpf(left.elev, right.elev, mix_amount)
 	var azimuth := lerpf(left.azim, right.azim, mix_amount)
 	var sun := _sky_direction(altitude, azimuth)
@@ -445,7 +447,7 @@ func _apply_lighting(phase: float) -> void:
 	paper_mat.set_shader_parameter("glass_horizon", horizon)
 	paper_mat.set_shader_parameter("glass_zenith", zen)
 	paper_mat.set_shader_parameter("glass_night", darkness)
-	sky_mat.set_shader_parameter("glow_amount", glow)
+	sky_mat.set_shader_parameter("glow_amount", minf(glow, 0.7))
 	sky_mat.set_shader_parameter("glow_ink", Color("#ffd8ac").lerp(Color("#ff9c78") if _morning else Color("#ff6a38"), glow))
 	sky_mat.set_shader_parameter("moon_ink", Color("#d4e0ff"))
 	sky_mat.set_shader_parameter("light_dir", _sky_direction(lerpf(altitude - 10.0 * glow, -6.0, darkness), azimuth))
@@ -453,7 +455,9 @@ func _apply_lighting(phase: float) -> void:
 	sky_mat.set_shader_parameter("light_ink", Color("#fff2d1").lerp(Color("#ffa660"), smoothstep(0.0, 1.0, phase)))
 	sky_mat.set_shader_parameter("night_amount", darkness)
 
-	env.fog_light_color = horizon
+	env.fog_light_color = horizon.darkened(0.14 * glow)   # a warm veil, not a white one
+	if _winter > 0.0:
+		call_deferred("_tint_winter")
 	env.ambient_light_color = wx.amb
 	env.ambient_light_energy = float(wx.amb_e) * 0.95
 	key_light.basis = Basis.looking_at(-sun, Vector3.UP if absf(sun.y) < 0.99 else Vector3.FORWARD)
@@ -2637,10 +2641,19 @@ func apply_haze() -> void:
 
 ## Season blend (0 = the stage's own look, 1 = full winter): snow settles on everything that faces up, foliage greys,
 ## the sky and light go cool. One value drives all of it, so it can ease in and out.
+var _winter := 0.0
+
+
 func set_winter(amount: float) -> void:
+	_winter = amount
 	for m in [paper_mat, ground_mat, road_mat]:
 		if m != null:
 			m.set_shader_parameter("winter", amount)
+	_tint_winter()
+
+
+func _tint_winter() -> void:
+	var amount := _winter
 	var cool := _sky_colors_for_kind("snow")
 	var sm := env.sky.sky_material as ShaderMaterial
 	sm.set_shader_parameter("horizon", Color(sm.get_shader_parameter("horizon")).lerp(cool[0], amount))
@@ -2664,7 +2677,7 @@ func set_bonnet(on: bool) -> void:
 	if _sky_mat:
 		_sky_mat.set_shader_parameter("haze_gain", 0.12 if on else 1.0)   # no blinding sun from the cockpit, bonnet or low view
 	env.fog_enabled = on
-	env.fog_density = 0.008 if tod < 2 else 0.005
+	env.fog_density = 0.0042 if tod < 2 else 0.003
 	env.fog_sky_affect = 0.16
 	if not on:
 		apply_haze()

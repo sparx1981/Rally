@@ -42,6 +42,42 @@ float vn(vec2 p) {
 }
 float fbm(vec2 p) { return 0.5 * vn(p) + 0.25 * vn(p * 2.03 + 7.1) + 0.125 * vn(p * 4.1 + 3.3); }
 
+// Beads and runners (ported from the MIT-licensed drop-field shader in sparx1981/Skills, build-lens-raindrops).
+// p is in glass space: (across * aspect, up the glass) with the glass height normalised to 1.
+uniform float phase = 0.0;      // runner travel, driven by speed and wetness
+float hashCell(vec2 id) {
+	vec3 h = fract(vec3(id.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	h += dot(h, h.yzx + 33.33);
+	return fract((h.x + h.y) * h.z);
+}
+float dropletLayer(vec2 p, float density, float travel, float wet, bool moving) {
+	vec2 grid = p * density;
+	float column = floor(grid.x);
+	grid.y += hashCell(vec2(column, 1.0)) * 8.0;
+	grid.y += travel * mix(0.65, 1.35, hashCell(vec2(column, 3.0)));
+	vec2 cell = floor(grid);
+	float seed = hashCell(cell + 7.3);
+	float coverage = smoothstep(seed, seed + 0.12, wet * (moving ? 0.74 : 0.94));
+	float radius = mix(0.065, 0.17, hashCell(cell + 19.0));
+	vec2 center = vec2(mix(0.24, 0.76, hashCell(cell + 2.6)), moving ? 0.28 : 0.52);
+	vec2 local = fract(grid) - center;
+	if (moving) local.x += 0.024 * sin(8.0 * local.y + seed * 6.28);
+	vec2 head = local / vec2(radius, radius * (moving ? 1.23 : 1.0));
+	float height = pow(max(0.0, 1.0 - dot(head, head)), 1.45);
+	if (moving) {
+		float along = clamp(local.y / 0.54, 0.0, 1.0);
+		float width = radius * mix(0.34, 0.06, along);
+		float thread = 1.0 - smoothstep(0.0, width, abs(local.x));
+		height = max(height, 0.24 * thread * smoothstep(0.0, 0.08, local.y) * (1.0 - along));
+	}
+	return coverage * height;
+}
+float dropHeight(vec2 p, float wet) {
+	float beads = dropletLayer(p, 38.0, 0.0, wet, false);
+	float runners = dropletLayer(p + vec2(0.13, 0.21), 12.0, phase * 0.52, wet, true);
+	return max(0.65 * beads, runners);
+}
+
 // Over-composite a layer (colour c, coverage a) onto the running result.
 void over(inout vec3 col, inout float alpha, vec3 c, float a) {
 	float oa = a + alpha * (1.0 - a);
@@ -101,16 +137,19 @@ void fragment() {
 		vec3 blur = textureLod(screen_tex, SCREEN_UV, 2.5).rgb;
 		float mist = smoothstep(0.35, 0.8, fbm(P * 22.0)) * 0.30 * rain * (1.0 - clean);
 		over(col, alpha, blur, mist);
-		vec2 sh; float cv; float hl; vec3 rc;
-		drops(P, 0.060, 21.0, 0.60 * rain, sh, cv, hl);
-		rc = texture(screen_tex, SCREEN_UV + sh).rgb * 0.96;
-		over(col, alpha, rc + hl * 0.30, cv * 0.85 * (1.0 - clean));
-		drops(P, 0.034, 9.0, 0.55 * rain, sh, cv, hl);
-		rc = texture(screen_tex, SCREEN_UV + sh).rgb * 0.96;
-		over(col, alpha, rc + hl * 0.35, cv * 0.85 * (1.0 - clean));
-		drops(P, 0.015, 3.0, 0.50 * rain, sh, cv, hl);
-		rc = texture(screen_tex, SCREEN_UV + sh).rgb * 0.96;
-		over(col, alpha, rc + hl * 0.25, cv * 0.80 * (1.0 - clean));
+		// Drops lie in the plane of the glass: the field is evaluated in glass coordinates, and the bend it causes
+		// is applied along the glass axes as they appear on screen, so nothing leaks past the windscreen.
+		vec2 pg = vec2(st.x * glass.x / glass.y, st.y) * 0.55;
+		float stp = 1.0 / 700.0;
+		float wet = clamp(rain, 0.0, 1.0) * 0.8;
+		float hgt = dropHeight(pg, wet);
+		vec2 grad = vec2(dropHeight(pg + vec2(stp, 0.0), wet) - dropHeight(pg - vec2(stp, 0.0), wet),
+			dropHeight(pg + vec2(0.0, stp), wet) - dropHeight(pg - vec2(0.0, stp), wet)) / (2.0 * stp);
+		vec2 shift = -(ex_s * grad.x + ey_s * grad.y) * (glass.y * 0.0016);
+		vec3 rc = texture(screen_tex, SCREEN_UV + shift).rgb;
+		float glint = max(0.0, dot(normalize(grad + vec2(0.0001)), vec2(-0.6, 0.8))) * smoothstep(0.0, 0.3, hgt) * 0.22;
+		float cover = max(smoothstep(0.015, 0.09, hgt), smoothstep(6.0, 40.0, length(grad)));
+		over(col, alpha, rc * 1.02 + glint, cover * 0.9 * (1.0 - clean));
 	}
 	// the blade and its arm, in the plane of the glass
 	float arc = abs(ang - wip) * rad_p;

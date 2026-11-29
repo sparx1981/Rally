@@ -140,7 +140,7 @@ static func _pal(d: Dictionary) -> Dictionary:
 
 ## Seasonal variant of a stage: 1 = green summer foliage, 2 = autumn. 0 leaves the stage as designed.
 static func with_season(sdef: Dictionary, season: int) -> Dictionary:
-	if season <= 0 or not sdef.has("pal"):
+	if season <= 0 or season >= 3 or not sdef.has("pal"):   # 3 = winter, a snow blend applied by the stage
 		return sdef
 	var out := sdef.duplicate(true)
 	var pal: Dictionary = out["pal"]

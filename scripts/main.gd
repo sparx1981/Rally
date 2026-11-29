@@ -391,6 +391,8 @@ func _start_race() -> void:
 		"stage_index": Game.stage_index, "stage_id": sdef.get("id", "?"), "seed": sdef.get("seed", 0), "mode": ["time trial", "championship", "race"][int(Game.mode)],
 		"car": Catalog.cars()[Game.car_index].get("id", "?"), "weather": sdef.get("weather", "?"), "time_of_day": Game.race_tod(),
 		"opponents": entrants.size() - 1, "length_m": sdef.get("length", 0)})
+	if int(Settings.g("season")) == 3 and race.stage.kind() != "snow":
+		race.stage.set_winter(1.0)
 	if _arg_float("--winter=", 0.0) > 0.0:
 		race.stage.set_winter(_arg_float("--winter=", 0.0))   # dev preview of the season blend
 	if _arg_float("--phase=", -1.0) >= 0.0:
@@ -2160,7 +2162,7 @@ func _settings() -> void:
 			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
 			list.add_child(_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings()), 360))
 			list.add_child(_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui(), 460))
-			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
+			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Automatic resolution", ["Off", "On (keeps the frame rate steady)"], 1 if Settings.g("dynamic_res") else 0, func(i): Settings.set_value("dynamic_res", i == 1)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))

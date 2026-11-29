@@ -841,73 +841,54 @@ func spray(v: float) -> void:
 
 
 var _water_level := 0.0
-var _wake: Array = []
+var _wake_pts: Array = []     # Vector3(x, z, time laid)
+var _wake_node: MeshInstance3D
+var _wake_mat: ShaderMaterial
 var _wake_clock := 0.0
-static var _wake_mat: StandardMaterial3D
+var _wake_time := 0.0
 
 
-## A wake: rings of ripple shed at the front wheels and left behind in the water, so they spread into a V.
+## A wake built from the path the car really took through the water: points are laid as it drives, and a shader turns
+## each into a ring that widens and fades, so the wake bends with every turn.
 func _update_wake(delta: float) -> void:
-	if Settings.fx_level() < 1 or (not in_water and _wake.is_empty()):
+	if Settings.fx_level() < 1 or (not in_water and _wake_pts.is_empty()):
 		return
+	_wake_time += delta
 	var spd := absf(v_long)
-	if in_water and spd > 4.0 and get_parent() != null:
+	if in_water and spd > 3.0:
 		_wake_clock -= delta
 		if _wake_clock <= 0.0:
-			_wake_clock = clampf(2.0 / spd, 0.05, 0.22)
-			for side: float in [-1.0, 1.0]:
-				_wake_spawn(Vector3(global_position.x, _water_level + 0.04, global_position.z) + fwd3() * (half_len * 0.55) + right_axis3() * side * half_wid * 0.9, spd)
-	for w: Dictionary in _wake:
-		var node: MeshInstance3D = w.node
-		if not node.visible:
-			continue
-		w.t = float(w.t) + delta
-		var k: float = float(w.t) / float(w.life)
-		if k >= 1.0:
-			node.visible = false
-			continue
-		var rad: float = lerpf(0.25, float(w.reach), sqrt(k))
-		node.scale = Vector3(rad, 1.0, rad)
-		node.transparency = clampf(0.35 + k * 0.65, 0.0, 1.0)
-
-
-func _wake_spawn(at: Vector3, spd: float) -> void:
-	if _wake.is_empty():
-		if _wake_mat == null:
-			_wake_mat = StandardMaterial3D.new()
-			_wake_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			_wake_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			_wake_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-			_wake_mat.albedo_color = Color(0.93, 0.97, 1.0, 0.8)
-			_wake_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-			_wake_mat.disable_fog = true
-		for i in 22:
-			var ring := MeshInstance3D.new()
-			var tm := TorusMesh.new()
-			tm.inner_radius = 0.9
-			tm.outer_radius = 1.0
-			tm.rings = 14
-			tm.ring_segments = 3
-			ring.mesh = tm
-			ring.material_override = _wake_mat
-			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			ring.top_level = true
-			ring.visible = false
-			add_child(ring)
-			_wake.append({"node": ring, "t": 0.0, "life": 1.0, "reach": 1.0})
-	var pick: Dictionary = _wake[0]
-	for w: Dictionary in _wake:
-		if not (w.node as MeshInstance3D).visible:
-			pick = w
-			break
-		if float(w.t) > float(pick.t):
-			pick = w
-	var node: MeshInstance3D = pick.node
-	node.global_position = at
-	node.visible = true
-	pick.t = 0.0
-	pick.life = 1.1
-	pick.reach = clampf(0.9 + spd * 0.05, 1.0, 2.3)
+			_wake_clock = 0.22
+			_wake_pts.append(Vector3(global_position.x, global_position.z, _wake_time))
+			if _wake_pts.size() > 28:
+				_wake_pts.remove_at(0)
+	while not _wake_pts.is_empty() and _wake_time - float((_wake_pts[0] as Vector3).z) > 6.0:
+		_wake_pts.remove_at(0)
+	if _wake_pts.is_empty():
+		if _wake_node != null:
+			_wake_node.visible = false
+		return
+	if _wake_node == null:
+		_wake_mat = ShaderMaterial.new()
+		_wake_mat.shader = preload("res://shaders/wake_trail.gdshader")
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(120, 120)
+		_wake_node = MeshInstance3D.new()
+		_wake_node.mesh = pm
+		_wake_node.material_override = _wake_mat
+		_wake_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_wake_node.top_level = true
+		add_child(_wake_node)
+	_wake_node.visible = true
+	_wake_node.global_position = Vector3(global_position.x, _water_level + 0.05, global_position.z)
+	var arr := PackedVector4Array()
+	for q in 28:
+		if q < _wake_pts.size():
+			var pt: Vector3 = _wake_pts[q]
+			arr.append(Vector4(pt.x, pt.y, _wake_time - pt.z, 0.0))
+		else:
+			arr.append(Vector4(0, 0, 99.0, 0))
+	_wake_mat.set_shader_parameter("trail", arr)
 
 
 var _crown_drops: CPUParticles3D

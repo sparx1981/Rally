@@ -17,6 +17,8 @@ var _dir := 0.0             # +1 sweeping right, -1 sweeping left, 0 parked
 var _age := 99.0
 var _wait := 1.0
 var _dust_t := 0.0
+var _phase := 0.0
+var _wet := 0.0
 
 
 func setup(screen: Dictionary, rain_amount: float, dust_amount: float, dust_color: Color) -> void:
@@ -60,6 +62,13 @@ func _process(delta: float) -> void:
 		return
 	_clock += delta
 	_mat.set_shader_parameter("clock", _clock)
+	if rain > 0.0:
+		# wetness builds when it rains and the runners stream faster the faster the car goes
+		var spd := clampf(car.speed() / 40.0, 0.0, 1.0) if car != null else 0.0
+		_wet = move_toward(_wet, rain * (0.55 + 0.45 * spd), delta * 0.5)
+		_phase += delta * (0.9 + 3.2 * _wet) * (0.5 + 1.5 * spd)
+		_mat.set_shader_parameter("phase", _phase)
+		_mat.set_shader_parameter("rain", maxf(_wet, 0.35 * rain))
 	if car != null and dust > 0.0:
 		# dust builds on the glass faster at speed
 		_dust_t += delta * (0.4 + clampf(car.speed() / 40.0, 0.0, 1.0))
