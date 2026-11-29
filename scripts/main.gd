@@ -393,6 +393,11 @@ func _start_race() -> void:
 		"opponents": entrants.size() - 1, "length_m": sdef.get("length", 0)})
 	if int(Settings.g("season")) == 3 and race.stage.kind() != "snow":
 		race.stage.set_winter(1.0)
+	if OS.get_cmdline_user_args().has("--motes"):
+		var mt := Motes.new()
+		mt.setup(race.camera, Color(race.stage.wx.key).lerp(Color.WHITE, 0.35))   # dev preview
+	if _arg_float("--backlit=", 0.0) > 0.0:
+		race.stage.paper_mat.set_shader_parameter("backlit", _arg_float("--backlit=", 0.0))   # dev preview of backlit paper
 	if _arg_float("--winter=", 0.0) > 0.0:
 		race.stage.set_winter(_arg_float("--winter=", 0.0))   # dev preview of the season blend
 	if _arg_float("--phase=", -1.0) >= 0.0:
@@ -580,6 +585,7 @@ func _title() -> void:
 	v.add_child(_button("Settings", func():
 		_settings_return = _title
 		_settings(), 360))
+	v.add_child(_button("What's new", _changelog_view, 360))
 	if not OS.has_feature("web"):
 		v.add_child(_button("Quit", _quit_prompt, 360))
 	var pads := Input.get_connected_joypads()
@@ -2070,6 +2076,32 @@ func _resume() -> void:
 
 # --- settings -------------------------------------------------------------------------------------
 
+## What's new: the changelog as a scrolling page of short entries.
+func _changelog_view() -> void:
+	var pg := _page("What's new", _title, true)
+	var content: VBoxContainer = pg["content"]
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.follow_focus = true
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 14)
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", PaperTheme.box(PaperTheme.CREAM_HI))
+	panel.add_child(list)
+	scroll.add_child(panel)
+	for e: Dictionary in Changelog.ENTRIES:
+		var head := Label.new()
+		head.text = str(e["title"])
+		head.add_theme_font_size_override("font_size", 28)
+		list.add_child(head)
+		for ln in e["lines"]:
+			list.add_child(_note(str(ln)))
+
+
 ## The level log: shows the newest lines and copies the whole thing to the clipboard to paste into a bug report.
 func _log_view(back: Callable) -> void:
 	var pg := _page("Debug log", back, true)
@@ -2988,6 +3020,7 @@ func _run_shot() -> void:
 			"series": _series_select()
 			"details": _stage_details(int(_shot.get("stage", 0)))
 			"settings": _settings()
+			"changelog": _changelog_view()
 			"benchmark": _benchmark_ui()
 			"champintro":
 				Game.mode = Game.Mode.CHAMPIONSHIP

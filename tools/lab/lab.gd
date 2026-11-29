@@ -28,6 +28,7 @@ func _go(test: String) -> void:
 	if test in ["all", "snow"]: await _snow()
 	if test == "surfaces": await _surfaces()
 	if test == "lens": await _lens()
+	if test == "rays": await _rays()
 	if test == "wake": await _wake_trail()
 	if test in ["all", "water"]: await _water()
 	if test in ["all", "land"]: await _land()
@@ -432,3 +433,35 @@ func _wake_trail() -> void:
 	cam.look_at(Vector3(-8, 0, -4))
 	cam.current = true
 	await _save("wake_trail")
+
+func _rays() -> void:
+	var img := Image.load_from_file(_base)
+	# the sun is the centroid of the brightest pixels
+	var sx := 0.0
+	var sy := 0.0
+	var n := 0.0
+	for y in range(0, img.get_height(), 4):
+		for x in range(0, img.get_width(), 4):
+			var c := img.get_pixel(x, y)
+			if c.r + c.g + c.b > 2.35:
+				sx += float(x)
+				sy += float(y)
+				n += 1.0
+	var sun := Vector2(sx / maxf(n, 1.0) / img.get_width(), sy / maxf(n, 1.0) / img.get_height()) if n > 0.0 else Vector2(0.5, 0.2)
+	print("LAB sun uv ", sun, " n=", n)
+	var tex := ImageTexture.create_from_image(img)
+	for v in [["rays_off", 0.0], ["rays_on", 1.6]]:
+		var layer := CanvasLayer.new()
+		root.add_child(layer)
+		var rect := ColorRect.new()
+		rect.size = Vector2(1280, 720)
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://tools/lab/lab_rays.gdshader")
+		sm.set_shader_parameter("scene", tex)
+		sm.set_shader_parameter("sun_uv", sun)
+		sm.set_shader_parameter("strength", v[1])
+		rect.material = sm
+		layer.add_child(rect)
+		await _save(v[0])
+		layer.queue_free()
+		await _frames(2)

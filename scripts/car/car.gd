@@ -740,11 +740,34 @@ func _backfire_capable() -> bool:
 	return str(stats["style"]) in BACKFIRE_STYLES
 
 
+var _flame_t0 := 0.1
+
+
+func _bf_prog() -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--bfprog="):
+			return float(a.substr(9))
+	return 0.0
+
+
+## Flame colour follows its temperature: it starts white-yellow and hot, then cools through orange to a dull red.
+func _flame_ramp(k: float) -> void:
+	if _flame == null:
+		return
+	var hot := [Color(1.0, 0.97, 0.80, 0.95), Color(1.0, 0.80, 0.34, 0.9)]
+	var cool := [Color(1.0, 0.62, 0.22, 0.7), Color(0.92, 0.28, 0.10, 0.55)]
+	for i in 2:
+		var cone := _flame.get_child(i) as MeshInstance3D
+		if cone != null:
+			(cone.material_override as StandardMaterial3D).albedo_color = (hot[i] as Color).lerp(cool[i], k)
+
+
 ## A bang and a lick of flame from the exhaust (strength 0..1), with a puff of smoke and a few sparks.
 func backfire(strength := 0.8) -> void:
 	if _flame == null or in_water:
 		return
 	_flame_t = randf_range(0.05, 0.11) * (0.8 + strength * 0.5)
+	_flame_t0 = _flame_t
 	_flame.scale = Vector3(randf_range(0.8, 1.15), randf_range(0.8, 1.15), 0.6 + strength * 0.9)
 	if _flame_sparks:
 		_flame_sparks.restart()
@@ -764,10 +787,12 @@ func _update_backfire(delta: float) -> void:
 	_bf_cd = maxf(0.0, _bf_cd - delta)
 	if OS.get_cmdline_user_args().has("--bfdemo") and is_player:
 		_flame_t = maxf(_flame_t, 0.3)   # hold the flame on for a still
+		_flame_ramp(float(OS.get_cmdline_user_args()[0].substr(0, 0).length()) + _bf_prog())
 		_flame.visible = true
 	if _flame_t > 0.0:
 		_flame_t -= delta
 		_flame.scale.x = randf_range(0.8, 1.15)
+		_flame_ramp(1.0 - clampf(_flame_t / maxf(_flame_t0, 0.01), 0.0, 1.0))
 		if _flame_t <= 0.0:
 			_flame.scale = Vector3.ONE * 0.0001
 	if _backfire_capable() and not frozen and not in_water and absf(v_long) > 8.0:

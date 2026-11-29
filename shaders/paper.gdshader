@@ -10,7 +10,10 @@ uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enabl
 uniform float fibre_amount = 0.09;
 uniform float fibre_scale = 0.55;
 uniform float glow = 0.0;
-uniform float winter = 0.0;   // 0 = the stage's own season, 1 = settled snow on every upward-facing surface
+uniform float winter = 0.0;
+uniform float backlit = 0.0;                       // thin paper glows where the sun shines through it from behind
+uniform vec3 sun_to = vec3(0.3, 0.6, 0.5);          // world direction towards the sun
+uniform vec3 sun_tint : source_color = vec3(1.0, 0.72, 0.42);   // 0 = the stage's own season, 1 = settled snow on every upward-facing surface
 uniform vec3 rim_color : source_color = vec3(1.0, 0.85, 0.65);
 uniform float sway = 0.0;         // wind sway for plants (0 = rigid)
 uniform float edge_dark = 0.0;    // darkened silhouette edge for cars and big props
@@ -62,6 +65,12 @@ void fragment() {
 	SPECULAR = 0.0;
 	float g = 1.0 - COLOR.a;
 	EMISSION = c * glow_color * g * (0.35 + glow);
+	if (backlit > 0.0 && rim < 0.5 && COLOR.a > 0.5) {
+		vec3 wnb = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		float facing_away = clamp(-dot(wnb, normalize(sun_to)), 0.0, 1.0);
+		float thin = 0.55 + 0.45 * (1.0 - length(c) * 0.5);   // lighter, thinner paper lets more through
+		EMISSION += c * sun_tint * backlit * pow(facing_away, 0.8) * thin * 0.9;
+	}
 	if (rim > 0.0) {
 		float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 		EMISSION += rim_color * fr * rim * 0.5;
