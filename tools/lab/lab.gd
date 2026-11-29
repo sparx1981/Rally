@@ -29,6 +29,7 @@ func _go(test: String) -> void:
 	if test == "surfaces": await _surfaces()
 	if test == "lens": await _lens()
 	if test == "rays": await _rays()
+	if test == "sheen": await _sheen()
 	if test == "wake": await _wake_trail()
 	if test in ["all", "water"]: await _water()
 	if test in ["all", "land"]: await _land()
@@ -461,6 +462,28 @@ func _rays() -> void:
 		sm.set_shader_parameter("sun_uv", sun)
 		sm.set_shader_parameter("strength", v[1])
 		rect.material = sm
+		layer.add_child(rect)
+		await _save(v[0])
+		layer.queue_free()
+		await _frames(2)
+
+func _sheen() -> void:
+	var tex: Texture2D = load("res://ui/previews/canyon.png")
+	for v in [["sheen_a", Vector2(0.18, 0.25)], ["sheen_b", Vector2(0.5, 0.45)], ["sheen_c", Vector2(0.85, 0.7)]]:
+		var layer := CanvasLayer.new()
+		root.add_child(layer)
+		var rect := ColorRect.new()
+		rect.position = Vector2(180, 40)
+		rect.size = Vector2(920, 640)
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://tools/lab/lab_sheen.gdshader")
+		sm.set_shader_parameter("art", tex)
+		sm.set_shader_parameter("light", v[1])
+		rect.material = sm
+		var bg := ColorRect.new()
+		bg.size = Vector2(1280, 720)
+		bg.color = Color("#3a2f28")
+		layer.add_child(bg)
 		layer.add_child(rect)
 		await _save(v[0])
 		layer.queue_free()

@@ -26,6 +26,8 @@ uniform vec2 disc_a = vec2(-1.0);    // screen positions of the four wheels (neg
 uniform vec2 disc_b = vec2(-1.0);
 uniform vec2 disc_c = vec2(-1.0);
 uniform vec2 disc_d = vec2(-1.0);
+uniform float road_haze = 0.0;     // 0..1: heat shimmer along the distant road on a hot day
+uniform float haze_y = 0.45;       // screen height of the horizon
 uniform float god = 0.0;           // sunset light shafts through gaps (High)
 uniform vec2 sun_uv = vec2(0.5, 0.3);
 uniform float speed_blur = 0.0;   // 0..1: mild radial blur toward the screen edges (High only)
@@ -46,6 +48,11 @@ void fragment() {
 		float colm = exp(-dot(d - vec2(0.0, -0.035), d - vec2(0.0, -0.035)) * 520.0);
 		suv.x += sin(uv.y * 160.0 + TIME * 11.0) * 0.0042 * shimmer * colm;
 		suv.y += sin(uv.x * 120.0 + TIME * 7.0) * 0.0022 * shimmer * colm;
+	}
+	if (road_haze > 0.0) {
+		float hb = exp(-pow((uv.y - haze_y - 0.025) / 0.045, 2.0));
+		suv.x += (sin(uv.y * 260.0 + TIME * 3.2 + uv.x * 22.0) + 0.5 * sin(uv.y * 410.0 - TIME * 2.1)) * 0.0021 * road_haze * hb;
+		suv.y += sin(uv.x * 90.0 + TIME * 2.4) * 0.0009 * road_haze * hb;
 	}
 	if (disc_heat > 0.0) {
 		// Heat rising off each hot disc: a small wobble over the wheel, not a screen-wide effect.

@@ -396,6 +396,9 @@ func _start_race() -> void:
 	if (bool(Settings.g("motes")) or OS.get_cmdline_user_args().has("--motes")) and Settings.fx_level() >= 1 and race.stage.kind() == "dry":
 		var mt := Motes.new()
 		mt.setup(race.camera, Color(race.stage.wx.key).lerp(Color.WHITE, 0.35))
+	if OS.get_cmdline_user_args().has("--butterflies"):
+		var bf := Butterflies.new()
+		bf.setup(race, race.player)   # dev preview
 	if _arg_float("--backlit=", 0.0) > 0.0:
 		race.stage.paper_mat.set_shader_parameter("backlit", _arg_float("--backlit=", 0.0))   # dev preview of backlit paper
 	if _arg_float("--winter=", 0.0) > 0.0:
@@ -810,6 +813,17 @@ func _process(delta: float) -> void:
 			if not race.camera.is_position_behind(wpos):
 				sun_uv = race.camera.unproject_position(wpos) / Vector2(get_viewport().get_visible_rect().size)
 				god = 0.6 * clampf(1.0 - absf(altitude - 10.0) / 22.0, 0.0, 1.0) * (1.0 if sun_uv.x > -0.2 and sun_uv.x < 1.2 else 0.0)
+	var hz := 0.0
+	var hy := 0.45
+	if race != null and race.stage != null and race.camera != null and not race.attract and race.stage.kind() == "dry" and (OS.get_cmdline_user_args().has("--haze")):
+		var fwd: Vector3 = -race.camera.global_basis.z
+		var flat := Vector3(fwd.x, 0.0, fwd.z).normalized()
+		var hp: Vector3 = race.camera.global_position + flat * 900.0
+		if not race.camera.is_position_behind(hp):
+			hy = race.camera.unproject_position(hp).y / get_viewport().get_visible_rect().size.y
+			hz = 1.0
+	(post.material as ShaderMaterial).set_shader_parameter("road_haze", hz)
+	(post.material as ShaderMaterial).set_shader_parameter("haze_y", hy)
 	(post.material as ShaderMaterial).set_shader_parameter("god", god)
 	(post.material as ShaderMaterial).set_shader_parameter("sun_uv", sun_uv)
 
