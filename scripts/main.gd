@@ -810,11 +810,11 @@ func _process(delta: float) -> void:
 		var altitude := rad_to_deg(asin(clampf(sun_dir.y, -1.0, 1.0)))
 		# Shafts are a chase-camera treat: from the cockpit, bonnet or low view they add to an already bright sky and blind.
 		var ground_view := ChaseCamera.is_ground_level(int(Settings.g("camera")))
-		if altitude > 1.0 and altitude < 28.0 and race.stage.kind() != "rain" and not ground_view:
+		if altitude > 1.0 and altitude < 46.0 and race.stage.kind() != "rain" and not ground_view:
 			var wpos: Vector3 = race.camera.global_position + sun_dir * 800.0
 			if not race.camera.is_position_behind(wpos):
 				sun_uv = race.camera.unproject_position(wpos) / Vector2(get_viewport().get_visible_rect().size)
-				god = 0.6 * clampf(1.0 - absf(altitude - 10.0) / 22.0, 0.0, 1.0) * (1.0 if sun_uv.x > -0.2 and sun_uv.x < 1.2 else 0.0)
+				god = 0.85 * clampf(1.0 - absf(altitude - 10.0) / 40.0, 0.0, 1.0) * (1.0 if sun_uv.x > -0.2 and sun_uv.x < 1.2 else 0.0)
 	var hz := 0.0
 	var hy := 0.45
 	if race != null and race.stage != null and race.camera != null and not race.attract and race.stage.kind() == "dry" and (OS.get_cmdline_user_args().has("--haze")):

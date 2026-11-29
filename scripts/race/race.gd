@@ -372,11 +372,18 @@ func _process(delta: float) -> void:
 	if _cracks:
 		_cracks.visible = ChaseCamera.is_mounted(vi) and _intro_t < 0.0 and player.damage_level() >= 3
 		_cracks.set_level(player.damage_level())
+	# The cockpit rig belongs to the driving view only: during the pre-race fly-in and the finish orbit the camera is
+	# outside the car, so the car must show its body, not an empty interior with the glass floating beside it.
+	var finish_orbit := state == State.DONE and not attract and not autopilot and DisplayServer.get_name() != "headless"
+	var want_cockpit := vi == ChaseCamera.COCKPIT and _intro_t < 0.0 and not finish_orbit
 	if _rain_lens:
-		_rain_lens.visible = stage.kind() == "rain" and ChaseCamera.is_mounted(vi) and _intro_t < 0.0
-	if vi != _last_view:
+		# The windscreen sheet draws its own drops in the cockpit view; the screen-space lens covers the other mounted views.
+		var glass_drops := want_cockpit and player.has_glass_weather()
+		_rain_lens.visible = stage.kind() == "rain" and ChaseCamera.is_mounted(vi) and _intro_t < 0.0 and not finish_orbit and not glass_drops
+	if vi != _last_view or want_cockpit != _cockpit_on:
 		_last_view = vi
-		player.cockpit(vi == ChaseCamera.COCKPIT)
+		_cockpit_on = want_cockpit
+		player.cockpit(want_cockpit)
 		player.set_low_view(vi == ChaseCamera.LOW)
 	var vf: Array = camera.view_focus()
 	var lighting_station := clampf(_race_distance(player) / _laps, 0.0, stage.track.length) if _laps > 0 else player.s
@@ -1021,6 +1028,7 @@ var _wall_time := {}   # car -> seconds pinned against a wall at low speed
 var ghost: Ghost
 var skids: SkidMarks
 var _last_view := -1
+var _cockpit_on := false
 var _bays_used := 0
 var _debris_pool: Array[CPUParticles3D] = []
 var _debris_i := 0
