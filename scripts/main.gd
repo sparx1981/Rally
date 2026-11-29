@@ -2,6 +2,7 @@ extends Node
 ## App shell: the post-process lens, the live diorama behind the menus, all menu screens
 ## (controller, touch and keyboard navigable), the pause menu, results and the championship flow.
 
+const BURN_SHADER := preload("res://shaders/burn_overlay.gdshader")
 const POST_SHADER := preload("res://shaders/post.gdshader")
 
 var world: Node3D
@@ -395,6 +396,11 @@ func _start_race() -> void:
 		"opponents": entrants.size() - 1, "length_m": sdef.get("length", 0)})
 	if int(Settings.g("season")) == 3 and race.stage.kind() != "snow":
 		race.stage.set_winter(1.0)
+	if Settings.fx_level() >= 1 and not race.autopilot and not _shot.has("path"):
+		var sp := ScanPulse.new()
+		sp.setup(race, race.player.global_position)   # a ring of light sweeps the ground at the start
+		sp.speed = 85.0
+		sp.max_radius = 260.0
 	if (bool(Settings.g("motes")) or OS.get_cmdline_user_args().has("--motes")) and Settings.fx_level() >= 1 and race.stage.kind() == "dry":
 		var mt := Motes.new()
 		mt.setup(race.camera, Color(race.stage.wx.key).lerp(Color.WHITE, 0.35))
@@ -430,8 +436,44 @@ func _start_race() -> void:
 		if _shot.has("lat"):
 			race.player.place_at(float(at), float(_shot["lat"]))
 	_apply_post()
+	var burn: CanvasLayer = null
+	if not race.autopilot and not _shot.has("path") and DisplayServer.get_name() != "headless":
+		burn = _burn_start()   # the loading screen burns away to reveal the race
 	_clear_menu()
 	_back = Callable()
+	if burn != null:
+		_burn_run(burn)
+
+
+## Snapshot what is on screen and lay it back over everything as a sheet of paper ready to burn.
+func _burn_start() -> CanvasLayer:
+	var img := get_viewport().get_texture().get_image()
+	if img == null or img.is_empty():
+		return null
+	var layer := CanvasLayer.new()
+	layer.layer = 40
+	add_child(layer)
+	var rect := TextureRect.new()
+	rect.texture = ImageTexture.create_from_image(img)
+	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := ShaderMaterial.new()
+	m.shader = BURN_SHADER
+	m.set_shader_parameter("a", rect.texture)
+	m.set_shader_parameter("progress", 0.0)
+	rect.material = m
+	layer.add_child(rect)
+	return layer
+
+
+func _burn_run(layer: CanvasLayer) -> void:
+	var m := (layer.get_child(0) as TextureRect).material as ShaderMaterial
+	var tw := create_tween()
+	tw.tween_method(func(v: float): m.set_shader_parameter("progress", v), 0.0, 1.0, 1.25)
+	await tw.finished
+	if is_instance_valid(layer):
+		layer.queue_free()
 
 
 func _apply_post() -> void:
@@ -2267,6 +2309,8 @@ func _pause_menu() -> void:
 	v.add_child(_button("Resume", _resume, 340))
 	v.add_child(_button("Restart stage", _start_race, 340))
 	v.add_child(_button("Photo mode", _photo_mode, 340))
+	if race and not race.attract:
+		v.add_child(_button("Stage map", func(): _topo_view(_pause_menu), 340))
 	v.add_child(_button("Debug log", func(): _log_view(_pause_menu), 340))
 	v.add_child(_button("Settings", func():
 		_settings_return = _pause_menu
@@ -2323,15 +2367,22 @@ func _resume() -> void:
 # --- settings -------------------------------------------------------------------------------------
 
 ## Dev preview: the topographic map of the current stage.
-func _topo_view() -> void:
-	var pg := _page("Stage map", _title, true)
+func _topo_view(back: Callable = Callable()) -> void:
+	var pg := _page("Stage map", back if back.is_valid() else _title, true)
 	var tm := TopoMap.new()
-	tm.custom_minimum_size = Vector2(900, 520)
+	tm.custom_minimum_size = Vector2(900, 420)
 	tm.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := HBoxContainer.new()
+	(pg["content"] as VBoxContainer).add_child(row)
+	row.add_child(_button("Zoom to car / whole stage", func():
+		tm.zoomed = not tm.zoomed
+		tm.queue_redraw(), 420))
 	(pg["content"] as VBoxContainer).add_child(tm)
 	await get_tree().process_frame
 	tm.setup(race.stage.track)
+	if race.player:
+		tm.set_player(race.player.pos)
 
 
 ## What's new: the changelog as a scrolling page of short entries.

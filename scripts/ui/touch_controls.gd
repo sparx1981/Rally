@@ -103,15 +103,20 @@ func _draw() -> void:
 	for k in _rects.keys():
 		var r: Rect2 = _rects[k]
 		var on := held.has(k)
-		var bg := PaperTheme.CREAM_DOWN if on else PaperTheme.CREAM
-		bg.a = 0.82
+		# Frosted-glass look: a clear tinted pane, a bright rim, a soft gloss across the top and a dark base edge.
+		var bg := Color(1.0, 0.96, 0.88, 0.50 if on else 0.30)
 		var sh := r
-		sh.position += Vector2(3, 4) if not on else Vector2(1, 1)
-		draw_style_box(_sb(PaperTheme.SHADOW, Color(0, 0, 0, 0)), sh)
-		draw_style_box(_sb(bg, PaperTheme.EDGE), r)
+		sh.position += Vector2(2, 4) if not on else Vector2(1, 2)
+		draw_style_box(_sb(Color(0.12, 0.08, 0.05, 0.28), Color(0, 0, 0, 0)), sh)
+		draw_style_box(_sb(bg, Color(1.0, 1.0, 1.0, 0.75 if on else 0.55)), r)
+		var gloss := Rect2(r.position + Vector2(r.size.x * 0.08, 4.0), Vector2(r.size.x * 0.84, r.size.y * 0.38))
+		var gs := _sb(Color(1.0, 1.0, 1.0, 0.10 if on else 0.20), Color(0, 0, 0, 0))
+		gs.set_corner_radius_all(14)
+		draw_style_box(gs, gloss)
 		var fs := int(r.size.y * (0.42 if labels[k].length() <= 2 else 0.2))
 		var ts := font.get_string_size(labels[k], HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
-		draw_string(font, r.get_center() + Vector2(-ts.x * 0.5, ts.y * 0.32), labels[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, PaperTheme.INK)
+		draw_string_outline(font, r.get_center() + Vector2(-ts.x * 0.5, ts.y * 0.32), labels[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0.16, 0.1, 0.06, 0.85))
+		draw_string(font, r.get_center() + Vector2(-ts.x * 0.5, ts.y * 0.32), labels[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.98, 0.94))
 
 
 func _sb(bg: Color, border: Color) -> StyleBoxFlat:
