@@ -67,7 +67,7 @@ func _process(delta: float) -> void:
 		# wetness builds when it rains and the runners stream faster the faster the car goes
 		var spd := clampf(car.speed() / 40.0, 0.0, 1.0) if car != null else 0.0
 		_wet = move_toward(_wet, rain * (0.55 + 0.45 * spd), delta * 0.5)
-		_phase += delta * (0.9 + 3.2 * _wet) * (0.5 + 1.5 * spd)
+		_phase += delta * (0.6 + 1.4 * _wet) * (0.5 + 0.8 * spd)
 		_mat.set_shader_parameter("phase", _phase)
 		_mat.set_shader_parameter("rain", maxf(_wet, 0.35 * rain))
 	var sp01 := clampf(car.speed() / 40.0, 0.0, 1.0) if car != null else 0.0

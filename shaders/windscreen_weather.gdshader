@@ -74,9 +74,9 @@ float dropletLayer(vec2 p, float density, float travel, float wet, bool moving) 
 	return coverage * height;
 }
 float dropHeight(vec2 p, float wet) {
-	float dir = mix(1.0, -1.0, smoothstep(0.3, 0.6, spd01));   // gravity pulls runners down, airflow drives them up
+	float dir = mix(1.0, -0.3, smoothstep(0.45, 0.95, spd01));   // gravity pulls runners down; only at real speed does airflow push them back up, gently
 	float beads = dropletLayer(p, 38.0, 0.0, wet, false);
-	float runners = dropletLayer(p + vec2(0.13, 0.21), 12.0, phase * 0.52 * dir, wet, true);
+	float runners = dropletLayer(p + vec2(0.13, 0.21), 14.0, phase * 0.35 * dir, wet * 0.55, true);
 	return max(0.65 * beads, runners);
 }
 
@@ -142,22 +142,22 @@ void fragment() {
 		over(col, alpha, blur, mist);
 		// Drops lie in the plane of the glass: the field is evaluated in glass coordinates, and the bend it causes
 		// is applied along the glass axes as they appear on screen, so nothing leaks past the windscreen.
-		vec2 pg0 = vec2(st.x * glass.x / glass.y, st.y) * 0.55;
+		vec2 pg0 = vec2(st.x * glass.x / glass.y, st.y) * 0.95;   // small drops: many cells across the glass
 		// airflow fans out from the base of the glass, so runners follow curved paths instead of straight down the screen
-		float cxp = glass.x / glass.y * 0.55 * 0.5;
+		float cxp = glass.x / glass.y * 0.95 * 0.5;
 		vec2 rel = pg0 - vec2(cxp, -0.2);
-		float ar = clamp(rel.x * 1.5, -0.95, 0.95) * spd01;
+		float ar = clamp(rel.x * 0.55, -0.3, 0.3) * spd01;   // a slight fan, not a sweep
 		vec2 pg = vec2(cos(ar) * rel.x - sin(ar) * rel.y, sin(ar) * rel.x + cos(ar) * rel.y) + vec2(cxp, -0.2);
-		float stp = 1.0 / 700.0;
-		float wet = clamp(rain, 0.0, 1.0) * 0.8;
+		float stp = 1.0 / 1100.0;
+		float wet = clamp(rain, 0.0, 1.0) * 0.62;
 		float hgt = dropHeight(pg, wet);
 		vec2 grad = vec2(dropHeight(pg + vec2(stp, 0.0), wet) - dropHeight(pg - vec2(stp, 0.0), wet),
 			dropHeight(pg + vec2(0.0, stp), wet) - dropHeight(pg - vec2(0.0, stp), wet)) / (2.0 * stp);
-		vec2 shift = -(ex_s * grad.x + ey_s * grad.y) * (glass.y * 0.0016);
+		vec2 shift = -(ex_s * grad.x + ey_s * grad.y) * (glass.y * 0.0011);
 		vec3 rc = texture(screen_tex, SCREEN_UV + shift).rgb;
 		float glint = max(0.0, dot(normalize(grad + vec2(0.0001)), vec2(-0.6, 0.8))) * smoothstep(0.0, 0.3, hgt) * 0.22;
 		float cover = max(smoothstep(0.015, 0.09, hgt), smoothstep(6.0, 40.0, length(grad)));
-		over(col, alpha, rc * 1.02 + glint, cover * 0.9 * (1.0 - clean));
+		over(col, alpha, rc * 1.02 + glint, cover * 0.8 * (1.0 - clean));
 	}
 	// the blade and its arm, in the plane of the glass
 	float arc = abs(ang - wip) * rad_p;

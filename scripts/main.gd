@@ -405,6 +405,7 @@ func _start_race() -> void:
 		race.stage.set_winter(_arg_float("--winter=", 0.0))   # dev preview of the season blend
 	if _arg_float("--phase=", -1.0) >= 0.0:
 		race.stage._apply_lighting(_arg_float("--phase=", 0.0))   # dev: freeze the sky at a point of the dawn-to-night journey
+		race.player.set_headlight_level(race.stage.headlight_level)
 	race.lighting_changed.connect(_apply_post)
 	race.finished.connect(_on_race_finished)
 	race.pause_requested.connect(_pause)

@@ -1031,6 +1031,7 @@ func enable_lights(shadows: bool, night := false) -> void:
 			var hl := LightHalo.make(Color("#fff0d0"), 1.5, 0.9)
 			hl.position = mounts[i] + Vector3(0, 0, 0.12)
 			_body.add_child(hl)
+			hl.set_meta("head", true)
 			_halos.append(hl)
 		for sx: float in [-1.0, 1.0]:
 			var tl := LightHalo.make(Color("#ff3a2a"), 0.9, 0.8)
@@ -1125,7 +1126,10 @@ func _build_beam_dust(lamp: Vector3, night: bool, count: int) -> CPUParticles3D:
 	return p
 
 
-func set_headlight_level(level: float) -> void:
+func set_headlight_level(raw_level: float) -> void:
+	# Headlights are for dusk and night: in the daylight part of a time-of-day journey they stay off, so a night-strength
+	# lamp a metre or two in front of the cockpit camera cannot flood the hood and the road.
+	var level := 0.0 if raw_level < 0.12 else raw_level
 	if _beam_dust:
 		_beam_dust.visible = level > 0.05
 		_beam_dust_extra.visible = level > 0.05
@@ -1136,8 +1140,30 @@ func set_headlight_level(level: float) -> void:
 			light.set_meta("full_energy", light.light_energy)
 		light.visible = level > 0.004 and not light.get_meta("broken", false)
 		light.light_energy = float(light.get_meta("full_energy")) * level
-	for h: Node3D in _halos:
-		h.visible = level > 0.004 and not h.get_meta("broken", false)
+	_last_level = level
+	_apply_halos()
+
+
+var _last_level := 0.0
+var _ground_view := false
+
+
+## From the cockpit, bonnet or low camera the car's own lamp halos sit right at the lens: they would blind the player, and
+## they are only there for other people to see. They also fade in properly with the light level instead of popping on.
+func set_ground_view(on: bool) -> void:
+	if on == _ground_view:
+		return
+	_ground_view = on
+	_apply_halos()
+
+
+func _apply_halos() -> void:
+	var k := smoothstep(0.12, 0.7, _last_level)
+	for i in _halos.size():
+		var h := _halos[i] as Node3D
+		var own_headlight := h.has_meta("head") and _ground_view
+		h.visible = _last_level > 0.12 and not own_headlight and not h.get_meta("broken", false)
+		h.scale = Vector3.ONE * lerpf(0.35, 1.0, k)
 
 
 ## Sync the visible car to the physics state now (before the camera follows it), so fast-moving

@@ -368,6 +368,7 @@ func _process(delta: float) -> void:
 		camera.follow(dt)
 	var vi := camera.view_index()
 	stage.set_bonnet(ChaseCamera.is_ground_level(vi))
+	player.set_ground_view(ChaseCamera.is_ground_level(vi))
 	if _cracks:
 		_cracks.visible = ChaseCamera.is_mounted(vi) and _intro_t < 0.0 and player.damage_level() >= 3
 		_cracks.set_level(player.damage_level())
