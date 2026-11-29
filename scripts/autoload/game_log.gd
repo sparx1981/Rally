@@ -281,6 +281,8 @@ func _proc_kb(path: String, key: String) -> int:
 
 ## How many nodes exist outside the scene tree (leaked or waiting). This Godot version cannot say which ones.
 func orphan_summary(_top := 8) -> String:
+	if OS.has_environment("ORPHAN_DEBUG"):
+		Node.print_orphan_nodes()
 	return "%d orphan nodes, %d nodes in tree" % [int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))]
 
 

@@ -232,7 +232,7 @@ func apply_settings() -> void:
 	for m in [paper_mat, ground_mat, road_mat]:
 		m.set_shader_parameter("fibre_amount", 0.09 if detail else 0.0)
 	var sh := int(Settings.g("shadows"))
-	key_light.shadow_enabled = sh > 0
+	_sync_key_shadow()
 	key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if sh <= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	key_light.directional_shadow_max_distance = 60.0 if sh <= 1 else 90.0
 	apply_haze()
@@ -485,6 +485,14 @@ func _apply_lighting(phase: float) -> void:
 		rx_props.set_lamp_level(_lamp_level)
 	if env != null and _morning:
 		apply_haze()
+	_sync_key_shadow()
+
+
+## The moon is too dim to show a shadow, so at deep night the key light's shadow pass is skipped (it costs a full extra
+## render of the scene; the car's headlights keep their own shadows).
+func _sync_key_shadow() -> void:
+	if key_light != null:
+		key_light.shadow_enabled = int(Settings.g("shadows")) > 0 and key_light.light_energy > 0.16
 
 
 func _sky_direction(elevation: float, azimuth: float) -> Vector3:

@@ -6,7 +6,6 @@ extends RefCounted
 ## and a pool on the ground beneath, never a ball of light above the lamp.
 
 static var _tex: GradientTexture2D
-static var _cone_tex: GradientTexture2D
 
 
 static func enabled() -> bool:
@@ -81,30 +80,8 @@ static func street(color: Color, drop: float, radius: float, strength := 1.0) ->
 	var root := Node3D.new()
 	var head := make(color, 1.1, strength)
 	root.add_child(head)
-	if _cone_tex == null:
-		var g := Gradient.new()
-		g.offsets = PackedFloat32Array([0.0, 1.0])
-		g.colors = PackedColorArray([Color(0.7, 0.7, 0.7, 1), Color(0.0, 0.0, 0.0, 1)])
-		_cone_tex = GradientTexture2D.new()
-		_cone_tex.gradient = g
-		_cone_tex.fill_from = Vector2(0.5, 0.0)
-		_cone_tex.fill_to = Vector2(0.5, 1.0)
-		_cone_tex.width = 8
-		_cone_tex.height = 64
-	var cone := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.12
-	cm.bottom_radius = radius * 0.9
-	cm.height = drop
-	cm.radial_segments = 14
-	cm.rings = 1
-	cm.cap_top = false
-	cm.cap_bottom = false
-	cone.mesh = cm
-	cone.material_override = _material(_cone_tex, color, strength * 0.14, false)
-	cone.position = Vector3(0, -drop * 0.5, 0)
-	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# (The cone is left out: a visible wedge reads as a solid when it is close to the camera.)
+	# (No cone: a visible wedge reads as a solid when it is close to the camera. An earlier version built one and then
+	# never added it, which leaked a node per lamp.)
 	var pool := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(radius * 2.2, radius * 2.2)
