@@ -462,6 +462,7 @@ func _apply_lighting(phase: float) -> void:
 	env.ambient_light_energy = float(wx.amb_e) * 0.95
 	key_light.basis = Basis.looking_at(-sun, Vector3.UP if absf(sun.y) < 0.99 else Vector3.FORWARD)
 	paper_mat.set_shader_parameter("sun_to", sun)
+	paper_mat.set_shader_parameter("backlit", (0.45 + 0.55 * glow) * (1.0 - darkness) if bool(Settings.g("backlit")) and Settings.fx_level() >= 1 else 0.0)
 	paper_mat.set_shader_parameter("sun_tint", Color(wx.key).lerp(Color("#ff9a50"), glow * 0.5))
 	key_light.light_color = wx.key
 	key_light.light_energy = float(wx.key_e) * 0.6

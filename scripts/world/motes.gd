@@ -4,7 +4,7 @@ extends CPUParticles3D
 ## world while the camera moves, so they stream past as the car drives. A fixed pool, recycled around the camera.
 
 func setup(cam: Node3D, tint: Color) -> void:
-	amount = 260
+	amount = 320
 	lifetime = 6.0
 	preprocess = 6.0
 	local_coords = false
@@ -15,18 +15,28 @@ func setup(cam: Node3D, tint: Color) -> void:
 	initial_velocity_min = 0.6
 	initial_velocity_max = 1.7
 	gravity = Vector3(0, 0.03, 0)
-	scale_amount_min = 0.5
-	scale_amount_max = 1.5
+	scale_amount_min = 0.4
+	scale_amount_max = 1.6
 	var qm := QuadMesh.new()
-	qm.size = Vector2(0.11, 0.11)
+	qm.size = Vector2(0.16, 0.16)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.albedo_color = Color(tint.r, tint.g, tint.b, 0.85)
+	m.albedo_color = Color(tint.r, tint.g, tint.b, 0.55)
 	m.disable_fog = true
-	m.vertex_color_use_as_albedo = false
+	var gt := GradientTexture2D.new()
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 32
+	gt.height = 32
+	var gr := Gradient.new()
+	gr.set_color(0, Color(1, 1, 1, 1))
+	gr.set_color(1, Color(1, 1, 1, 0))
+	gt.gradient = gr
+	m.albedo_texture = gt   # soft round grains, not square chips
 	qm.material = m
 	mesh = qm
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

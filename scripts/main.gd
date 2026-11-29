@@ -393,9 +393,9 @@ func _start_race() -> void:
 		"opponents": entrants.size() - 1, "length_m": sdef.get("length", 0)})
 	if int(Settings.g("season")) == 3 and race.stage.kind() != "snow":
 		race.stage.set_winter(1.0)
-	if OS.get_cmdline_user_args().has("--motes"):
+	if (bool(Settings.g("motes")) or OS.get_cmdline_user_args().has("--motes")) and Settings.fx_level() >= 1 and race.stage.kind() == "dry":
 		var mt := Motes.new()
-		mt.setup(race.camera, Color(race.stage.wx.key).lerp(Color.WHITE, 0.35))   # dev preview
+		mt.setup(race.camera, Color(race.stage.wx.key).lerp(Color.WHITE, 0.35))
 	if _arg_float("--backlit=", 0.0) > 0.0:
 		race.stage.paper_mat.set_shader_parameter("backlit", _arg_float("--backlit=", 0.0))   # dev preview of backlit paper
 	if _arg_float("--winter=", 0.0) > 0.0:
@@ -803,11 +803,13 @@ func _process(delta: float) -> void:
 	if Settings.fx_level() >= 2 and race != null and race.stage != null and race.camera != null and not race.attract:
 		var sun_dir: Vector3 = race.stage.key_light.global_basis.z
 		var altitude := rad_to_deg(asin(clampf(sun_dir.y, -1.0, 1.0)))
-		if altitude > 1.0 and altitude < 28.0 and race.stage.kind() != "rain":
+		# Shafts are a chase-camera treat: from the cockpit, bonnet or low view they add to an already bright sky and blind.
+		var ground_view := ChaseCamera.is_ground_level(int(Settings.g("camera")))
+		if altitude > 1.0 and altitude < 28.0 and race.stage.kind() != "rain" and not ground_view:
 			var wpos: Vector3 = race.camera.global_position + sun_dir * 800.0
 			if not race.camera.is_position_behind(wpos):
 				sun_uv = race.camera.unproject_position(wpos) / Vector2(get_viewport().get_visible_rect().size)
-				god = clampf(1.0 - absf(altitude - 10.0) / 22.0, 0.0, 1.0) * (1.0 if sun_uv.x > -0.2 and sun_uv.x < 1.2 else 0.0)
+				god = 0.6 * clampf(1.0 - absf(altitude - 10.0) / 22.0, 0.0, 1.0) * (1.0 if sun_uv.x > -0.2 and sun_uv.x < 1.2 else 0.0)
 	(post.material as ShaderMaterial).set_shader_parameter("god", god)
 	(post.material as ShaderMaterial).set_shader_parameter("sun_uv", sun_uv)
 
@@ -2200,6 +2202,8 @@ func _settings() -> void:
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
 			list.add_child(_choice("Debug panel (for bug reports)", ["Off", "On"], 1 if Settings.g("debug_hud") else 0, func(i): Settings.set_value("debug_hud", i == 1)))
 			list.add_child(_choice("Windscreen rain & dust (cockpit views)", ["Off", "On"], 1 if Settings.g("glass_fx") else 0, func(i): Settings.set_value("glass_fx", i == 1)))
+			list.add_child(_choice("Backlit paper (sun glows through thin cards)", ["Off", "On"], 1 if Settings.g("backlit") else 0, func(i): Settings.set_value("backlit", i == 1)))
+			list.add_child(_choice("Drifting dust and pollen", ["Off", "On"], 1 if Settings.g("motes") else 0, func(i): Settings.set_value("motes", i == 1)))
 			list.add_child(_choice("Light glow (night)", ["Off", "On"], 1 if Settings.g("light_halos") else 0, func(i): Settings.set_value("light_halos", i == 1)))
 			list.add_child(_note("Shows car, track, sector, surface and speed in the corner of the race screen. Include it in screenshots when reporting a problem."))
 			list.add_child(_note("Density and draw distance apply from the next stage you load."))

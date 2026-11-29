@@ -1,6 +1,12 @@
 class_name Changelog
 ## What's new, newest first. Each entry is a heading and a few short lines.
 const ENTRIES := [
+	{"title": "Sunlight", "lines": [
+		"Sun shafts no longer blind you from the cockpit, bonnet or low view, and are gentler in the chase views.",
+		"The sky can no longer blow out to pure white."]},
+	{"title": "Backlit paper and drifting dust", "lines": [
+		"Thin paper scenery glows warmly when the sun is behind it, strongest at dusk.",
+		"Dust and pollen drift past on dry stages. Both can be turned off in Settings > Graphics."]},
 	{"title": "Weather on the windscreen", "lines": [
 		"Rain beads and runners now sit on the windscreen glass and stream faster as you speed up.",
 		"Dry stages get a dust film, and the wiper clears both.",
