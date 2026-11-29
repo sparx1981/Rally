@@ -906,7 +906,10 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 		if lights_on and pl["kind"] == "lamp":
 			var lp: Vector2 = pl["pos"]
 			var ol := OmniLight3D.new()
-			ol.light_color = Color("#ffb070")
+			var sodium: bool = str(stage_def.get("loc_id", "")) in ["harbour", "cliffs", "canyon"]
+			ol.light_color = Color("#ffa850") if sodium else Color("#ffd9a8")
+			ol.set_meta("faulty", int(lp.x * 7.0 + lp.y * 3.0) % 9 == 0)
+			ol.set_meta("phase", fmod(lp.x * 0.37 + lp.y * 0.21, 6.28))
 			ol.light_energy = 2.2
 			ol.omni_range = 11.0
 			ol.omni_attenuation = 1.2
@@ -914,7 +917,7 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 			ol.visible = false
 			node.add_child(ol)
 			if LightHalo.enabled():
-				ol.add_child(LightHalo.street(Color("#ffb878"), 3.6, 4.5, 0.9))
+				ol.add_child(LightHalo.street(ol.light_color.lightened(0.15), 3.6, 4.5, 0.9))
 			out.append([ol, ol.position, -1])
 			continue
 		if lights_on and info.has("windows") and LightHalo.enabled():
@@ -922,8 +925,13 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 			var wl: Array = info["windows"]
 			var wp: Vector2 = pl["pos"]
 			var wxf := Transform3D(Basis(Vector3.UP, float(pl["yaw"])), Vector3(wp.x, _ground(wp), wp.y))
+			var wrng := RandomNumberGenerator.new()
+			wrng.seed = int(wp.x * 31.0 + wp.y * 17.0)
 			for wi in mini(wl.size(), 5):
-				var halo := LightHalo.make_window(1.7)
+				if wrng.randf() < 0.28:
+					continue   # nobody is home behind this one
+				var roll := wrng.randf()
+				var halo := LightHalo.make_window(wrng.randf_range(1.3, 1.9), 0 if roll < 0.55 else (1 if roll < 0.72 else (2 if roll < 0.9 else 3)))
 				var wlocal: Vector3 = wl[wi]
 				if popups and _pivots[i] != null:
 					(_pivots[i] as Node3D).get_child(0).add_child(halo)
@@ -963,7 +971,16 @@ func update_chimneys(center: Vector2, radius: float) -> void:
 			else:
 				var lamp := c[0] as OmniLight3D
 				lamp.visible = dd < radius + 30.0 and lamp_level > 0.01
-				lamp.light_energy = 2.2 * lamp_level
+				var tt := float(Time.get_ticks_msec()) * 0.001
+				var hum := 1.0 + 0.03 * sin(tt * 100.0 + float(lamp.get_meta("phase", 0.0)))
+				if lamp.get_meta("faulty", false):
+					# a tired lamp: stutters out for a moment every few seconds
+					var cyc := fmod(tt * 0.35 + float(lamp.get_meta("phase", 0.0)), 1.0)
+					hum *= 0.25 if (cyc > 0.86 and int(tt * 18.0) % 3 != 0) else 1.0
+				lamp.light_energy = 2.2 * lamp_level * hum
+				for ch in lamp.get_children():
+					if ch is Node3D:
+						(ch as Node3D).visible = hum > 0.5
 
 
 ## Ground height under a piece (pieces beside the road stand on the landscape).

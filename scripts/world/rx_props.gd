@@ -858,7 +858,7 @@ func _track_lights(b: PaperKit.Builder) -> void:
 		b.box(head, Vector3(0.9, 0.18, 0.5), xf, Color("#fff2c4"), Color(-1, 0, 0), true)
 		solids.append([pt.p, 0.4])
 		if LightHalo.enabled():
-			var hh := LightHalo.street(Color("#ffd9a0"), 9.0 + 0.1, 7.0, 0.85)
+			var hh := LightHalo.street(Color("#dfeaff"), 9.0 + 0.1, 8.5, 1.0)
 			add_child(hh)
 			_lit_nodes.append(hh)
 			hh.global_position = xf * head + Vector3(0, -0.2, 0)
@@ -873,10 +873,31 @@ func _track_lights(b: PaperKit.Builder) -> void:
 		pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		pm.albedo_texture = pool_tex
-		pm.albedo_color = Color(1.0, 0.82, 0.5, 1.0)
+		pm.albedo_color = Color(0.86, 0.92, 1.0, 1.0)   # cool white floodlight against the warm village lamps
 		pm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		pm.no_depth_test = false
 		pool.material_override = pm
+		# The light column itself, from the lamp head down to the road, visible in rain, mist and dust.
+		if LightHalo.enabled() and night:
+			var col := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.25
+			cm.bottom_radius = 5.0
+			cm.height = 9.0
+			cm.radial_segments = 12
+			cm.rings = 1
+			cm.cap_top = false
+			cm.cap_bottom = false
+			col.mesh = cm
+			var colm := ShaderMaterial.new()
+			colm.shader = preload("res://shaders/beam_cone.gdshader")
+			colm.set_shader_parameter("col", Vector3(0.86, 0.92, 1.0))
+			colm.set_shader_parameter("k", 0.45)
+			col.material_override = colm
+			col.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(col)
+			_lit_nodes.append(col)
+			col.global_position = xf * head + Vector3(0, -4.5, 0)
 		pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(pool)
 		_lit_nodes.append(pool)

@@ -48,20 +48,33 @@ static func _material(tex: Texture2D, color: Color, strength: float, billboard: 
 static var _window_mat: StandardMaterial3D
 
 
-## A window glow that shares one material, so every window can flicker together cheaply.
-static func make_window(size: float) -> MeshInstance3D:
+## Window glow: a handful of shared materials, one per kind of light behind the glass (warm lamp, orange firelight,
+## cool tube, television blue), each flickering on its own beat so a street of houses never pulses in step.
+static var _window_mats: Array = []
+const WINDOW_TINTS := [Color(1.0, 0.72, 0.38), Color(1.0, 0.55, 0.22), Color(0.80, 0.90, 1.0), Color(0.45, 0.62, 1.0)]
+
+
+static func make_window(size: float, kind := 0) -> MeshInstance3D:
 	var mi := make(Color("#ffb860"), size, 0.4)
-	if _window_mat == null:
-		_window_mat = (mi.material_override as StandardMaterial3D).duplicate()
-	mi.material_override = _window_mat
+	if _window_mats.is_empty():
+		for k in WINDOW_TINTS.size():
+			_window_mats.append((mi.material_override as StandardMaterial3D).duplicate())
+	mi.material_override = _window_mats[clampi(kind, 0, _window_mats.size() - 1)]
 	return mi
 
 
 static func flicker_windows(t: float) -> void:
-	if _window_mat == null:
+	if _window_mats.is_empty():
 		return
-	var f := 0.78 + 0.14 * sin(t * 7.3) + 0.08 * sin(t * 17.1 + 1.3) + 0.06 * sin(t * 3.1)
-	_window_mat.albedo_color = Color(1.0 * 0.4 * f, 0.72 * 0.4 * f, 0.38 * 0.4 * f, 1.0)
+	for k in _window_mats.size():
+		var c: Color = WINDOW_TINTS[k]
+		var f: float
+		match k:
+			1: f = 0.70 + 0.22 * sin(t * 9.1) * sin(t * 2.3 + 1.0) + 0.10 * sin(t * 23.0)     # firelight: restless
+			3: f = 0.55 + 0.35 * maxf(0.0, sin(t * 3.7 + 0.5)) + 0.10 * sin(t * 31.0)        # television: scene changes
+			2: f = 0.92 + 0.03 * sin(t * 100.0)                                              # tube light: steady with a faint buzz
+			_: f = 0.80 + 0.12 * sin(t * 3.1 + float(k)) + 0.05 * sin(t * 7.3)               # lamp: nearly steady
+		(_window_mats[k] as StandardMaterial3D).albedo_color = Color(c.r * 0.4 * f, c.g * 0.4 * f, c.b * 0.4 * f, 1.0)
 
 
 static func make(color: Color, size: float, strength := 1.0) -> MeshInstance3D:
