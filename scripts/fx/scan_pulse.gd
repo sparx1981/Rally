@@ -39,6 +39,7 @@ void fragment() {
 	material_override = _mat
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(self)
+	add_to_group("scan_pulse")
 	global_position = Vector3(at.x, at.y + 0.35, at.z)
 	_mat.set_shader_parameter("center", at)
 

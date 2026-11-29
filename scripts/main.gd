@@ -425,6 +425,7 @@ func _start_race() -> void:
 	if _arg_float("--phase=", -1.0) >= 0.0:
 		race.stage._apply_lighting(_arg_float("--phase=", 0.0))   # dev: freeze the sky at a point of the dawn-to-night journey
 		race.player.set_headlight_level(race.stage.headlight_level)
+	GameLog.event("FEATURES", race.feature_report())
 	race.lighting_changed.connect(_apply_post)
 	race.finished.connect(_on_race_finished)
 	race.pause_requested.connect(_pause)
@@ -1026,6 +1027,7 @@ func _autotest_run(st: Dictionary) -> void:
 		return
 	_at_running = true
 	_at_cancel = false
+	GameLog.note("TEST", "suite %s started at scenario %d of %d" % [str(st.get("suite", "?")), int(st["idx"]) + 1, (st["list"] as Array).size()])
 	var layer := CanvasLayer.new()
 	layer.layer = 30
 	add_child(layer)
@@ -1073,13 +1075,15 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 		f.store_string(report)
 		f.close()
 	_clear_race()
+	var auto_path := GameLog.export_to_file()   # a full log file is written after every test
 	if _at_cli:
 		print(report)
+		print("EXPORT ", GameLog.export_to_file())
 		var bad := (st["results"] as Array).any(func(r): return str(r["result"]) != "OK" or bool(r.get("stuck", false)))
 		get_tree().quit(1 if bad else 0)
 		return
 	_title()
-	_autotest_view(func(): _title())
+	_autotest_view(func(): _title(), auto_path)
 
 
 func _autotest_scenario(sc: Dictionary) -> Dictionary:
@@ -1096,6 +1100,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	GameLog.event("TEST", "scenario: %s" % str(sc["label"]))
 	if sc.has("at"):
 		race.skip_to_s(float(sc["at"]))
+	GameLog.note("TEST", "scenario start: %s (stage %d, %d s)" % [str(sc["label"]), int(sc["stage"]), int(sc["secs"])])
 	var res := {"label": sc["label"], "stage": sc["stage"], "result": "OK"}
 	var frames: Array = []
 	var mem0 := Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
@@ -1142,16 +1147,19 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	res["draws"] = draws
 	res["s"] = race.player.s if race else last_s
 	res["stuck"] = stuck
+	GameLog.note("TEST", "scenario done: %s fps=%d low1=%d worst=%dms hitches=%d mem %d->%d vram=%d stuck=%s" % [str(sc["label"]), int(res["fps"]), int(res["low1"]), int(worst), hitches, int(mem0), int(res["mem1"]), int(vram), str(stuck)])
 	GameLog.end_level("autotest scenario done")
 	_clear_race()
 	await get_tree().process_frame
 	return res
 
 
-func _autotest_view(back: Callable) -> void:
+func _autotest_view(back: Callable, exported := "") -> void:
 	var pg := _page("Automatic test", back, true)
 	var content: VBoxContainer = pg["content"]
 	content.add_child(_note("Plays a set of stages on its own with the autopilot, measuring smoothness and memory, and writes a report. If the game crashes the test notes which stage did it, saves the log and carries on when you reopen the game. Leave the phone alone while it runs."))
+	if exported != "":
+		content.add_child(_note("The full log was saved to: " + exported))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	content.add_child(row)
@@ -1164,6 +1172,14 @@ func _autotest_view(back: Callable) -> void:
 		DisplayServer.clipboard_set(report)
 		copy_btn.text = "Copied %d KB" % maxi(1, report.length() / 1024))
 	content.add_child(copy_btn)
+	var ex_btn := _button("Export full log to a text file", func(): pass, 520)
+	var ex_note := _note("")
+	ex_btn.pressed.connect(func():
+		var pth := GameLog.export_to_file()
+		ex_note.text = ("Saved to: " + pth) if pth != "" else "Could not write the file."
+		ex_btn.text = "Exported")
+	content.add_child(ex_btn)
+	content.add_child(ex_note)
 	var d := DirAccess.open("user://")
 	if d != null:
 		for fn in d.get_files():
@@ -2432,26 +2448,20 @@ func _log_view(back: Callable) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	content.add_child(row)
-	var copy_btn := _button("Copy this level's log", func(): pass, 360)
+	var export_btn := _button("Export full log to a text file", func(): pass, 520)
+	var export_note := _note("")
+	export_btn.pressed.connect(func():
+		var path := GameLog.export_to_file()
+		export_note.text = ("Saved to: " + path + "\nOpen the Files app > Downloads to find it, then send it to me.") if path != "" else "Could not write the file. Use the copy button instead."
+		export_btn.text = "Exported")
+	content.add_child(export_btn)
+	content.add_child(export_note)
+	var copy_btn := _button("Copy a short version (last 45 lines)", func(): pass, 520)
 	copy_btn.pressed.connect(func():
 		var txt := GameLog.compact(GameLog.text())
 		DisplayServer.clipboard_set(txt)
 		copy_btn.text = "Copied %d KB" % maxi(1, txt.length() / 1024))
-	row.add_child(copy_btn)
-	if GameLog.prev_text != "" and GameLog.active:
-		var prev_btn := _button("Copy the previous session's log" + (" (it ended unexpectedly)" if GameLog.prev_unclean else ""), func(): pass, 640)
-		prev_btn.pressed.connect(func():
-			var pt := GameLog.compact(GameLog.prev_text)
-			DisplayServer.clipboard_set(pt)
-			prev_btn.text = "Copied %d KB" % maxi(1, pt.length() / 1024))
-		row.add_child(prev_btn)
-	if GameLog.crash_text != "":
-		var crash_btn := _button("Copy the last crash log", func(): pass, 420)
-		crash_btn.pressed.connect(func():
-			var ct := GameLog.compact(GameLog.crash_text)
-			DisplayServer.clipboard_set(ct)
-			crash_btn.text = "Copied %d KB" % maxi(1, ct.length() / 1024))
-		row.add_child(crash_btn)
+	content.add_child(copy_btn)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

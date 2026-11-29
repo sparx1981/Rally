@@ -1359,6 +1359,10 @@ func _crack_screen(x: float, strength: float) -> void:
 		_screen_cracks.set_hits(_screen_hits)
 
 
+func glass_state() -> String:
+	return _screen_weather.state_text() if _screen_weather else "none"
+
+
 func has_glass_weather() -> bool:
 	return _screen_weather != null
 

@@ -98,3 +98,7 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter("wip_start", _start)
 	_mat.set_shader_parameter("wip_age", _age)
 	_mat.set_shader_parameter("blade_on", 1.0 if (_dir != 0.0 or _age < 0.5 or rain > 0.0) else 0.0)
+
+
+func state_text() -> String:
+	return "visible=%s wet=%.2f dust=%.2f wiper_age=%.1f" % [str(visible), _wet, _dust_level, _age]

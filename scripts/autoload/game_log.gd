@@ -7,6 +7,9 @@ const MAX_LINES := 700
 const SAVE_PATH := "user://last_level.log"
 const STATE_PATH := "user://log_state.cfg"
 const VERSION := "debug-build"
+const SESSION_PATH := "user://session_log.txt"       # every level and test of this and recent launches, appended as it happens
+const SESSION_OLD_PATH := "user://session_log_old.txt"
+const SESSION_MAX := 3000000
 
 var active := false
 var prev_unclean := false     # the previous run ended while a level was in progress
@@ -19,10 +22,14 @@ var _flush_in := 2.0
 var _dirty := false
 var _last_hitch := -10.0
 var _hitches := 0
+var _sess: FileAccess
+var _focus_lost_at := 0
+var _noted_unclean := false
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_open_session()
 	# Whatever the last run saved is kept for the Debug log screen, whether or not it ended cleanly: a crash can look like
 	# a normal pause to the app, so the saved file is the only reliable witness.
 	if FileAccess.file_exists(SAVE_PATH):
@@ -61,8 +68,14 @@ func begin_level(title: String, info: Dictionary) -> void:
 		_header.append("  %s = %s" % [k, str(info[k])])
 	_header.append("DEVICE  %s  %s %s  %s  %s" % [OS.get_model_name(), OS.get_name(), OS.get_version(), RenderingServer.get_video_adapter_name(), Engine.get_version_info().get("string", "")])
 	_header.append("SCREEN  %s  %.0f Hz  fx_level=%d  fps_cap=%s  render_scale=%s  dyn_res=%s  shadows=%s  msaa=%s  glass_fx=%s  time_moves=%s  season=%s" % [str(DisplayServer.window_get_size()), DisplayServer.screen_get_refresh_rate(), Settings.fx_level(), str(Settings.g("fps")), str(Settings.g("render_scale")), str(Settings.g("dynamic_res")), str(Settings.g("shadows")), str(Settings.g("msaa")), str(Settings.g("glass_fx")), str(Settings.g("time_moves")), str(Settings.g("season"))])
-	if prev_unclean:
-		_header.append("NOTE  the previous run ended unexpectedly (see Debug log > last session)")
+	if prev_unclean and not _noted_unclean:
+		_noted_unclean = true
+		_header.append("NOTE  the previous app run ended unexpectedly (this is the first level since the app restarted)")
+	if _sess != null:
+		_sess.store_line("")
+		for h in _header:
+			_sess.store_line(h)
+		_sess.flush()
 	_set_clean(false)
 	_dirty = true
 	_flush()
@@ -74,6 +87,9 @@ func event(tag: String, msg: String) -> void:
 		return
 	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
 	_lines.append("[%7.1f] %-7s %s" % [t, tag, msg])
+	if _sess != null:
+		_sess.store_line("%s [%7.1f] %-7s %s" % [Time.get_time_string_from_system(), t, tag, msg])
+		_sess.flush()
 	if _lines.size() > MAX_LINES:
 		_lines.remove_at(0)
 	_dirty = true
@@ -94,16 +110,28 @@ func _notification(what: int) -> void:
 	# Going to the background is not a crash: mark the run clean, and dirty again when the player comes back.
 	if what == NOTIFICATION_APPLICATION_PAUSED:
 		# Not marked clean: Android also sends this as an app is dying.
+		note("APP", "PAUSED (app went to the background)  %s" % power_text())
 		if active:
 			event("APP", "paused")
 			_flush()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_focus_lost_at = Time.get_ticks_msec()
+		note("APP", "focus lost")
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		note("APP", "focus regained after %.1f s" % (float(Time.get_ticks_msec() - _focus_lost_at) / 1000.0))
+	elif what == NOTIFICATION_OS_MEMORY_WARNING:
+		note("MEMORY", "the system warned that memory is low  static=%dMB" % int(OS.get_static_memory_usage() / 1048576))
+		if active:
+			event("MEMORY", "system low-memory warning")
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if active:
 			event("APP", "closed by the player")
 			_flush()
 		_set_clean(true)
-	elif what == NOTIFICATION_APPLICATION_RESUMED and active:
-		event("APP", "resumed")
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		note("APP", "RESUMED  %s" % power_text())
+		if active:
+			event("APP", "resumed")
 
 
 func _process(delta: float) -> void:
@@ -169,3 +197,87 @@ static func compact(full: String, tail_lines := 45, max_chars := 15000) -> Strin
 	if txt.length() > max_chars:
 		txt = txt.substr(txt.length() - max_chars)
 	return txt
+
+
+# --- one big session log ---------------------------------------------------------------------------------------------
+## Everything that happens (levels, tests, app going to the background, memory warnings, settings) is appended to one file
+## line by line, so a crash leaves it complete up to the last line. Export writes it out as a text file.
+
+func _open_session() -> void:
+	if FileAccess.file_exists(SESSION_PATH):
+		var sz := FileAccess.open(SESSION_PATH, FileAccess.READ)
+		var big := sz != null and sz.get_length() > SESSION_MAX
+		if sz != null:
+			sz.close()
+		if big:
+			DirAccess.rename_absolute(ProjectSettings.globalize_path(SESSION_PATH), ProjectSettings.globalize_path(SESSION_OLD_PATH))
+	_sess = FileAccess.open(SESSION_PATH, FileAccess.READ_WRITE) if FileAccess.file_exists(SESSION_PATH) else FileAccess.open(SESSION_PATH, FileAccess.WRITE)
+	if _sess == null:
+		return
+	_sess.seek_end()
+	var build_id := FileAccess.get_file_as_string("res://build_id.txt").strip_edges() if FileAccess.file_exists("res://build_id.txt") else "unknown"
+	note("APP", "=== launch  build=%s  %s %s  %s  %s  prev_run_unclean=%s" % [build_id, OS.get_model_name(), OS.get_version(), RenderingServer.get_video_adapter_name(), Engine.get_version_info().get("string", ""), str(prev_unclean)])
+	note("SETTINGS", JSON.stringify(Settings.data))
+	note("DISPLAY", "window=%s refresh=%.0fHz screen=%s dpi=%d locale=%s cores=%d" % [str(DisplayServer.window_get_size()), DisplayServer.screen_get_refresh_rate(), str(DisplayServer.screen_get_size()), DisplayServer.screen_get_dpi(), OS.get_locale(), OS.get_processor_count()])
+	note("POWER", power_text())
+
+
+## A line in the session log that is not tied to a level.
+func note(tag: String, msg: String) -> void:
+	if _sess == null:
+		return
+	_sess.store_line("%s %-8s %s" % [Time.get_time_string_from_system(), tag, msg])
+	_sess.flush()
+
+
+func power_text() -> String:
+	return "static_mem=%dMB" % int(OS.get_static_memory_usage() / 1048576)
+
+
+## Everything worth sending in one text: the session log, the last crash and the last automatic-test report.
+func export_all() -> String:
+	var out: Array[String] = []
+	out.append("PAPER RALLY FULL LOG EXPORT  %s" % Time.get_datetime_string_from_system())
+	out.append("Sections: SESSION LOG (newest at the bottom), LAST LEVEL LOG, LAST CRASH LOG, AUTOMATIC TEST REPORT")
+	out.append("")
+	out.append("##### SESSION LOG #####")
+	if FileAccess.file_exists(SESSION_OLD_PATH):
+		out.append("(older launches are in the part below; this file rolls over at 3 MB)")
+		out.append(FileAccess.get_file_as_string(SESSION_OLD_PATH))
+	if FileAccess.file_exists(SESSION_PATH):
+		out.append(FileAccess.get_file_as_string(SESSION_PATH))
+	out.append("")
+	out.append("##### LAST LEVEL LOG (full, as saved) #####")
+	out.append(text())
+	if crash_text != "":
+		out.append("")
+		out.append("##### LAST CRASH LOG #####")
+		out.append(crash_text)
+	if FileAccess.file_exists("user://autotest_report.txt"):
+		out.append("")
+		out.append("##### AUTOMATIC TEST REPORT #####")
+		out.append(FileAccess.get_file_as_string("user://autotest_report.txt"))
+	return "\n".join(out)
+
+
+## Writes the export where the player can find it. Returns the path used, or "" if nothing could be written.
+func export_to_file() -> String:
+	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
+	var name := "PaperRally_log_%s.txt" % stamp
+	var body := export_all()
+	var candidates: Array[String] = []
+	var dl := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+	if dl != "":
+		candidates.append(dl.path_join(name))
+	var docs := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	if docs != "":
+		candidates.append(docs.path_join(name))
+	candidates.append(OS.get_user_data_dir().path_join(name))
+	for path in candidates:
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		if f != null:
+			f.store_string(body)
+			f.close()
+			note("EXPORT", "wrote %s (%d KB)" % [path, body.length() / 1024])
+			return path
+	return ""

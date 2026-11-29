@@ -666,6 +666,27 @@ func _sync_circuit_station(car: Car) -> void:
 var _log_n := 0
 
 
+## One line saying which optional effects are really switched on for this level (for "feature not applied" reports).
+func feature_report() -> String:
+	var kind := stage.kind()
+	var parts: Array[String] = []
+	parts.append("stage_kind=%s" % kind)
+	parts.append("camera=%d" % int(Settings.g("camera")))
+	parts.append("cockpit_rig=%s" % str(player.has_glass_weather()))
+	parts.append("glass_fx_setting=%s" % str(Settings.g("glass_fx")))
+	parts.append("backlit_setting=%s" % str(Settings.g("backlit")))
+	parts.append("motes_setting=%s" % str(Settings.g("motes")))
+	parts.append("season=%s winter_amount=%.2f" % [str(Settings.g("season")), float(stage._winter)])
+	parts.append("time_moves=%s phase=%.2f tod=%s" % [str(Settings.g("time_moves")), stage._cur_phase, str(stage.tod)])
+	parts.append("headlight_level=%.2f halos_setting=%s" % [stage.headlight_level, str(Settings.g("light_halos"))])
+	parts.append("shadows=%s msaa=%s render_scale=%s dyn_res=%s" % [str(Settings.g("shadows")), str(Settings.g("msaa")), str(Settings.g("render_scale")), str(Settings.g("dynamic_res"))])
+	parts.append("snow_tracks=%s" % str(kind == "snow" or float(stage._winter) > 0.5))
+	parts.append("scan_pulse_nodes=%d" % get_tree().get_nodes_in_group("scan_pulse").size())
+	parts.append("rx_props=%s tyre_solids=%d" % [str(stage.rx_props != null), (stage.rx_props.solids.size() if stage.rx_props else 0)])
+	parts.append("autopilot=%s" % str(autopilot))
+	return " ".join(parts)
+
+
 func _log_tick(dt: float) -> void:
 	if state != _log_state:
 		_log_state = state
@@ -677,10 +698,15 @@ func _log_tick(dt: float) -> void:
 	var p := player
 	var pos := _positions().find(p) + 1 if mode != Game.Mode.TIME_TRIAL else 0
 	_log_n += 1
+	if _log_n == 4:
+		GameLog.event("FEATURES", "after start: " + feature_report())
 	var brief := "t=%.0f s=%.0f lat=%.1f v=%.1f g=%d thr=%.1f brk=%.1f %s%s%s fps=%d mem=%dMB" % [race_time, p.s, p.lat, p.speed(), p.gear, p.throttle, p.service_brake, "road" if p.on_road else "OFF", " air" if p.airborne else "", " water" if p.in_water else "", int(Engine.get_frames_per_second()), int(OS.get_static_memory_usage() / 1048576)]
 	if _log_n % 5 == 1:
 		# Every fifth sample carries the heavier numbers (light, scene size, video memory).
 		brief += " slip=%.2f y=%.1f pos=%d lap=%d scale=%.2f light[key=%.2f amb=%.2f fog=%.4f exp=%.2f glow=%.2f phase=%.2f sun=%.0fdeg cam=%d] nodes=%d vram=%dMB draws=%d" % [p.slip, p.y, pos, p.lap + 1, get_viewport().scaling_3d_scale, stage.key_light.light_energy, stage.env.ambient_light_energy, stage.env.fog_density, float(stage.wx.get("exposure", 0.0)), float(stage.wx.get("glow", 0.0)), stage._cur_phase, rad_to_deg(asin(clampf(stage.key_light.global_basis.z.y, -1.0, 1.0))), int(Settings.g("camera")), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))]
+		brief += " | prims=%d objs=%d tex=%dMB buf=%dMB orphans=%d proc=%.1fms phys=%.1fms %s" % [int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, GameLog.power_text()]
+		if player.has_glass_weather():
+			brief += " | glass: %s" % player.glass_state()
 	GameLog.event("SAMPLE", brief)
 	if _prev_speed - p.speed() > 12.0:
 		GameLog.event("BUMP", "speed fell from %.1f to %.1f at s=%.1f lat=%.2f" % [_prev_speed, p.speed(), p.s, p.lat])
