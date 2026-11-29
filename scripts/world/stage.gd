@@ -2567,6 +2567,7 @@ func _update_storm(dt: float) -> void:
 		_flash = 1.0
 		_thunder_in = randf_range(0.8, 3.2)
 		_base_key = key_light.light_energy
+		_spawn_bolt()
 	if _thunder_in >= 0.0:
 		_thunder_in -= dt
 		if _thunder_in < 0.0:
@@ -2584,6 +2585,23 @@ func _update_storm(dt: float) -> void:
 				_sky_mat.set_shader_parameter("flash", 0.0)
 			key_light.light_energy = _base_key
 			env.ambient_light_energy = float(wx.amb_e) * 0.95
+
+
+## A visible bolt in the sky ahead, somewhere in the camera's view, with the flash.
+func _spawn_bolt() -> LightningBolt:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return null
+	var fwd := -cam.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var yaw := randf_range(-0.55, 0.55)
+	var dir := fwd.rotated(Vector3.UP, yaw)
+	var dist := randf_range(170.0, 320.0)
+	var ground_p := cam.global_position + dir * dist
+	ground_p.y = cam.global_position.y - 4.0
+	var top := ground_p + Vector3(randf_range(-30.0, 30.0), randf_range(150.0, 210.0), randf_range(-30.0, 30.0))
+	return LightningBolt.strike(self, cam.global_position, top, ground_p, randi())
 
 
 ## Rain on puddles: expanding rings on the nearest few.

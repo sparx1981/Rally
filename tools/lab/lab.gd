@@ -31,6 +31,7 @@ func _go(test: String) -> void:
 	if test == "rays": await _rays()
 	if test == "sheen": await _sheen()
 	if test == "r5": await _round5()
+	if test == "r6": await _round6()
 	if test == "wake": await _wake_trail()
 	if test in ["all", "water"]: await _water()
 	if test in ["all", "land"]: await _land()
@@ -616,3 +617,32 @@ func _round5() -> void:
 	cam2.current = true
 	await _save("materials")
 	s2.queue_free()
+
+
+func _round6() -> void:
+	var b := ImageTexture.create_from_image(Image.load_from_file(_base.replace("loading", "other")))
+	var layer := CanvasLayer.new()
+	root.add_child(layer)
+	var bg := ColorRect.new()
+	bg.color = Color("#cdb48c")
+	bg.size = Vector2(1280, 720)
+	layer.add_child(bg)
+	var art := ImageTexture.create_from_image(Image.load_from_file(_base))
+	for spec in [[Vector2(70, 90), -0.04, b], [Vector2(560, 140), 0.03, art], [Vector2(300, 400), 0.015, b]]:
+		var shadow := ColorRect.new()
+		shadow.size = Vector2(440, 290)
+		shadow.position = spec[0] + Vector2(8, 12)
+		shadow.rotation = spec[1]
+		shadow.color = Color(0.2, 0.12, 0.05, 0.28)
+		layer.add_child(shadow)
+		var card := ColorRect.new()
+		card.size = Vector2(440, 290)
+		card.position = spec[0]
+		card.rotation = spec[1]
+		var m := ShaderMaterial.new()
+		m.shader = load("res://tools/lab/lab_tear.gdshader")
+		m.set_shader_parameter("art", spec[2])
+		m.set_shader_parameter("size", Vector2(440, 290))
+		card.material = m
+		layer.add_child(card)
+	await _save("tear")

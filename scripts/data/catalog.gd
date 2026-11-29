@@ -140,14 +140,20 @@ static func _pal(d: Dictionary) -> Dictionary:
 
 ## Seasonal variant of a stage: 1 = green summer foliage, 2 = autumn. 0 leaves the stage as designed.
 static func with_season(sdef: Dictionary, season: int) -> Dictionary:
-	if season <= 0 or season >= 3 or not sdef.has("pal"):   # 3 = winter, a snow blend applied by the stage
+	if season <= 0 or season == 3 or season > 4 or not sdef.has("pal"):   # 3 = winter, a snow blend applied by the stage
 		return sdef
 	var out := sdef.duplicate(true)
 	var pal: Dictionary = out["pal"]
 	var leafy: bool = str(sdef.get("loc_id", "")) in ["meadow", "autumn", "pinewood", "moor", "canyon", "harbour", "taiga"]
 	if not leafy:
 		return sdef
-	if season == 2:
+	if season == 4:
+		# Spring: trees in blossom (pink and cream), fresh yellow-green grass.
+		var bmap := {"f_dark": Color("#3f8f45"), "f_mid": Color("#7ccb5e"), "f_light": Color("#f6c3d6"), "ground": Color("#bfe08f"), "ground2": Color("#aed67f"), "ground3": Color("#d4eaa4")}
+		for k in bmap.keys():
+			if pal.has(k):
+				pal[k] = Color(pal[k]).lerp(bmap[k], 0.8)
+	elif season == 2:
 		var map := {"f_dark": Color("#8a4a22"), "f_mid": Color("#c8742e"), "f_light": Color("#e8a64a"), "ground": Color("#d8c08a"), "ground2": Color("#c9ab72"), "ground3": Color("#e6d2a0")}
 		for k in map.keys():
 			if pal.has(k):

@@ -11,6 +11,7 @@ uniform vec3 ex_dir = vec3(1.0, 0.0, 0.0);  // across the glass, model space
 uniform vec3 ey_dir = vec3(0.0, 1.0, 0.0);  // up the slope, model space
 uniform float rain = 0.0;
 uniform float dust = 0.0;
+uniform float frost = 0.0;       // 0..1: ice crystals creeping in from the edges of the glass (cold stages)
 uniform vec3 dust_col : source_color = vec3(0.80, 0.66, 0.46);
 uniform float clock = 0.0;
 uniform float wip = -1.1;          // blade angle (rad, 0 = straight up the glass)
@@ -158,6 +159,21 @@ void fragment() {
 		float glint = max(0.0, dot(normalize(grad + vec2(0.0001)), vec2(-0.6, 0.8))) * smoothstep(0.0, 0.3, hgt) * 0.22;
 		float cover = max(smoothstep(0.015, 0.09, hgt), smoothstep(6.0, 40.0, length(grad)));
 		over(col, alpha, rc * 1.02 + glint, cover * 0.8 * (1.0 - clean));
+	}
+	if (frost > 0.0) {
+		// Frost grows inward from the rim: crystals are ridged noise lines, thicker and whiter where the ice is deeper.
+		vec3 blurf = textureLod(screen_tex, SCREEN_UV, 3.5).rgb;
+		float rim = min(min(st.x, 1.0 - st.x) * glass.x * 1.4, st.y * glass.y * 2.2);   // metres from the glass edge
+		vec2 q = P * 14.0;
+		float ridge = 1.0 - abs(vn(q + fbm(q * 0.5) * 2.0) - 0.5) * 2.0;
+		float ridge2 = 1.0 - abs(vn(q * 2.3 + 7.0) - 0.5) * 2.0;
+		float crystal = pow(clamp(ridge, 0.0, 1.0), 3.0) * 0.7 + pow(clamp(ridge2, 0.0, 1.0), 4.0) * 0.45;
+		float reach = frost * 0.95;                           // metres the frost has crept in
+		float front = reach - rim + (fbm(P * 6.0) - 0.5) * 0.22;
+		float body = smoothstep(0.0, 0.12, front);
+		float ice = clamp(body * (0.55 + crystal * 0.9), 0.0, 1.0) * (1.0 - clean);
+		vec3 icec = mix(blurf, vec3(0.86, 0.94, 1.0), 0.62) + crystal * 0.18;
+		over(col, alpha, icec, ice * 0.96);
 	}
 	// the blade and its arm, in the plane of the glass
 	float arc = abs(ang - wip) * rad_p;

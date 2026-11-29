@@ -42,3 +42,20 @@ func setup(cam: Node3D, tint: Color) -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	position = Vector3(0, 1.0, -12.0)
 	cam.add_child(self)
+
+
+## Spring: the same pool becomes drifting blossom petals, bigger, pinker and slowly falling.
+func make_petals() -> void:
+	amount = 220
+	gravity = Vector3(0, -0.45, 0)
+	initial_velocity_min = 0.3
+	initial_velocity_max = 1.0
+	scale_amount_min = 1.6
+	scale_amount_max = 3.2
+	angle_min = 0.0
+	angle_max = 360.0
+	angular_velocity_min = -90.0
+	angular_velocity_max = 90.0
+	var pm := (mesh as QuadMesh).material as StandardMaterial3D
+	pm.albedo_color = Color(1.0, 0.74, 0.84, 0.9)
+	pm.blend_mode = BaseMaterial3D.BLEND_MODE_MIX

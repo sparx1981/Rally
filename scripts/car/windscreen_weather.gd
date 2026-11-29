@@ -102,3 +102,8 @@ func _process(delta: float) -> void:
 
 func state_text() -> String:
 	return "visible=%s wet=%.2f dust=%.2f wiper_age=%.1f" % [str(visible), _wet, _dust_level, _age]
+
+
+## Ice creeping in from the edges of the glass: 0 clear, 1 heavily frosted. For cold stages.
+func set_frost(amount: float) -> void:
+	_mat.set_shader_parameter("frost", clampf(amount, 0.0, 1.0))

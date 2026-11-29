@@ -404,6 +404,20 @@ func _start_race() -> void:
 	if (bool(Settings.g("motes")) or OS.get_cmdline_user_args().has("--motes")) and Settings.fx_level() >= 1 and race.stage.kind() == "dry":
 		var mt := Motes.new()
 		mt.setup(race.camera, Color(race.stage.wx.key).lerp(Color.WHITE, 0.35))
+		if int(Settings.g("season")) == 4:
+			mt.make_petals()
+	if _arg_float("--frost=", 0.0) > 0.0:
+		var fv := _arg_float("--frost=", 0.0)
+		get_tree().process_frame.connect(func() -> void:
+			if is_instance_valid(race) and race.player and race.player.has_glass_weather():
+				race.player._screen_weather.set_frost(fv))
+	if OS.get_cmdline_user_args().has("--bolt"):
+		get_tree().create_timer(0.5).timeout.connect(func() -> void:
+			if is_instance_valid(race) and race.stage:
+				var bolt: LightningBolt = race.stage._spawn_bolt()
+				if bolt != null:
+					bolt.set_process(false)   # dev: hold the bolt still for a render
+					bolt._mat.albedo_color = Color(1, 1, 1, 1))
 	if _arg_float("--scan=", 0.0) > 0.0:
 		var sr := _arg_float("--scan=", 0.0)
 		var sc := ScanPulse.new()
@@ -2806,7 +2820,7 @@ func _settings() -> void:
 			list.add_child(_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings()), 360))
 			list.add_child(_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui(), 460))
 			list.add_child(_button("Automatic test (benchmark and crash hunt)", func(): _autotest_view(func(): _settings()), 520))
-			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
+			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Automatic resolution", ["Off", "On (keeps the frame rate steady)"], 1 if Settings.g("dynamic_res") else 0, func(i): Settings.set_value("dynamic_res", i == 1)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
