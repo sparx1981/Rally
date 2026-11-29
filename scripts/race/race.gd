@@ -45,6 +45,8 @@ var _done_t := 0.0
 var _reset_cd := 0.0
 var _off_track_time := 0.0
 var _stuck_time := 0.0
+var _idle_time := 0.0
+var _prev_speed := 0.0
 var _log_t := 0.0
 var _log_state := State.COUNTDOWN
 var _laps := 0
@@ -671,7 +673,10 @@ func _log_tick(dt: float) -> void:
 	_log_t = 1.0
 	var p := player
 	var pos := _positions().find(p) + 1 if mode != Game.Mode.TIME_TRIAL else 0
-	GameLog.event("SAMPLE", "t=%.0f s=%.0f lat=%.1f v=%.1f g=%d thr=%.1f brk=%.1f slip=%.2f %s%s%s y=%.1f pos=%d lap=%d fps=%d scale=%.2f mem=%dMB light[key=%.2f amb=%.2f fog=%.4f exp=%.2f glow=%.2f phase=%.2f sun=%.0fdeg cam=%d] nodes=%d" % [race_time, p.s, p.lat, p.speed(), p.gear, p.throttle, p.service_brake, p.slip, "road" if p.on_road else "OFF", " air" if p.airborne else "", " water" if p.in_water else "", p.y, pos, p.lap + 1, int(Engine.get_frames_per_second()), get_viewport().scaling_3d_scale, int(OS.get_static_memory_usage() / 1048576), stage.key_light.light_energy, stage.env.ambient_light_energy, stage.env.fog_density, float(stage.wx.get("exposure", 0.0)), float(stage.wx.get("glow", 0.0)), stage._cur_phase, rad_to_deg(asin(clampf(stage.key_light.global_basis.z.y, -1.0, 1.0))), int(Settings.g("camera")), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))])
+	GameLog.event("SAMPLE", "t=%.0f s=%.0f lat=%.1f v=%.1f g=%d thr=%.1f brk=%.1f slip=%.2f %s%s%s y=%.1f pos=%d lap=%d fps=%d scale=%.2f mem=%dMB light[key=%.2f amb=%.2f fog=%.4f exp=%.2f glow=%.2f phase=%.2f sun=%.0fdeg cam=%d] nodes=%d vram=%dMB draws=%d" % [race_time, p.s, p.lat, p.speed(), p.gear, p.throttle, p.service_brake, p.slip, "road" if p.on_road else "OFF", " air" if p.airborne else "", " water" if p.in_water else "", p.y, pos, p.lap + 1, int(Engine.get_frames_per_second()), get_viewport().scaling_3d_scale, int(OS.get_static_memory_usage() / 1048576), stage.key_light.light_energy, stage.env.ambient_light_energy, stage.env.fog_density, float(stage.wx.get("exposure", 0.0)), float(stage.wx.get("glow", 0.0)), stage._cur_phase, rad_to_deg(asin(clampf(stage.key_light.global_basis.z.y, -1.0, 1.0))), int(Settings.g("camera")), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
+	if _prev_speed - p.speed() > 12.0:
+		GameLog.event("BUMP", "speed fell from %.1f to %.1f at s=%.1f lat=%.2f" % [_prev_speed, p.speed(), p.s, p.lat])
+	_prev_speed = p.speed()
 
 
 func _update_recovery(delta: float) -> void:
@@ -686,6 +691,16 @@ func _update_recovery(delta: float) -> void:
 			_off_track_time = maxf(_off_track_time, RECOVERY_LIMIT - (STUCK_AFTER + 6.0 - _stuck_time))
 	else:
 		_stuck_time = 0.0
+	# Parked against something with no pedal held for a while (the player may have given up): offer the reset button,
+	# but never move the car on its own in that case.
+	if state == State.RACING and race_time > 8.0 and player.speed() < 0.8:
+		_idle_time += delta
+		if _idle_time >= 6.0 and _idle_time - delta < 6.0:
+			GameLog.event("STUCK", "stopped for 6 s at s=%.1f lat=%.2f, no pedal held; reset offered" % [player.s, player.lat])
+		if _idle_time >= 6.0:
+			_off_track_time = maxf(_off_track_time, RECOVERY_WARNING + 0.5)
+	else:
+		_idle_time = 0.0
 	if _off_track_time >= RECOVERY_LIMIT:
 		_reset_player()
 
