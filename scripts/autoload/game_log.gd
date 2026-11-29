@@ -25,6 +25,7 @@ var _hitches := 0
 var _sess: FileAccess
 var _focus_lost_at := 0
 var _noted_unclean := false
+var counts := {}              # how many lines of each tag this level
 
 
 func _ready() -> void:
@@ -58,6 +59,7 @@ func _set_clean(clean: bool) -> void:
 func begin_level(title: String, info: Dictionary) -> void:
 	_lines.clear()
 	_header.clear()
+	counts = {}
 	_hitches = 0
 	_t0 = Time.get_ticks_msec()
 	active = true
@@ -86,6 +88,7 @@ func event(tag: String, msg: String) -> void:
 	if not active:
 		return
 	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
+	counts[tag] = int(counts.get(tag, 0)) + 1
 	_lines.append("[%7.1f] %-7s %s" % [t, tag, msg])
 	if _sess != null:
 		_sess.store_line("%s [%7.1f] %-7s %s" % [Time.get_time_string_from_system(), t, tag, msg])

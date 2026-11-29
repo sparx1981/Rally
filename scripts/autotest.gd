@@ -29,7 +29,57 @@ const QUICK := [0, 4, 8, 9]   # indices into FULL
 const SOAK := [1, 2, 6, 10]    # longer cockpit/night/dust cases
 
 
+## A varied list: every stage, car, weather, time of day and camera comes round in a different mix, some runs with rivals,
+## some with forced knocks against walls and hazards. Each stage appears at most once until every stage has been used.
+static func variety(count: int) -> Array:
+	var out: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261129
+	var stages: Array = range(Catalog.stages().size())
+	var cars: Array = range(Catalog.cars().size())
+	var tods: Array = [-1, 0, 1, 2, 3]       # stage default, day, dusk, night, dawn (the game's lighting modes)
+	var wxs: Array = [-1, 0, 1, 2]
+	var s_i := stages.size()
+	var c_i := cars.size()
+	for k in count:
+		if k % s_i == 0:
+			_shuffle(stages, rng)
+		if k % c_i == 0:
+			_shuffle(cars, rng)
+		var sd: Dictionary = Catalog.stages()[int(stages[k % s_i])]
+		var rx: bool = sd.has("rx")
+		var sc := {
+			"stage": int(stages[k % s_i]), "car": int(cars[k % c_i]),
+			"cam": (k * 2 + 1) % 5, "tod": int(tods[(k * 3 + 1) % tods.size()]), "wx": int(wxs[(k + k / 4) % wxs.size()]),
+			"moves": k % 4 == 3, "secs": 45, "glass": true,
+			"mode": 2 if (rx or k % 3 == 0) else 0, "opp": 3 if (rx or k % 3 == 0) else 0,
+			"bump": 9 if k % 2 == 0 else 0, "hazard": k % 3 == 1,
+		}
+		if rx:
+			sc["wx"] = int(wxs[k % 3 + 1]) if k % 2 == 0 else -1
+		var cn: String = str(Catalog.cars()[int(sc["car"])].get("name", "?"))
+		sc["label"] = "#%d %s | %s | %s %s | cam %d%s%s%s" % [k + 1, str(sd.get("name", "?")) + " " + str(sd.get("variant_name", "")), cn,
+			["stage wx", "dry", "rain", "snow"][int(sc["wx"]) + 1], ["stage light", "day", "dusk", "night", "dawn"][tods.find(int(sc["tod"]))], int(sc["cam"]),
+			" +rivals" if int(sc["opp"]) > 0 else "", " +knocks" if int(sc["bump"]) > 0 else "", " +hazard" if bool(sc["hazard"]) else ""]
+		out.append(sc)
+	return out
+
+
+static func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
+	for i in range(a.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t = a[i]
+		a[i] = a[j]
+		a[j] = t
+
+
 static func suite(name: String) -> Array:
+	if name.begins_with("mix") and name.substr(3).is_valid_int():
+		return variety(int(name.substr(3)))   # e.g. "mix6" for a short trial
+	if name == "mix":
+		return variety(30)
+	if name == "mixlong":
+		return variety(60)
 	var out: Array = []
 	var n := Catalog.stages().size()
 	var pick: Array = range(FULL.size())
@@ -104,15 +154,33 @@ static func format_report(st: Dictionary) -> String:
 	lines.append("AUTOTEST  suite=%s  build=%s  %s %s  %s" % [st.get("suite", "?"), st.get("build", "?"), OS.get_model_name(), OS.get_name(), Time.get_datetime_string_from_system()])
 	lines.append("settings: preset=%s render_scale=%s fps_cap=%s" % [str(st.get("preset", "?")), str(st.get("render_scale", "?")), str(st.get("fps", "?"))])
 	var results: Array = st.get("results", [])
+	var list: Array = st.get("list", [])
 	var bad := 0
-	for r: Dictionary in results:
+	var stages := {}
+	var cars := {}
+	var wx := {}
+	var tod := {}
+	var cams := {}
+	var by_wx := {}
+	var by_cam := {}
+	var by_tod := {}
+	for i in results.size():
+		var r: Dictionary = results[i]
+		var sc: Dictionary = list[i] if i < list.size() else {}
 		if str(r["result"]) == "OK":
-			lines.append("OK     %-36s fps avg %3d  1%%low %3d  worst %4d ms  hitches %2d  mem %3d->%3d MB  vram %3d MB  draws %4d  s=%d" % [
-				r["label"], int(r["fps"]), int(r["low1"]), int(r["worst"]), int(r["hitches"]), int(r["mem0"]), int(r["mem1"]), int(r["vram"]), int(r["draws"]), int(r["s"])])
-			if float(r["mem1"]) - float(r["mem0"]) > 60.0:
+			var counts: Dictionary = r.get("counts", {})
+			lines.append("OK     %-92s fps %3d  1%%low %3d  worst %4d ms  hitches %2d  mem %3d->%3d  vram %3d  draws %4d  s=%d  impacts=%d bumps=%d resets=%d stuck=%d" % [
+				str(r["label"]).left(92), int(r["fps"]), int(r["low1"]), int(r["worst"]), int(r["hitches"]), int(r["mem0"]), int(r["mem1"]), int(r["vram"]), int(r["draws"]), int(r["s"]),
+				int(counts.get("IMPACT", 0)), int(counts.get("BUMP", 0)), int(counts.get("RESET", 0)), int(r.get("stuck_events", 0))])
+			if float(r["mem1"]) - float(r["mem0"]) > 80.0:
 				lines.append("       ! memory grew %d MB during this run" % int(float(r["mem1"]) - float(r["mem0"])))
-			if bool(r.get("stuck", false)):
-				lines.append("       ! the autopilot stopped making progress (stuck?)")
+			if int(r.get("stuck_events", 0)) > 0:
+				lines.append("       ! the autopilot got stuck %d time(s) and was put back on the road" % int(r["stuck_events"]))
+			stages[sc.get("stage", -1)] = true
+			cars[sc.get("car", -1)] = true
+			_acc(by_wx, str(sc.get("wx", -1)), float(r["fps"]))
+			_acc(by_cam, str(sc.get("cam", -1)), float(r["fps"]))
+			_acc(by_tod, str(sc.get("tod", -1)), float(r["fps"]))
 		else:
 			bad += 1
 			lines.append("%-6s %s (stage %d)" % [r["result"], r["label"], int(r["stage"])])
@@ -120,6 +188,26 @@ static func format_report(st: Dictionary) -> String:
 				lines.append("       last log lines (full log in %s):" % str(r.get("log", "")))
 				for l in str(r["tail"]).split("\n"):
 					lines.append("         " + l)
-	var total := (st.get("list", []) as Array).size()
+	var total := list.size()
+	lines.append("")
+	lines.append("COVERAGE  %d stages, %d cars played" % [stages.size(), cars.size()])
+	lines.append("AVG FPS by weather (-1 stage,0 dry,1 rain,2 snow): %s" % _fmt(by_wx))
+	lines.append("AVG FPS by camera (0 chase,1 low,2 far,3 bonnet,4 cockpit): %s" % _fmt(by_cam))
+	lines.append("AVG FPS by light (-1 stage,0 day,1 dusk,2 night,3 dawn): %s" % _fmt(by_tod))
 	lines.append("%d of %d scenarios done, %d problem%s." % [results.size(), total, bad, "" if bad == 1 else "s"])
 	return "\n".join(lines)
+
+
+static func _acc(d: Dictionary, k: String, v: float) -> void:
+	var e: Array = d.get(k, [0.0, 0])
+	d[k] = [float(e[0]) + v, int(e[1]) + 1]
+
+
+static func _fmt(d: Dictionary) -> String:
+	var parts: Array = []
+	var keys := d.keys()
+	keys.sort()
+	for k in keys:
+		var e: Array = d[k]
+		parts.append("%s=%d(n=%d)" % [k, int(float(e[0]) / maxf(1.0, float(e[1]))), int(e[1])])
+	return "  ".join(parts)

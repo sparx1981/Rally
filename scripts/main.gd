@@ -994,7 +994,7 @@ func _autotest_new(suite_name: String) -> Dictionary:
 	return {"active": true, "suite": suite_name, "idx": 0, "in_scenario": false, "results": [], "list": AutoTest.suite(suite_name),
 		"build": FileAccess.get_file_as_string("res://build_id.txt").strip_edges() if FileAccess.file_exists("res://build_id.txt") else "dev",
 		"preset": str(Settings.g("preset")), "render_scale": Settings.g("render_scale"), "fps": Settings.g("fps"),
-		"orig": {"camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx")}}
+		"orig": {"camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx"), "opponents": Settings.g("opponents"), "car": Game.car_index}}
 
 
 func _autotest_resume_prompt(st: Dictionary) -> void:
@@ -1066,6 +1066,8 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 		Settings.set_value("camera", orig["camera"])
 		Settings.set_value("time_moves", orig["time_moves"])
 		Settings.set_value("glass_fx", orig.get("glass_fx", true))
+		Settings.set_value("opponents", orig.get("opponents", 5))
+		Game.car_index = int(orig.get("car", Game.car_index))
 	st["active"] = false
 	st["in_scenario"] = false
 	AutoTest.save_state(st)
@@ -1086,6 +1088,30 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 	_autotest_view(func(): _title(), auto_path)
 
 
+## A hazard that this stage really has (barrier kind, bridge or a track feature), rotating so different ones get tested.
+var _hz_rot := 0
+
+
+func _autotest_hazard(stage_i: int) -> String:
+	var tr := Track.new()
+	var def: Dictionary = Catalog.stages()[stage_i]
+	var opts: Array = []
+	if race != null and race.stage != null:
+		tr = race.stage.track
+		for bar in tr.barriers:
+			if str(bar["kind"]) not in opts:
+				opts.append(str(bar["kind"]))
+		if not tr.bridges.is_empty():
+			opts.append("bridge")
+		for f in tr.features:
+			if str(f["type"]) not in opts:
+				opts.append(str(f["type"]))
+	if opts.is_empty():
+		return ""
+	_hz_rot += 1
+	return str(opts[_hz_rot % opts.size()])
+
+
 func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Game.mode = Game.Mode.RACE if int(sc.get("mode", 0)) == 2 else Game.Mode.TIME_TRIAL
 	Game.stage_index = int(sc["stage"])
@@ -1094,12 +1120,23 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Settings.set_value("camera", int(sc["cam"]))
 	Settings.set_value("time_moves", bool(sc["moves"]))
 	Settings.set_value("glass_fx", bool(sc.get("glass", true)))
+	if sc.has("car"):
+		Game.car_index = int(sc["car"])
+	if sc.has("opp"):
+		Settings.set_value("opponents", int(sc["opp"]))
 	_shot["autopilot"] = true
 	await _start_race()
 	_shot.erase("autopilot")
 	GameLog.event("TEST", "scenario: %s" % str(sc["label"]))
 	if sc.has("at"):
 		race.skip_to_s(float(sc["at"]))
+	if bool(sc.get("hazard", false)):
+		var hz := _autotest_hazard(int(sc["stage"]))
+		if hz != "":
+			race.skip_to_hazard(hz)
+			GameLog.event("TEST", "start moved to the first %s" % hz)
+	var next_bump := float(sc.get("bump", 0))
+	var stuck_events := 0
 	GameLog.note("TEST", "scenario start: %s (stage %d, %d s)" % [str(sc["label"]), int(sc["stage"]), int(sc["secs"])])
 	var res := {"label": sc["label"], "stage": sc["stage"], "result": "OK"}
 	var frames: Array = []
@@ -1131,6 +1168,16 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			last_move = now
 		elif now - last_move > 10000:
 			stuck = true
+			stuck_events += 1
+			GameLog.event("TEST", "autopilot stuck at s=%.0f; putting the car back on the road" % race.player.s)
+			race.player.place_at(race.player.s, 0.0)
+			last_move = now
+		if next_bump > 0.0 and float(now - t0) / 1000.0 > next_bump and race.state == Race.State.RACING:
+			next_bump += float(sc["bump"])
+			var pl: Car = race.player
+			var side := 1.0 if int(next_bump) % 2 == 0 else -1.0
+			pl.vel += race.stage.track.nrm[pl.track_i] * side * 22.0
+			GameLog.event("TEST", "forced knock towards the %s side" % ("right" if side > 0.0 else "left"))
 	var sorted := frames.duplicate()
 	sorted.sort()
 	var mean := 0.0
@@ -1147,6 +1194,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	res["draws"] = draws
 	res["s"] = race.player.s if race else last_s
 	res["stuck"] = stuck
+	res["stuck_events"] = stuck_events
+	res["counts"] = GameLog.counts.duplicate()
 	GameLog.note("TEST", "scenario done: %s fps=%d low1=%d worst=%dms hitches=%d mem %d->%d vram=%d stuck=%s" % [str(sc["label"]), int(res["fps"]), int(res["low1"]), int(worst), hitches, int(mem0), int(res["mem1"]), int(vram), str(stuck)])
 	GameLog.end_level("autotest scenario done")
 	_clear_race()
@@ -1166,6 +1215,11 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	row.add_child(_button("Quick (about 2 min)", func(): _autotest_run(_autotest_new("quick")), 330))
 	row.add_child(_button("Full (about 6 min)", func(): _autotest_run(_autotest_new("full")), 330))
 	row.add_child(_button("Endurance (about 12 min)", func(): _autotest_run(_autotest_new("soak")), 400))
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 12)
+	content.add_child(row2)
+	row2.add_child(_button("Variety (30 runs, about 30 min)", func(): _autotest_run(_autotest_new("mix")), 480))
+	row2.add_child(_button("Variety long (60 runs, about 55 min)", func(): _autotest_run(_autotest_new("mixlong")), 520))
 	var report := FileAccess.get_file_as_string(AutoTest.REPORT_PATH) if FileAccess.file_exists(AutoTest.REPORT_PATH) else "No test has been run yet."
 	var copy_btn := _button("Copy the last report", func(): pass, 360)
 	copy_btn.pressed.connect(func():
