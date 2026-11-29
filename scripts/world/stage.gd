@@ -376,6 +376,19 @@ func _update_wet_reflections(focus: Vector3) -> void:
 	road_mat.set_shader_parameter("refl", _lamp_level if n > 0 else 0.0)
 
 
+## The player's tail lamps for the wet-road reflection (only used on rain stages in low light).
+func set_tails(car: Car, brake: float) -> void:
+	var dark := maxf(_lamp_level, 0.35 if tod > 0 else 0.0)
+	if kind() != "rain" or dark < 0.05 or Settings.fx_level() < 1 or car == null:
+		road_mat.set_shader_parameter("tail_k", 0.0)
+		return
+	var f3 := car.fwd3()
+	var r3 := Vector3(f3.z, 0.0, -f3.x)
+	var base := car.global_position - f3 * car.half_len + Vector3(0.0, 0.85, 0.0)
+	road_mat.set_shader_parameter("tail_pts", PackedVector3Array([base + r3 * 0.6, base - r3 * 0.6]))
+	road_mat.set_shader_parameter("tail_k", dark * (0.5 + 0.5 * clampf(brake, 0.0, 1.0)))
+
+
 func changing_light() -> bool:
 	return _moves
 

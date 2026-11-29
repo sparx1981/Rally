@@ -3828,6 +3828,15 @@ func _run_shot() -> void:
 		if _shot.has("skyt") and race.stage:
 			race.stage.update(float(_shot["skyt"]), race.player.global_position, 100.0, race.player.s, null)
 		await get_tree().process_frame
+	if OS.get_cmdline_user_args().has("--kinds") and race:
+		var kc := {}
+		for pl in race.stage.scenery.placements:
+			kc[pl["kind"]] = int(kc.get(pl["kind"], 0)) + 1
+		print("KINDS ", kc)
+	if OS.get_cmdline_user_args().has("--landing") and race:
+		get_tree().create_timer(0.4).timeout.connect(func() -> void:
+			if is_instance_valid(race):
+				race._shockwave(race.player.global_position + race.player.fwd3() * 0.0, 1.0))
 	if OS.get_cmdline_user_args().has("--stones") and race:
 		var rs: Vector2 = race.player.right_axis()
 		race.stage.knock_stones(race.player.pos + rs * 2.5, -rs, 14.0, race.player.y)

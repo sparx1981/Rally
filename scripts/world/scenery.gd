@@ -38,7 +38,7 @@ var lib := {}                 # kind -> Array of variant dicts
 var placements: Array = []    # {kind, var, pos(Vector2), yaw, out_yaw, s, delay}
 var obstacles := {}           # Vector2i cell -> Array of [x, z, r (<0 = not solid), placement index, breakable]
 var broken := {}              # placement index -> true
-const BREAKABLE := ["post", "tape", "bale", "crates", "tuft", "flowers", "bush", "snowbank", "heather", "tent", "cactus",
+const BREAKABLE := ["post", "tape", "bale", "crates", "tuft", "moss", "flowers", "bush", "snowbank", "heather", "tent", "cactus",
 	"_chev_l", "_chev_r", "banner", "board", "warn", "km", "flag"]
 var puddles: Array = []       # [Vector2 pos, radius]
 var popups := true

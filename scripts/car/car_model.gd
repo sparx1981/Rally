@@ -1070,7 +1070,12 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 			speed_readout.modulate = Color("#1e3329")
 			speed_readout.outline_size = 0
 		else:
+			# Brass bezel ring around the dial, and a painted glint across the glass.
+			b.card(PaperKit.circle(0.083, 0, 0, 16), speed_face.translated_local(Vector3(0, 0, -0.006)), Color("#b8924a"), {"thick": 0.012, "edge": 0.012, "lip": 0.0})
+			b.card(PaperKit.circle(0.076, 0, 0, 16), speed_face.translated_local(Vector3(0, 0, -0.002)), Color("#6a4f28"), {"thick": 0.006, "edge": 0.0, "lip": 0.0})
 			b.card(PaperKit.circle(0.07, 0, 0, 14), speed_face, face_color, {"thick": 0.01, "edge": 0.012, "lip": 0.0})
+			var glint := PackedVector2Array([Vector2(-0.055, 0.030), Vector2(-0.030, 0.056), Vector2(-0.012, 0.050), Vector2(-0.046, 0.016)])
+			b.card(glint, speed_face.translated_local(Vector3(0, 0, 0.013)), face_color.lightened(0.55), {"thick": 0.003, "edge": 0.0, "lip": 0.0})
 			speed_pivot = Node3D.new()
 			speed_pivot.transform = speed_face.translated_local(Vector3(0, 0, 0.010))
 			var speed_hand := PaperKit.Builder.new(26)
@@ -1086,6 +1091,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 				b.box(Vector3(0, 0.05, 0.007), Vector3(0.006, 0.012, 0.003), tick, ink)
 		for k in int(dash[1]):
 			var gauge := Transform3D(tilt, Vector3(dx - (0.21 + k * 0.065) * dial_scale, dial_y - 0.02 * dial_scale, dash_z - 0.03))
+			b.card(PaperKit.circle(0.037, 0, 0, 12), gauge.translated_local(Vector3(0, 0, -0.004)), Color("#b8924a"), {"thick": 0.008, "edge": 0.008, "lip": 0.0})
 			b.card(PaperKit.circle(0.03, 0, 0, 10), gauge, Color("#e8dcc0"), {"thick": 0.008, "edge": 0.008, "lip": 0.0})
 			var pointer := gauge * Transform3D(Basis(Vector3.BACK, -0.65 + k * 0.58), Vector3.ZERO)
 			b.box(Vector3(0, 0.009, 0.006), Vector3(0.005, 0.024, 0.003), pointer, ink)

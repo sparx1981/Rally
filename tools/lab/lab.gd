@@ -34,6 +34,7 @@ func _go(test: String) -> void:
 	if test == "r6": await _round6()
 	if test == "r7": await _round7()
 	if test == "r8": await _round8()
+	if test == "r9": await _round9()
 	if test == "wake": await _wake_trail()
 	if test in ["all", "water"]: await _water()
 	if test in ["all", "land"]: await _land()
@@ -716,3 +717,45 @@ func _round8() -> void:
 		l.add_theme_color_override("font_color", Color("#3a2a1c"))
 		layer.add_child(l)
 	await _save("flash")
+
+
+func _round9() -> void:
+	var world := Node3D.new()
+	root.add_child(world)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color("#d9cdb0")
+	e.ambient_light_color = Color(1, 0.95, 0.85)
+	e.ambient_light_energy = 0.8
+	env.environment = e
+	world.add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50, 30, 0)
+	world.add_child(sun)
+	var ground := MeshInstance3D.new()
+	var pl := PlaneMesh.new()
+	pl.size = Vector2(40, 40)
+	ground.mesh = pl
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = Color("#b9a87c")
+	ground.material_override = gm
+	world.add_child(ground)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/paper.gdshader")
+	var pal: Dictionary = Catalog.stages()[17]["pal"]
+	for k in 6:
+		var info: Dictionary = Pieces.make("moss", pal, 77 + k * 31)
+		var mi := MeshInstance3D.new()
+		mi.mesh = info["mesh"]
+		mi.material_override = mat
+		mi.position = Vector3(-4.0 + k * 1.6, 0, 0)
+		world.add_child(mi)
+	var cam := Camera3D.new()
+	cam.fov = 40
+	world.add_child(cam)
+	cam.position = Vector3(0, 2.2, 5.5)
+	cam.look_at(Vector3(0, 0.2, 0))
+	cam.current = true
+	await _frames(6)
+	await _save("moss")

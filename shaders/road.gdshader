@@ -15,6 +15,8 @@ uniform float wet = 0.0;
 uniform vec3 lamp_pts[8];
 uniform int lamp_n = 0;
 uniform float refl = 0.0;
+uniform vec3 tail_pts[2];            // the player's tail lamps, mirrored in the wet road
+uniform float tail_k = 0.0;
 uniform vec3 sky_tint : source_color = vec3(0.7, 0.78, 0.88);
 
 #include "res://shaders/track_depth.gdshaderinc"
@@ -63,6 +65,20 @@ void fragment() {
 		vec3 cam2 = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 		float fres2 = pow(1.0 - clamp(dot(normalize(cam2 - wpos), vec3(0.0, 1.0, 0.0)), 0.0, 1.0), 3.0);
 		EMISSION += sky_tint * fres2 * wet * 0.3 * (0.5 + 0.5 * smoothstep(0.35, 0.6, texture(noise, wpos.xz * 0.05 + vec2(0.7, 0.3)).r));
+	}
+	// The player's own tail lamps leave red streaks on a wet road, brighter under braking.
+	if (wet > 0.0 && tail_k > 0.0) {
+		vec3 camt = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+		vec3 vt = normalize(camt - wpos);
+		vec3 rt = reflect(-vt, vec3(0.0, 1.0, 0.0));
+		float puddle_t = 0.6 + 0.4 * smoothstep(0.35, 0.6, texture(noise, wpos.xz * 0.05 + vec2(0.7, 0.3)).r);
+		vec3 st = vec3(0.0);
+		for (int i = 0; i < 2; i++) {
+			vec3 dt = tail_pts[i] - wpos;
+			float dd = length(dt);
+			st += vec3(1.0, 0.16, 0.10) * pow(max(dot(rt, dt / max(dd, 0.01)), 0.0), 26.0) / (1.0 + dd * 0.10);
+		}
+		EMISSION += st * tail_k * puddle_t * clamp(wet, 0.0, 1.0) * 1.6;
 	}
 	// Wet night road: lamps mirrored in the water, broken up by puddle patches.
 	if (refl > 0.0 && wet > 0.0 && lamp_n > 0) {

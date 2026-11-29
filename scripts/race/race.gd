@@ -393,6 +393,7 @@ func _process(delta: float) -> void:
 		player.set_headlight_level(stage.headlight_level)
 		lighting_changed.emit()
 	stage.update(dt, vf[0], float(vf[1]), player.s, camera)
+	stage.set_tails(player, player.service_brake)
 	var threats: Array = []
 	for c in cars:
 		threats.append(c.position)
@@ -1135,9 +1136,65 @@ func _on_landed(c: Car, v: float) -> void:
 	if c != player or attract:
 		return
 	var k := clampf(v / 12.0, 0.2, 1.0)
+	if k > 0.35:
+		_shockwave(Vector3(c.position.x, c.y + 0.1, c.position.z), k)
 	Haptics.impulse(k, 0.1 + k * 0.15)
 	Sfx.land(k)
 	camera.kick(k * 0.8)
+
+
+## A hard landing sends a ring of dust grains racing out across the ground, like a wavefront from the point of impact.
+func _shockwave(p: Vector3, k: float) -> void:
+	var cp := CPUParticles3D.new()
+	cp.one_shot = true
+	cp.amount = int(40 + 60 * k)
+	cp.lifetime = 0.75
+	cp.explosiveness = 1.0
+	cp.local_coords = false
+	cp.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	cp.emission_ring_axis = Vector3.UP
+	cp.emission_ring_height = 0.05
+	cp.emission_ring_radius = 0.9
+	cp.emission_ring_inner_radius = 0.7
+	cp.direction = Vector3.UP
+	cp.spread = 6.0
+	cp.initial_velocity_min = 0.6
+	cp.initial_velocity_max = 1.4
+	cp.radial_accel_min = 10.0 + 8.0 * k
+	cp.radial_accel_max = 14.0 + 10.0 * k
+	cp.damping_min = 3.0
+	cp.damping_max = 5.0
+	cp.gravity = Vector3(0, -1.5, 0)
+	cp.scale_amount_min = 0.7
+	cp.scale_amount_max = 1.5
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.5, 0.5)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var dust := Color(stage.def["pal"]["road"]).lerp(Color(0.85, 0.78, 0.65), 0.55)
+	m.albedo_color = Color(dust.r, dust.g, dust.b, 0.95)
+	var gt := GradientTexture2D.new()
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 32
+	gt.height = 32
+	var gr := Gradient.new()
+	gr.set_color(0, Color(1, 1, 1, 1))
+	gr.set_color(1, Color(1, 1, 1, 0))
+	gt.gradient = gr
+	m.albedo_texture = gt
+	qm.material = m
+	cp.mesh = qm
+	cp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(cp)
+	cp.global_position = p
+	cp.emitting = true
+	get_tree().create_timer(1.4).timeout.connect(func() -> void:
+		if is_instance_valid(cp):
+			cp.queue_free())
 
 
 func _on_splashed(c: Car, v: float) -> void:

@@ -26,6 +26,7 @@ static func make(kind: String, pal: Dictionary, seed_v: int, variant := 0, regio
 		"bulrush": return bulrush(pal, rng)
 		"heather": return heather(pal, rng)
 		"rock": return rock(pal, rng)
+		"moss": return moss(pal, rng)
 		"mesa": return mesa(pal, rng)
 		"cactus": return cactus(pal, rng)
 		"house": return house(pal, rng, false, variant, region)
@@ -283,6 +284,35 @@ static func tuft(pal: Dictionary, rng: RandomNumberGenerator, flowers: bool) -> 
 				for side in [1.0, -1.0]:
 					b.card(fl, xf * Transform3D(Basis(), Vector3(0, 0, 0.04 * side)), fc, {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 	return _out(b, 0.3, false, h, 0.2)
+
+
+## A mossy cushion beside the road: a few low rounded mounds in two greens, a small stone sunk into them and, now and then,
+## a cream toadstool. Idea from sparx1981/Skills (forest-floor-specimen).
+static func moss(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var b := PaperKit.Builder.new(rng.randi())
+	var base := Color("#6f9a4a").lerp(Color(pal["f_mid"]), 0.35)
+	var lit := Color("#a9cc6a").lerp(Color(pal["f_light"]), 0.3)
+	var r := rng.randf_range(0.55, 0.85)
+	for k in 3:
+		var w := r * rng.randf_range(0.9, 1.4) * (1.0 - 0.18 * k)
+		var h := w * rng.randf_range(0.28, 0.42)
+		var mound := PaperKit.blob(w * 0.5, 0.0, h * 0.35, 8, 0.12, rng.randi(), 14, 0.55)
+		var off := Vector3(rng.randf_range(-0.35, 0.35) * r, 0.0, rng.randf_range(-0.35, 0.35) * r)
+		for q in 2:
+			var xf := Transform3D(Basis(Vector3.UP, q * PI * 0.5 + k), off)
+			b.card(mound, xf, base if k % 2 == 0 else lit, {"thick": 0.05, "edge": 0.03, "lip": 0.02})
+	var stone: Color = pal["stone"]
+	var sp := PackedVector2Array([Vector2(-0.22, 0), Vector2(0.24, 0), Vector2(0.18, 0.2), Vector2(-0.05, 0.28), Vector2(-0.2, 0.16)])
+	b.card(sp, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(r * 0.45, 0.0, r * 0.1)), stone.darkened(0.08), {"thick": 0.06})
+	if rng.randf() < 0.5:
+		var stem := PaperKit.rect(0.03, 0.16)
+		var cap := PackedVector2Array([Vector2(-0.09, 0.16), Vector2(0.09, 0.16), Vector2(0.06, 0.24), Vector2(-0.06, 0.24)])
+		var mp := Transform3D(Basis(), Vector3(-r * 0.3, 0.0, r * 0.2))
+		for q in 2:
+			var mx := mp * Transform3D(Basis(Vector3.UP, q * PI * 0.5), Vector3.ZERO)
+			b.card(stem, mx, PaperKit.CREAM, {"thick": 0.02, "edge": 0.0, "lip": 0.0})
+			b.card(cap, mx, Color("#c8553d"), {"thick": 0.03, "edge": 0.015, "lip": 0.0})
+	return _out(b, 0.7, false, 0.4, 0.2)
 
 
 static func heather(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:

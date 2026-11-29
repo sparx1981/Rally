@@ -30,16 +30,22 @@ void fragment() {
 	vec3 base = COLOR.rgb * paper_tint.rgb;
 	ALBEDO = mix(base, vec3(0.57, 0.69, 0.71), sky * 0.42) + crest * 0.105;
 	if (glitter > 0.0) {
-		// Sparkles where wave facets mirror the light towards the eye: facets are tiny flat tiles, and a tile only lights up
-		// when its random tilt lines up, which breaks the sun's path into scattered paper-cut flecks.
-		vec3 L = normalize((VIEW_MATRIX * vec4(normalize(glint_dir), 0.0)).xyz);
-		vec2 cell = floor(p * 3.2 + vec2(floor(TIME * 2.0) * 0.0));
-		float tilt = h21(cell + floor(TIME * 1.5 + h21(cell) * 4.0));
-		vec3 H = normalize(L + normalize(VIEW));
-		float align = dot(normalize(NORMAL + (vec3(h21(cell), tilt, h21(cell + 7.0)) - 0.5) * 0.35), H);
-		float fleck = smoothstep(0.965, 0.995, align) * step(0.35, tilt);
-		ALBEDO += glint_col * fleck * glitter * 1.4;
-		EMISSION += glint_col * fleck * glitter * 0.8;
+		// Cut-paper sparkles: tiny square flecks scattered over the sea that blink on and off. There are more of them
+		// towards the sun (or moon), and a few everywhere so the water is never dead from any camera.
+		vec3 Lv = normalize((VIEW_MATRIX * vec4(normalize(glint_dir), 0.0)).xyz);
+		vec3 Vv = normalize(VIEW);
+		float toward = pow(clamp(dot(normalize(Lv.xz + vec2(0.0001)), -normalize(Vv.xz + vec2(0.0001))), 0.0, 1.0), 3.0);
+		vec2 g = p * 1.6;
+		vec2 cell = floor(g);
+		vec2 f = fract(g);
+		float blink = h21(cell + floor(TIME * 1.4 + h21(cell + 3.0) * 6.0));
+		float density = 0.09 + 0.34 * toward;
+		float on = step(1.0 - density, blink);
+		vec2 q = abs(f - vec2(0.3 + 0.4 * h21(cell + 9.0)));
+		float tile = step(max(q.x, q.y), 0.14);
+		float fleck = on * tile * (0.6 + 0.4 * h21(cell + 5.0));
+		ALBEDO += glint_col * fleck * glitter * 1.2;
+		EMISSION += glint_col * fleck * glitter * 0.9;
 	}
 	SPECULAR = 0.32;
 	ROUGHNESS = 0.40;
