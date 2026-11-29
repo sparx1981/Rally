@@ -2134,12 +2134,18 @@ func _log_view(back: Callable) -> void:
 		DisplayServer.clipboard_set(txt)
 		copy_btn.text = "Copied %d KB" % maxi(1, txt.length() / 1024))
 	row.add_child(copy_btn)
-	if GameLog.prev_unclean and GameLog.prev_text != "":
-		var prev_btn := _button("Copy log from when the app closed unexpectedly", func(): pass, 560)
+	if GameLog.prev_text != "" and GameLog.active:
+		var prev_btn := _button("Copy the previous session's log" + (" (it ended unexpectedly)" if GameLog.prev_unclean else ""), func(): pass, 640)
 		prev_btn.pressed.connect(func():
 			DisplayServer.clipboard_set(GameLog.prev_text)
 			prev_btn.text = "Copied %d KB" % maxi(1, GameLog.prev_text.length() / 1024))
 		row.add_child(prev_btn)
+	if GameLog.crash_text != "":
+		var crash_btn := _button("Copy the last crash log", func(): pass, 420)
+		crash_btn.pressed.connect(func():
+			DisplayServer.clipboard_set(GameLog.crash_text)
+			crash_btn.text = "Copied %d KB" % maxi(1, GameLog.crash_text.length() / 1024))
+		row.add_child(crash_btn)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

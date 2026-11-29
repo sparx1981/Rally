@@ -5,7 +5,6 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
-uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform float spd01 = 0.0;      // 0 standing, 1 flat out: at speed the air carries drops up and outwards along the glass
 uniform vec2 glass = vec2(1.2, 0.5);        // width, height of the glass (m)
 uniform vec3 ex_dir = vec3(1.0, 0.0, 0.0);  // across the glass, model space
@@ -166,12 +165,8 @@ void fragment() {
 	float arm = blade_on * step(rad_p, 1.1) * smoothstep(0.005, 0.0015, arc);
 	over(col, alpha, vec3(0.04, 0.035, 0.03), max(blade, arm * 0.7));
 	float edge = smoothstep(0.0, 0.04, min(st.x, 1.0 - st.x)) * smoothstep(0.0, 0.06, min(st.y, 1.0 - st.y));
-	// Anything nearer than the glass (dashboard, pillars, hands) is in front of it: nothing may be drawn over those.
-	float dz = texture(depth_tex, SCREEN_UV).r;
-	vec4 sv = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, dz * 2.0 - 1.0, 1.0);   // compatibility renderer: depth is 0..1
-	float scene_dist = -(sv.xyz / sv.w).z;
-	float glass_dist = -VERTEX.z;
-	float behind = smoothstep(glass_dist - 0.10, glass_dist - 0.02, scene_dist);
+	// The sheet is a little bigger than the visible glass, so fade it out towards the lower edge instead of spilling over the dash.
+	float behind = smoothstep(0.10, 0.34, st.y);
 	ALBEDO = col;
 	ALPHA = alpha * edge * behind;
 }

@@ -10,6 +10,7 @@ const VERSION := "debug-build"
 
 var active := false
 var prev_unclean := false     # the previous run ended while a level was in progress
+var crash_text := ""         # the log of the last run that ended unexpectedly, kept until the next one does
 var prev_text := ""           # the log saved by the previous run (only kept when it ended unexpectedly)
 var _header: Array[String] = []
 var _lines: Array[String] = []
@@ -22,11 +23,22 @@ var _hitches := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Whatever the last run saved is kept for the Debug log screen, whether or not it ended cleanly: a crash can look like
+	# a normal pause to the app, so the saved file is the only reliable witness.
+	if FileAccess.file_exists(SAVE_PATH):
+		prev_text = FileAccess.get_file_as_string(SAVE_PATH)
 	var cfg := ConfigFile.new()
 	if cfg.load(STATE_PATH) == OK and not bool(cfg.get_value("log", "clean", true)):
 		prev_unclean = true
-		if FileAccess.file_exists(SAVE_PATH):
-			prev_text = FileAccess.get_file_as_string(SAVE_PATH)
+	elif prev_text != "" and not prev_text.contains("] END "):
+		prev_unclean = true   # the level never logged its end
+	if prev_unclean and prev_text != "":
+		var cf := FileAccess.open("user://crash_log.txt", FileAccess.WRITE)
+		if cf != null:
+			cf.store_string(prev_text)
+			cf.close()
+	if FileAccess.file_exists("user://crash_log.txt"):
+		crash_text = FileAccess.get_file_as_string("user://crash_log.txt")
 
 
 func _set_clean(clean: bool) -> void:
@@ -80,14 +92,18 @@ func end_level(reason: String) -> void:
 
 func _notification(what: int) -> void:
 	# Going to the background is not a crash: mark the run clean, and dirty again when the player comes back.
-	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		# Not marked clean: Android also sends this as an app is dying.
 		if active:
-			event("APP", "paused or closed")
+			event("APP", "paused")
+			_flush()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if active:
+			event("APP", "closed by the player")
 			_flush()
 		_set_clean(true)
 	elif what == NOTIFICATION_APPLICATION_RESUMED and active:
 		event("APP", "resumed")
-		_set_clean(false)
 
 
 func _process(delta: float) -> void:
@@ -121,6 +137,8 @@ func line_count() -> int:
 
 ## The header plus the newest lines (all of them by default).
 func text(max_lines := MAX_LINES) -> String:
+	if not active and _lines.is_empty() and prev_text != "":
+		return prev_text
 	var out: Array[String] = []
 	out.append_array(_header)
 	var from := maxi(0, _lines.size() - max_lines)
