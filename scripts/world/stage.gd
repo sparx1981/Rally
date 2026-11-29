@@ -2297,6 +2297,41 @@ func _lighthouse(b: PaperKit.Builder, at: Vector3) -> void:
 	b.box(top + Vector3(0, 1.1, 0), Vector3(1.8, 1.6, 1.8), Transform3D(), Color("#ffe9a8"), Color(-1, 0, 0), tod > 0)
 	b.box(top + Vector3(0, 2.2, 0), Vector3(2.2, 0.6, 2.2), Transform3D(), Color("#3a3a40"))
 	b.box(at + Vector3(3.2, 1.4, 0), Vector3(4.0, 2.8, 3.2), Transform3D(), Color("#f1ece2"), Color("#4a5a6a"))
+	# At dusk and night the lamp room is a glowing core with a beam sweeping round the sea and coast.
+	if tod > 0 or changing_light():
+		var core := LightHalo.make(Color("#ffe9a8"), 7.0, 1.0)
+		core.position = top + Vector3(0, 1.1, 0)
+		add_child(core)
+		_lit_beacons.append(core)
+		var sweep := Node3D.new()
+		sweep.position = top + Vector3(0, 1.1, 0)
+		add_child(sweep)
+		for side in [0.0, PI]:
+			var beam := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 9.0
+			cm.bottom_radius = 0.3
+			cm.height = 150.0
+			cm.radial_segments = 10
+			cm.rings = 1
+			cm.cap_top = false
+			cm.cap_bottom = false
+			beam.mesh = cm
+			var bm := ShaderMaterial.new()
+			bm.shader = preload("res://shaders/beam_cone.gdshader")
+			bm.set_shader_parameter("col", Vector3(1.0, 0.92, 0.65))
+			bm.set_shader_parameter("k", 0.55)
+			beam.material_override = bm
+			beam.rotation = Vector3(PI * 0.5, side, 0.0)
+			beam.position = Vector3(sin(side) * 0.0, 0, 0)
+			beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var arm := Node3D.new()
+			arm.rotation.y = side
+			sweep.add_child(arm)
+			beam.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+			beam.position = Vector3(0, 0, 75.0)
+			arm.add_child(beam)
+		_beacons.append(sweep)
 
 
 ## Parc fermé layout: the lot covers the last stretch of road past the flying finish.
@@ -2678,6 +2713,8 @@ func _sync_car_mat() -> void:
 
 ## Crowds near the action jump and wave for a couple of seconds (jumps, splashes).
 var _sea_mat: ShaderMaterial
+var _beacons: Array = []        # lighthouse sweeps
+var _lit_beacons: Array = []
 var rainbow_force := 0.0   # dev: show the rainbow at once
 var _storm_next := 9.0
 var _flash := 0.0
@@ -2912,6 +2949,8 @@ func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Came
 	_time += dt
 	_stones_step(dt)
 	_update_turn(dt)
+	for bc: Node3D in _beacons:
+		bc.rotation.y += dt * 0.7
 	if _sky_mat:
 		_sky_mat.set_shader_parameter("t", _time)
 	if helicopter:

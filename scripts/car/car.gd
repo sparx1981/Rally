@@ -2001,6 +2001,14 @@ func _sync_visual(delta: float) -> void:
 		(_cockpit["wheel"] as Node3D).rotation.z = steer * 1.6
 		(_cockpit["needle"] as Node3D).rotation.z = lerpf(-2.2, 1.8, clampf(acoustic_rpm / 7500.0, 0.0, 1.0))
 		var leds: MultiMesh = _cockpit["shift_leds"]
+		# Dial and map lights come up as the light fades (not in daylight, so they never wash out the dials).
+		var dark_k := smoothstep(0.25, 0.8, _last_level) if _last_level > 0.0 else smoothstep(0.0, 1.0, 1.0 - (stage.wx["exposure"] as float) if stage != null and stage.tod == 2 else 0.0)
+		if stage != null and stage.tod == 2:
+			dark_k = maxf(dark_k, 0.9)
+		var dg: MultiMesh = _cockpit["dial_glow"]
+		for di in int(_cockpit["dial_n"]):
+			dg.set_instance_color(di, Color(1.0, 0.72, 0.38, 1.0) * (0.55 * dark_k))
+		(_cockpit["map_glow"] as StandardMaterial3D).albedo_color = Color(1.0, 0.82, 0.5, 1.0) * (0.45 * dark_k)
 		var lit := clampi(1 + floori((acoustic_rpm - 4200.0) / 525.0), 0, 5) if gear > 0 else 0
 		leds.visible_instance_count = lit
 		# At the limit the whole bar blinks, as a real shift light does.

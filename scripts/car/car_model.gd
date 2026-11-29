@@ -1257,6 +1257,41 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		warns.set_instance_color(i, (warn_cols[i] as Color) * 0.10)
 		warn_halos.set_instance_transform(i, Transform3D(Basis(), wat + Vector3(0, 0, -0.008)))
 		warn_halos.set_instance_color(i, Color(0, 0, 0, 0))
+	# Backlit dials: a warm glow behind each dial face that comes up as the light fades, like real instrument lighting.
+	var dial_glow := MultiMesh.new()
+	dial_glow.transform_format = MultiMesh.TRANSFORM_3D
+	dial_glow.use_colors = true
+	var dial_quad := QuadMesh.new()
+	dial_quad.size = Vector2(0.26, 0.26) * dial_scale
+	dial_quad.material = halo_mat
+	dial_glow.mesh = dial_quad
+	var dial_n := 2 + int(dash[1])
+	dial_glow.instance_count = dial_n
+	dial_glow.set_instance_transform(0, Transform3D(Basis(), Vector3(cluster_x + 0.10 * dial_scale, dial_y, dash_z - 0.060)))
+	dial_glow.set_instance_transform(1, Transform3D(Basis(), dial_pos + Vector3(0, 0, -0.030)))
+	for k in int(dash[1]):
+		dial_glow.set_instance_transform(2 + k, Transform3D(Basis().scaled(Vector3.ONE * 0.45), Vector3(cluster_x - (0.21 + k * 0.065) * dial_scale, dial_y - 0.02 * dial_scale, dash_z - 0.055)))
+	for i in dial_n:
+		dial_glow.set_instance_color(i, Color(0, 0, 0, 0))
+	var dial_glow_node := MultiMeshInstance3D.new()
+	dial_glow_node.multimesh = dial_glow
+	dial_glow_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(dial_glow_node)
+	# Co-driver's map light: a small warm pool over the pace notes.
+	var map_glow := MeshInstance3D.new()
+	var map_quad := QuadMesh.new()
+	map_quad.size = Vector2(0.55, 0.55)
+	var map_mat := halo_mat.duplicate() as StandardMaterial3D
+	map_mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	map_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	map_mat.albedo_color = Color(1.0, 0.82, 0.5, 1.0) * 0.0
+	map_mat.vertex_color_use_as_albedo = false
+	map_quad.material = map_mat
+	map_glow.mesh = map_quad
+	map_glow.rotation = Vector3(-PI * 0.5, 0, 0)
+	map_glow.position = Vector3(-head.x + 0.05, top_y + 0.125, dash_z + 0.16)
+	map_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(map_glow)
 	var warn_node := MultiMeshInstance3D.new()
 	warn_node.multimesh = warns
 	warn_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1383,4 +1418,4 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var st: Vector2 = _cabin_outline(P, top_y)[2]
 		var hxs: float = (W * 0.84) * 0.5 - 0.015
 		screen = {"o": Vector3(-hxs, sb.y, sb.x), "ex": Vector3(2.0 * hxs, 0, 0), "ey": Vector3(0, st.y - sb.y, st.x - sb.x), "head": head}
-	return {"screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}
+	return {"screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}
