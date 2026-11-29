@@ -1,7 +1,7 @@
 class_name LightningBolt
 extends MeshInstance3D
-## A forked lightning bolt for storm stages: a jittered trunk with forks of forks, drawn as flat strips that face the
-## camera, a white core in a violet-blue glow, flickering for a fraction of a second. Idea from sparx1981/Skills
+## A forked lightning bolt for storm stages, cut from paper: an angular trunk with forks of forks, drawn as flat strips
+## that face the camera in three layers (dark ink outline, warm gold, cream core), flickering for a fraction of a second. Idea from sparx1981/Skills
 ## (lightning-energy-skill-vfx).
 
 var _mat: StandardMaterial3D
@@ -30,7 +30,6 @@ func _build(cam_pos: Vector3, top: Vector3, ground: Vector3, seed_v: int) -> voi
 	_mat = StandardMaterial3D.new()
 	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat.vertex_color_use_as_albedo = true
 	_mat.disable_fog = true
@@ -41,12 +40,12 @@ func _build(cam_pos: Vector3, top: Vector3, ground: Vector3, seed_v: int) -> voi
 
 func _branch(st: SurfaceTool, rng: RandomNumberGenerator, cam: Vector3, a: Vector3, b: Vector3, width: float, depth: int, span: float) -> void:
 	var pts: Array[Vector3] = [a]
-	var steps := clampi(int((b - a).length() / 9.0), 4, 28)
+	var steps := clampi(int((b - a).length() / 22.0), 3, 12)
 	var dir := (b - a)
 	var side := dir.cross((cam - a).normalized()).normalized()
 	for i in range(1, steps):
 		var f := float(i) / steps
-		var j := (rng.randf() - 0.5) * (b - a).length() * 0.09 * (1.0 if depth == 0 else 1.4)
+		var j := (rng.randf() - 0.5) * (b - a).length() * 0.16 * (1.0 if depth == 0 else 1.3)
 		pts.append(a.lerp(b, f) + side * j + Vector3(0, (rng.randf() - 0.5) * 2.0, 0))
 	pts.append(b)
 	for i in pts.size() - 1:
@@ -62,10 +61,11 @@ func _strip(st: SurfaceTool, cam: Vector3, p0: Vector3, p1: Vector3, w: float) -
 	var mid := (p0 + p1) * 0.5
 	var axis := (p1 - p0).normalized()
 	var side := axis.cross((cam - mid).normalized()).normalized()
-	# A wide violet halo and a narrow white core, laid over each other.
-	for layer in 2:
-		var ww := w * (3.2 if layer == 0 else 0.7)
-		var col := Color(0.45, 0.4, 1.0, 0.35) if layer == 0 else Color(1, 1, 1, 0.95)
+	# Three stacked cut-paper layers: ink outline, warm gold, cream core.
+	var layers := [[3.4, Color("#3a2a1c")], [2.1, Color("#f2c46a")], [0.8, Color("#fff6e4")]]
+	for li in layers.size():
+		var ww := w * float((layers[li] as Array)[0])
+		var col: Color = (layers[li] as Array)[1]
 		var v := [p0 - side * ww, p0 + side * ww, p1 + side * ww, p1 - side * ww]
 		for idx in [0, 1, 2, 0, 2, 3]:
 			st.set_color(col)
@@ -81,3 +81,4 @@ func _process(delta: float) -> void:
 	# Return strokes: a flicker of two or three pulses as it fades.
 	var f := clampf(k * (0.7 + 0.3 * sin(_t * 70.0)) + (0.55 if int(_t * 18.0) % 5 == 2 else 0.0) * k, 0.0, 1.0)
 	_mat.albedo_color = Color(1, 1, 1, f)
+	_mat.render_priority = 5

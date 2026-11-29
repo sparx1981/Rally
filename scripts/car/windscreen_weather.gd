@@ -20,6 +20,8 @@ var _dust_t := 0.0
 var _phase := 0.0
 var _dust_level := 0.0
 var _wet := 0.0
+var cold := false          # a snow or winter stage: the glass frosts over when the car is slow and clears as it warms up
+var _frost := 0.55
 
 
 func setup(screen: Dictionary, rain_amount: float, dust_amount: float, dust_color: Color) -> void:
@@ -72,6 +74,13 @@ func _process(delta: float) -> void:
 		_mat.set_shader_parameter("rain", maxf(_wet, 0.35 * rain))
 	var sp01 := clampf(car.speed() / 40.0, 0.0, 1.0) if car != null else 0.0
 	_mat.set_shader_parameter("spd01", sp01)
+	if cold:
+		# Starts frosted on a cold morning; the demister clears it while the car runs, and it creeps back when stopped.
+		if sp01 > 0.2:
+			_frost = maxf(0.0, _frost - delta * (0.010 + 0.022 * sp01))
+		else:
+			_frost = minf(0.7, _frost + delta * 0.03)
+		_mat.set_shader_parameter("frost", _frost)
 	if car != null and dust > 0.0:
 		# dust gathers on the glass, faster the faster the car goes, and the wiper clears it
 		_dust_t += delta * (0.4 + sp01)

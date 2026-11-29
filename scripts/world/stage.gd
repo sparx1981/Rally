@@ -2551,6 +2551,7 @@ func _sync_car_mat() -> void:
 
 
 ## Crowds near the action jump and wave for a couple of seconds (jumps, splashes).
+var rainbow_force := 0.0   # dev: show the rainbow at once
 var _storm_next := 9.0
 var _flash := 0.0
 var _thunder_in := -1.0
@@ -2588,14 +2589,14 @@ func _update_storm(dt: float) -> void:
 
 
 ## A visible bolt in the sky ahead, somewhere in the camera's view, with the flash.
-func _spawn_bolt() -> LightningBolt:
+func _spawn_bolt(fixed_yaw := 99.0) -> LightningBolt:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return null
 	var fwd := -cam.global_basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
-	var yaw := randf_range(-0.55, 0.55)
+	var yaw := randf_range(-0.55, 0.55) if fixed_yaw > 90.0 else fixed_yaw
 	var dir := fwd.rotated(Vector3.UP, yaw)
 	var dist := randf_range(170.0, 320.0)
 	var ground_p := cam.global_position + dir * dist
@@ -2724,7 +2725,7 @@ func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Came
 		var bow := 0.0
 		if kind() == "rain" and tod == 0 and Settings.fx_level() >= 1:
 			bow = clampf((_time - 40.0) / 30.0, 0.0, 1.0)
-		_sky_mat.set_shader_parameter("rainbow", bow)
+		_sky_mat.set_shader_parameter("rainbow", maxf(bow, rainbow_force))
 	_update_ripples(focus)
 	if tod > 0 or changing_light():
 		LightHalo.flicker_windows(_time)

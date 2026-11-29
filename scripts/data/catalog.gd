@@ -150,6 +150,7 @@ static func with_season(sdef: Dictionary, season: int) -> Dictionary:
 	if season == 4:
 		# Spring: trees in blossom (pink and cream), fresh yellow-green grass.
 		var bmap := {"f_dark": Color("#3f8f45"), "f_mid": Color("#7ccb5e"), "f_light": Color("#f6c3d6"), "ground": Color("#bfe08f"), "ground2": Color("#aed67f"), "ground3": Color("#d4eaa4")}
+		pal["blossom"] = Color("#f2a9c4")
 		for k in bmap.keys():
 			if pal.has(k):
 				pal[k] = Color(pal[k]).lerp(bmap[k], 0.8)

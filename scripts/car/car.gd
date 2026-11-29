@@ -1387,6 +1387,7 @@ func cockpit(show: bool) -> void:
 				_screen_weather = WindscreenWeather.new()
 				_screen_weather.car = self
 				var dcol := Color(stage.def["pal"]["road"]).lerp(Color(0.82, 0.7, 0.5), 0.5) if stage != null else Color(0.8, 0.66, 0.46)
+				_screen_weather.cold = wx_kind == "snow" or (stage != null and float(stage._winter) > 0.5)
 				_screen_weather.setup(_cockpit["screen"], rain_amt, dust_amt, dcol)
 				(_cockpit["root"] as Node3D).add_child(_screen_weather)
 	if not _cockpit.is_empty():

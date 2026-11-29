@@ -414,7 +414,7 @@ func _start_race() -> void:
 	if OS.get_cmdline_user_args().has("--bolt"):
 		get_tree().create_timer(0.5).timeout.connect(func() -> void:
 			if is_instance_valid(race) and race.stage:
-				var bolt: LightningBolt = race.stage._spawn_bolt()
+				var bolt: LightningBolt = race.stage._spawn_bolt(0.12)
 				if bolt != null:
 					bolt.set_process(false)   # dev: hold the bolt still for a render
 					bolt._mat.albedo_color = Color(1, 1, 1, 1))
@@ -3814,6 +3814,11 @@ func _run_shot() -> void:
 		sc.fov = 75
 		race.add_child(sc)
 		sc.global_position = race.player.global_position + Vector3(0, 3.0, 0)
+		if OS.get_cmdline_user_args().has("--rainbow") and race.stage:
+			race.stage.rainbow_force = 1.0
+			var Ls: Vector3 = race.stage.key_light.global_basis.z
+			_shot["skyyaw"] = rad_to_deg(atan2(-Ls.x, -Ls.z))
+			print("SUN dir ", Ls)
 		var yaw := deg_to_rad(float(_shot["skyyaw"]))
 		var pit := deg_to_rad(float(_shot.get("skypitch", 20.0)))
 		sc.look_at(sc.global_position + Vector3(sin(yaw) * cos(pit), sin(pit), cos(yaw) * cos(pit)))

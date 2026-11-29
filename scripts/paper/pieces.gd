@@ -165,16 +165,22 @@ static func tree(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var canopy := PaperKit.blob(r, 0.0, cy, 7, 0.1, rng.randi())
 	var lay := PaperKit.blob(r * 0.62, -r * 0.18, cy + r * 0.2, 5, 0.12, rng.randi())
 	var dot_c: Color = pal["accent"] if rng.randf() < 0.5 else pal["flower"]
+	var blossom: bool = pal.has("blossom") and rng.randf() < 0.8   # spring: most trees are in blossom
+	if blossom:
+		dot_c = Color("#fff3e2")
+	var c_can: Color = Color(pal["blossom"]).lightened(0.05) if blossom else pal["f_dark"]
+	var c_lay: Color = pal["blossom"] if blossom else pal["f_mid"]
+	var c_hi: Color = Color(pal["blossom"]).lightened(0.45) if blossom else pal["f_light"]
 	for k in 2:
 		var xf := _y(k * PI * 0.5 + 0.3)
 		b.card(trunk, xf, pal["trunk"], {"thick": 0.08})
-		b.card(canopy, xf, pal["f_dark"], {"thick": 0.07})
+		b.card(canopy, xf, c_can, {"thick": 0.07})
 		for side in [1.0, -1.0]:
 			var lx := xf * Transform3D(Basis(), Vector3(0, 0, 0.065 * side))
-			b.card(lay, lx, pal["f_mid"], {"thick": 0.03, "edge": 0.035})
+			b.card(lay, lx, c_lay, {"thick": 0.03, "edge": 0.035})
 			var hi := PaperKit.blob(r * 0.3, -r * 0.32, cy + r * 0.42, 4, 0.12, rng.randi())
-			b.card(hi, lx * Transform3D(Basis(), Vector3(0, 0, 0.03 * side)), pal["f_light"], {"thick": 0.02, "edge": 0.03, "lip": 0.0})
-			for d in 4:
+			b.card(hi, lx * Transform3D(Basis(), Vector3(0, 0, 0.03 * side)), c_hi, {"thick": 0.02, "edge": 0.03, "lip": 0.0})
+			for d in (9 if blossom else 4):
 				var a := rng.randf() * TAU
 				var rr := rng.randf_range(0.3, 0.75) * r
 				var dot := PaperKit.circle(r * 0.08, cos(a) * rr, cy + sin(a) * rr, 9)

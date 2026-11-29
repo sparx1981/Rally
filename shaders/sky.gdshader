@@ -165,14 +165,21 @@ void sky() {
 	}
 
 	if (rainbow > 0.0 && sun.y > 0.0) {
+		// A paper rainbow: six flat, cut bands in the game's own palette instead of a spectrum gradient, each a little
+		// lighter than the last on the inside, with a thin darker seam between them.
 		float ang = acos(clamp(dot(dir, -sun), -1.0, 1.0));
-		float k = (ang - 0.69) / 0.1;
+		float k = (ang - 0.66) / 0.14;
 		if (k > 0.0 && k < 1.0 && dir.y > 0.02) {
-			vec3 rc = clamp(abs(fract(vec3(1.0, 0.667, 0.333) + (1.0 - k) * 0.78) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
-			col = mix(col, rc, rainbow * 0.38 * sin(k * 3.14159));
+			vec3 bands[6] = vec3[6](vec3(0.62, 0.50, 0.70), vec3(0.44, 0.62, 0.74), vec3(0.50, 0.68, 0.46), vec3(0.95, 0.83, 0.47), vec3(0.93, 0.63, 0.29), vec3(0.78, 0.33, 0.24));
+			float kb = k * 6.0;
+			int bi = clamp(int(floor(kb)), 0, 5);
+			float seam = smoothstep(0.0, 0.07, fract(kb)) * smoothstep(1.0, 0.93, fract(kb));
+			vec3 rc = bands[bi] * (0.82 + 0.18 * seam);
+			float env = smoothstep(0.0, 0.08, k) * smoothstep(1.0, 0.92, k);
+			col = mix(col, rc, rainbow * 0.62 * env);
 		}
 	}
-	col += vec3(0.75, 0.82, 1.0) * flash * (0.35 + 0.65 * smoothstep(0.0, 0.5, height));
+	col += vec3(1.0, 0.92, 0.76) * flash * (0.35 + 0.65 * smoothstep(0.0, 0.5, height));
 	// Nothing in the sky may blow out: the sun, its shafts and the cloud lining all roll off below white.
 	col = min(col, vec3(0.9)) * (1.0 - 0.06 * smoothstep(0.7, 0.9, max(col.r, max(col.g, col.b))));
 	COLOR = col;
