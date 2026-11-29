@@ -2604,6 +2604,74 @@ func _update_storm(dt: float) -> void:
 			env.ambient_light_energy = float(wx.amb_e) * 0.95
 
 
+## Fieldstones knocked off a stone wall by a car: they fly towards the road, tumble, settle and are tidied away after a while.
+var _stones: Array = []
+var _stone_meshes: Array = []
+
+
+func knock_stones(at: Vector2, toward_road: Vector2, strength: float, ground_y: float) -> void:
+	if _stone_meshes.is_empty():
+		var tones := [Color("#a39b8c"), Color("#b7ae9c"), Color("#8f887b"), Color("#c3bba8"), Color("#9c9384")]
+		for k in tones.size():
+			var sb := PaperKit.Builder.new(900 + k)
+			sb.box(Vector3.ZERO, Vector3(0.50 - 0.04 * k, 0.26, 0.30 + 0.03 * k), Transform3D(), tones[k])
+			_stone_meshes.append(sb.mesh())
+	var count := 1 + (1 if strength > 5.0 else 0) + (1 if strength > 9.0 else 0) + (1 if strength > 14.0 else 0)
+	var side := Vector2(-toward_road.y, toward_road.x)
+	for i in count:
+		var n := Node3D.new()
+		var mi := MeshInstance3D.new()
+		mi.mesh = _stone_meshes[randi() % _stone_meshes.size()]
+		mi.material_override = paper_mat
+		n.add_child(mi)
+		add_child(n)
+		var p := at + side * randf_range(-0.8, 0.8) + toward_road * 0.3
+		n.position = Vector3(p.x, ground_y + 0.45 + i * 0.3, p.y)
+		var spd := 2.6 + strength * 0.5 + randf_range(0.0, 1.5)
+		var dir := (toward_road + side * randf_range(-0.5, 0.5)).normalized()
+		_stones.append({"node": n, "vel": Vector3(dir.x * spd, randf_range(2.0, 4.0), dir.y * spd), "axis": Vector3(randf_range(-1, 1), randf_range(-0.3, 0.3), randf_range(-1, 1)).normalized(),
+			"spin": randf_range(3.0, 8.0), "rest": false, "age": 0.0})
+	while _stones.size() > 24:
+		var old: Dictionary = _stones.pop_front()
+		(old.node as Node3D).queue_free()
+	Sfx.play("thud", -8.0, 1.2)
+
+
+func _stones_step(dt: float) -> void:
+	if _stones.is_empty():
+		return
+	for st: Dictionary in _stones:
+		var n: Node3D = st.node
+		st.age = float(st.age) + dt
+		if st.rest:
+			continue
+		var v: Vector3 = st.vel
+		v.y -= 22.0 * dt
+		n.position += v * dt
+		n.rotate(st.axis, float(st.spin) * dt)
+		var gy := track.terrain.height(Vector2(n.position.x, n.position.z)) + 0.13
+		if n.position.y <= gy and v.y < 0.0:
+			n.position.y = gy
+			if Vector2(v.x, v.z).length() < 1.0 and absf(v.y) < 2.0:
+				st.rest = true
+				var e := n.rotation
+				n.rotation = Vector3(snappedf(e.x, PI * 0.5), e.y, snappedf(e.z, PI * 0.5))
+			else:
+				v.y = -v.y * 0.3
+				v.x *= 0.6
+				v.z *= 0.6
+				st.spin = float(st.spin) * 0.6
+		st.vel = v
+	# Old stones sink away so they never pile up.
+	for i in range(_stones.size() - 1, -1, -1):
+		var st: Dictionary = _stones[i]
+		if float(st.age) > 25.0:
+			(st.node as Node3D).position.y -= dt * 0.3
+			if float(st.age) > 29.0:
+				(st.node as Node3D).queue_free()
+				_stones.remove_at(i)
+
+
 ## A visible bolt in the sky ahead, somewhere in the camera's view, with the flash.
 func _spawn_bolt(fixed_yaw := 99.0) -> LightningBolt:
 	var cam := get_viewport().get_camera_3d()
@@ -2731,6 +2799,7 @@ func set_bonnet(on: bool) -> void:
 
 func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Camera3D) -> void:
 	_time += dt
+	_stones_step(dt)
 	if _sky_mat:
 		_sky_mat.set_shader_parameter("t", _time)
 	if helicopter:

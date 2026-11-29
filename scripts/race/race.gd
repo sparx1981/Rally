@@ -1009,6 +1009,9 @@ func _collide() -> void:
 				_on_impact(c, hit, cp)
 				if hit > 1.5 and str(bar.kind) in ["armco", "jersey", "fence"]:
 					c.spark(Vector3(cp.x, c.y + 0.35, cp.y), Vector3(-push.x, 0.0, -push.y))
+				if str(bar.kind) in ["wall", "parapet"] and hit > 3.5 and float(_tyre_cool.get(c, 0.0)) <= 0.0:
+					_tyre_cool[c] = 0.5
+					stage.knock_stones(cp, push, hit, c.y)   # stones come off the top of a dry-stone wall
 				if str(bar.kind) == "tyre" and stage.rx_props and hit > 4.0 and float(_tyre_cool.get(c, 0.0)) <= 0.0:
 					_tyre_cool[c] = 0.5
 					stage.rx_props.knock_tyres(cp, push, hit, c.y)

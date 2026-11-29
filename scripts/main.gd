@@ -3828,6 +3828,11 @@ func _run_shot() -> void:
 		if _shot.has("skyt") and race.stage:
 			race.stage.update(float(_shot["skyt"]), race.player.global_position, 100.0, race.player.s, null)
 		await get_tree().process_frame
+	if OS.get_cmdline_user_args().has("--stones") and race:
+		var rs: Vector2 = race.player.right_axis()
+		race.stage.knock_stones(race.player.pos + rs * 2.5, -rs, 14.0, race.player.y)
+		for q in 80:
+			race.stage._stones_step(0.02)
 	if OS.get_cmdline_user_args().has("--tyres") and race and race.stage.rx_props:
 		var rr: Vector2 = race.player.right_axis()
 		race.stage.rx_props.knock_tyres(race.player.pos + rr * 3.0, -rr, 14.0, race.player.y)
