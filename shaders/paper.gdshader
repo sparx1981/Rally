@@ -24,6 +24,11 @@ uniform vec3 glass_horizon : source_color = vec3(0.86, 0.75, 0.6);
 uniform vec3 glass_zenith : source_color = vec3(0.35, 0.55, 0.78);
 uniform float glass_night = 0.0;
 const vec3 GLASS_KEY = vec3(0.102, 0.159, 0.216);
+// Timber finish: cards printed in these browns get plank seams, grain and pores (bridges, cabins, signs).
+// Idea from the 3d-wood-material skill.
+const vec3 WOOD_A = vec3(0.4342, 0.1329, 0.0497);
+const vec3 WOOD_B = vec3(0.2423, 0.0802, 0.0395);
+const vec3 WOOD_C = vec3(0.2623, 0.1384, 0.0666);
 
 varying vec3 obj_pos;
 varying vec3 obj_n;
@@ -49,6 +54,21 @@ void fragment() {
 		vec2 uv = (an.z > an.x && an.z > an.y) ? obj_pos.xy : ((an.x > an.y) ? obj_pos.zy : obj_pos.xz);
 		float f = texture(fibre, uv * fibre_scale).r * 0.6 + texture(fibre, uv * fibre_scale * 3.73 + vec2(0.37, 0.11)).r * 0.4;
 		c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;
+	}
+	float wood = max(max(1.0 - smoothstep(0.03, 0.09, distance(COLOR.rgb, WOOD_A)), 1.0 - smoothstep(0.03, 0.09, distance(COLOR.rgb, WOOD_B))), 1.0 - smoothstep(0.03, 0.09, distance(COLOR.rgb, WOOD_C))) * step(0.5, COLOR.a);
+	if (wood > 0.0) {
+		vec3 an2 = abs(obj_n);
+		float across = (an2.y > 0.7) ? (obj_pos.x * 0.8 + obj_pos.z * 0.6) : obj_pos.y;
+		float along = (an2.y > 0.7) ? (obj_pos.z * 0.8 - obj_pos.x * 0.6) : (obj_pos.x + obj_pos.z);
+		float g1 = fract(sin(dot(floor(vec2(along * 0.35, across * 11.0)), vec2(12.9898, 78.233))) * 43758.5453);
+		float g2 = fract(sin(dot(floor(vec2(along * 1.4, across * 34.0)), vec2(39.346, 11.135))) * 24634.6345);
+		float fp = fract(across * 1.25);
+		float seam = 1.0 - smoothstep(0.0, 0.035, min(fp, 1.0 - fp));
+		float grain = (g1 - 0.5) * 0.30 + (g2 - 0.5) * 0.22;
+		float plank = floor(across * 1.25);
+		float tone = fract(sin(plank * 12.9898) * 43758.5453) - 0.5;
+		float pores = step(0.9, g2) * 0.12;
+		c *= 1.0 + wood * (grain + tone * 0.14 - pores - seam * 0.16);
 	}
 	if (edge_dark > 0.0) {
 		float fe = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);

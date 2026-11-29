@@ -207,7 +207,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 			var cell := Vector2i(floori(sp.x / 8.0), floori(sp.y / 8.0))
 			if not scenery.obstacles.has(cell):
 				scenery.obstacles[cell] = []
-			scenery.obstacles[cell].append([sp.x, sp.y, float(sd[1]), -1, false, "rx"])
+			scenery.obstacles[cell].append([sp.x, sp.y, float(sd[1]), -1, false, str(sd[2]) if sd.size() > 2 else "rx"])
 	_make_weather()
 	_make_ambient()
 	_make_mist()

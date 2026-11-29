@@ -49,9 +49,11 @@ func _ready() -> void:
 	governor = PerfGovernor.new()
 	add_child(governor)
 	if _shot.is_empty():
-		await _start_attract(randi() % Catalog.stages().size(), true)
+		if not Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--autotest")):
+			await _start_attract(randi() % Catalog.stages().size(), true)
 		_title()
 		governor.run_self_check()
+		_autotest_boot()
 	else:
 		_run_shot()
 
@@ -918,6 +920,221 @@ func _event_type() -> void:
 
 
 ## Settings > Benchmark: a card over the menu that shows progress, then the results.
+# --- automatic test -----------------------------------------------------------------------------
+## Plays a list of scenarios with the autopilot, measures them and writes a report. Survives crashes: see AutoTest.
+var _at_running := false
+var _at_cancel := false
+var _at_banner: Label
+var _at_cli := false
+
+
+func _autotest_boot() -> void:
+	var st := AutoTest.load_state()
+	if AutoTest.note_crash_if_any(st, GameLog.prev_unclean, GameLog.prev_text):
+		AutoTest.save_state(st)
+	var flag := ""
+	for a in OS.get_cmdline_user_args():
+		if a == "--autotest" or a.begins_with("--autotest="):
+			flag = a.substr(11) if a.length() > 11 else "full"
+			_at_cli = true
+	if not st.is_empty() and bool(st.get("active", false)):
+		if flag == "":
+			await _autotest_resume_prompt(st)
+		else:
+			_autotest_run(st)
+		return
+	if flag != "":
+		_autotest_run(_autotest_new(flag))
+
+
+func _autotest_new(suite_name: String) -> Dictionary:
+	return {"active": true, "suite": suite_name, "idx": 0, "in_scenario": false, "results": [], "list": AutoTest.suite(suite_name),
+		"build": FileAccess.get_file_as_string("res://build_id.txt").strip_edges() if FileAccess.file_exists("res://build_id.txt") else "dev",
+		"preset": str(Settings.g("preset")), "render_scale": Settings.g("render_scale"), "fps": Settings.g("fps"),
+		"orig": {"camera": Settings.g("camera"), "time_moves": Settings.g("time_moves")}}
+
+
+func _autotest_resume_prompt(st: Dictionary) -> void:
+	var done := (st["results"] as Array).size()
+	var total := (st["list"] as Array).size()
+	var lbl := Label.new()
+	lbl.add_theme_font_size_override("font_size", 28)
+	lbl.add_theme_color_override("font_color", PaperTheme.INK)
+	lbl.position = Vector2(48, 640)
+	menu.add_child(lbl)
+	var cancel := false
+	var btn := _button("Cancel the test", func(): cancel = true, 300)
+	btn.position = Vector2(48, 580)
+	menu.add_child(btn)
+	for k in range(6, 0, -1):
+		lbl.text = "An automatic test was interrupted (%d of %d done). Resuming in %d..." % [done, total, k]
+		await get_tree().create_timer(1.0).timeout
+		if cancel:
+			break
+	lbl.queue_free()
+	btn.queue_free()
+	if cancel:
+		_autotest_finish(st, true)
+	else:
+		_autotest_run(st)
+
+
+func _autotest_run(st: Dictionary) -> void:
+	if _at_running:
+		return
+	_at_running = true
+	_at_cancel = false
+	var layer := CanvasLayer.new()
+	layer.layer = 30
+	add_child(layer)
+	_at_banner = Label.new()
+	_at_banner.add_theme_font_size_override("font_size", 22)
+	_at_banner.add_theme_color_override("font_color", Color.WHITE)
+	_at_banner.add_theme_color_override("font_outline_color", Color.BLACK)
+	_at_banner.add_theme_constant_override("outline_size", 6)
+	_at_banner.position = Vector2(16, 8)
+	layer.add_child(_at_banner)
+	var stop := _button("Stop test", func(): _at_cancel = true, 200)
+	stop.theme = PaperTheme.get_theme()
+	stop.position = Vector2(16, 56)
+	layer.add_child(stop)
+	var list: Array = st["list"]
+	while int(st["idx"]) < list.size() and not _at_cancel:
+		var i := int(st["idx"])
+		st["in_scenario"] = true
+		AutoTest.save_state(st)
+		_at_banner.text = "Automatic test %d/%d: %s" % [i + 1, list.size(), str(list[i]["label"])]
+		var r := await _autotest_scenario(list[i])
+		(st["results"] as Array).append(r)
+		st["idx"] = i + 1
+		st["in_scenario"] = false
+		AutoTest.save_state(st)
+	layer.queue_free()
+	_at_running = false
+	_autotest_finish(st, _at_cancel)
+
+
+func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
+	var orig: Dictionary = st.get("orig", {})
+	Game.time_of_day = -1
+	Game.weather_override = -1
+	if orig.has("camera"):
+		Settings.set_value("camera", orig["camera"])
+		Settings.set_value("time_moves", orig["time_moves"])
+	st["active"] = false
+	st["in_scenario"] = false
+	AutoTest.save_state(st)
+	var report := AutoTest.format_report(st) + ("\n(stopped early)" if cancelled else "")
+	var f := FileAccess.open(AutoTest.REPORT_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(report)
+		f.close()
+	_clear_race()
+	if _at_cli:
+		print(report)
+		var bad := (st["results"] as Array).any(func(r): return str(r["result"]) != "OK" or bool(r.get("stuck", false)))
+		get_tree().quit(1 if bad else 0)
+		return
+	_title()
+	_autotest_view(func(): _title())
+
+
+func _autotest_scenario(sc: Dictionary) -> Dictionary:
+	Game.mode = Game.Mode.RACE if int(sc.get("mode", 0)) == 2 else Game.Mode.TIME_TRIAL
+	Game.stage_index = int(sc["stage"])
+	Game.time_of_day = int(sc["tod"])
+	Game.weather_override = int(sc["wx"])
+	Settings.set_value("camera", int(sc["cam"]))
+	Settings.set_value("time_moves", bool(sc["moves"]))
+	_shot["autopilot"] = true
+	await _start_race()
+	_shot.erase("autopilot")
+	GameLog.event("TEST", "scenario: %s" % str(sc["label"]))
+	if sc.has("at"):
+		race.skip_to_s(float(sc["at"]))
+	var res := {"label": sc["label"], "stage": sc["stage"], "result": "OK"}
+	var frames: Array = []
+	var mem0 := Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
+	var t0 := Time.get_ticks_msec()
+	var t_end := t0 + int(sc["secs"]) * 1000
+	var worst := 0.0
+	var hitches := 0
+	var draws := 0
+	var vram := 0.0
+	var last_s := race.player.s
+	var last_move := t0
+	var stuck := false
+	while Time.get_ticks_msec() < t_end and not _at_cancel and race != null and race.state != Race.State.DONE:
+		await get_tree().process_frame
+		if race == null:
+			break
+		var now := Time.get_ticks_msec()
+		var ms := get_process_delta_time() * 1000.0
+		if now - t0 > 1500:   # skip the warm-up second
+			frames.append(ms)
+			worst = maxf(worst, ms)
+			if ms > 50.0:
+				hitches += 1
+		draws = maxi(draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+		vram = maxf(vram, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)
+		if absf(race.player.s - last_s) > 3.0 or race.state != Race.State.RACING:
+			last_s = race.player.s
+			last_move = now
+		elif now - last_move > 10000:
+			stuck = true
+	var sorted := frames.duplicate()
+	sorted.sort()
+	var mean := 0.0
+	for m in frames:
+		mean += float(m)
+	mean = mean / maxf(1.0, float(frames.size()))
+	res["fps"] = 1000.0 / maxf(mean, 0.001)
+	res["low1"] = 1000.0 / maxf(AutoTest.percentile(sorted, 0.99), 0.001)
+	res["worst"] = worst
+	res["hitches"] = hitches
+	res["mem0"] = mem0
+	res["mem1"] = Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
+	res["vram"] = vram
+	res["draws"] = draws
+	res["s"] = race.player.s if race else last_s
+	res["stuck"] = stuck
+	GameLog.end_level("autotest scenario done")
+	_clear_race()
+	await get_tree().process_frame
+	return res
+
+
+func _autotest_view(back: Callable) -> void:
+	var pg := _page("Automatic test", back, true)
+	var content: VBoxContainer = pg["content"]
+	content.add_child(_note("Plays a set of stages on its own with the autopilot, measuring smoothness and memory, and writes a report. If the game crashes the test notes which stage did it, saves the log and carries on when you reopen the game. Leave the phone alone while it runs."))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	content.add_child(row)
+	row.add_child(_button("Quick (about 2 min)", func(): _autotest_run(_autotest_new("quick")), 330))
+	row.add_child(_button("Full (about 6 min)", func(): _autotest_run(_autotest_new("full")), 330))
+	row.add_child(_button("Endurance (about 12 min)", func(): _autotest_run(_autotest_new("soak")), 400))
+	var report := FileAccess.get_file_as_string(AutoTest.REPORT_PATH) if FileAccess.file_exists(AutoTest.REPORT_PATH) else "No test has been run yet."
+	var copy_btn := _button("Copy the last report", func(): pass, 360)
+	copy_btn.pressed.connect(func():
+		DisplayServer.clipboard_set(report)
+		copy_btn.text = "Copied %d KB" % maxi(1, report.length() / 1024))
+	content.add_child(copy_btn)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+	var lbl := Label.new()
+	lbl.text = report
+	lbl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", 14)
+	var mono := SystemFont.new()
+	mono.font_names = PackedStringArray(["monospace", "Courier New", "DejaVu Sans Mono"])
+	lbl.add_theme_font_override("font", mono)
+	scroll.add_child(lbl)
+
+
 func _benchmark_ui() -> void:
 	var overlay := ColorRect.new()
 	overlay.color = Color(0.1, 0.06, 0.12, 0.85)
@@ -2241,6 +2458,7 @@ func _settings() -> void:
 			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
 			list.add_child(_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings()), 360))
 			list.add_child(_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui(), 460))
+			list.add_child(_button("Automatic test (benchmark and crash hunt)", func(): _autotest_view(func(): _settings()), 520))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Automatic resolution", ["Off", "On (keeps the frame rate steady)"], 1 if Settings.g("dynamic_res") else 0, func(i): Settings.set_value("dynamic_res", i == 1)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
@@ -2427,6 +2645,8 @@ func _slider(label: String, mn: float, mx: float, stp: float, value: float, on_c
 # --- results ----------------------------------------------------------------------------------------
 
 func _on_race_finished(result: Dictionary) -> void:
+	if _at_running:
+		return
 	if race:
 		race.set_overlay_visible(false)
 	_last_result = result

@@ -928,7 +928,15 @@ func _collide() -> void:
 				n = -r * signf(d.dot(r)) if px < pz else -f * signf(d.dot(f))
 				pen = minf(px, pz) + rad
 			c.pos += n * pen
+			var v0: Vector2 = c.vel
 			var hit := _apply_contact(c, n, closest, Vector2.ZERO, null)
+			if o.size() > 5 and o[5] == "rxtyre":
+				# A stack of loose tyres gives way: the car keeps most of its speed and the tyres scatter.
+				c.vel = c.vel.lerp(v0, 0.6)
+				if hit > 3.0 and stage.rx_props and float(_tyre_cool.get(c, 0.0)) <= 0.0:
+					_tyre_cool[c] = 0.5
+					stage.rx_props.knock_tyres(op, n, hit * 0.8, c.y)
+				hit *= 0.5
 			_on_impact(c, hit, closest, true)
 	# Armco and fences are walls along the road edge.
 	for c in cars:

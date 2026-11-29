@@ -293,13 +293,13 @@ func _tyre_chicanes(b: PaperKit.Builder) -> void:
 			var edge := float(pair[1]) * (track.road_half_width(pair[0]) - 0.1)
 			var lat := edge
 			var n := 0
-			while absf(lat) > 0.9:
+			while absf(lat) > 1.6:
 				for row in 2:
 					var along := (float(row) - 0.5) * 0.95
 					var p: Vector2 = track.pts[j] + track.nrm[j] * lat + track.tang[j] * along
 					var y := track.road_h_i(j) + lat * track.bank_slope(j) + Stage.ROAD_Y
 					_tyre_stack(b, Vector3(p.x, y, p.y), Color("#c93a30") if (n + row) % 2 == 0 else Color("#eee8dc"))
-					solids.append([p, 0.52])
+					solids.append([p, 0.52, "rxtyre"])
 				lat -= signf(lat) * 0.95
 				n += 1
 
