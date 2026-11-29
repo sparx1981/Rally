@@ -1259,56 +1259,199 @@ func _autotest_probe(t: float) -> void:
 	GameLog.event(tag, "t=%.0f brightness=%.3f dark_cells=%d/576 orange_cells=%d%s" % [t, mean, dark, orange, note])
 
 
+var _at_sel := "mix"
+
+
+## The test planner: pick a suite from a drop-down, see what it covers and how long it takes, start it. Results sit beside it.
 func _autotest_view(back: Callable, exported := "") -> void:
 	var pg := _page("Automatic test", back, true)
 	var content: VBoxContainer = pg["content"]
-	content.add_child(_note("Plays a set of stages on its own with the autopilot, measuring smoothness and memory, and writes a report. If the game crashes the test notes which stage did it, saves the log and carries on when you reopen the game. Leave the phone alone while it runs."))
-	if exported != "":
-		content.add_child(_note("The full log was saved to: " + exported))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	content.add_child(row)
-	row.add_child(_button("Quick (about 2 min)", func(): _autotest_run(_autotest_new("quick")), 330))
-	row.add_child(_button("Full (about 6 min)", func(): _autotest_run(_autotest_new("full")), 330))
-	row.add_child(_button("Endurance (about 12 min)", func(): _autotest_run(_autotest_new("soak")), 400))
-	var row2 := HBoxContainer.new()
-	row2.add_theme_constant_override("separation", 12)
-	content.add_child(row2)
-	row2.add_child(_button("Resolution hunt (16 runs, about 20 min)", func(): _autotest_run(_autotest_new("hunt3")), 520))
-	row2.add_child(_button("Black-screen hunt (21 runs, about 25 min)", func(): _autotest_run(_autotest_new("hunt2")), 560))
-	row2.add_child(_button("Crash hunt (18 runs, about 25 min)", func(): _autotest_run(_autotest_new("hunt")), 520))
-	row2.add_child(_button("Variety (30 runs, about 30 min)", func(): _autotest_run(_autotest_new("mix")), 480))
-	row2.add_child(_button("Variety long (60 runs, about 55 min)", func(): _autotest_run(_autotest_new("mixlong")), 520))
-	var report := FileAccess.get_file_as_string(AutoTest.REPORT_PATH) if FileAccess.file_exists(AutoTest.REPORT_PATH) else "No test has been run yet."
-	var copy_btn := _button("Copy the last report", func(): pass, 360)
+	content.add_theme_constant_override("separation", 14)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 22)
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(cols)
+
+	# ---- left: the planner card
+	var plan := PanelContainer.new()
+	plan.add_theme_stylebox_override("panel", PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 12, 8))
+	plan.custom_minimum_size = Vector2(560, 0)
+	cols.add_child(plan)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 12)
+	plan.add_child(pv)
+	var kicker := Label.new()
+	kicker.text = "CHOOSE A TEST"
+	kicker.add_theme_font_size_override("font_size", 18)
+	kicker.add_theme_color_override("font_color", PaperTheme.ACCENT)
+	pv.add_child(kicker)
+	var pick := OptionButton.new()
+	pick.custom_minimum_size = Vector2(0, 72)
+	pick.add_theme_font_size_override("font_size", 30)
+	var last_group := ""
+	var sel_idx := 0
+	for entry: Dictionary in AutoTest.CATALOG:
+		if str(entry["group"]) != last_group:
+			last_group = str(entry["group"])
+			pick.add_separator(last_group.to_upper())
+		pick.add_item(str(entry["name"]))
+		var ix := pick.item_count - 1
+		pick.set_item_metadata(ix, str(entry["key"]))
+		if str(entry["key"]) == _at_sel:
+			sel_idx = ix
+	pick.select(sel_idx)
+	pv.add_child(pick)
+	var title := Label.new()
+	title.add_theme_font_size_override("font_size", 34)
+	title.visible = false   # the drop-down already shows the name
+	pv.add_child(title)
+	var desc := Label.new()
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.add_theme_font_size_override("font_size", 20)
+	desc.custom_minimum_size = Vector2(500, 0)
+	pv.add_child(desc)
+	var chips := HFlowContainer.new()
+	chips.add_theme_constant_override("h_separation", 8)
+	chips.add_theme_constant_override("v_separation", 8)
+	pv.add_child(chips)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pv.add_child(spacer)
+	var start := _button("Start this test", func(): pass, 0)
+	start.custom_minimum_size = Vector2(0, 84)
+	start.add_theme_font_size_override("font_size", 34)
+	start.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.ACCENT, PaperTheme.EDGE, 3, 12, 6))
+	start.add_theme_stylebox_override("hover", PaperTheme.box(PaperTheme.ACCENT.lightened(0.12), PaperTheme.EDGE, 3, 12, 6))
+	start.add_theme_stylebox_override("pressed", PaperTheme.box(PaperTheme.ACCENT.darkened(0.12), PaperTheme.EDGE, 3, 12, 2))
+	start.add_theme_color_override("font_color", Color("#fff6e4"))
+	start.add_theme_color_override("font_hover_color", Color("#fff6e4"))
+	start.add_theme_color_override("font_pressed_color", Color("#fff6e4"))
+	pv.add_child(start)
+	var fine := Label.new()
+	fine.text = "Leave the phone alone while it runs. If the game crashes, reopen it and the test carries on."
+	fine.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fine.add_theme_font_size_override("font_size", 16)
+	fine.modulate = Color(1, 1, 1, 0.75)
+	pv.add_child(fine)
+
+	var show_suite := func(key: String, animate: bool) -> void:
+		_at_sel = key
+		var entry: Dictionary = {}
+		for e: Dictionary in AutoTest.CATALOG:
+			if str(e["key"]) == key:
+				entry = e
+		var sm := AutoTest.summary(AutoTest.suite(key))
+		title.text = str(entry["name"])
+		desc.text = str(entry["desc"])
+		start.text = "Start  ·  %d runs, about %d min" % [int(sm["runs"]), int(sm["minutes"])]
+		for c in chips.get_children():
+			c.queue_free()
+		var facts: Array = ["%d runs" % int(sm["runs"]), "~%d min" % int(sm["minutes"]), "%d stages" % int(sm["stages"]), "%d cars" % int(sm["cars"])]
+		if int(sm["weather"]) > 1:
+			facts.append("%d weathers" % int(sm["weather"]))
+		if int(sm["light"]) > 1:
+			facts.append("%d times of day" % int(sm["light"]))
+		if int(sm["cameras"]) > 1:
+			facts.append("%d cameras" % int(sm["cameras"]))
+		if int(sm["rivals"]) > 0:
+			facts.append("%d with rivals" % int(sm["rivals"]))
+		if int(sm["knocks"]) > 0:
+			facts.append("%d with knocks" % int(sm["knocks"]))
+		if int(sm["hazards"]) > 0:
+			facts.append("%d hazard starts" % int(sm["hazards"]))
+		for i in facts.size():
+			var chip := PaperTheme.tag(str(facts[i]), 18, PaperTheme.CREAM_HI if i < 2 else PaperTheme.CREAM)
+			chips.add_child(chip)
+			if animate:
+				chip.modulate.a = 0.0
+				var tw := chip.create_tween()
+				tw.tween_interval(0.035 * i)
+				tw.tween_property(chip, "modulate:a", 1.0, 0.18)
+		if animate:
+			for n: Control in [title, desc]:
+				n.modulate.a = 0.0
+				n.create_tween().tween_property(n, "modulate:a", 1.0, 0.2)
+	show_suite.call(_at_sel, false)
+	pick.item_selected.connect(func(ix: int):
+		Sfx.click()
+		show_suite.call(str(pick.get_item_metadata(ix)), true))
+	start.pressed.connect(func():
+		_autotest_run(_autotest_new(_at_sel)))
+
+	# ---- right: results
+	var res := PanelContainer.new()
+	res.add_theme_stylebox_override("panel", PaperTheme.box(Color("#efe3c8"), PaperTheme.EDGE, 3, 12, 8))
+	res.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(res)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 10)
+	res.add_child(rv)
+	var report := FileAccess.get_file_as_string(AutoTest.REPORT_PATH) if FileAccess.file_exists(AutoTest.REPORT_PATH) else ""
+	var rk := Label.new()
+	rk.text = "LAST REPORT"
+	rk.add_theme_font_size_override("font_size", 18)
+	rk.add_theme_color_override("font_color", PaperTheme.ACCENT)
+	rv.add_child(rk)
+	var head := Label.new()
+	head.add_theme_font_size_override("font_size", 24)
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	head.text = _at_headline(report)
+	rv.add_child(head)
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 10)
+	rv.add_child(btns)
+	var copy_btn := _button("Copy report", func(): pass, 0)
+	copy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	copy_btn.add_theme_font_size_override("font_size", 22)
+	copy_btn.disabled = report == ""
 	copy_btn.pressed.connect(func():
 		DisplayServer.clipboard_set(report)
 		copy_btn.text = "Copied %d KB" % maxi(1, report.length() / 1024))
-	content.add_child(copy_btn)
-	var ex_btn := _button("Export full log to a text file", func(): pass, 520)
-	var ex_note := _note("")
+	btns.add_child(copy_btn)
+	var ex_btn := _button("Export full log", func(): pass, 0)
+	ex_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ex_btn.add_theme_font_size_override("font_size", 22)
+	btns.add_child(ex_btn)
+	var ex_note := Label.new()
+	ex_note.add_theme_font_size_override("font_size", 15)
+	ex_note.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	ex_note.text = ("Log saved to " + exported) if exported != "" else ""
+	ex_note.visible = exported != ""
 	ex_btn.pressed.connect(func():
 		var pth := GameLog.export_to_file()
-		ex_note.text = ("Saved to: " + pth) if pth != "" else "Could not write the file."
+		ex_note.text = ("Log saved to " + pth) if pth != "" else "Could not write the file."
+		ex_note.visible = true
 		ex_btn.text = "Exported")
-	content.add_child(ex_btn)
-	content.add_child(ex_note)
+	rv.add_child(ex_note)
+	var crash_files: Array = []
 	var d := DirAccess.open("user://")
 	if d != null:
 		for fn in d.get_files():
 			if fn.begins_with("autotest_crash_"):
-				var path := "user://" + fn
-				var cb := _button("Copy full log: " + fn, func(): pass, 520)
-				cb.pressed.connect(func():
-					DisplayServer.clipboard_set(GameLog.compact(FileAccess.get_file_as_string(path)))
-					cb.text = "Copied " + fn)
-				content.add_child(cb)
+				crash_files.append(fn)
+	if not crash_files.is_empty():
+		var crow := HBoxContainer.new()
+		crow.add_theme_constant_override("separation", 10)
+		rv.add_child(crow)
+		var cpick := OptionButton.new()
+		cpick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cpick.add_theme_font_size_override("font_size", 20)
+		for fn in crash_files:
+			cpick.add_item("Crash log: " + str(fn).replace("autotest_crash_", "run ").replace(".log", ""))
+			cpick.set_item_metadata(cpick.item_count - 1, "user://" + str(fn))
+		crow.add_child(cpick)
+		var cbtn := _button("Copy", func(): pass, 0)
+		cbtn.add_theme_font_size_override("font_size", 22)
+		cbtn.pressed.connect(func():
+			DisplayServer.clipboard_set(GameLog.compact(FileAccess.get_file_as_string(str(cpick.get_selected_metadata()))))
+			cbtn.text = "Copied")
+		crow.add_child(cbtn)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	content.add_child(scroll)
+	rv.add_child(scroll)
 	var lbl := Label.new()
-	lbl.text = report
+	lbl.text = report if report != "" else "No test has been run yet. Pick one on the left."
 	lbl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl.add_theme_font_size_override("font_size", 14)
@@ -1316,6 +1459,22 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	mono.font_names = PackedStringArray(["monospace", "Courier New", "DejaVu Sans Mono"])
 	lbl.add_theme_font_override("font", mono)
 	scroll.add_child(lbl)
+
+
+## A one-line answer for the top of the report card: which suite, how many runs, how many problems.
+func _at_headline(report: String) -> String:
+	if report == "":
+		return "Nothing yet"
+	var suite_name := ""
+	var tail := ""
+	for l in report.split("\n"):
+		if l.begins_with("AUTOTEST"):
+			suite_name = l.split("suite=")[1].split(" ")[0] if l.contains("suite=") else ""
+		if l.contains(" scenarios done,"):
+			tail = l
+	if tail == "":
+		return suite_name
+	return "%s: %s" % [suite_name, tail.replace("scenarios done,", "runs done,")]
 
 
 func _benchmark_ui() -> void:
@@ -3478,6 +3637,7 @@ func _run_shot() -> void:
 			"details": _stage_details(int(_shot.get("stage", 0)))
 			"settings": _settings()
 			"changelog": _changelog_view()
+			"autotest": _autotest_view(_title, "/storage/emulated/0/Download/PaperRally_log_example.txt")
 			"topo": _topo_view()
 			"benchmark": _benchmark_ui()
 			"champintro":

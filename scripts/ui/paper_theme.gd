@@ -70,6 +70,31 @@ static func get_theme() -> Theme:
 	t.set_color("font_color", "Label", INK)
 	t.set_stylebox("panel", "PanelContainer", box(CREAM, EDGE, 3, 10, 8))
 	t.set_stylebox("panel", "Panel", box(CREAM, EDGE, 3, 10, 8))
+	# Drop-down lists (OptionButton pop-ups): a cream paper sheet with ink-cut rows and a warm highlight.
+	var sheet := box(CREAM, EDGE, 3, 10, 10)
+	sheet.content_margin_left = 8
+	sheet.content_margin_right = 8
+	sheet.content_margin_top = 8
+	sheet.content_margin_bottom = 8
+	t.set_stylebox("panel", "PopupMenu", sheet)
+	var row_hover := box(CREAM_HI, ACCENT, 2, 6, 0)
+	row_hover.content_margin_top = 6
+	row_hover.content_margin_bottom = 6
+	t.set_stylebox("hover", "PopupMenu", row_hover)
+	var sep := StyleBoxLine.new()
+	sep.color = Color("#b79b72")
+	sep.thickness = 2
+	t.set_stylebox("separator", "PopupMenu", sep)
+	t.set_stylebox("labeled_separator_left", "PopupMenu", sep)
+	t.set_stylebox("labeled_separator_right", "PopupMenu", sep)
+	t.set_color("font_color", "PopupMenu", INK)
+	t.set_color("font_hover_color", "PopupMenu", INK)
+	t.set_color("font_separator_color", "PopupMenu", ACCENT)
+	t.set_font_size("font_size", "PopupMenu", 26)
+	t.set_font_size("font_separator_size", "PopupMenu", 20)
+	t.set_constant("v_separation", "PopupMenu", 14)
+	t.set_constant("item_start_padding", "PopupMenu", 10)
+	t.set_constant("item_end_padding", "PopupMenu", 10)
 	var track_sb := StyleBoxFlat.new()
 	track_sb.bg_color = Color("#c9b08a")
 	track_sb.set_corner_radius_all(4)

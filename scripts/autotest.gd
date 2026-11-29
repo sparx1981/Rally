@@ -146,6 +146,47 @@ static func hunt3() -> Array:
 	return out
 
 
+# The suites as the menu lists them.
+const CATALOG := [
+	{"key": "quick", "group": "Quick checks", "name": "Quick", "desc": "Four short runs: a chase-view dash, the rainy covered bridge, a rallycross circuit and a tyre chicane. A fast check after an update."},
+	{"key": "full", "group": "Quick checks", "name": "Full", "desc": "Thirteen fixed scenarios across dry, rain, snow, night, cockpit and bonnet views, the gorge bridges and both tyre chicanes."},
+	{"key": "soak", "group": "Long runs", "name": "Endurance", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
+	{"key": "mix", "group": "Variety", "name": "Variety", "desc": "Thirty runs that mix every stage, car, weather, time of day and camera, with rivals, forced knocks against walls and hazard starts."},
+	{"key": "mixlong", "group": "Variety", "name": "Variety long", "desc": "Sixty runs of the same mix: enough to play every stage in the game once. The best test for finding a rare crash. Leave it running."},
+	{"key": "hunt3", "group": "Crash hunts", "name": "Resolution hunt", "desc": "The heaviest night cockpit scenes with automatic resolution on and off, to check the render-size change that was linked to crashes."},
+	{"key": "hunt2", "group": "Crash hunts", "name": "Black-screen hunt", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
+	{"key": "hunt", "group": "Crash hunts", "name": "Crash hunt", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
+]
+
+
+## What a suite covers, counted from its scenario list, for the planner card.
+static func summary(list: Array) -> Dictionary:
+	var stages := {}
+	var cars := {}
+	var wx := {}
+	var tods := {}
+	var cams := {}
+	var secs := 0
+	var rivals := 0
+	var knocks := 0
+	var hazards := 0
+	for sc: Dictionary in list:
+		stages[int(sc.get("stage", -1))] = true
+		cars[int(sc.get("car", -1))] = true
+		wx[int(sc.get("wx", -1))] = true
+		tods[int(sc.get("tod", -1))] = true
+		cams[int(sc.get("cam", 0))] = true
+		secs += int(sc.get("secs", 30)) + 9   # a stage takes a few seconds to load
+		if int(sc.get("opp", 0)) > 0:
+			rivals += 1
+		if int(sc.get("bump", 0)) > 0:
+			knocks += 1
+		if bool(sc.get("hazard", false)):
+			hazards += 1
+	return {"runs": list.size(), "minutes": maxi(1, int(round(float(secs) / 60.0))), "stages": stages.size(), "cars": cars.size(),
+		"weather": wx.size(), "light": tods.size(), "cameras": cams.size(), "rivals": rivals, "knocks": knocks, "hazards": hazards}
+
+
 static func suite(name: String) -> Array:
 	if name == "hunt3":
 		return hunt3()
