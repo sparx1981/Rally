@@ -18,6 +18,7 @@ var _age := 99.0
 var _wait := 1.0
 var _dust_t := 0.0
 var _phase := 0.0
+var _dust_level := 0.0
 var _wet := 0.0
 
 
@@ -69,18 +70,23 @@ func _process(delta: float) -> void:
 		_phase += delta * (0.9 + 3.2 * _wet) * (0.5 + 1.5 * spd)
 		_mat.set_shader_parameter("phase", _phase)
 		_mat.set_shader_parameter("rain", maxf(_wet, 0.35 * rain))
+	var sp01 := clampf(car.speed() / 40.0, 0.0, 1.0) if car != null else 0.0
+	_mat.set_shader_parameter("spd01", sp01)
 	if car != null and dust > 0.0:
-		# dust builds on the glass faster at speed
-		_dust_t += delta * (0.4 + clampf(car.speed() / 40.0, 0.0, 1.0))
+		# dust gathers on the glass, faster the faster the car goes, and the wiper clears it
+		_dust_t += delta * (0.4 + sp01)
+		_dust_level = clampf(_dust_level + delta * (0.012 + 0.03 * sp01), 0.0, 1.0)
+		_mat.set_shader_parameter("dust", dust * (0.12 + 0.88 * _dust_level))
 	if _dir == 0.0:
 		_age += delta
 		_wait -= delta
-		if _wait <= 0.0 and (rain > 0.0 or (dust > 0.0 and _dust_t > 12.0)):
+		if _wait <= 0.0 and (rain > 0.0 or (dust > 0.0 and (_dust_t > 12.0 or _dust_level > 0.85))):
 			_dir = 1.0 if _wip < 0.0 else -1.0
 			_start = _wip
 			_age = 0.0
 			if rain <= 0.0:
 				_dust_t = 0.0
+				_dust_level = 0.15
 	else:
 		_wip += _dir * OMEGA * delta
 		if (_dir > 0.0 and _wip >= SWEEP * 0.5) or (_dir < 0.0 and _wip <= -SWEEP * 0.5):

@@ -70,7 +70,7 @@ void sky() {
 
 	float sd = dot(dir, sun);
 	float md = dot(dir, moon);
-	base = mix(base, light_ink.rgb * 1.1, smoothstep(0.9979, 0.9985, sd) * day);
+	base = mix(base, light_ink.rgb * 0.85, smoothstep(0.9979, 0.9985, sd) * day);
 
 	// Paper moon with a darker bite taken out of it.
 	vec3 side = normalize(cross(moon, vec3(0.0, 1.0, 0.0)) + vec3(0.0001));
@@ -173,6 +173,8 @@ void sky() {
 		}
 	}
 	col += vec3(0.75, 0.82, 1.0) * flash * (0.35 + 0.65 * smoothstep(0.0, 0.5, height));
+	// Nothing in the sky may blow out: the sun, its shafts and the cloud lining all roll off below white.
+	col = min(col, vec3(0.9)) * (1.0 - 0.06 * smoothstep(0.7, 0.9, max(col.r, max(col.g, col.b))));
 	COLOR = col;
 
 	if (peaks) {

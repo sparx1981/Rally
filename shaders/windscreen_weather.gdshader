@@ -5,6 +5,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
+uniform float spd01 = 0.0;      // 0 standing, 1 flat out: at speed the air carries drops up and outwards along the glass
 uniform vec2 glass = vec2(1.2, 0.5);        // width, height of the glass (m)
 uniform vec3 ex_dir = vec3(1.0, 0.0, 0.0);  // across the glass, model space
 uniform vec3 ey_dir = vec3(0.0, 1.0, 0.0);  // up the slope, model space
@@ -73,8 +75,9 @@ float dropletLayer(vec2 p, float density, float travel, float wet, bool moving) 
 	return coverage * height;
 }
 float dropHeight(vec2 p, float wet) {
+	float dir = mix(1.0, -1.0, smoothstep(0.3, 0.6, spd01));   // gravity pulls runners down, airflow drives them up
 	float beads = dropletLayer(p, 38.0, 0.0, wet, false);
-	float runners = dropletLayer(p + vec2(0.13, 0.21), 12.0, phase * 0.52, wet, true);
+	float runners = dropletLayer(p + vec2(0.13, 0.21), 12.0, phase * 0.52 * dir, wet, true);
 	return max(0.65 * beads, runners);
 }
 
@@ -130,8 +133,9 @@ void fragment() {
 		film = smoothstep(0.30, 0.95, film) * dust * (1.0 - clean);
 		float lum = dot(blur, vec3(0.3, 0.55, 0.15));
 		// Dust only ever dulls and tints the view: it must never be brighter than what is behind it, or a low sun blows out.
-		vec3 dusty = dust_col * clamp(0.40 + lum * 0.38, 0.0, 0.92);
-		over(col, alpha, min(mix(blur, dusty, 0.65), blur * 1.0 + 0.0), film * 0.62);
+		vec3 dusty = dust_col * clamp(0.55 + lum * 0.30, 0.0, 0.92);
+		float speck = smoothstep(0.62, 0.9, vn(P * 70.0)) * dust;
+		over(col, alpha, dusty, clamp(film * 0.55 + speck * 0.35, 0.0, 0.85) * (1.0 - clean));
 	}
 	if (rain > 0.0) {
 		vec3 blur = textureLod(screen_tex, SCREEN_UV, 2.5).rgb;
@@ -139,7 +143,12 @@ void fragment() {
 		over(col, alpha, blur, mist);
 		// Drops lie in the plane of the glass: the field is evaluated in glass coordinates, and the bend it causes
 		// is applied along the glass axes as they appear on screen, so nothing leaks past the windscreen.
-		vec2 pg = vec2(st.x * glass.x / glass.y, st.y) * 0.55;
+		vec2 pg0 = vec2(st.x * glass.x / glass.y, st.y) * 0.55;
+		// airflow fans out from the base of the glass, so runners follow curved paths instead of straight down the screen
+		float cxp = glass.x / glass.y * 0.55 * 0.5;
+		vec2 rel = pg0 - vec2(cxp, -0.2);
+		float ar = clamp(rel.x * 1.5, -0.95, 0.95) * spd01;
+		vec2 pg = vec2(cos(ar) * rel.x - sin(ar) * rel.y, sin(ar) * rel.x + cos(ar) * rel.y) + vec2(cxp, -0.2);
 		float stp = 1.0 / 700.0;
 		float wet = clamp(rain, 0.0, 1.0) * 0.8;
 		float hgt = dropHeight(pg, wet);
@@ -157,6 +166,12 @@ void fragment() {
 	float arm = blade_on * step(rad_p, 1.1) * smoothstep(0.005, 0.0015, arc);
 	over(col, alpha, vec3(0.04, 0.035, 0.03), max(blade, arm * 0.7));
 	float edge = smoothstep(0.0, 0.04, min(st.x, 1.0 - st.x)) * smoothstep(0.0, 0.06, min(st.y, 1.0 - st.y));
+	// Anything nearer than the glass (dashboard, pillars, hands) is in front of it: nothing may be drawn over those.
+	float dz = texture(depth_tex, SCREEN_UV).r;
+	vec4 sv = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, dz * 2.0 - 1.0, 1.0);   // compatibility renderer: depth is 0..1
+	float scene_dist = -(sv.xyz / sv.w).z;
+	float glass_dist = -VERTEX.z;
+	float behind = smoothstep(glass_dist - 0.10, glass_dist - 0.02, scene_dist);
 	ALBEDO = col;
-	ALPHA = alpha * edge;
+	ALPHA = alpha * edge * behind;
 }
