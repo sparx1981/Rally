@@ -146,6 +146,10 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 		player.enable_lights(int(Settings.g("shadows")) > 0, stage.changing_light() or stage.tod == 2)
 		if stage.changing_light():
 			player.set_headlight_level(stage.headlight_level)
+		for rc in cars:
+			if rc != player:
+				rc.enable_rival_lights()
+				rc.set_headlight_level(stage.headlight_level)
 	camera.follow(0.016)
 	var st: Dictionary = player.stats
 	var mu := Car.BASE_MU * float(st["grip"]) * stage.grip()
@@ -392,7 +396,8 @@ func _process(delta: float) -> void:
 	var vf: Array = camera.view_focus()
 	var lighting_station := clampf(_race_distance(player) / _laps, 0.0, stage.track.length) if _laps > 0 else player.s
 	if stage.advance_lighting(lighting_station):
-		player.set_headlight_level(stage.headlight_level)
+		for lc in cars:
+			lc.set_headlight_level(stage.headlight_level)
 		lighting_changed.emit()
 	stage.update(dt, vf[0], float(vf[1]), player.s, camera)
 	_weather_turn_step()

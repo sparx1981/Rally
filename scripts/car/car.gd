@@ -1038,6 +1038,11 @@ func enable_lights(shadows: bool, night := false) -> void:
 			tl.position = Vector3(sx * half_wid * 0.72, lamp.y, -half_len - 0.12)
 			_body.add_child(tl)
 			_halos.append(tl)
+	if LightHalo.enabled():
+		_make_beam_cones(mounts)
+		_update_beam_cones(1.0 if night else 0.0)
+	if night and Settings.fx_level() >= 2 and str(stats.get("style", "")) in POD_STYLES:
+		_make_pod_lamps(lamp)
 	if night and Settings.fx_level() >= 1:
 		var under := OmniLight3D.new()
 		under.light_color = Color(stats["accent"]).lightened(0.2) if stats.has("accent") else Color("#ffb070")
@@ -1062,6 +1067,121 @@ func enable_lights(shadows: bool, night := false) -> void:
 	tail.position = Vector3(0, lamp.y, -half_len - 0.4)
 	_body.add_child(tail)
 	_lights.append(tail)
+
+
+const POD_STYLES := ["quattro", "stratos", "groupb_rwd", "t16", "integrale", "evo", "impreza", "wrc", "rally1", "rally2", "groups", "escort", "cossie", "e36", "gtv6", "m1", "capri"]
+var _beam_cones: Array = []
+var _beam_cone_mat: ShaderMaterial
+
+
+## The beam itself, seen in the air: a long soft cone from each main lens that only shows in rain, snow, mist and dust.
+func _make_beam_cones(mounts: PackedVector3Array) -> void:
+	_beam_cone_mat = ShaderMaterial.new()
+	_beam_cone_mat.shader = preload("res://shaders/beam_cone.gdshader")
+	_beam_cone_mat.set_shader_parameter("k", 0.0)
+	for mount in mounts:
+		if mount.z < half_len - 0.10:
+			continue
+		var cone := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 3.4
+		cm.bottom_radius = 0.07
+		cm.height = 34.0
+		cm.radial_segments = 14
+		cm.rings = 1
+		cm.cap_top = false
+		cm.cap_bottom = false
+		cone.mesh = cm
+		cone.material_override = _beam_cone_mat
+		var a := PI * 0.5 + 0.085
+		cone.rotation = Vector3(a, 0.0, 0.0)
+		cone.position = mount + Vector3(signf(mount.x) * 0.0, cos(a) * 17.0, sin(a) * 17.0)
+		cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_body.add_child(cone)
+		_beam_cones.append(cone)
+
+
+## How strongly the beam shows: rain and snow fill the air with drops, dusk haze and dust catch a little.
+func _update_beam_cones(level: float) -> void:
+	if _beam_cone_mat == null:
+		return
+	var kind := stage.kind() if stage != null else "dry"
+	var air := 0.95 if kind == "rain" else (0.8 if kind == "snow" else (0.30 if stage != null and stage.tod > 0 else 0.20))
+	_beam_cone_mat.set_shader_parameter("k", 1.0 if OS.get_cmdline_user_args().has("--cone") else smoothstep(0.12, 0.7, level) * air)
+
+
+## Rally driving lamps: a pair of narrow, long-range spots with their own glow, for the cars that carry them.
+func _make_pod_lamps(lamp: Vector3) -> void:
+	var pod_mat := StandardMaterial3D.new()
+	pod_mat.albedo_color = Color("#2a2624")
+	pod_mat.roughness = 0.9
+	var lens_mat := StandardMaterial3D.new()
+	lens_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lens_mat.albedo_color = Color("#fff4d8")
+	for sx: float in [-1.0, 1.0]:
+		var at := Vector3(sx * half_wid * 0.26, lamp.y + 0.16, half_len - 0.42)
+		var housing := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.085
+		cyl.bottom_radius = 0.095
+		cyl.height = 0.12
+		cyl.material = pod_mat
+		housing.mesh = cyl
+		housing.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+		housing.position = at
+		housing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_body.add_child(housing)
+		var lens := MeshInstance3D.new()
+		var disc := CylinderMesh.new()
+		disc.top_radius = 0.07
+		disc.bottom_radius = 0.07
+		disc.height = 0.01
+		disc.material = lens_mat
+		lens.mesh = disc
+		lens.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+		lens.position = at + Vector3(0, 0, 0.065)
+		lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_body.add_child(lens)
+		var sl := SpotLight3D.new()
+		sl.light_color = Color("#fff0d4")
+		sl.light_energy = 9.0
+		sl.spot_range = 105.0
+		sl.spot_angle = 9.0
+		sl.spot_angle_attenuation = 1.6
+		sl.shadow_enabled = false
+		sl.position = at + Vector3(0, 0, 0.08)
+		sl.rotation = Vector3(-0.05, PI - sx * 0.01, 0.0)
+		_body.add_child(sl)
+		_lights.append(sl)
+		if LightHalo.enabled():
+			var hl := LightHalo.make(Color("#fff4dc"), 1.2, 0.8)
+			hl.position = at + Vector3(0, 0, 0.1)
+			_body.add_child(hl)
+			hl.set_meta("head", true)
+			_halos.append(hl)
+
+
+## Rivals carry no real lights (the budget belongs to the player), only the glow of their lamps, so you can see them coming.
+func enable_rival_lights() -> void:
+	if not LightHalo.enabled() or not _halos.is_empty():
+		return
+	var mounts: PackedVector3Array = _model.beam_mounts
+	for i in mounts.size():
+		var mount := mounts[i]
+		if mount.z < half_len - 0.10:
+			continue
+		var hl := LightHalo.make(Color("#fff0d0"), 1.7, 0.85)
+		hl.position = mount + Vector3(0, 0, 0.14)
+		_body.add_child(hl)
+		_halos.append(hl)
+	var lamp: Vector3 = _model["lamp"]
+	for sx: float in [-1.0, 1.0]:
+		var tl := LightHalo.make(Color("#ff3a2a"), 1.0, 0.8)
+		tl.position = Vector3(sx * half_wid * 0.72, lamp.y, -half_len - 0.12)
+		_body.add_child(tl)
+		_halos.append(tl)
+	for h in _halos:
+		(h as Node3D).visible = false
 
 
 var _beam_dust: CPUParticles3D
@@ -1141,6 +1261,7 @@ func set_headlight_level(raw_level: float) -> void:
 		light.visible = level > 0.004 and not light.get_meta("broken", false)
 		light.light_energy = float(light.get_meta("full_energy")) * level
 	_last_level = level
+	_update_beam_cones(level)
 	_apply_halos()
 
 
