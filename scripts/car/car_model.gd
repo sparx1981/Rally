@@ -1071,9 +1071,9 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 			speed_readout.outline_size = 0
 		else:
 			# Brass bezel ring around the dial, and a painted glint across the glass.
-			b.card(PaperKit.circle(0.083, 0, 0, 16), speed_face.translated_local(Vector3(0, 0, -0.006)), Color("#b8924a"), {"thick": 0.012, "edge": 0.012, "lip": 0.0})
-			b.card(PaperKit.circle(0.076, 0, 0, 16), speed_face.translated_local(Vector3(0, 0, -0.002)), Color("#6a4f28"), {"thick": 0.006, "edge": 0.0, "lip": 0.0})
-			b.card(PaperKit.circle(0.07, 0, 0, 14), speed_face, face_color, {"thick": 0.01, "edge": 0.012, "lip": 0.0})
+			b.card(PaperKit.circle(0.097, 0, 0, 18), speed_face.translated_local(Vector3(0, 0, -0.006)), Color("#b8924a"), {"thick": 0.012, "edge": 0.012, "lip": 0.0})
+			b.card(PaperKit.circle(0.089, 0, 0, 18), speed_face.translated_local(Vector3(0, 0, -0.002)), Color("#6a4f28"), {"thick": 0.006, "edge": 0.0, "lip": 0.0})
+			b.card(PaperKit.circle(0.082, 0, 0, 16), speed_face, face_color, {"thick": 0.01, "edge": 0.012, "lip": 0.0})
 			var glint := PackedVector2Array([Vector2(-0.055, 0.030), Vector2(-0.030, 0.056), Vector2(-0.012, 0.050), Vector2(-0.046, 0.016)])
 			b.card(glint, speed_face.translated_local(Vector3(0, 0, 0.013)), face_color.lightened(0.55), {"thick": 0.003, "edge": 0.0, "lip": 0.0})
 			speed_pivot = Node3D.new()
@@ -1088,7 +1088,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 			for k in 7:
 				var angle := lerpf(2.2, -1.8, k / 6.0)
 				var tick := speed_face * Transform3D(Basis(Vector3.BACK, angle), Vector3.ZERO)
-				b.box(Vector3(0, 0.05, 0.007), Vector3(0.006, 0.012, 0.003), tick, ink)
+				b.box(Vector3(0, 0.060, 0.007), Vector3(0.006, 0.013, 0.003), tick, ink)
 		for k in int(dash[1]):
 			var gauge := Transform3D(tilt, Vector3(dx - (0.21 + k * 0.065) * dial_scale, dial_y - 0.02 * dial_scale, dash_z - 0.03))
 			b.card(PaperKit.circle(0.037, 0, 0, 12), gauge.translated_local(Vector3(0, 0, -0.004)), Color("#b8924a"), {"thick": 0.008, "edge": 0.008, "lip": 0.0})
@@ -1198,6 +1198,92 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		leds.set_instance_transform(i, Transform3D(Basis(), at))
 		leds.set_instance_color(i, [Color("#61cc68"), Color("#83dc70"), Color("#ffc24d"), Color("#ff9944"), Color("#ff5141")][i])
 	leds.visible_instance_count = 0
+	# Light bleeding past each lens: a soft additive halo behind every lit lamp (brighter lamp, bigger glow).
+	var glow_tex := GradientTexture2D.new()
+	glow_tex.fill = GradientTexture2D.FILL_RADIAL
+	glow_tex.fill_from = Vector2(0.5, 0.5)
+	glow_tex.fill_to = Vector2(1.0, 0.5)
+	glow_tex.width = 48
+	glow_tex.height = 48
+	var glow_grad := Gradient.new()
+	glow_grad.set_color(0, Color(1, 1, 1, 1))
+	glow_grad.set_color(1, Color(1, 1, 1, 0))
+	glow_tex.gradient = glow_grad
+	var halo_mat := StandardMaterial3D.new()
+	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	halo_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	halo_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	halo_mat.albedo_texture = glow_tex
+	halo_mat.vertex_color_use_as_albedo = true
+	halo_mat.disable_fog = true
+	halo_mat.no_depth_test = false
+	var halo_quad := QuadMesh.new()
+	halo_quad.size = Vector2(0.075, 0.075) * dial_scale
+	halo_quad.material = halo_mat
+	var shift_halos := MultiMesh.new()
+	shift_halos.transform_format = MultiMesh.TRANSFORM_3D
+	shift_halos.use_colors = true
+	shift_halos.mesh = halo_quad
+	shift_halos.instance_count = 5
+	for i in 5:
+		shift_halos.set_instance_transform(i, Transform3D(Basis(), strip + Vector3((2 - i) * 0.035 * dial_scale, 0, -0.012)))
+		shift_halos.set_instance_color(i, (leds.get_instance_color(i) as Color) * 0.8)
+	shift_halos.visible_instance_count = 0
+	var shift_halo_node := MultiMeshInstance3D.new()
+	shift_halo_node.multimesh = shift_halos
+	shift_halo_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(shift_halo_node)
+	# Warning lamps under the dials: oil, battery, handbrake, check, high beam, indicator. They sit dim until they are lit.
+	var warn_base := dial_pos + Vector3(0.075, 0.108, -0.037) * dial_scale
+	b.box(warn_base + Vector3.BACK * 0.007, Vector3(0.215, 0.028, 0.012) * dial_scale, I, dark)
+	var warn_cols := [Color("#ff3b30"), Color("#ff3b30"), Color("#ff3b30"), Color("#ffb020"), Color("#3f8cff"), Color("#4fd45e")]
+	var warns := MultiMesh.new()
+	warns.transform_format = MultiMesh.TRANSFORM_3D
+	warns.use_colors = true
+	var wlens := BoxMesh.new()
+	wlens.size = Vector3(0.022, 0.015, 0.008) * dial_scale
+	wlens.material = luminous
+	warns.mesh = wlens
+	warns.instance_count = 6
+	var warn_halos := MultiMesh.new()
+	warn_halos.transform_format = MultiMesh.TRANSFORM_3D
+	warn_halos.use_colors = true
+	warn_halos.mesh = halo_quad
+	warn_halos.instance_count = 6
+	for i in 6:
+		var wat := warn_base + Vector3((2.5 - i) * 0.034 * dial_scale, 0, -0.004)
+		warns.set_instance_transform(i, Transform3D(Basis(), wat))
+		warns.set_instance_color(i, (warn_cols[i] as Color) * 0.10)
+		warn_halos.set_instance_transform(i, Transform3D(Basis(), wat + Vector3(0, 0, -0.008)))
+		warn_halos.set_instance_color(i, Color(0, 0, 0, 0))
+	var warn_node := MultiMeshInstance3D.new()
+	warn_node.multimesh = warns
+	warn_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(warn_node)
+	var warn_halo_node := MultiMeshInstance3D.new()
+	warn_halo_node.multimesh = warn_halos
+	warn_halo_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(warn_halo_node)
+	# Trim and materials: a rivetted strip across the dash (wood on the classics, brushed aluminium elsewhere), a contrast
+	# stitch line along the soft-touch top, and two round louvred vents either side of the console.
+	var wood_trim := style in ["classic", "mini", "estate", "truck", "capri", "beetle", "berlinette", "escort"]
+	var trim_c := Color("#b0663f") if wood_trim else Color("#b9bdc1")
+	b.box(Vector3(0, top_y - 0.02, dash_z - 0.146), Vector3(W * 0.78, 0.024, 0.010), I, trim_c)
+	if not wood_trim:
+		for k in 11:
+			b.box(Vector3(-W * 0.36 + k * W * 0.072, top_y - 0.02, dash_z - 0.153), Vector3(0.008, 0.008, 0.004), I, Color("#6e7378"))
+	for k in 16:
+		b.box(Vector3(-W * 0.34 + k * W * 0.045, top_y + 0.091, dash_z - 0.098), Vector3(0.022, 0.003, 0.004), I, Color("#e8dcc0"))
+	for vx: float in [-0.135, 0.135]:
+		var vc := Vector3(vx, top_y + 0.015, dash_z - 0.148)
+		for a in 8:
+			var ang := float(a) * TAU / 8.0
+			b.box(vc + Vector3(cos(ang), sin(ang), 0.0) * 0.036, Vector3(0.03, 0.011, 0.012), Transform3D(Basis(Vector3.BACK, ang + PI * 0.5), Vector3.ZERO), Color("#2a2624"))
+		b.box(vc, Vector3(0.062, 0.062, 0.006), I, Color("#1c1a19"))
+		for slat in 4:
+			b.box(vc + Vector3(0, (slat - 1.5) * 0.015, -0.006), Vector3(0.062, 0.006, 0.008), I, Color("#7d776c"))
+		b.box(vc + Vector3(0, 0, -0.010), Vector3(0.006, 0.062, 0.006), I, Color("#4a463f"))
 	var bar := MultiMeshInstance3D.new()
 	bar.multimesh = leds
 	bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1297,4 +1383,4 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var st: Vector2 = _cabin_outline(P, top_y)[2]
 		var hxs: float = (W * 0.84) * 0.5 - 0.015
 		screen = {"o": Vector3(-hxs, sb.y, sb.x), "ex": Vector3(2.0 * hxs, 0, 0), "ey": Vector3(0, st.y - sb.y, st.x - sb.x), "head": head}
-	return {"screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "shift_leds": leds, "gear_readout": gear_readout, "speed_readout": speed_readout}
+	return {"screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}

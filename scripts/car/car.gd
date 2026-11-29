@@ -1880,7 +1880,23 @@ func _sync_visual(delta: float) -> void:
 		(_cockpit["wheel"] as Node3D).rotation.z = steer * 1.6
 		(_cockpit["needle"] as Node3D).rotation.z = lerpf(-2.2, 1.8, clampf(acoustic_rpm / 7500.0, 0.0, 1.0))
 		var leds: MultiMesh = _cockpit["shift_leds"]
-		leds.visible_instance_count = clampi(1 + floori((acoustic_rpm - 4200.0) / 525.0), 0, 5) if gear > 0 else 0
+		var lit := clampi(1 + floori((acoustic_rpm - 4200.0) / 525.0), 0, 5) if gear > 0 else 0
+		leds.visible_instance_count = lit
+		# At the limit the whole bar blinks, as a real shift light does.
+		var blink := lit < 5 or int(Time.get_ticks_msec() / 70) % 2 == 0
+		var halos: MultiMesh = _cockpit["shift_halos"]
+		halos.visible_instance_count = lit if blink else 0
+		# Warning lamps: oil and battery stay on until the engine runs, the handbrake lamp follows the lever, the blue lamp is the
+		# high beam, and the amber check lamp flickers when the brakes bite hard.
+		var warns: MultiMesh = _cockpit["warn_leds"]
+		var wh: MultiMesh = _cockpit["warn_halos"]
+		var wcols: Array = _cockpit["warn_cols"]
+		var states := [frozen, frozen, handbrake > 0.3, service_brake > 0.85 and speed() > 12.0 and int(Time.get_ticks_msec() / 90) % 2 == 0, _last_level > 0.45, false]
+		for i in 6:
+			var on: bool = states[i]
+			var c: Color = wcols[i]
+			warns.set_instance_color(i, c * (1.0 if on else 0.10))
+			wh.set_instance_color(i, Color(c.r, c.g, c.b, 0.9) * (0.65 if on else 0.0))
 		var gear_readout: Label3D = _cockpit["gear_readout"]
 		if gear_readout:
 			gear_readout.text = str(gear) if gear > 0 else "R"
