@@ -118,7 +118,7 @@ func _process(delta: float) -> void:
 		_last_hitch = now
 	_flush_in -= delta
 	if _flush_in <= 0.0:
-		_flush_in = 2.0
+		_flush_in = 1.0
 		if _dirty:
 			_flush()
 
@@ -146,3 +146,26 @@ func text(max_lines := MAX_LINES) -> String:
 		out.append("... %d older lines left out ..." % from)
 	out.append_array(_lines.slice(from))
 	return "\n".join(out)
+
+
+## A short version for pasting into a chat: the header, then only the newest lines (the end of a log is what matters
+## after a crash). Long logs got cut off when pasted, which hid the last seconds.
+static func compact(full: String, tail_lines := 45, max_chars := 15000) -> String:
+	var lines := full.split("\n")
+	var head: Array[String] = []
+	var body: Array[String] = []
+	for l in lines:
+		if body.is_empty() and not l.begins_with("["):
+			head.append(l)
+		else:
+			body.append(l)
+	var from := maxi(0, body.size() - tail_lines)
+	var out: Array[String] = []
+	out.append_array(head)
+	if from > 0:
+		out.append("... %d older lines left out (full log kept on the phone) ..." % from)
+	out.append_array(body.slice(from))
+	var txt := "\n".join(out)
+	if txt.length() > max_chars:
+		txt = txt.substr(txt.length() - max_chars)
+	return txt

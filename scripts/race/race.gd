@@ -663,6 +663,9 @@ func _sync_circuit_station(car: Car) -> void:
 
 
 ## Once a second: where the player is and how the frame rate is doing, for the level log.
+var _log_n := 0
+
+
 func _log_tick(dt: float) -> void:
 	if state != _log_state:
 		_log_state = state
@@ -673,7 +676,12 @@ func _log_tick(dt: float) -> void:
 	_log_t = 1.0
 	var p := player
 	var pos := _positions().find(p) + 1 if mode != Game.Mode.TIME_TRIAL else 0
-	GameLog.event("SAMPLE", "t=%.0f s=%.0f lat=%.1f v=%.1f g=%d thr=%.1f brk=%.1f slip=%.2f %s%s%s y=%.1f pos=%d lap=%d fps=%d scale=%.2f mem=%dMB light[key=%.2f amb=%.2f fog=%.4f exp=%.2f glow=%.2f phase=%.2f sun=%.0fdeg cam=%d] nodes=%d vram=%dMB draws=%d" % [race_time, p.s, p.lat, p.speed(), p.gear, p.throttle, p.service_brake, p.slip, "road" if p.on_road else "OFF", " air" if p.airborne else "", " water" if p.in_water else "", p.y, pos, p.lap + 1, int(Engine.get_frames_per_second()), get_viewport().scaling_3d_scale, int(OS.get_static_memory_usage() / 1048576), stage.key_light.light_energy, stage.env.ambient_light_energy, stage.env.fog_density, float(stage.wx.get("exposure", 0.0)), float(stage.wx.get("glow", 0.0)), stage._cur_phase, rad_to_deg(asin(clampf(stage.key_light.global_basis.z.y, -1.0, 1.0))), int(Settings.g("camera")), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
+	_log_n += 1
+	var brief := "t=%.0f s=%.0f lat=%.1f v=%.1f g=%d thr=%.1f brk=%.1f %s%s%s fps=%d mem=%dMB" % [race_time, p.s, p.lat, p.speed(), p.gear, p.throttle, p.service_brake, "road" if p.on_road else "OFF", " air" if p.airborne else "", " water" if p.in_water else "", int(Engine.get_frames_per_second()), int(OS.get_static_memory_usage() / 1048576)]
+	if _log_n % 5 == 1:
+		# Every fifth sample carries the heavier numbers (light, scene size, video memory).
+		brief += " slip=%.2f y=%.1f pos=%d lap=%d scale=%.2f light[key=%.2f amb=%.2f fog=%.4f exp=%.2f glow=%.2f phase=%.2f sun=%.0fdeg cam=%d] nodes=%d vram=%dMB draws=%d" % [p.slip, p.y, pos, p.lap + 1, get_viewport().scaling_3d_scale, stage.key_light.light_energy, stage.env.ambient_light_energy, stage.env.fog_density, float(stage.wx.get("exposure", 0.0)), float(stage.wx.get("glow", 0.0)), stage._cur_phase, rad_to_deg(asin(clampf(stage.key_light.global_basis.z.y, -1.0, 1.0))), int(Settings.g("camera")), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))]
+	GameLog.event("SAMPLE", brief)
 	if _prev_speed - p.speed() > 12.0:
 		GameLog.event("BUMP", "speed fell from %.1f to %.1f at s=%.1f lat=%.2f" % [_prev_speed, p.speed(), p.s, p.lat])
 	_prev_speed = p.speed()

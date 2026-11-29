@@ -1171,7 +1171,7 @@ func _autotest_view(back: Callable) -> void:
 				var path := "user://" + fn
 				var cb := _button("Copy full log: " + fn, func(): pass, 520)
 				cb.pressed.connect(func():
-					DisplayServer.clipboard_set(FileAccess.get_file_as_string(path))
+					DisplayServer.clipboard_set(GameLog.compact(FileAccess.get_file_as_string(path)))
 					cb.text = "Copied " + fn)
 				content.add_child(cb)
 	var scroll := ScrollContainer.new()
@@ -2434,21 +2434,23 @@ func _log_view(back: Callable) -> void:
 	content.add_child(row)
 	var copy_btn := _button("Copy this level's log", func(): pass, 360)
 	copy_btn.pressed.connect(func():
-		var txt := GameLog.text()
+		var txt := GameLog.compact(GameLog.text())
 		DisplayServer.clipboard_set(txt)
 		copy_btn.text = "Copied %d KB" % maxi(1, txt.length() / 1024))
 	row.add_child(copy_btn)
 	if GameLog.prev_text != "" and GameLog.active:
 		var prev_btn := _button("Copy the previous session's log" + (" (it ended unexpectedly)" if GameLog.prev_unclean else ""), func(): pass, 640)
 		prev_btn.pressed.connect(func():
-			DisplayServer.clipboard_set(GameLog.prev_text)
-			prev_btn.text = "Copied %d KB" % maxi(1, GameLog.prev_text.length() / 1024))
+			var pt := GameLog.compact(GameLog.prev_text)
+			DisplayServer.clipboard_set(pt)
+			prev_btn.text = "Copied %d KB" % maxi(1, pt.length() / 1024))
 		row.add_child(prev_btn)
 	if GameLog.crash_text != "":
 		var crash_btn := _button("Copy the last crash log", func(): pass, 420)
 		crash_btn.pressed.connect(func():
-			DisplayServer.clipboard_set(GameLog.crash_text)
-			crash_btn.text = "Copied %d KB" % maxi(1, GameLog.crash_text.length() / 1024))
+			var ct := GameLog.compact(GameLog.crash_text)
+			DisplayServer.clipboard_set(ct)
+			crash_btn.text = "Copied %d KB" % maxi(1, ct.length() / 1024))
 		row.add_child(crash_btn)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
