@@ -12,6 +12,7 @@ const REPORT_PATH := "user://autotest_report.txt"
 const FULL := [
 	{"label": "Meadow Run, chase", "stage": 0, "cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 25},
 	{"label": "Meadow Run, cockpit, time moves", "stage": 0, "cam": 4, "tod": -1, "wx": -1, "moves": true, "secs": 30},
+	{"label": "Meadow Run, cockpit, time moves, windscreen fx OFF", "stage": 0, "cam": 4, "tod": -1, "wx": -1, "moves": true, "secs": 30, "glass": false},
 	{"label": "Sandstone Canyon, yardang, low", "stage": 6, "cam": 1, "tod": -1, "wx": -1, "moves": false, "secs": 25},
 	{"label": "Pinewood, rain, covered bridge", "stage": 17, "cam": 4, "tod": -1, "wx": 1, "moves": false, "secs": 40, "at": 6000.0},
 	{"label": "Snow stage, chase", "stage": 24, "cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 25},
@@ -24,8 +25,8 @@ const FULL := [
 	{"label": "Harbour coast, dusk, time moves", "stage": 20, "cam": 0, "tod": -1, "wx": -1, "moves": true, "secs": 35},
 ]
 
-const QUICK := [0, 3, 7, 8]   # indices into FULL
-const SOAK := [1, 3, 5, 9]    # longer cockpit/night/dust cases
+const QUICK := [0, 4, 8, 9]   # indices into FULL
+const SOAK := [1, 2, 6, 10]    # longer cockpit/night/dust cases
 
 
 static func suite(name: String) -> Array:

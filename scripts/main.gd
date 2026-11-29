@@ -993,7 +993,7 @@ func _autotest_new(suite_name: String) -> Dictionary:
 	return {"active": true, "suite": suite_name, "idx": 0, "in_scenario": false, "results": [], "list": AutoTest.suite(suite_name),
 		"build": FileAccess.get_file_as_string("res://build_id.txt").strip_edges() if FileAccess.file_exists("res://build_id.txt") else "dev",
 		"preset": str(Settings.g("preset")), "render_scale": Settings.g("render_scale"), "fps": Settings.g("fps"),
-		"orig": {"camera": Settings.g("camera"), "time_moves": Settings.g("time_moves")}}
+		"orig": {"camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx")}}
 
 
 func _autotest_resume_prompt(st: Dictionary) -> void:
@@ -1063,6 +1063,7 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 	if orig.has("camera"):
 		Settings.set_value("camera", orig["camera"])
 		Settings.set_value("time_moves", orig["time_moves"])
+		Settings.set_value("glass_fx", orig.get("glass_fx", true))
 	st["active"] = false
 	st["in_scenario"] = false
 	AutoTest.save_state(st)
@@ -1088,6 +1089,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Game.weather_override = int(sc["wx"])
 	Settings.set_value("camera", int(sc["cam"]))
 	Settings.set_value("time_moves", bool(sc["moves"]))
+	Settings.set_value("glass_fx", bool(sc.get("glass", true)))
 	_shot["autopilot"] = true
 	await _start_race()
 	_shot.erase("autopilot")
@@ -1162,6 +1164,16 @@ func _autotest_view(back: Callable) -> void:
 		DisplayServer.clipboard_set(report)
 		copy_btn.text = "Copied %d KB" % maxi(1, report.length() / 1024))
 	content.add_child(copy_btn)
+	var d := DirAccess.open("user://")
+	if d != null:
+		for fn in d.get_files():
+			if fn.begins_with("autotest_crash_"):
+				var path := "user://" + fn
+				var cb := _button("Copy full log: " + fn, func(): pass, 520)
+				cb.pressed.connect(func():
+					DisplayServer.clipboard_set(FileAccess.get_file_as_string(path))
+					cb.text = "Copied " + fn)
+				content.add_child(cb)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
