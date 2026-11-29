@@ -396,6 +396,17 @@ func _start_race() -> void:
 	if (bool(Settings.g("motes")) or OS.get_cmdline_user_args().has("--motes")) and Settings.fx_level() >= 1 and race.stage.kind() == "dry":
 		var mt := Motes.new()
 		mt.setup(race.camera, Color(race.stage.wx.key).lerp(Color.WHITE, 0.35))
+	if _arg_float("--scan=", 0.0) > 0.0:
+		var sr := _arg_float("--scan=", 0.0)
+		var sc := ScanPulse.new()
+		sc.setup(race, Vector3.ZERO)
+		sc.speed = 0.0
+		get_tree().process_frame.connect(func() -> void:
+			if is_instance_valid(sc) and race.player:
+				var pc := race.player.global_position
+				sc.global_position = Vector3(pc.x, pc.y + 0.35, pc.z)
+				sc.radius = sr
+				sc._mat.set_shader_parameter("center", pc))
 	if OS.get_cmdline_user_args().has("--butterflies"):
 		var bf := Butterflies.new()
 		bf.setup(race, race.player)   # dev preview
@@ -2094,6 +2105,18 @@ func _resume() -> void:
 
 # --- settings -------------------------------------------------------------------------------------
 
+## Dev preview: the topographic map of the current stage.
+func _topo_view() -> void:
+	var pg := _page("Stage map", _title, true)
+	var tm := TopoMap.new()
+	tm.custom_minimum_size = Vector2(900, 520)
+	tm.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(pg["content"] as VBoxContainer).add_child(tm)
+	await get_tree().process_frame
+	tm.setup(race.stage.track)
+
+
 ## What's new: the changelog as a scrolling page of short entries.
 func _changelog_view() -> void:
 	var pg := _page("What's new", _title, true)
@@ -3047,6 +3070,7 @@ func _run_shot() -> void:
 			"details": _stage_details(int(_shot.get("stage", 0)))
 			"settings": _settings()
 			"changelog": _changelog_view()
+			"topo": _topo_view()
 			"benchmark": _benchmark_ui()
 			"champintro":
 				Game.mode = Game.Mode.CHAMPIONSHIP

@@ -30,6 +30,7 @@ func _go(test: String) -> void:
 	if test == "lens": await _lens()
 	if test == "rays": await _rays()
 	if test == "sheen": await _sheen()
+	if test == "r5": await _round5()
 	if test == "wake": await _wake_trail()
 	if test in ["all", "water"]: await _water()
 	if test in ["all", "land"]: await _land()
@@ -488,3 +489,130 @@ func _sheen() -> void:
 		await _save(v[0])
 		layer.queue_free()
 		await _frames(2)
+
+func _round5() -> void:
+	var a := ImageTexture.create_from_image(Image.load_from_file(_base))
+	var b := ImageTexture.create_from_image(Image.load_from_file(_base.replace("loading", "other")))
+	# --- burn transition
+	for v in [["burn_a", 0.28], ["burn_b", 0.55], ["burn_c", 0.82]]:
+		var layer := CanvasLayer.new()
+		root.add_child(layer)
+		var rect := ColorRect.new()
+		rect.size = Vector2(1280, 720)
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://tools/lab/lab_burn.gdshader")
+		sm.set_shader_parameter("a", a)
+		sm.set_shader_parameter("b", b)
+		sm.set_shader_parameter("progress", v[1])
+		rect.material = sm
+		layer.add_child(rect)
+		await _save(v[0])
+		layer.queue_free()
+		await _frames(2)
+	# --- liquid glass buttons over a game frame
+	var layer2 := CanvasLayer.new()
+	root.add_child(layer2)
+	var bg := TextureRect.new()
+	bg.texture = b
+	bg.size = Vector2(1280, 720)
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	layer2.add_child(bg)
+	var specs := [["GAS", Vector2(940, 470), Vector2(260, 190), 0.0], ["BRAKE", Vector2(630, 540), Vector2(230, 130), 0.0], ["HAND", Vector2(830, 330), Vector2(200, 110), 1.0]]
+	for sp in specs:
+		var r := ColorRect.new()
+		r.position = sp[1]
+		r.size = sp[2]
+		var m := ShaderMaterial.new()
+		m.shader = load("res://tools/lab/lab_glass_btn.gdshader")
+		m.set_shader_parameter("size", sp[2])
+		m.set_shader_parameter("press", sp[3])
+		r.material = m
+		layer2.add_child(r)
+		var l := Label.new()
+		l.text = sp[0]
+		l.position = sp[1]
+		l.size = sp[2]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 34)
+		l.add_theme_color_override("font_color", Color("#2b1d12"))
+		layer2.add_child(l)
+	await _save("glass_btn")
+	layer2.queue_free()
+	await _frames(2)
+	# --- cloth banners and materials
+	var scene := _stage_env(Color("#cfd9e8"), Color("#e8eef7"), -30.0, 40.0)
+	var cols := [Color("#c8402e"), Color("#2f5d8a"), Color("#e8b04a")]
+	for i in 3:
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(2.2, 1.2)
+		pm.subdivide_width = 40
+		pm.subdivide_depth = 20
+		var mi := MeshInstance3D.new()
+		mi.mesh = pm
+		mi.rotation_degrees = Vector3(90, 0, 0)
+		mi.position = Vector3(-2.4 + i * 2.5, 1.6, 0)
+		var cm := ShaderMaterial.new()
+		cm.shader = load("res://tools/lab/lab_cloth.gdshader")
+		cm.set_shader_parameter("base", cols[i])
+		cm.set_shader_parameter("wind", 0.4 + i * 0.5)
+		cm.set_shader_parameter("tm", 1.3 + i)
+		mi.material_override = cm
+		scene.add_child(mi)
+		var pole := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.03
+		cyl.bottom_radius = 0.03
+		cyl.height = 2.6
+		pole.mesh = cyl
+		pole.position = Vector3(-2.4 + i * 2.5 - 1.1, 1.3, 0)
+		scene.add_child(pole)
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 1.7, 6.5)
+	cam.fov = 45
+	scene.add_child(cam)
+	cam.look_at(Vector3(0, 1.5, 0))
+	cam.current = true
+	await _save("cloth")
+	scene.queue_free()
+	await _frames(2)
+	var s2 := _stage_env(Color("#cfd9e8"), Color("#e8eef7"), -30.0, 40.0)
+	var envr: Environment = (s2.get_child(0) as WorldEnvironment).environment
+	var sky := Sky.new()
+	var psm := ProceduralSkyMaterial.new()
+	psm.sky_top_color = Color("#8fb4e6")
+	psm.sky_horizon_color = Color("#f4efe4")
+	psm.ground_horizon_color = Color("#d9c9a8")
+	sky.sky_material = psm
+	envr.background_mode = Environment.BG_SKY
+	envr.sky = sky
+	envr.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	var board := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(3.6, 0.3, 1.4)
+	board.mesh = bm
+	var wm := ShaderMaterial.new()
+	wm.shader = load("res://tools/lab/lab_wood.gdshader")
+	board.material_override = wm
+	board.position = Vector3(0, 0.15, 0)
+	s2.add_child(board)
+	var bar := MeshInstance3D.new()
+	var cb := CylinderMesh.new()
+	cb.top_radius = 0.22
+	cb.bottom_radius = 0.22
+	cb.height = 3.0
+	bar.mesh = cb
+	bar.rotation_degrees = Vector3(0, 0, 90)
+	bar.position = Vector3(0, 0.75, 0)
+	var mm := ShaderMaterial.new()
+	mm.shader = load("res://tools/lab/lab_metal.gdshader")
+	bar.material_override = mm
+	s2.add_child(bar)
+	var cam2 := Camera3D.new()
+	cam2.position = Vector3(0, 1.6, 4.2)
+	cam2.fov = 42
+	s2.add_child(cam2)
+	cam2.look_at(Vector3(0, 0.45, 0))
+	cam2.current = true
+	await _save("materials")
+	s2.queue_free()
