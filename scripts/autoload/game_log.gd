@@ -231,7 +231,41 @@ func note(tag: String, msg: String) -> void:
 
 
 func power_text() -> String:
-	return "static_mem=%dMB" % int(OS.get_static_memory_usage() / 1048576)
+	# Battery and heat, read from the system files when the phone lets the app see them (many do not).
+	var out := "static_mem=%dMB" % int(OS.get_static_memory_usage() / 1048576)
+	var cap := _read_num("/sys/class/power_supply/battery/capacity")
+	if cap != "":
+		out += " battery=%s%%" % cap
+	var bt := _read_num("/sys/class/power_supply/battery/temp")
+	if bt != "":
+		out += " batt_temp=%.1fC" % (float(bt) / 10.0)
+	var st := _read_text("/sys/class/power_supply/battery/status")
+	if st != "":
+		out += " " + st
+	var hot := 0.0
+	var zones := 0
+	for z in range(0, 40):
+		var t := _read_num("/sys/class/thermal/thermal_zone%d/temp" % z)
+		if t != "":
+			zones += 1
+			var v := float(t)
+			v = v / 1000.0 if v > 200.0 else v
+			hot = maxf(hot, v)
+	if zones > 0:
+		out += " hottest_zone=%.1fC(%d zones)" % [hot, zones]
+	return out
+
+
+func _read_text(path: String) -> String:
+	if not FileAccess.file_exists(path):
+		return ""
+	var f := FileAccess.open(path, FileAccess.READ)
+	return f.get_as_text().strip_edges() if f != null else ""
+
+
+func _read_num(path: String) -> String:
+	var t := _read_text(path)
+	return t if t.is_valid_int() or t.is_valid_float() else ""
 
 
 ## Everything worth sending in one text: the session log, the last crash and the last automatic-test report.
