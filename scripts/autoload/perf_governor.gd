@@ -17,7 +17,8 @@ var _hold_until := 0.0
 # Changing the 3D render size makes the phone's graphics driver rebuild its render targets, and the test logs showed the
 # game dying (about one run in four in the heaviest night scenes) after such changes. So resolution may only settle in the
 # first seconds of a level, with at most two changes, and is then locked until the next level.
-const SETTLE_SECONDS := 20.0
+const SETTLE_SECONDS := 32.0
+const SETTLE_START := 10.0   # never in the first seconds: the stage is still streaming in and every logged start-up crash had a resolution change there
 const MAX_LEVEL_CHANGES := 2
 var _level_t := 0.0
 var _level_changes := 0
@@ -115,6 +116,9 @@ func _process(delta: float) -> void:
 		_scale = ceiling
 	var target := _target_ms()
 	if _t < 1.0:
+		return
+	if _level_t < SETTLE_START:
+		_t = 0.0
 		return
 	if _level_t > SETTLE_SECONDS or _level_changes >= MAX_LEVEL_CHANGES:
 		_t = 0.0
