@@ -19,12 +19,15 @@ var fixed_supports: Array[Vector3] = []
 var stage_def: Dictionary
 var material: Material
 var sway_material: Material      # plants: wind sway
+var flutter_material: Material   # cloth flags: a travelling ripple
 var big_material: Material       # houses and large props: darkened edge
 const SWAY_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "tuft", "flowers", "fern", "heather", "bulrush"]
 const BIG_KINDS := ["house", "barn", "cabin", "mesa"]
 
 
 func _mat_for(kind: String) -> Material:
+	if kind == "flag" and flutter_material != null:
+		return flutter_material
 	if kind in SWAY_KINDS and sway_material != null:
 		return sway_material
 	if kind in BIG_KINDS and big_material != null:

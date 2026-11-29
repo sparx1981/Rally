@@ -32,6 +32,8 @@ func _go(test: String) -> void:
 	if test == "sheen": await _sheen()
 	if test == "r5": await _round5()
 	if test == "r6": await _round6()
+	if test == "r7": await _round7()
+	if test == "r8": await _round8()
 	if test == "wake": await _wake_trail()
 	if test in ["all", "water"]: await _water()
 	if test in ["all", "land"]: await _land()
@@ -646,3 +648,71 @@ func _round6() -> void:
 		card.material = m
 		layer.add_child(card)
 	await _save("tear")
+
+
+func _round7() -> void:
+	var world := Node3D.new()
+	root.add_child(world)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color("#e8d9b8")
+	e.ambient_light_color = Color(1, 0.95, 0.85)
+	e.ambient_light_energy = 0.9
+	env.environment = e
+	world.add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-18, 200, 0)
+	world.add_child(sun)
+	var sea := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(600, 600)
+	pm.subdivide_width = 4
+	pm.subdivide_depth = 4
+	sea.mesh = pm
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/water.gdshader")
+	m.set_shader_parameter("paper_tint", Color("#4f86a8"))
+	m.set_shader_parameter("glint_dir", sun.global_basis.z)
+	m.set_shader_parameter("glitter", 1.0)
+	sea.material_override = m
+	world.add_child(sea)
+	var cam := Camera3D.new()
+	cam.fov = 60
+	world.add_child(cam)
+	cam.position = Vector3(0, 6, 0)
+	cam.look_at(Vector3(0, 2.0, -40))
+	cam.current = true
+	await _frames(6)
+	await _save("sea_glitter_on")
+	m.set_shader_parameter("glitter", 0.0)
+	await _frames(4)
+	await _save("sea_glitter_off")
+
+
+func _round8() -> void:
+	var layer := CanvasLayer.new()
+	root.add_child(layer)
+	var bg := ColorRect.new()
+	bg.color = Color("#b89c72")
+	bg.size = Vector2(1280, 720)
+	layer.add_child(bg)
+	var light := Vector2(640, 330)
+	var cards := [Vector2(90, 90), Vector2(460, 90), Vector2(830, 90), Vector2(90, 380), Vector2(460, 380), Vector2(830, 380)]
+	for c in cards:
+		var r := ColorRect.new()
+		r.position = c
+		r.size = Vector2(350, 240)
+		var m := ShaderMaterial.new()
+		m.shader = load("res://tools/lab/lab_flash.gdshader")
+		m.set_shader_parameter("size", Vector2(350, 240))
+		m.set_shader_parameter("light_px", light - c)
+		r.material = m
+		layer.add_child(r)
+		var l := Label.new()
+		l.text = ["Meadow Run", "Sandstone Canyon", "Autumn Ridge", "Moorland Mire", "Pinewood Deluge", "Harbour Lanes"][cards.find(c)]
+		l.position = c + Vector2(24, 24)
+		l.add_theme_font_size_override("font_size", 28)
+		l.add_theme_color_override("font_color", Color("#3a2a1c"))
+		layer.add_child(l)
+	await _save("flash")

@@ -11,6 +11,7 @@ uniform float fibre_amount = 0.09;
 uniform float fibre_scale = 0.55;
 uniform float glow = 0.0;
 uniform float winter = 0.0;
+uniform float flutter = 0.0;      // cloth flags: a travelling ripple that grows away from the pole
 uniform float backlit = 0.0;                       // thin paper glows where the sun shines through it from behind
 uniform vec3 sun_to = vec3(0.3, 0.6, 0.5);          // world direction towards the sun
 uniform vec3 sun_tint : source_color = vec3(1.0, 0.72, 0.42);   // 0 = the stage's own season, 1 = settled snow on every upward-facing surface
@@ -36,6 +37,15 @@ varying vec3 obj_n;
 void vertex() {
 	obj_pos = VERTEX;
 	obj_n = NORMAL;
+	if (flutter > 0.0) {
+		vec3 fo = MODEL_MATRIX[3].xyz;
+		float fph = fo.x * 0.9 + fo.z * 0.7;
+		float away = smoothstep(0.08, 0.75, abs(VERTEX.x));
+		float gust = 0.7 + 0.3 * sin(TIME * 0.8 + fph);
+		float wave = sin(VERTEX.y * 4.2 - TIME * (6.0 + 3.0 * gust) + fph) * 0.10 + sin(VERTEX.y * 9.0 - TIME * 11.0 + fph * 2.0) * 0.035;
+		VERTEX.z += wave * away * flutter * gust;
+		VERTEX.x += (sin(TIME * 3.0 + fph) * 0.04 - 0.05) * away * flutter * (VERTEX.y / 3.0);   // the free edge streams back and bobs
+	}
 	if (sway > 0.0) {
 		// Bend grows with the square of height, phase comes from where the plant stands.
 		vec3 origin = MODEL_MATRIX[3].xyz;

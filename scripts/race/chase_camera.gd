@@ -28,6 +28,9 @@ var _speed_t := 0.0
 var _roll := 0.0
 var _brake_fov := 0.0
 var _gear_kick := 0.0
+var _air := 0.0          # 0..1: a dolly-zoom (vertigo) effect while the car is flying
+var _air_time := 0.0
+var dev_air := -1.0      # dev: force the effect for a render
 
 
 func gear_kick() -> void:
@@ -100,6 +103,14 @@ func follow(dt: float) -> void:
 	var braking := target != null and target.service_brake > 0.5 and target.speed() > 14.0
 	_brake_fov = lerpf(_brake_fov, 1.0 if (braking and bool(Settings.g("speed_fx"))) else 0.0, clampf(dt * (6.0 if braking else 3.0), 0.0, 1.0))
 	fov -= _brake_fov * 3.5
+	# Dolly-zoom on jumps: the lens narrows while the camera backs off, so the car stays the same size and the world
+	# stretches out behind it. Eased in after the car has been airborne for a moment and out again on landing.
+	_air_time = _air_time + dt if (target != null and target.airborne) else 0.0
+	var air_goal := 1.0 if (_air_time > 0.30 and bool(Settings.g("speed_fx")) and not is_mounted(vi)) else 0.0
+	if dev_air >= 0.0:
+		air_goal = dev_air
+	_air = lerpf(_air, air_goal, clampf(dt * (3.5 if air_goal > _air else 7.0), 0.0, 1.0))
+	fov *= 1.0 - 0.22 * _air
 	_gear_kick = maxf(0.0, _gear_kick - dt * 6.0)
 	_speed_t += dt
 	var sh := Vector3.ZERO
@@ -143,7 +154,7 @@ func follow(dt: float) -> void:
 	var fw := Vector3(sin(_yaw), 0, cos(_yaw))
 	var car_p := target.position
 	var pitch := deg_to_rad(float(v["pitch"]) - _speed_fov * 3.0)
-	var d: float = float(v["dist"]) * (1.0 + 0.14 * _speed_fov)
+	var d: float = float(v["dist"]) * (1.0 + 0.14 * _speed_fov) * (1.0 + 0.30 * _air)
 	var lead: float = float(v["lead"]) + clampf(target.v_long, 0.0, 35.0) * 0.1
 	var look := car_p + fw * lead
 	var want := look - fw * d * cos(pitch) + Vector3.UP * d * sin(pitch)
@@ -177,7 +188,7 @@ func _follow_low(dt: float, v: Dictionary, sh: Vector3) -> void:
 	var fw := Vector3(sin(_yaw), 0, cos(_yaw))
 	var car_p := target.position
 	var spd := clampf(target.v_long, 0.0, 40.0)
-	var d: float = float(v["dist"]) * (1.0 + 0.2 * _speed_fov)
+	var d: float = float(v["dist"]) * (1.0 + 0.2 * _speed_fov) * (1.0 + 0.30 * _air)
 	var hgt := 2.75 + spd * 0.008 - 0.35 * _speed_fov
 	var want := car_p - fw * d + Vector3.UP * hgt
 	# Keep clear of the ground behind the car (crests, banks, the far side of a dip).

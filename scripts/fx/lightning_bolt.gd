@@ -23,13 +23,14 @@ func _build(cam_pos: Vector3, top: Vector3, ground: Vector3, seed_v: int) -> voi
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var span := (top - ground).length()
-	_branch(st, rng, cam_pos, top, ground, 0.55 * span / 100.0 + 0.5, 0, span)
+	_branch(st, rng, cam_pos, top, ground, 0.30 * span / 100.0 + 0.25, 0, span)
 	var mesh := st.commit()
 	mesh = mesh if mesh != null else ArrayMesh.new()
 	self.mesh = mesh
 	_mat = StandardMaterial3D.new()
 	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat.vertex_color_use_as_albedo = true
 	_mat.disable_fog = true
@@ -51,7 +52,7 @@ func _branch(st: SurfaceTool, rng: RandomNumberGenerator, cam: Vector3, a: Vecto
 	for i in pts.size() - 1:
 		_strip(st, cam, pts[i], pts[i + 1], width * (1.0 - 0.3 * float(i) / pts.size()))
 		# Forks leave the trunk downwards and sideways; the trunk forks more than the forks do.
-		if depth < 3 and rng.randf() < (0.55 if depth == 0 else 0.30):
+		if depth < 3 and rng.randf() < (0.5 if depth == 0 else 0.28):
 			var out := (pts[i + 1] - pts[i]).normalized() * 0.6 + side * (rng.randf() - 0.5) * 1.8 + Vector3(0, -0.4, 0)
 			var end := pts[i] + out.normalized() * span * rng.randf_range(0.18, 0.4) / float(depth + 1)
 			_branch(st, rng, cam, pts[i], end, width * 0.5, depth + 1, span)
@@ -61,8 +62,8 @@ func _strip(st: SurfaceTool, cam: Vector3, p0: Vector3, p1: Vector3, w: float) -
 	var mid := (p0 + p1) * 0.5
 	var axis := (p1 - p0).normalized()
 	var side := axis.cross((cam - mid).normalized()).normalized()
-	# Three stacked cut-paper layers: ink outline, warm gold, cream core.
-	var layers := [[3.4, Color("#3a2a1c")], [2.1, Color("#f2c46a")], [0.8, Color("#fff6e4")]]
+	# A soft violet-blue glow with a thin white core.
+	var layers := [[3.0, Color(0.50, 0.46, 1.0, 0.30)], [1.3, Color(0.70, 0.66, 1.0, 0.55)], [0.55, Color(1, 1, 1, 0.98)]]
 	for li in layers.size():
 		var ww := w * float((layers[li] as Array)[0])
 		var col: Color = (layers[li] as Array)[1]

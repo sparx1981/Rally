@@ -178,6 +178,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 		_make_rx_surfaces()
 	scenery.sway_material = variant_material(true, 0.0)
 	scenery.big_material = variant_material(false, 0.5)
+	scenery.flutter_material = variant_material(false, 0.0, true)
 	scenery.setup(track, def, paper_mat, float(Settings.g("density")), float(Settings.g("draw_distance")), bool(Settings.g("popups")))
 	_make_puddles()
 	if track.circuit:
@@ -486,6 +487,18 @@ func _apply_lighting(phase: float) -> void:
 	if env != null and _morning:
 		apply_haze()
 	_sync_key_shadow()
+	_sync_glitter()
+
+
+## Sparkles on the sea follow the sun by day and the moon at night, and fade with cloud.
+func _sync_glitter() -> void:
+	if _sea_mat == null or key_light == null:
+		return
+	var night := tod == 2 or _cur_phase > 1.3
+	var dir: Vector3 = key_light.global_basis.z if not night else (_sky_mat.get_shader_parameter("moon_dir") if _sky_mat != null else Vector3(0.3, 0.6, -0.5))
+	_sea_mat.set_shader_parameter("glint_dir", dir)
+	_sea_mat.set_shader_parameter("glint_col", Color(0.82, 0.88, 1.0) if night else Color(1.0, 0.92, 0.74))
+	_sea_mat.set_shader_parameter("glitter", 0.0 if kind() != "dry" else (0.55 if night else 1.0))
 
 
 ## The moon is too dim to show a shadow, so at deep night the key light's shadow pass is skipped (it costs a full extra
@@ -521,6 +534,7 @@ func _make_ground() -> void:
 		var sm := ShaderMaterial.new()
 		sm.shader = preload("res://shaders/water.gdshader")
 		sm.set_shader_parameter("paper_tint", sea_color())
+		_sea_mat = sm
 		var sea := MeshInstance3D.new()
 		var sp := PlaneMesh.new()
 		sp.size = b.size * 3.0
@@ -2518,8 +2532,8 @@ func car_material() -> ShaderMaterial:
 var _variants := {}
 
 
-func variant_material(swaying: bool, edge: float) -> ShaderMaterial:
-	var key := "%s|%.2f" % [swaying, edge]
+func variant_material(swaying: bool, edge: float, cloth := false) -> ShaderMaterial:
+	var key := "%s|%.2f|%s" % [swaying, edge, cloth]
 	if not _variants.has(key):
 		var m := paper_mat.duplicate() as ShaderMaterial
 		_variants[key] = m
@@ -2530,6 +2544,7 @@ func variant_material(swaying: bool, edge: float) -> ShaderMaterial:
 	var windy := 1.0 + (1.2 if kind() == "rain" else 0.0)
 	vm.set_shader_parameter("sway", windy if swaying and Settings.fx_level() >= 1 else 0.0)
 	vm.set_shader_parameter("edge_dark", edge if Settings.fx_level() >= 1 else 0.0)
+	vm.set_shader_parameter("flutter", windy if cloth and Settings.fx_level() >= 1 else 0.0)
 	return vm
 
 
@@ -2551,6 +2566,7 @@ func _sync_car_mat() -> void:
 
 
 ## Crowds near the action jump and wave for a couple of seconds (jumps, splashes).
+var _sea_mat: ShaderMaterial
 var rainbow_force := 0.0   # dev: show the rainbow at once
 var _storm_next := 9.0
 var _flash := 0.0

@@ -418,6 +418,8 @@ func _start_race() -> void:
 				if bolt != null:
 					bolt.set_process(false)   # dev: hold the bolt still for a render
 					bolt._mat.albedo_color = Color(1, 1, 1, 1))
+	if OS.get_cmdline_user_args().has("--dolly"):
+		race.camera.dev_air = 1.0
 	if _arg_float("--scan=", 0.0) > 0.0:
 		var sr := _arg_float("--scan=", 0.0)
 		var sc := ScanPulse.new()
