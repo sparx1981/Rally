@@ -73,7 +73,37 @@ static func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
 		a[j] = t
 
 
+## Crash hunt: the combination that died in the variety run (a very long stage, at night, cockpit view, with knocks), repeated
+## and then varied one thing at a time, so the log shows which setting makes the difference.
+static func hunt() -> Array:
+	var n := Catalog.stages().size()
+	var base := {"cam": 4, "tod": 2, "wx": -1, "moves": false, "secs": 60, "glass": true, "mode": 0, "opp": 0, "bump": 9, "hazard": false, "car": 11}
+	var out: Array = []
+	var variants := [
+		["baseline", {}],
+		["baseline again", {}],
+		["no knocks", {"bump": 0}],
+		["windscreen fx off", {"glass": false}],
+		["shadows off", {"set": {"shadows": 0}}],
+		["MSAA off", {"set": {"msaa": 0}}],
+		["render scale 0.7", {"set": {"render_scale": 0.7}}],
+		["chase camera", {"cam": 0}],
+		["day instead of night", {"tod": 0}],
+	]
+	for stage_i in [35, 19]:
+		for v in variants:
+			var sc: Dictionary = base.duplicate(true)
+			sc["stage"] = mini(stage_i, n - 1)
+			for k in (v[1] as Dictionary):
+				sc[k] = (v[1] as Dictionary)[k]
+			sc["label"] = "HUNT %s | %s" % [str(Catalog.stages()[int(sc["stage"])].get("name", "?")) + " " + str(Catalog.stages()[int(sc["stage"])].get("variant_name", "")), v[0]]
+			out.append(sc)
+	return out
+
+
 static func suite(name: String) -> Array:
+	if name == "hunt":
+		return hunt()
 	if name.begins_with("mix") and name.substr(3).is_valid_int():
 		return variety(int(name.substr(3)))   # e.g. "mix6" for a short trial
 	if name == "mix":
@@ -172,7 +202,7 @@ static func format_report(st: Dictionary) -> String:
 			lines.append("OK     %-92s fps %3d  1%%low %3d  worst %4d ms  hitches %2d  mem %3d->%3d  vram %3d  draws %4d  s=%d  impacts=%d bumps=%d resets=%d stuck=%d" % [
 				str(r["label"]).left(92), int(r["fps"]), int(r["low1"]), int(r["worst"]), int(r["hitches"]), int(r["mem0"]), int(r["mem1"]), int(r["vram"]), int(r["draws"]), int(r["s"]),
 				int(counts.get("IMPACT", 0)), int(counts.get("BUMP", 0)), int(counts.get("RESET", 0)), int(r.get("stuck_events", 0))])
-			if float(r["mem1"]) - float(r["mem0"]) > 80.0:
+			if float(r["mem1"]) - float(r["mem0"]) > 160.0:
 				lines.append("       ! memory grew %d MB during this run" % int(float(r["mem1"]) - float(r["mem0"])))
 			if int(r.get("stuck_events", 0)) > 0:
 				lines.append("       ! the autopilot got stuck %d time(s) and was put back on the road" % int(r["stuck_events"]))

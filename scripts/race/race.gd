@@ -114,7 +114,7 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 			player = car
 			car.gear_changed.connect(_on_gear)
 			if not attract:
-				car.impact.connect(func(v): if v > 4.0: GameLog.event("IMPACT", "strength=%.1f at s=%.1f lat=%.1f speed=%.1f" % [v, car.s, car.lat, car.speed()]))
+				car.impact.connect(func(v): if v > 2.0: GameLog.event("IMPACT", "strength=%.1f at s=%.1f lat=%.1f speed=%.1f" % [v, car.s, car.lat, car.speed()]))
 		else:
 			drivers[car] = AIDriver.new(car, float(e["skill"]) * (1.0 if attract else Game.difficulty_factor()))
 	if attract:

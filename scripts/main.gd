@@ -994,7 +994,7 @@ func _autotest_new(suite_name: String) -> Dictionary:
 	return {"active": true, "suite": suite_name, "idx": 0, "in_scenario": false, "results": [], "list": AutoTest.suite(suite_name),
 		"build": FileAccess.get_file_as_string("res://build_id.txt").strip_edges() if FileAccess.file_exists("res://build_id.txt") else "dev",
 		"preset": str(Settings.g("preset")), "render_scale": Settings.g("render_scale"), "fps": Settings.g("fps"),
-		"orig": {"camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx"), "opponents": Settings.g("opponents"), "car": Game.car_index}}
+		"orig": {"camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx"), "opponents": Settings.g("opponents"), "car": Game.car_index, "shadows": Settings.g("shadows"), "msaa": Settings.g("msaa"), "render_scale": Settings.g("render_scale")}}
 
 
 func _autotest_resume_prompt(st: Dictionary) -> void:
@@ -1067,6 +1067,9 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 		Settings.set_value("time_moves", orig["time_moves"])
 		Settings.set_value("glass_fx", orig.get("glass_fx", true))
 		Settings.set_value("opponents", orig.get("opponents", 5))
+		for gk in ["shadows", "msaa", "render_scale"]:
+			if orig.has(gk):
+				Settings.set_value(gk, orig[gk])
 		Game.car_index = int(orig.get("car", Game.car_index))
 	st["active"] = false
 	st["in_scenario"] = false
@@ -1120,6 +1123,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Settings.set_value("camera", int(sc["cam"]))
 	Settings.set_value("time_moves", bool(sc["moves"]))
 	Settings.set_value("glass_fx", bool(sc.get("glass", true)))
+	for k in (sc.get("set", {}) as Dictionary):
+		Settings.set_value(k, (sc["set"] as Dictionary)[k])
 	if sc.has("car"):
 		Game.car_index = int(sc["car"])
 	if sc.has("opp"):
@@ -1200,6 +1205,9 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	GameLog.end_level("autotest scenario done")
 	_clear_race()
 	await get_tree().process_frame
+	await get_tree().process_frame
+	GameLog.note("ORPHANS", GameLog.orphan_summary())
+	GameLog.note("PROCESS", GameLog.power_text())
 	return res
 
 
@@ -1218,6 +1226,7 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 12)
 	content.add_child(row2)
+	row2.add_child(_button("Crash hunt (18 runs, about 25 min)", func(): _autotest_run(_autotest_new("hunt")), 520))
 	row2.add_child(_button("Variety (30 runs, about 30 min)", func(): _autotest_run(_autotest_new("mix")), 480))
 	row2.add_child(_button("Variety long (60 runs, about 55 min)", func(): _autotest_run(_autotest_new("mixlong")), 520))
 	var report := FileAccess.get_file_as_string(AutoTest.REPORT_PATH) if FileAccess.file_exists(AutoTest.REPORT_PATH) else "No test has been run yet."

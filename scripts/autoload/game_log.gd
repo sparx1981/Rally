@@ -236,6 +236,16 @@ func note(tag: String, msg: String) -> void:
 func power_text() -> String:
 	# Battery and heat, read from the system files when the phone lets the app see them (many do not).
 	var out := "static_mem=%dMB" % int(OS.get_static_memory_usage() / 1048576)
+	# The whole process as Android sees it (graphics memory included), and how much memory the phone has left.
+	var rss := _proc_kb("/proc/self/status", "VmRSS:")
+	if rss > 0:
+		out += " rss=%dMB" % (rss / 1024)
+	var swap := _proc_kb("/proc/self/status", "VmSwap:")
+	if swap > 0:
+		out += " swap=%dMB" % (swap / 1024)
+	var avail := _proc_kb("/proc/meminfo", "MemAvailable:")
+	if avail > 0:
+		out += " sys_free=%dMB" % (avail / 1024)
 	var cap := _read_num("/sys/class/power_supply/battery/capacity")
 	if cap != "":
 		out += " battery=%s%%" % cap
@@ -257,6 +267,21 @@ func power_text() -> String:
 	if zones > 0:
 		out += " hottest_zone=%.1fC(%d zones)" % [hot, zones]
 	return out
+
+
+func _proc_kb(path: String, key: String) -> int:
+	var t := _read_text(path)
+	if t == "":
+		return 0
+	for l in t.split("\n"):
+		if l.begins_with(key):
+			return int(l.substr(key.length()).strip_edges().split(" ")[0])
+	return 0
+
+
+## How many nodes exist outside the scene tree (leaked or waiting). This Godot version cannot say which ones.
+func orphan_summary(_top := 8) -> String:
+	return "%d orphan nodes, %d nodes in tree" % [int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))]
 
 
 func _read_text(path: String) -> String:
