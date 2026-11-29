@@ -387,14 +387,28 @@ var _rain_built := false
 var _rain_amt_step := -1
 
 
+var _to_rain := true
+var rain_amount := 0.0              # how hard it is raining right now (0..1), whichever way the weather is turning
+
+
 func enable_turn() -> void:
-	if kind() != "dry" or turn_enabled:
+	if turn_enabled or (kind() != "dry" and kind() != "rain"):
 		return
 	turn_enabled = true
+	_to_rain = kind() == "dry"
+	var from_name: String = str(def.weather)
+	var to_name := "rain_overcast" if _to_rain else "dry_day"
 	_dry_presets = _light_presets.duplicate(true)
-	_rain_presets = [Catalog.lighting("rain_overcast", 0), Catalog.lighting("rain_overcast", 1), Catalog.lighting("rain_overcast", 2)]
+	_rain_presets = [Catalog.lighting(to_name, 0), Catalog.lighting(to_name, 1), Catalog.lighting(to_name, 2)]
 	if _moves or _lighting_mode == Catalog.DAWN:
 		_rain_presets[1].elev = 9.0
+	rain_amount = 0.0 if _to_rain else 1.0
+	_rain_built = not _to_rain          # clearing starts with the rain already falling
+
+
+## True when the change in progress is rain moving in; false when it is clearing.
+func turning_to_rain() -> bool:
+	return _to_rain
 
 
 ## Start the change; `seconds` is how long the sky takes to turn.
@@ -424,17 +438,27 @@ func _update_turn(dt: float) -> void:
 	weather_t = minf(1.0, weather_t + dt / _turn_len)
 	for i in 3:
 		_light_presets[i] = _blend_preset(_dry_presets[i], _rain_presets[i], weather_t)
-	wx["kind"] = "rain" if weather_t > 0.45 else "dry"
-	wx["particles"] = "rain" if weather_t > 0.15 else ""
+	rain_amount = weather_t if _to_rain else 1.0 - weather_t
+	if _to_rain:
+		wx["kind"] = "rain" if weather_t > 0.45 else "dry"
+		wx["particles"] = "rain" if weather_t > 0.15 else ""
+	else:
+		wx["kind"] = "dry" if weather_t > 0.55 else "rain"
+		wx["particles"] = "rain" if weather_t < 0.85 else ""
 	wx["grip"] = lerpf(float(_dry_presets[tod]["grip"]), float(_rain_presets[tod]["grip"]), weather_t)
 	_apply_lighting(_cur_phase)
-	road_mat.set_shader_parameter("wet", weather_t)
-	if weather_t > 0.15 and not _rain_built:
+	road_mat.set_shader_parameter("wet", rain_amount)
+	var want_rain: bool = wx["particles"] == "rain"
+	if want_rain and not _rain_built:
 		_rain_built = true
 		_make_weather(true)
 		_rain_amt_step = -1
+	elif not want_rain and _rain_built and not _to_rain:
+		_rain_built = false
+		_make_weather(true)       # the rain has stopped: take the streaks away
+		_particles = null
 	if _particles != null:
-		var step := int(clampf((weather_t - 0.15) / 0.6, 0.1, 1.0) * 8.0)
+		var step := int(clampf(rain_amount, 0.1, 1.0) * 8.0)
 		if step != _rain_amt_step:
 			_rain_amt_step = step
 			_particles.amount = maxi(16, int(float(_particles.get_meta("base_amount")) * float(Settings.g("particles")) * (float(step) / 8.0)))

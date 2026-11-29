@@ -679,10 +679,10 @@ func _weather_turn_step() -> void:
 		_turn_started = true
 		stage.begin_turn(35.0)
 		if hud:
-			hud.show_hint_timed("Clouds are rolling in. Rain soon, grip will drop.", 5.0)
-		GameLog.event("WEATHER", "weather turning: dry to rain over 35 s at s=%.0f" % player.s)
+			hud.show_hint_timed("Clouds are rolling in. Rain soon, grip will drop." if stage.turning_to_rain() else "The rain is easing. The road will start to dry.", 5.0)
+		GameLog.event("WEATHER", "weather turning: %s over 35 s at s=%.0f" % ["dry to rain" if stage.turning_to_rain() else "rain to dry", player.s])
 	if _turn_started and player != null:
-		player.set_glass_rain(stage.weather_t)
+		player.set_glass_rain(stage.rain_amount)
 
 
 ## One line saying which optional effects are really switched on for this level (for "feature not applied" reports).

@@ -22,6 +22,7 @@ const FULL := [
 	{"label": "Timberline Crest, tyre chicane", "stage": 46, "cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 30, "at": 120.0},
 	{"label": "Breton Dustbowl", "stage": 48, "cam": 4, "tod": -1, "wx": -1, "moves": false, "secs": 30},
 	{"label": "Baltic Concrete, tyre chicane", "stage": 53, "cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 30, "at": 120.0},
+	{"label": "Meadow Run, weather turns to rain", "stage": 0, "cam": 4, "tod": -1, "wx": 0, "moves": false, "secs": 60, "turn": true},
 	{"label": "Harbour coast, dusk, time moves", "stage": 20, "cam": 0, "tod": -1, "wx": -1, "moves": true, "secs": 35},
 ]
 
@@ -53,14 +54,14 @@ static func variety(count: int) -> Array:
 			"cam": (k * 2 + 1) % 5, "tod": int(tods[(k * 3 + 1) % tods.size()]), "wx": int(wxs[(k + k / 4) % wxs.size()]),
 			"moves": k % 4 == 3, "secs": 45, "glass": true,
 			"mode": 2 if (rx or k % 3 == 0) else 0, "opp": 3 if (rx or k % 3 == 0) else 0,
-			"bump": 9 if k % 2 == 0 else 0, "hazard": k % 3 == 1,
+			"bump": 9 if k % 2 == 0 else 0, "hazard": k % 3 == 1, "turn": k % 5 == 2,
 		}
 		if rx:
 			sc["wx"] = int(wxs[k % 3 + 1]) if k % 2 == 0 else -1
 		var cn: String = str(Catalog.cars()[int(sc["car"])].get("name", "?"))
-		sc["label"] = "#%d %s | %s | %s %s | cam %d%s%s%s" % [k + 1, str(sd.get("name", "?")) + " " + str(sd.get("variant_name", "")), cn,
+		sc["label"] = "#%d %s | %s | %s %s | cam %d%s%s%s%s" % [k + 1, str(sd.get("name", "?")) + " " + str(sd.get("variant_name", "")), cn,
 			["stage wx", "dry", "rain", "snow"][int(sc["wx"]) + 1], ["stage light", "day", "dusk", "night", "dawn"][tods.find(int(sc["tod"]))], int(sc["cam"]),
-			" +rivals" if int(sc["opp"]) > 0 else "", " +knocks" if int(sc["bump"]) > 0 else "", " +hazard" if bool(sc["hazard"]) else ""]
+			" +rivals" if int(sc["opp"]) > 0 else "", " +knocks" if int(sc["bump"]) > 0 else "", " +hazard" if bool(sc["hazard"]) else "", " +weather turns" if bool(sc.get("turn", false)) else ""]
 		out.append(sc)
 	return out
 

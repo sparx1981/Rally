@@ -1235,8 +1235,8 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	shift_halo_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(shift_halo_node)
 	# Warning lamps under the dials: oil, battery, handbrake, check, high beam, indicator. They sit dim until they are lit.
-	var warn_base := dial_pos + Vector3(0.075, 0.108, -0.037) * dial_scale
-	b.box(warn_base + Vector3.BACK * 0.007, Vector3(0.215, 0.028, 0.012) * dial_scale, I, dark)
+	var warn_base := strip + Vector3(0.0, 0.0, -0.001)
+	b.box(warn_base + Vector3(0, 0, 0.010), Vector3(0.40, 0.027, 0.012) * dial_scale, I, dark)
 	var warn_cols := [Color("#ff3b30"), Color("#ff3b30"), Color("#ff3b30"), Color("#ffb020"), Color("#3f8cff"), Color("#4fd45e")]
 	var warns := MultiMesh.new()
 	warns.transform_format = MultiMesh.TRANSFORM_3D
@@ -1252,7 +1252,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	warn_halos.mesh = halo_quad
 	warn_halos.instance_count = 6
 	for i in 6:
-		var wat := warn_base + Vector3((2.5 - i) * 0.034 * dial_scale, 0, -0.004)
+		var wat := warn_base + Vector3((-0.115 - 0.030 * (i - 3) if i >= 3 else 0.115 + 0.030 * (2 - i)) * dial_scale, 0, -0.004)
 		warns.set_instance_transform(i, Transform3D(Basis(), wat))
 		warns.set_instance_color(i, (warn_cols[i] as Color) * 0.10)
 		warn_halos.set_instance_transform(i, Transform3D(Basis(), wat + Vector3(0, 0, -0.008)))

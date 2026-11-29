@@ -1017,7 +1017,7 @@ func _autotest_new(suite_name: String) -> Dictionary:
 	return {"active": true, "suite": suite_name, "idx": 0, "in_scenario": false, "results": [], "list": AutoTest.suite(suite_name),
 		"build": FileAccess.get_file_as_string("res://build_id.txt").strip_edges() if FileAccess.file_exists("res://build_id.txt") else "dev",
 		"preset": str(Settings.g("preset")), "render_scale": Settings.g("render_scale"), "fps": Settings.g("fps"),
-		"orig": {"camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx"), "opponents": Settings.g("opponents"), "car": Game.car_index, "shadows": Settings.g("shadows"), "msaa": Settings.g("msaa"), "render_scale": Settings.g("render_scale"), "dynamic_res": Settings.g("dynamic_res")}}
+		"orig": {"weather_turns": Settings.g("weather_turns"), "camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx"), "opponents": Settings.g("opponents"), "car": Game.car_index, "shadows": Settings.g("shadows"), "msaa": Settings.g("msaa"), "render_scale": Settings.g("render_scale"), "dynamic_res": Settings.g("dynamic_res")}}
 
 
 func _autotest_resume_prompt(st: Dictionary) -> void:
@@ -1090,6 +1090,7 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 		Settings.set_value("time_moves", orig["time_moves"])
 		Settings.set_value("glass_fx", orig.get("glass_fx", true))
 		Settings.set_value("opponents", orig.get("opponents", 5))
+		Settings.set_value("weather_turns", orig.get("weather_turns", false))
 		Settings.set_value("snow_depth", true)
 		for gk in ["shadows", "msaa", "render_scale", "dynamic_res"]:
 			if orig.has(gk):
@@ -1147,6 +1148,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Settings.set_value("camera", int(sc["cam"]))
 	Settings.set_value("time_moves", bool(sc["moves"]))
 	Settings.set_value("glass_fx", bool(sc.get("glass", true)))
+	Settings.set_value("weather_turns", bool(sc.get("turn", false)))
 	for k in (sc.get("set", {}) as Dictionary):
 		Settings.set_value(k, (sc["set"] as Dictionary)[k])
 	if sc.has("car"):
@@ -2021,10 +2023,10 @@ func _stage_details(location: int) -> void:
 			selection.moves = v
 			refresh_chips.call()
 			fn.rebuild.call()))
-		body.add_child(_toggle_button("Weather turns (dry stages)", bool(selection.turns), func(v: bool):
+		body.add_child(_toggle_button("Weather turns (rain moves in, or clears)", bool(selection.turns), func(v: bool):
 			selection.turns = v
 			refresh_chips.call()))
-		body.add_child(_note("A dry stage clouds over about a third of the way in and the rain moves in. Grip drops, the road shines and the glass fills with rain."))
+		body.add_child(_note("About a third of the way through, a dry stage clouds over and the rain moves in (grip drops, the road shines, the glass fills), and a rainy stage clears and starts to dry. Snow stages stay as they are."))
 		var mode: int = int(sd.get("tod", 0)) if int(selection.time) < 0 else int(selection.time)
 		var nxt: int = [1, 2, 3, 0][clampi(mode, 0, 3)]
 		var moves_note := _note(("%s becomes %s during the event." % [Catalog.TOD_NAMES[mode], Catalog.TOD_NAMES[nxt]]) if bool(selection.moves) else ("Stays %s the whole way." % String(Catalog.TOD_NAMES[mode]).to_lower()))
