@@ -125,7 +125,30 @@ static func hunt2() -> Array:
 	return out
 
 
+## Third hunt: every crash and glitch so far happened in the heaviest scenes, where automatic resolution is changing the 3D
+## render size (and the render targets with it). Same scenes, automatic resolution on and off.
+static func hunt3() -> Array:
+	var n := Catalog.stages().size()
+	var out: Array = []
+	var cases := [
+		["Alpine Pass Sprint snow night cockpit", 24],
+		["Twilight Taiga Marathon night cockpit", 35],
+	]
+	for round_i in 5:
+		for c in cases:
+			for dyn in [true, false]:
+				if round_i >= 3 and int(c[1]) == 35:
+					continue
+				var sc := {"cam": 4, "tod": 2, "wx": -1, "moves": false, "secs": 45, "glass": true, "mode": 0, "opp": 0, "bump": 9, "hazard": false, "car": 11,
+					"set": {"dynamic_res": dyn}, "stage": mini(int(c[1]), n - 1)}
+				sc["label"] = "HUNT3 r%d %s | automatic resolution %s" % [round_i + 1, str(c[0]), "ON" if dyn else "OFF"]
+				out.append(sc)
+	return out
+
+
 static func suite(name: String) -> Array:
+	if name == "hunt3":
+		return hunt3()
 	if name == "hunt2":
 		return hunt2()
 	if name == "hunt":

@@ -994,7 +994,7 @@ func _autotest_new(suite_name: String) -> Dictionary:
 	return {"active": true, "suite": suite_name, "idx": 0, "in_scenario": false, "results": [], "list": AutoTest.suite(suite_name),
 		"build": FileAccess.get_file_as_string("res://build_id.txt").strip_edges() if FileAccess.file_exists("res://build_id.txt") else "dev",
 		"preset": str(Settings.g("preset")), "render_scale": Settings.g("render_scale"), "fps": Settings.g("fps"),
-		"orig": {"camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx"), "opponents": Settings.g("opponents"), "car": Game.car_index, "shadows": Settings.g("shadows"), "msaa": Settings.g("msaa"), "render_scale": Settings.g("render_scale")}}
+		"orig": {"camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx"), "opponents": Settings.g("opponents"), "car": Game.car_index, "shadows": Settings.g("shadows"), "msaa": Settings.g("msaa"), "render_scale": Settings.g("render_scale"), "dynamic_res": Settings.g("dynamic_res")}}
 
 
 func _autotest_resume_prompt(st: Dictionary) -> void:
@@ -1068,7 +1068,7 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 		Settings.set_value("glass_fx", orig.get("glass_fx", true))
 		Settings.set_value("opponents", orig.get("opponents", 5))
 		Settings.set_value("snow_depth", true)
-		for gk in ["shadows", "msaa", "render_scale"]:
+		for gk in ["shadows", "msaa", "render_scale", "dynamic_res"]:
 			if orig.has(gk):
 				Settings.set_value(gk, orig[gk])
 		Game.car_index = int(orig.get("car", Game.car_index))
@@ -1272,6 +1272,7 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 12)
 	content.add_child(row2)
+	row2.add_child(_button("Resolution hunt (16 runs, about 20 min)", func(): _autotest_run(_autotest_new("hunt3")), 520))
 	row2.add_child(_button("Black-screen hunt (21 runs, about 25 min)", func(): _autotest_run(_autotest_new("hunt2")), 560))
 	row2.add_child(_button("Crash hunt (18 runs, about 25 min)", func(): _autotest_run(_autotest_new("hunt")), 520))
 	row2.add_child(_button("Variety (30 runs, about 30 min)", func(): _autotest_run(_autotest_new("mix")), 480))
