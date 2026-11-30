@@ -154,6 +154,7 @@ const CATALOG := [
 	{"key": "soak", "group": "Long runs", "name": "Endurance", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
 	{"key": "mix", "group": "Variety", "name": "Variety", "desc": "Thirty runs that mix every stage, car, weather, time of day and camera, with rivals, forced knocks against walls and hazard starts."},
 	{"key": "mixlong", "group": "Variety", "name": "Variety long", "desc": "Sixty runs of the same mix: enough to play every stage in the game once. The best test for finding a rare crash. Leave it running."},
+	{"key": "tiers", "group": "Settings", "name": "Settings comparison", "desc": "The same four scenes (day chase, dusk rain cockpit, night snow, rallycross with rivals) at Low, Medium, High and an Ultra candidate with surface relief added (High already includes dirt depth). Shows what each tier costs side by side."},
 	{"key": "hunt3", "group": "Crash hunts", "name": "Resolution hunt", "desc": "The heaviest night cockpit scenes with automatic resolution on and off, to check the render-size change that was linked to crashes."},
 	{"key": "hunt2", "group": "Crash hunts", "name": "Black-screen hunt", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
 	{"key": "hunt", "group": "Crash hunts", "name": "Crash hunt", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
@@ -188,7 +189,31 @@ static func summary(list: Array) -> Dictionary:
 		"weather": wx.size(), "light": tods.size(), "cameras": cams.size(), "rivals": rivals, "knocks": knocks, "hazards": hazards}
 
 
+## Settings comparison: the same four scenes at Low, Medium, High and an Ultra candidate (High plus surface relief and dirt
+## depth already on in High), so the cost of each tier is measured side by side in one export.
+static func tiers() -> Array:
+	var n := Catalog.stages().size()
+	var scenes := [
+		["day chase, dry", 0, {"cam": 0, "tod": 0, "wx": 0}],
+		["dusk cockpit, rain", 17, {"cam": 4, "tod": 1, "wx": 1}],
+		["night snow, bonnet", 24, {"cam": 3, "tod": 2, "wx": 2}],
+		["rallycross lap with rivals", 51, {"cam": 0, "tod": -1, "wx": -1, "mode": 2, "opp": 3}],
+	]
+	var out: Array = []
+	for sc_def in scenes:
+		for tier in ["low", "medium", "high", "ultra"]:
+			var sc := {"cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 30, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false, "car": 11, "tier": tier}
+			for k in (sc_def[2] as Dictionary):
+				sc[k] = (sc_def[2] as Dictionary)[k]
+			sc["stage"] = mini(int(sc_def[1]), n - 1)
+			sc["label"] = "TIER %-6s | %s" % [tier.to_upper(), sc_def[0]]
+			out.append(sc)
+	return out
+
+
 static func suite(name: String) -> Array:
+	if name == "tiers":
+		return tiers()
 	if name == "hunt3":
 		return hunt3()
 	if name == "hunt2":
@@ -285,6 +310,7 @@ static func format_report(st: Dictionary) -> String:
 	var by_wx := {}
 	var by_cam := {}
 	var by_tod := {}
+	var by_tier := {}
 	for i in results.size():
 		var r: Dictionary = results[i]
 		var sc: Dictionary = list[i] if i < list.size() else {}
@@ -302,6 +328,8 @@ static func format_report(st: Dictionary) -> String:
 			_acc(by_wx, str(sc.get("wx", -1)), float(r["fps"]))
 			_acc(by_cam, str(sc.get("cam", -1)), float(r["fps"]))
 			_acc(by_tod, str(sc.get("tod", -1)), float(r["fps"]))
+			if sc.has("tier"):
+				_acc(by_tier, str(sc["tier"]), float(r["fps"]))
 		else:
 			bad += 1
 			lines.append("%-6s %s (stage %d)" % [r["result"], r["label"], int(r["stage"])])
@@ -315,6 +343,8 @@ static func format_report(st: Dictionary) -> String:
 	lines.append("AVG FPS by weather (-1 stage,0 dry,1 rain,2 snow): %s" % _fmt(by_wx))
 	lines.append("AVG FPS by camera (0 chase,1 low,2 far,3 bonnet,4 cockpit): %s" % _fmt(by_cam))
 	lines.append("AVG FPS by light (-1 stage,0 day,1 dusk,2 night,3 dawn): %s" % _fmt(by_tod))
+	if not by_tier.is_empty():
+		lines.append("AVG FPS by tier: %s" % _fmt(by_tier))
 	lines.append("%d of %d scenarios done, %d problem%s." % [results.size(), total, bad, "" if bad == 1 else "s"])
 	return "\n".join(lines)
 

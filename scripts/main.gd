@@ -1066,7 +1066,7 @@ func _autotest_new(suite_name: String) -> Dictionary:
 	return {"active": true, "suite": suite_name, "idx": 0, "in_scenario": false, "results": [], "list": AutoTest.suite(suite_name),
 		"build": FileAccess.get_file_as_string("res://build_id.txt").strip_edges() if FileAccess.file_exists("res://build_id.txt") else "dev",
 		"preset": str(Settings.g("preset")), "render_scale": Settings.g("render_scale"), "fps": Settings.g("fps"),
-		"orig": {"weather_turns": Settings.g("weather_turns"), "camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx"), "opponents": Settings.g("opponents"), "car": Game.car_index, "shadows": Settings.g("shadows"), "msaa": Settings.g("msaa"), "render_scale": Settings.g("render_scale"), "dynamic_res": Settings.g("dynamic_res")}}
+		"orig": {"gfx": _gfx_snapshot(), "weather_turns": Settings.g("weather_turns"), "camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx"), "opponents": Settings.g("opponents"), "car": Game.car_index, "shadows": Settings.g("shadows"), "msaa": Settings.g("msaa"), "render_scale": Settings.g("render_scale"), "dynamic_res": Settings.g("dynamic_res")}}
 
 
 func _autotest_resume_prompt(st: Dictionary) -> void:
@@ -1140,6 +1140,7 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 		Settings.set_value("glass_fx", orig.get("glass_fx", true))
 		Settings.set_value("opponents", orig.get("opponents", 5))
 		Settings.set_value("weather_turns", orig.get("weather_turns", false))
+		_gfx_restore(orig.get("gfx", {}))
 		Settings.set_value("snow_depth", true)
 		for gk in ["shadows", "msaa", "render_scale", "dynamic_res"]:
 			if orig.has(gk):
@@ -1189,6 +1190,23 @@ func _autotest_hazard(stage_i: int) -> String:
 	return str(opts[_hz_rot % opts.size()])
 
 
+func _gfx_snapshot() -> Dictionary:
+	var d := {"preset": Settings.g("preset"), "relief": Settings.g("relief"), "dirt_depth": Settings.g("dirt_depth")}
+	for k in Settings.GRAPHICS_KEYS:
+		d[k] = Settings.g(k)
+	return d
+
+
+func _gfx_restore(d: Dictionary) -> void:
+	if d.is_empty():
+		return
+	for k in d.keys():
+		Settings.data[k] = d[k]
+	Settings.save_settings()
+	Settings.apply()
+	Settings.changed.emit("preset")
+
+
 func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Game.mode = Game.Mode.RACE if int(sc.get("mode", 0)) == 2 else Game.Mode.TIME_TRIAL
 	Game.stage_index = int(sc["stage"])
@@ -1198,6 +1216,11 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Settings.set_value("time_moves", bool(sc["moves"]))
 	Settings.set_value("glass_fx", bool(sc.get("glass", true)))
 	Settings.set_value("weather_turns", bool(sc.get("turn", false)))
+	if sc.has("tier"):
+		var tr := str(sc["tier"])
+		Settings.apply_preset("high" if tr == "ultra" else tr)
+		Settings.set_value("relief", tr == "ultra")
+		Settings.set_value("dirt_depth", tr != "low")
 	for k in (sc.get("set", {}) as Dictionary):
 		Settings.set_value(k, (sc["set"] as Dictionary)[k])
 	if sc.has("car"):

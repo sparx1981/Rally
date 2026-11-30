@@ -499,6 +499,7 @@ func _apply_relief() -> void:
 	if paper_mat == null or road_mat == null or ground_mat == null:
 		return
 	paper_mat.set_shader_parameter("relief", on)
+	paper_mat.set_shader_parameter("car_relief", on)   # (read only by the car copy of this material)
 	paper_mat.set_shader_parameter("roof_lin", Vector3(PaperKit.lin(Color(def["pal"]["roof"])).r, PaperKit.lin(Color(def["pal"]["roof"])).g, PaperKit.lin(Color(def["pal"]["roof"])).b) if def.has("pal") and def["pal"].has("roof") else Vector3(0.45, 0.09, 0.04))
 	if def.has("pal") and def["pal"].has("wall"):
 		var wl := PaperKit.lin(Color(def["pal"]["wall"]))
@@ -512,7 +513,8 @@ func _apply_relief() -> void:
 		vm.set_shader_parameter("roof_lin", paper_mat.get_shader_parameter("roof_lin"))
 		vm.set_shader_parameter("wall_lin", paper_mat.get_shader_parameter("wall_lin"))
 	if _car_mat != null:
-		_car_mat.set_shader_parameter("relief", 0.0)
+		_car_mat.set_shader_parameter("relief", on)
+		_car_mat.set_shader_parameter("car_relief", on)
 
 
 ## The player's tail lamps for the wet-road reflection (only used on rain stages in low light).

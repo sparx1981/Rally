@@ -11,6 +11,7 @@ uniform float fibre_amount = 0.09;
 uniform float fibre_scale = 0.55;
 uniform float glow = 0.0;
 uniform float winter = 0.0;
+uniform float car_relief = 0.0;      // cars only: upholstery weave and grain inside, tread blocks and sidewall ridges on the tyres
 uniform float building = 0.0;        // 1 on the material that houses, barns and cabins use: brick, roof tiles and plank relief apply to nothing else
 uniform float relief = 0.0;          // surface relief: roof tiles, brick courses and plank edges catch the light
 uniform vec3 roof_lin : source_color = vec3(0.45, 0.09, 0.04);
@@ -133,6 +134,47 @@ void fragment() {
 			NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 			stone_k = max(stone_k, 0.0);
 			stone_j = joint * wet_stone;
+		}
+	}
+	if (relief > 0.0 && building < 0.5 && COLOR.a > 0.5 && rim < 0.5) {
+		// Armco: the W-beam's corrugation. Three humps up each beam catch the light, with a darker valley between them and a
+		// little rust streaking the lower edge. Matches only the two printed rail greys.
+		float ad = min(distance(COLOR.rgb, vec3(0.4564, 0.4793, 0.4969)), distance(COLOR.rgb, vec3(0.2051, 0.2232, 0.2384)));
+		float ak = 1.0 - smoothstep(0.02, 0.05, ad);
+		if (ak > 0.0) {
+			float nf = 1.0 - smoothstep(30.0, 80.0, length(wp3 - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz));
+			float ph = wp3.y * 52.0;
+			float ridge = sin(ph);
+			vec3 wna = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+			wna = normalize(wna + vec3(0.0, cos(ph) * 0.42, 0.0) * ak * nf * relief);
+			NORMAL = normalize((VIEW_MATRIX * vec4(wna, 0.0)).xyz);
+			c *= 1.0 + 0.10 * ridge * ak * nf;
+			float rust = smoothstep(0.55, 0.9, fract(sin(floor(wp3.x * 1.7 + wp3.z * 1.3) * 12.9898) * 43758.5)) * (1.0 - smoothstep(0.0, 0.28, fract(wp3.y * 2.2)));
+			c = mix(c, c * vec3(0.78, 0.55, 0.38), rust * ak * nf * 0.5);
+		}
+	}
+	if (car_relief > 0.0 && rim > 0.5 && COLOR.a > 0.5) {
+		float cnf = 1.0 - smoothstep(14.0, 40.0, length(wp3 - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz));
+		float dt = distance(COLOR.rgb, vec3(0.0296, 0.0262, 0.0242));
+		float tyre_k = 1.0 - smoothstep(0.012, 0.03, dt);
+		float seat_k = 1.0 - smoothstep(0.010, 0.026, distance(COLOR.rgb, vec3(0.0273, 0.0232, 0.0212)));
+		vec3 ctilt = vec3(0.0);
+		if (tyre_k > 0.0) {
+			// Tyres, in the wheel's own coordinates (axle along x): lugs round the tread, ridges and a moulded ring on the wall.
+			float ang = atan(obj_pos.y, obj_pos.z);
+			float radial_face = 1.0 - smoothstep(0.35, 0.7, abs(obj_n.x));
+			float lug = smoothstep(0.35, 0.5, abs(sin(ang * 16.0))) ;
+			float rr = length(obj_pos.yz);
+			float ring = 0.5 + 0.5 * sin(rr * 120.0);
+			c *= mix(1.0 - 0.45 * (1.0 - lug), 0.82 + 0.3 * ring, 1.0 - radial_face) * (1.0 + 0.0 * tyre_k);
+			ctilt += vec3(0.0, 0.0, 0.0) + vec3(obj_n.x * 0.0, 0.0, 0.0);
+		}
+		if (seat_k > 0.0) {
+			// Upholstery: a woven cloth cross-hatch with a leather-style pebble over it.
+			vec3 q = obj_pos * 90.0;
+			float weave = 0.5 + 0.5 * sin(q.x + q.z) * sin(q.y + q.x * 0.5);
+			float peb = fract(sin(dot(floor(obj_pos * 38.0), vec3(12.9, 78.2, 37.7))) * 43758.5);
+			c *= (0.84 + 0.22 * weave) * (0.92 + 0.12 * peb) * (1.0 + 0.0 * cnf);
 		}
 	}
 	if (relief > 0.0 && building > 0.5 && COLOR.a > 0.5 && rim < 0.5) {
