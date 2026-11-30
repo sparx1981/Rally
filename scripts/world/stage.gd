@@ -181,6 +181,20 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 	scenery.flutter_material = variant_material(false, 0.0, true)
 	scenery.setup(track, def, paper_mat, float(Settings.g("density")), float(Settings.g("draw_distance")), bool(Settings.g("popups")))
 	_make_puddles()
+	if str(def.get("loc_id", "")) == "harbour":
+		road_mat.set_shader_parameter("cobble", 1.0)
+	if str(def.get("loc_id", "")) in ["canyon", "arena"] or str(def.get("id", "")).begins_with("sandstone"):
+		ground_mat.set_shader_parameter("ripples", 1.0)
+		ground_mat.set_shader_parameter("wind_dir", Vector2(0.8, 0.6))
+	var stony := false
+	for bar in track.barriers:
+		if str(bar["kind"]) == "wall" or str(bar["kind"]) == "parapet":
+			stony = true
+	for br in track.bridges:
+		if str(br["kind"]) == "stone":
+			stony = true
+	if stony and Settings.fx_level() >= 1:
+		paper_mat.set_shader_parameter("stone_relief", 1.0)
 	if track.circuit:
 		_make_circuit_stands()
 	else:
@@ -1525,6 +1539,24 @@ func _make_puddles() -> void:
 		mi.visibility_range_end = float(Settings.g("draw_distance"))
 		add_child(mi)
 		_puddle_pts.append(mi)
+		if Settings.fx_level() >= 1:
+			# A feathered wet margin round the printed puddle, so its edge melts into the road instead of ending in a cut line.
+			var rim := MeshInstance3D.new()
+			var rq := QuadMesh.new()
+			rq.size = Vector2(5.4, 5.4)
+			var rm := StandardMaterial3D.new()
+			rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			rm.albedo_texture = LightHalo._radial()
+			rm.albedo_color = Color(0.20, 0.24, 0.27, 0.55)
+			rm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			rm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			rm.roughness = 1.0
+			rim.mesh = rq
+			rim.material_override = rm
+			rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			rim.rotation = Vector3(-PI * 0.5, 0, 0)
+			rim.position = Vector3(0, -0.006, 0)
+			mi.add_child(rim)
 
 
 ## Visuals for the hazards: water splashes, chicane bales (solid), surface patches, ramp struts.
@@ -1883,6 +1915,8 @@ func _water_sheet(length: float, half_width: float, water: Color, seed_v: int, f
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/water.gdshader")
 	mat.set_shader_parameter("rain_k", 1.0 if kind() == "rain" else 0.0)
+	var sh_lin := PaperKit.lin(shallows)
+	mat.set_shader_parameter("shallow_col", Vector3(sh_lin.r, sh_lin.g, sh_lin.b))
 	_water_mats.append(mat)
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2709,11 +2743,20 @@ func _sync_variants() -> void:
 	_sync_car_mat()
 
 
+## Mud and dust on the cars' paint (the player's, shared by the field).
+func set_car_dirt(amount: float, tone: Color) -> void:
+	if _car_mat != null:
+		_car_mat.set_shader_parameter("dirt", amount)
+		_car_mat.set_shader_parameter("dirt_col", Vector3(tone.r, tone.g, tone.b))
+
+
 func _sync_car_mat() -> void:
 	if _car_mat == null:
 		return
 	for u in paper_mat.shader.get_shader_uniform_list():
 		var nm: String = u["name"]
+		if nm == "dirt" or nm == "dirt_col":
+			continue   # the cars' own mud, not the world's
 		_car_mat.set_shader_parameter(nm, paper_mat.get_shader_parameter(nm))
 	_car_mat.set_shader_parameter("rim", (1.9 if kind() == "rain" else 1.0) if Settings.fx_level() >= 1 else 0.0)
 	_car_mat.set_shader_parameter("edge_dark", 0.55 if Settings.fx_level() >= 1 else 0.0)

@@ -425,6 +425,11 @@ func _start_race() -> void:
 		get_tree().create_timer(0.3).timeout.connect(func() -> void:
 			if is_instance_valid(race):
 				race.stage.dev_turn(tv))
+	if _arg_float("--dirt=", 0.0) > 0.0:
+		get_tree().create_timer(0.3).timeout.connect(func() -> void:
+			if is_instance_valid(race):
+				race.player.dirt = _arg_float("--dirt=", 0.0)
+				race.player._sync_dirt_shader(race.player.dirt))
 	if _arg_float("--scan=", 0.0) > 0.0:
 		var sr := _arg_float("--scan=", 0.0)
 		var sc := ScanPulse.new()

@@ -605,6 +605,7 @@ func _update_dirt(delta: float) -> void:
 	if _dirt_nodes.is_empty():
 		return
 	var amount := maxf(dirt, dust_film * 0.8)
+	_sync_dirt_shader(amount, Color(0.30, 0.22, 0.14).lerp(Color(0.82, 0.74, 0.58), dust_film / maxf(dust_film + dirt, 0.001)))
 	var show := amount > 0.04
 	for n: MeshInstance3D in _dirt_nodes:
 		n.visible = show
@@ -1762,6 +1763,17 @@ func _axle_forces(vl: float, thr: float, brk: float, hb: float, dt: float) -> fl
 		if axle==1:
 			lateral_capacity.y *= 1.0-0.85*rear_lock
 	return longitudinal_force.x+longitudinal_force.y
+
+
+var _dirt_shown := -1.0
+
+
+## The same mud and dust the splat decals show, also painted into the car paint so it spreads over the whole body.
+func _sync_dirt_shader(amount: float, tone := Color(0.30, 0.22, 0.14)) -> void:
+	if not is_player or absf(amount - _dirt_shown) < 0.01:
+		return
+	_dirt_shown = amount
+	stage.set_car_dirt(amount, tone)
 
 
 func step(dt: float) -> void:

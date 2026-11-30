@@ -11,6 +11,9 @@ uniform float fibre_amount = 0.09;
 uniform float fibre_scale = 0.55;
 uniform float glow = 0.0;
 uniform float winter = 0.0;
+uniform float dirt : hint_range(0.0, 1.0) = 0.0;   // mud and dust thrown up onto the cars (set on the car material only)
+uniform vec3 dirt_col : source_color = vec3(0.36, 0.26, 0.17);
+uniform float stone_relief = 0.0;  // dry-stone walls and bridge stones get a real relief of rounded blocks
 uniform float wet_stone = 0.0;     // rain: stone and cobbles darken and take a sheen of sky and lamp light
 uniform float flutter = 0.0;      // cloth flags: a travelling ripple that grows away from the pole
 uniform float backlit = 0.0;                       // thin paper glows where the sun shines through it from behind
@@ -34,10 +37,12 @@ const vec3 WOOD_C = vec3(0.2623, 0.1384, 0.0666);
 
 varying vec3 obj_pos;
 varying vec3 obj_n;
+varying vec3 wp3;
 
 void vertex() {
 	obj_pos = VERTEX;
 	obj_n = NORMAL;
+	wp3 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (flutter > 0.0) {
 		vec3 fo = MODEL_MATRIX[3].xyz;
 		float fph = fo.x * 0.9 + fo.z * 0.7;
@@ -81,8 +86,19 @@ void fragment() {
 		float pores = step(0.9, g2) * 0.12;
 		c *= 1.0 + wood * (grain + tone * 0.14 - pores - seam * 0.16);
 	}
+	if (dirt > 0.0 && rim > 0.5) {
+		// Mud splashed up from the wheels: heavy low down and towards the back, thinning to flecks higher up.
+		float low = 1.0 - smoothstep(0.15, 0.95, obj_pos.y);
+		float back = 0.55 + 0.45 * smoothstep(1.2, -1.8, obj_pos.z);
+		float spl = texture(fibre, obj_pos.xz * 3.1 + obj_pos.yy * 1.7).r * 0.55 + texture(fibre, obj_pos.zy * 7.3).r * 0.45;
+		float k = 0.4 + 0.6 * low * back;
+		float cover = smoothstep(0.80 - 0.80 * dirt * k, 0.92 - 0.70 * dirt * k, spl) * min(1.0, dirt * 1.5);
+		c = mix(c, dirt_col * (0.8 + 0.4 * spl), clamp(cover * (0.55 + 0.45 * low), 0.0, 0.95));
+	}
 	float stone_k = 0.0;
-	if (wet_stone > 0.0 && COLOR.a > 0.5) {
+	float stone_id = 0.0;
+	float stone_j = 0.0;
+	if ((wet_stone > 0.0 || stone_relief > 0.0) && COLOR.a > 0.5) {
 		// Dry-stone wall and bridge stones (printed in these greys) and nothing else.
 		vec3 sc[8] = vec3[8](vec3(0.3663, 0.3278, 0.2623), vec3(0.4735, 0.4233, 0.3325), vec3(0.2747, 0.2462, 0.1981), vec3(0.5457, 0.4969, 0.3916),
 			vec3(0.3325, 0.2918, 0.2307), vec3(0.1878, 0.1590, 0.1274), vec3(0.6514, 0.5841, 0.4678), vec3(0.4179, 0.3515, 0.2542));
@@ -90,7 +106,30 @@ void fragment() {
 		for (int i = 0; i < 8; i++) { dmin = min(dmin, distance(COLOR.rgb, sc[i])); }
 		float st = 1.0 - smoothstep(0.02, 0.06, dmin);
 		stone_k = st * wet_stone;
+		stone_id = st;
 		c *= 1.0 - 0.28 * stone_k;
+		if (st > 0.0 && stone_relief > 0.0) {
+			// Rounded blocks in three dimensions, so it works on a wall running in any direction: a block is a dome in the
+			// cell it fills and the joints between them are deep. Light rakes across the domes; rain collects in the joints.
+			vec3 q = wp3 * vec3(2.4, 3.6, 2.4);
+			vec3 cell = floor(q);
+			vec3 f = fract(q) - 0.5;
+			float jt = fract(sin(dot(cell, vec3(12.9, 78.2, 37.7))) * 43758.5);
+			float ed = max(max(abs(f.x), abs(f.y) * 1.1), abs(f.z));
+			float hgt = (1.0 - smoothstep(0.32, 0.5, ed)) * (0.8 + 0.2 * jt);
+			float joint = 1.0 - smoothstep(0.05, 0.4, hgt);
+			c *= (1.0 - 0.30 * joint * stone_relief) * (0.93 + 0.12 * jt);
+			float eps = 0.02;
+			vec3 q2;
+			// finite differences of the dome height along the world axes
+			float hx = (1.0 - smoothstep(0.32, 0.5, max(max(abs(fract(q.x + 0.05) - 0.5), abs(f.y) * 1.1), abs(f.z)))) - (1.0 - smoothstep(0.32, 0.5, max(max(abs(fract(q.x - 0.05) - 0.5), abs(f.y) * 1.1), abs(f.z))));
+			float hz = (1.0 - smoothstep(0.32, 0.5, max(max(abs(f.x), abs(f.y) * 1.1), abs(fract(q.z + 0.05) - 0.5)))) - (1.0 - smoothstep(0.32, 0.5, max(max(abs(f.x), abs(f.y) * 1.1), abs(fract(q.z - 0.05) - 0.5))));
+			vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+			wn = normalize(wn - vec3(hx, 0.0, hz) * 1.4 * stone_relief);
+			NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+			stone_k = max(stone_k, 0.0);
+			stone_j = joint * wet_stone;
+		}
 	}
 	if (edge_dark > 0.0) {
 		float fe = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
@@ -117,7 +156,7 @@ void fragment() {
 		vec3 wv = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float fw = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
 		float streak = 0.5 + 0.5 * sin(obj_pos.x * 9.0 + obj_pos.z * 7.0 + obj_pos.y * 3.0);
-		EMISSION += mix(glass_horizon, glass_zenith, clamp(wv.y * 1.4, 0.0, 1.0)) * stone_k * (0.05 + 0.40 * fw) * (0.7 + 0.3 * streak);
+		EMISSION += mix(glass_horizon, glass_zenith, clamp(wv.y * 1.4, 0.0, 1.0)) * (stone_k * (0.05 + 0.40 * fw) * (0.7 + 0.3 * streak) + stone_j * 0.30 * (0.3 + fw));
 	}
 	if (rim > 0.0) {
 		float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);

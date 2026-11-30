@@ -25,6 +25,8 @@ uniform vec3 sand : source_color = vec3(0.9, 0.84, 0.68);
 #include "res://shaders/track_depth.gdshaderinc"
 
 uniform float winter = 0.0;
+uniform float ripples = 0.0;       // sand: wind ripples that catch the light, strongest on the lee side of a rise
+uniform vec2 wind_dir = vec2(0.8, 0.6);
 varying vec3 wpos;
 varying vec3 wnrm;
 
@@ -85,6 +87,19 @@ void fragment() {
 		c = mix(c, vec3(0.80, 0.85, 0.94), winter * (0.55 + 0.4 * flat_ground));
 	}
 	vec3 nv = NORMAL;
+	if (ripples > 0.0) {
+		vec2 wd = normalize(wind_dir);
+		vec2 across = vec2(-wd.y, wd.x);
+		float warp = (texture(noise, p * 0.02).r - 0.5) * 9.0;
+		float ph = dot(p, wd) * 5.5 + warp + sin(dot(p, across) * 0.35) * 1.6;
+		float slope = 1.0 - smoothstep(0.25, 0.7, wnrm.y);
+		float amp = ripples * (1.0 - slope * 0.8) * (1.0 - smoothstep(60.0, 160.0, length(wpos - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz)));
+		float d = cos(ph) * amp * 0.16;
+		vec3 wn = normalize((INV_VIEW_MATRIX * vec4(nv, 0.0)).xyz);
+		wn = normalize(wn + vec3(wd.x, 0.0, wd.y) * d);
+		nv = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+		c *= 1.0 + 0.05 * sin(ph) * amp;
+	}
 	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);
 	NORMAL = nv;
 	ALBEDO = c;

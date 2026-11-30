@@ -12,6 +12,7 @@ uniform sampler2D noise : hint_default_white, filter_linear_mipmap, repeat_enabl
 uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float fibre_amount = 0.09;
 uniform float wet = 0.0;
+uniform float cobble = 0.0;        // 1 on cobbled streets: a relief of rounded setts that headlights rake across and rain pools between
 uniform vec3 lamp_pts[8];
 uniform int lamp_n = 0;
 uniform float refl = 0.0;
@@ -26,6 +27,19 @@ varying vec3 wpos;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+// Height of a field of rounded setts: rows offset like brickwork, each stone a soft dome with a deep joint round it.
+float sett_h(vec2 p) {
+	vec2 g = p * vec2(2.6, 3.6);
+	float row = floor(g.y);
+	g.x += mod(row, 2.0) * 0.5 + (fract(sin(row * 12.9898) * 43758.5453) - 0.5) * 0.4;
+	vec2 cell = floor(g);
+	vec2 f = fract(g) - 0.5;
+	float jit = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+	vec2 q = abs(f) * vec2(1.0, 1.15) * (1.0 + 0.1 * jit);
+	float edge = max(q.x, q.y);
+	return (1.0 - smoothstep(0.30, 0.50, edge)) * (0.85 + 0.15 * jit);
 }
 
 void fragment() {
@@ -51,6 +65,7 @@ void fragment() {
 		float hollow = smoothstep(0.38, 0.66, texture(noise, wpos.xz * 0.11 + vec2(0.4, 0.1)).r);
 		puddle_m = clamp(rutmask * (0.35 + 0.65 * hollow) + hollow * 0.35 * (1.0 - rutmask), 0.0, 1.0) * clamp(wet, 0.0, 1.0);
 		c *= 1.0 - puddle_m * 0.30;
+		puddle_m = max(puddle_m, 0.0);
 		float e = min(u, 1.0 - u);
 		c = mix(c, mix(road, vec3(1.0, 0.97, 0.9), 0.4), (1.0 - smoothstep(0.012, 0.03, e)) * 0.7);
 		c = mix(c, edge_col, 1.0 - smoothstep(0.004, 0.012, e));
@@ -62,7 +77,20 @@ void fragment() {
 	if (winter > 0.0 && COLOR.r >= 0.5) {
 		c = mix(c, vec3(0.68, 0.72, 0.82), winter * 0.55);   // packed snow with the ruts left darker
 	}
-	vec3 nv = NORMAL;
+	float joint_w = 0.0;
+	vec3 nv_c = NORMAL;
+	if (cobble > 0.0 && COLOR.r >= 0.5) {
+		float e = 0.04;
+		float h0 = sett_h(wpos.xz);
+		vec2 gr = vec2(sett_h(wpos.xz + vec2(e, 0.0)) - sett_h(wpos.xz - vec2(e, 0.0)), sett_h(wpos.xz + vec2(0.0, e)) - sett_h(wpos.xz - vec2(0.0, e))) / (2.0 * e);
+		vec3 wn = normalize(vec3(-gr.x * 0.16, 1.0, -gr.y * 0.16));
+		nv_c = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+		float joint = 1.0 - smoothstep(0.05, 0.4, h0);
+		c *= 1.0 - 0.34 * joint * cobble;
+		c *= 0.92 + 0.12 * fract(sin(dot(floor(wpos.xz * 2.6), vec2(7.1, 3.7))) * 437.5);   // each stone its own value
+		joint_w = joint * clamp(wet, 0.0, 1.0);       // water lies in the joints
+	}
+	vec3 nv = nv_c;
 	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);
 	NORMAL = nv;
 	ALBEDO = c;
@@ -73,6 +101,7 @@ void fragment() {
 		float fres2 = pow(1.0 - clamp(dot(normalize(cam2 - wpos), vec3(0.0, 1.0, 0.0)), 0.0, 1.0), 3.0);
 		EMISSION += sky_tint * fres2 * wet * 0.3 * (0.5 + 0.5 * smoothstep(0.35, 0.6, texture(noise, wpos.xz * 0.05 + vec2(0.7, 0.3)).r));
 	}
+	puddle_m = max(puddle_m, joint_w * 0.8);
 	if (puddle_m > 0.0) {
 		vec3 camp = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 		vec3 vp = normalize(camp - wpos);

@@ -1,13 +1,14 @@
 // Short wind ripples ride on longer downstream swells. Fade the fine pattern
 // with its screen footprint to keep distant water stable in chase view.
 shader_type spatial;
-render_mode diffuse_lambert, specular_schlick_ggx;
+render_mode diffuse_lambert, specular_schlick_ggx, blend_mix;
 
 uniform vec4 paper_tint : source_color = vec4(1.0);
 uniform vec3 glint_dir = vec3(0.0, 1.0, 0.0);      // world direction towards the sun or moon
 uniform vec3 glint_col : source_color = vec3(1.0, 0.92, 0.74);
 uniform float glitter = 0.0;
-uniform float rain_k = 0.0;                         // 0..1: raindrops pocking the surface                        // 0 off, 1 full: a path of cut-paper sparkles on the sea
+uniform float rain_k = 0.0;
+uniform vec3 shallow_col = vec3(-1.0);              // the printed colour of the water's edge: it fades to the bank instead of ending in a cut line                         // 0..1: raindrops pocking the surface                        // 0 off, 1 full: a path of cut-paper sparkles on the sea
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 varying vec2 sheet;
 varying vec3 across_view;
@@ -63,6 +64,9 @@ void fragment() {
 		ALBEDO += glint_col * fleck * glitter * 1.2;
 		EMISSION += glint_col * fleck * glitter * 0.9;
 	}
+	float sh = shallow_col.x < 0.0 ? 0.0 : 1.0 - smoothstep(0.02, 0.10, distance(COLOR.rgb, shallow_col));
+	ALPHA = 1.0 - 0.72 * sh;
+	ALBEDO = mix(ALBEDO, vec3(0.86, 0.90, 0.88), sh * 0.30);   // a pale wash where it thins out
 	SPECULAR = 0.32;
 	ROUGHNESS = 0.40;
 }
