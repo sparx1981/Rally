@@ -214,6 +214,9 @@ static func tiers() -> Array:
 static func suite(name: String) -> Array:
 	if name == "tiers":
 		return tiers()
+	if name.begins_with("tier") and name.substr(4).is_valid_int():
+		var sel := int(name.substr(4))   # "tier1" = just the second scene of the comparison, all four levels
+		return tiers().slice(sel * 4, sel * 4 + 4)
 	if name == "hunt3":
 		return hunt3()
 	if name == "hunt2":
@@ -282,7 +285,29 @@ static func note_crash_if_any(st: Dictionary, prev_unclean: bool, prev_text: Str
 		f.store_string(prev_text)
 		f.close()
 	var sc: Dictionary = (st["list"] as Array)[idx]
-	results.append({"label": sc["label"], "stage": sc["stage"], "result": "CRASH" if prev_unclean else "EXIT", "tail": "\n".join(keep), "log": path})
+	# What the game last reported before it went away: the last screen look and the last performance sample, and whether the
+	# app was sent to the background first (Android closing a background app is not a crash in the game).
+	var last_screen := ""
+	var last_sample := ""
+	var backgrounded := false
+	for ln in tail:
+		if "SCREEN" in ln or "BLANK" in ln or "FROZEN" in ln or "NOT DRAWING" in ln:
+			last_screen = ln
+		elif "SAMPLE" in ln:
+			last_sample = ln
+		if "PAUSED" in ln or "paused" in ln:
+			backgrounded = true
+		elif "RESUMED" in ln or "resumed" in ln:
+			backgrounded = false
+	var verdict := "CRASH" if prev_unclean else "EXIT"
+	if backgrounded and prev_unclean:
+		verdict = "BACKGRND"
+	var extra := ""
+	if last_screen != "":
+		extra += "last screen look: %s\n" % last_screen.strip_edges()
+	if last_sample != "":
+		extra += "last sample: %s\n" % last_sample.strip_edges().left(260)
+	results.append({"label": sc["label"], "stage": sc["stage"], "result": verdict, "tail": extra + "\n".join(keep), "log": path})
 	st["results"] = results
 	st["idx"] = idx + 1
 	st["in_scenario"] = false
@@ -311,14 +336,20 @@ static func format_report(st: Dictionary) -> String:
 	var by_cam := {}
 	var by_tod := {}
 	var by_tier := {}
+	var issues: Array = []
 	for i in results.size():
 		var r: Dictionary = results[i]
 		var sc: Dictionary = list[i] if i < list.size() else {}
-		if str(r["result"]) == "OK":
+		if str(r["result"]) in ["OK", "FLAG"]:
 			var counts: Dictionary = r.get("counts", {})
-			lines.append("OK     %-92s fps %3d  1%%low %3d  worst %4d ms  hitches %2d  mem %3d->%3d  vram %3d  draws %4d  s=%d  impacts=%d bumps=%d resets=%d stuck=%d" % [
-				str(r["label"]).left(92), int(r["fps"]), int(r["low1"]), int(r["worst"]), int(r["hitches"]), int(r["mem0"]), int(r["mem1"]), int(r["vram"]), int(r["draws"]), int(r["s"]),
+			if str(r["result"]) == "FLAG":
+				bad += 1
+				issues.append("%s: %s" % [str(r["label"]).strip_edges(), "; ".join(r.get("flags", []))])
+			lines.append("%-6s %-92s fps %3d  1%%low %3d  worst %4d ms  hitches %2d  mem %3d->%3d  vram %3d  draws %4d  s=%d  impacts=%d bumps=%d resets=%d stuck=%d" % [
+				str(r["result"]), str(r["label"]).left(92), int(r["fps"]), int(r["low1"]), int(r["worst"]), int(r["hitches"]), int(r["mem0"]), int(r["mem1"]), int(r["vram"]), int(r["draws"]), int(r["s"]),
 				int(counts.get("IMPACT", 0)), int(counts.get("BUMP", 0)), int(counts.get("RESET", 0)), int(r.get("stuck_events", 0))])
+			for fl in r.get("flags", []):
+				lines.append("       ! " + str(fl))
 			if float(r["mem1"]) - float(r["mem0"]) > 160.0:
 				lines.append("       ! memory grew %d MB during this run" % int(float(r["mem1"]) - float(r["mem0"])))
 			if int(r.get("stuck_events", 0)) > 0:
@@ -332,6 +363,7 @@ static func format_report(st: Dictionary) -> String:
 				_acc(by_tier, str(sc["tier"]), float(r["fps"]))
 		else:
 			bad += 1
+			issues.append("%s: %s" % [str(r["label"]).strip_edges(), str(r["result"])])
 			lines.append("%-6s %s (stage %d)" % [r["result"], r["label"], int(r["stage"])])
 			if r.has("tail"):
 				lines.append("       last log lines (full log in %s):" % str(r.get("log", "")))
@@ -346,6 +378,11 @@ static func format_report(st: Dictionary) -> String:
 	if not by_tier.is_empty():
 		lines.append("AVG FPS by tier: %s" % _fmt(by_tier))
 	lines.append("%d of %d scenarios done, %d problem%s." % [results.size(), total, bad, "" if bad == 1 else "s"])
+	if not issues.is_empty():
+		lines.append("")
+		lines.append("PROBLEMS TO LOOK AT")
+		for it in issues:
+			lines.append("  - " + str(it))
 	return "\n".join(lines)
 
 

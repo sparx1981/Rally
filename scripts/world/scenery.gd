@@ -34,6 +34,9 @@ func _mat_for(kind: String) -> Material:
 		return big_material
 	return material
 
+## Pieces lower than this (metres) leave the shadow pass: the shadow of a tuft or a post is too small to see, but every one
+## costs a draw call in the extra shadow render. 0 keeps every shadow.
+var shadow_min_h := 0.0
 var lib := {}                 # kind -> Array of variant dicts
 var placements: Array = []    # {kind, var, pos(Vector2), yaw, out_yaw, s, delay}
 var obstacles := {}           # Vector2i cell -> Array of [x, z, r (<0 = not solid), placement index, breakable]
@@ -803,6 +806,8 @@ func _build_chunk(cid: int) -> void:
 			mi.rotation.y = float(pl["yaw"]) - float(pl["out_yaw"])
 			mi.visibility_range_end = draw_distance
 			var far_info: Dictionary = lib[pl["kind"]][pl["var"]]
+			if float(far_info.get("h", 9.0)) < shadow_min_h:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if far_info.has("far"):
 				mi.visibility_range_end = lod_distance()
 				var fmi := MeshInstance3D.new()
@@ -860,6 +865,8 @@ func _build_chunk(cid: int) -> void:
 			mmi.position = center
 			mmi.visibility_range_end = draw_distance + CHUNK * 0.5
 			var group_info: Dictionary = lib[placements[arr[0]]["kind"]][placements[arr[0]]["var"]]
+			if float(group_info.get("h", 9.0)) < shadow_min_h:
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if group_info.has("far"):
 				mmi.visibility_range_end = lod_distance()
 				var fmm := MultiMesh.new()

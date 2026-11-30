@@ -180,6 +180,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 	scenery.sway_material = variant_material(true, 0.0)
 	scenery.big_material = variant_material(false, 0.5, false, true)
 	scenery.flutter_material = variant_material(false, 0.0, true)
+	scenery.shadow_min_h = _shadow_min_h()
 	scenery.setup(track, def, paper_mat, float(Settings.g("density")), float(Settings.g("draw_distance")), bool(Settings.g("popups")))
 	_make_puddles()
 	if str(def.get("loc_id", "")) == "harbour":
@@ -243,6 +244,12 @@ func _on_settings_changed(key: String) -> void:
 	apply_settings()
 
 
+## Height below which scenery stays out of the shadow pass (every caster is another draw call in the shadow render).
+func _shadow_min_h() -> float:
+	var sh := int(Settings.g("shadows"))
+	return 0.0 if sh <= 0 else (3.0 if sh == 1 else 1.6)
+
+
 func apply_settings() -> void:
 	_apply_relief()
 	var detail := bool(Settings.g("paper_detail"))
@@ -251,7 +258,9 @@ func apply_settings() -> void:
 	var sh := int(Settings.g("shadows"))
 	_sync_key_shadow()
 	key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if sh <= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	key_light.directional_shadow_max_distance = 60.0 if sh <= 1 else 90.0
+	key_light.directional_shadow_max_distance = 48.0 if sh <= 1 else 75.0
+	if scenery:
+		scenery.shadow_min_h = _shadow_min_h()   # applies to chunks built from now on
 	apply_haze()
 	if _particles:
 		_particles.amount = maxi(16, int(_particles.get_meta("base_amount") * float(Settings.g("particles"))))
@@ -624,7 +633,8 @@ func _apply_lighting(phase: float) -> void:
 	# Low sun: longer, softer, stronger shadows.
 	var low_sun := 1.0 - smoothstep(10.0, 40.0, altitude)
 	key_light.shadow_blur = lerpf(1.6, 3.4, low_sun) if Settings.fx_level() >= 1 else 1.6
-	key_light.directional_shadow_max_distance = lerpf(70.0, 120.0, low_sun) if Settings.fx_level() >= 1 else 70.0
+	var shade_far := 48.0 if int(Settings.g("shadows")) <= 1 else 75.0
+	key_light.directional_shadow_max_distance = lerpf(shade_far, shade_far * 1.6, low_sun) if Settings.fx_level() >= 1 else shade_far
 	fill_light.light_color = wx.fill
 	fill_light.light_energy = float(wx.fill_e) * 1.7
 	for material in [paper_mat, ground_mat, road_mat]:

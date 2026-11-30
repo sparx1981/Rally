@@ -1159,7 +1159,7 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 	if _at_cli:
 		print(report)
 		print("EXPORT ", GameLog.export_to_file())
-		var bad := (st["results"] as Array).any(func(r): return str(r["result"]) != "OK" or bool(r.get("stuck", false)))
+		var bad := (st["results"] as Array).any(func(r): return str(r["result"]) != "OK")
 		get_tree().quit(1 if bad else 0)
 		return
 	_title()
@@ -1254,6 +1254,13 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	var last_s := race.player.s
 	var last_move := t0
 	var stuck := false
+	var seen := {}        # problem name -> times seen (screen look, stalls)
+	var stalls := 0
+	_probe_prev = -1.0
+	_probe_same = 0
+	_probe_proc = 0
+	var unwedge0 := int(GameLog.counts.get("UNWEDGE", 0))
+	var err0 := int(GameLog.counts.get("ERROR", 0))
 	while Time.get_ticks_msec() < t_end and not _at_cancel and race != null and race.state != Race.State.DONE:
 		await get_tree().process_frame
 		if race == null:
@@ -1265,9 +1272,13 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			worst = maxf(worst, ms)
 			if ms > 50.0:
 				hitches += 1
-		if now - last_probe > 3000:
+			if ms > 400.0:
+				stalls += 1
+				GameLog.event("STALL", "one frame took %d ms at t=%.1fs (s=%.0f)" % [int(ms), float(now - t0) / 1000.0, race.player.s])
+		if now - last_probe > 1500:
 			last_probe = now
-			_autotest_probe(float(now - t0) / 1000.0)
+			for pf in _autotest_probe(float(now - t0) / 1000.0):
+				seen[pf] = int(seen.get(pf, 0)) + 1
 		draws = maxi(draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 		vram = maxf(vram, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)
 		if absf(race.player.s - last_s) > 3.0 or race.state != Race.State.RACING:
@@ -1309,6 +1320,26 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	res["stuck"] = stuck
 	res["stuck_events"] = stuck_events
 	res["counts"] = GameLog.counts.duplicate()
+	# Anything that points at a real problem turns the scenario from OK to FLAG, with the reasons listed in the report.
+	var flags: Array = []
+	for pk in seen.keys():
+		var label := {"blank": "the screen went black", "glitch": "dark screen with orange lines (the black-screen glitch)", "frozen": "the picture froze while the car was moving", "not drawing": "the game ran but frames stopped reaching the screen"}
+		flags.append("%s (%d look%s)" % [str(label.get(pk, pk)), int(seen[pk]), "" if int(seen[pk]) == 1 else "s"])
+	if stalls > 0:
+		flags.append("%d frame(s) took over 400 ms (worst %d ms)" % [stalls, int(worst)])
+	var wedged := int(GameLog.counts.get("UNWEDGE", 0)) - unwedge0
+	if wedged > 0:
+		flags.append("a car was wedged against scenery %d time(s) and had to be lifted out" % wedged)
+	if stuck:
+		flags.append("the autopilot got stuck and was put back on the road")
+	if float(res["fps"]) < 20.0:
+		flags.append("very slow: %d fps average" % int(res["fps"]))
+	var errs := int(GameLog.counts.get("ERROR", 0)) - err0
+	if errs > 0:
+		flags.append("%d error line(s) in the log during this run" % errs)
+	res["flags"] = flags
+	if not flags.is_empty():
+		res["result"] = "FLAG"
 	GameLog.note("TEST", "scenario done: %s fps=%d low1=%d worst=%dms hitches=%d mem %d->%d vram=%d stuck=%s" % [str(sc["label"]), int(res["fps"]), int(res["low1"]), int(worst), hitches, int(mem0), int(res["mem1"]), int(vram), str(stuck)])
 	GameLog.end_level("autotest scenario done")
 	_clear_race()
@@ -1319,16 +1350,28 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	return res
 
 
-## Looks at what is really on screen every few seconds: a mostly black frame or a frame that never changes is logged, so a
-## display glitch shows up in the log even when the game itself keeps running normally.
+## Looks at what is really on screen every second or two. Returns the problems it saw ("blank", "frozen", "glitch",
+## "not drawing") so the scenario can be flagged, and logs every look so a display glitch shows up in the export.
 var _probe_prev := -1.0
+var _probe_same := 0
+var _probe_proc := 0
+var _probe_drawn := 0
 
 
-func _autotest_probe(t: float) -> void:
+func _autotest_probe(t: float) -> Array:
+	var found: Array = []
+	var proc := Engine.get_process_frames()
+	var drawn := Engine.get_frames_drawn()
+	# The game keeps running but nothing reaches the screen: process frames advance and drawn frames do not.
+	if _probe_proc > 0 and proc - _probe_proc > 30 and drawn - _probe_drawn < 5:
+		found.append("not drawing")
+		GameLog.event("BLANK", "t=%.0f NOT DRAWING: %d game frames but only %d drawn since the last look" % [t, proc - _probe_proc, drawn - _probe_drawn])
+	_probe_proc = proc
+	_probe_drawn = drawn
 	var img := get_viewport().get_texture().get_image()
 	if img == null or img.is_empty():
 		GameLog.event("SCREEN", "t=%.0f could not read the screen" % t)
-		return
+		return found
 	img.resize(32, 18, Image.INTERPOLATE_NEAREST)
 	var sum := 0.0
 	var dark := 0
@@ -1348,10 +1391,24 @@ func _autotest_probe(t: float) -> void:
 	if dark > 520:
 		note = "  MOSTLY BLACK"
 		tag = "BLANK"
+		found.append("blank")
+	elif dark > 380 and orange >= 2:
+		note = "  DARK WITH ORANGE LINES (the black-screen glitch)"
+		tag = "BLANK"
+		found.append("glitch")
+	var moving: bool = race != null and race.player != null and race.state == Race.State.RACING and race.player.speed() > 3.0
 	if absf(mean - _probe_prev) < 0.00001:
-		note += "  UNCHANGED since last look"
+		_probe_same += 1
+		note += "  UNCHANGED since last look (x%d)" % _probe_same
+		if _probe_same >= 3 and moving:
+			found.append("frozen")
+			tag = "BLANK"
+			note += "  FROZEN while the car moves"
+	else:
+		_probe_same = 0
 	_probe_prev = mean
 	GameLog.event(tag, "t=%.0f brightness=%.3f dark_cells=%d/576 orange_cells=%d%s" % [t, mean, dark, orange, note])
+	return found
 
 
 var _at_sel := "mix"
@@ -3754,7 +3811,7 @@ func _run_shot() -> void:
 	while frames < int(t * 30.0):
 		await get_tree().process_frame
 		frames += 1
-	print("SHOT fps_avg=%.1f frames=%d" % [frames / t, frames])
+	print("SHOT fps_avg=%.1f frames=%d draws=%d objs=%d" % [frames / t, frames, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))])
 	if race and OS.get_cmdline_user_args().has("--kinds"):
 		var cnt := {}
 		for pl in race.stage.scenery.placements:

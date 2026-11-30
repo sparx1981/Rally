@@ -943,7 +943,34 @@ func _apply_contact(c: Car, n: Vector2, cp: Vector2, other_vel: Vector2, other: 
 const BREAK_KEEP := {"bale": 0.58, "snowbank": 0.72, "crates": 0.82, "tent": 0.85, "cactus": 0.9, "logs": 0.7}
 
 
+## Cars touching a wall or a prop this step, and how long each has been wedged there (see _unwedge).
+var _touched := {}
+var _pin_time := {}
+const PIN_SECONDS := 2.5
+
+
+## A car held against a wall or prop at walking pace for a few seconds is lifted back onto the road facing the right way, so
+## no corner, island nose or tyre gap can trap it. The player must be holding a pedal (otherwise the reset button is offered).
+func _unwedge() -> void:
+	for c in cars:
+		var held: bool = _touched.has(c) and c.speed() < 1.2 and not c.frozen and not c.finished
+		if c == player:
+			held = held and (player.throttle > 0.4 or player.brake > 0.4)
+		if not held or state != State.RACING:
+			_pin_time[c] = maxf(0.0, float(_pin_time.get(c, 0.0)) - FIXED * 3.0)
+			continue
+		_pin_time[c] = float(_pin_time.get(c, 0.0)) + FIXED
+		if float(_pin_time[c]) >= PIN_SECONDS:
+			GameLog.event("UNWEDGE", "%s was wedged at s=%.1f lat=%.2f for %.1fs; set back on the road" % ["player" if c == player else "rival", c.s, c.lat, float(_pin_time[c])])
+			c.place_at(c.s - 3.0, 0.0)
+			_pin_time[c] = 0.0
+			if c == player:
+				camera.snap()
+	_touched.clear()
+
+
 func _collide() -> void:
+	_unwedge()
 	for tc in _tyre_cool.keys():
 		_tyre_cool[tc] = float(_tyre_cool[tc]) - FIXED
 	if stage.rx_props:
@@ -1007,6 +1034,7 @@ func _collide() -> void:
 					_tyre_cool[c] = 0.5
 					stage.rx_props.knock_tyres(op, n, hit * 0.8, c.y)
 				hit *= 0.5
+			_touched[c] = true
 			_on_impact(c, hit, closest, true)
 	# Armco and fences are walls along the road edge.
 	for c in cars:
@@ -1042,6 +1070,7 @@ func _collide() -> void:
 				if OS.get_cmdline_user_args().has("--rxgrind") and v_before - c.vel.length() > 0.4:
 					print("  WALLHIT v %.1f -> %.1f vn=%.2f pen=%.2f ext=%.2f wall=%.2f lat=%.2f" % [v_before, c.vel.length(), hit, pen, ext, wall, c.lat])
 				c.vel *= 1.0 - 0.012 * clampf(hit / 6.0, 0.0, 1.0)   # only real impacts cost speed; scraping along does not
+				_touched[c] = true
 				_on_impact(c, hit, cp)
 				if hit > 2.0:
 					_scuff(c, cp, push, hit)
