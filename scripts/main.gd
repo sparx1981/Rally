@@ -1219,7 +1219,9 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		Settings.apply_preset("high" if tr == "ultra" else tr)
 		Settings.set_value("relief", tr == "ultra")
 		Settings.set_value("dirt_depth", tr != "low")
+	_at_set_undo = {}
 	for k in (sc.get("set", {}) as Dictionary):
+		_at_set_undo[k] = Settings.g(k)   # put back after this run, so one run's switch never leaks into the next
 		Settings.set_value(k, (sc["set"] as Dictionary)[k])
 	if sc.has("car"):
 		Game.car_index = int(sc["car"])
@@ -1340,6 +1342,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		res["result"] = "FLAG"
 	GameLog.note("TEST", "scenario done: %s fps=%d low1=%d worst=%dms hitches=%d mem %d->%d vram=%d stuck=%s" % [str(sc["label"]), int(res["fps"]), int(res["low1"]), int(worst), hitches, int(mem0), int(res["mem1"]), int(vram), str(stuck)])
 	GameLog.end_level("autotest scenario done")
+	for uk in _at_set_undo.keys():
+		Settings.set_value(uk, _at_set_undo[uk])
 	_clear_race()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -1409,6 +1413,7 @@ func _autotest_probe(t: float) -> Array:
 	return found
 
 
+var _at_set_undo := {}
 var _at_sel := "mix"
 
 
