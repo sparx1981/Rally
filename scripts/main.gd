@@ -1189,7 +1189,7 @@ func _autotest_hazard(stage_i: int) -> String:
 
 
 func _gfx_snapshot() -> Dictionary:
-	var d := {"preset": Settings.g("preset"), "relief": Settings.g("relief"), "dirt_depth": Settings.g("dirt_depth")}
+	var d := {"preset": Settings.g("preset"), "relief": Settings.g("relief"), "dirt_depth": Settings.g("dirt_depth"), "light_halos": Settings.g("light_halos"), "popups": Settings.g("popups")}
 	for k in Settings.GRAPHICS_KEYS:
 		d[k] = Settings.g(k)
 	return d

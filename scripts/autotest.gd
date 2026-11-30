@@ -157,6 +157,7 @@ const CATALOG := [
 	{"key": "mix", "group": "Variety", "name": "Variety", "desc": "Thirty runs that mix every stage, car, weather, time of day and camera, with rivals, forced knocks against walls and hazard starts."},
 	{"key": "mixlong", "group": "Variety", "name": "Variety long", "desc": "Sixty runs of the same mix: enough to play every stage in the game once. The best test for finding a rare crash. Leave it running."},
 	{"key": "tiers", "group": "Settings", "name": "Settings comparison", "desc": "The same four scenes (day chase, dusk rain cockpit, night snow, rallycross with rivals) at Low, Medium, High and an Ultra candidate with surface relief added (High already includes dirt depth). Shows what each tier costs side by side."},
+	{"key": "cost", "group": "Settings", "name": "Cost breakdown", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
 	{"key": "hunt3", "group": "Crash hunts", "name": "Stability check", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated 14 times at normal settings. The pass mark is no crashes and no black screens."},
 	{"key": "hunt2", "group": "Crash hunts", "name": "Black-screen hunt", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
 	{"key": "hunt", "group": "Crash hunts", "name": "Crash hunt", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
@@ -213,7 +214,37 @@ static func tiers() -> Array:
 	return out
 
 
+## Where the time goes in the slowest scene (dusk rain cockpit, High): the same run with one thing switched off at a time.
+## Compare each line's fps with the BASELINE lines at the top and bottom; the biggest gain is the biggest cost.
+static func cost() -> Array:
+	var n := Catalog.stages().size()
+	var cases := [
+		["BASELINE", {}],
+		["no shadows", {"shadows": 0}],
+		["no windscreen rain and dust", {"glass_fx": false}],
+		["no light glows (halos)", {"light_halos": false}],
+		["half the scenery", {"density": 0.5}],
+		["no particles", {"particles": 0.0}],
+		["no anti-aliasing", {"msaa": 0}],
+		["no tilt-shift blur", {"tilt_shift": 0}],
+		["no paper fibre detail", {"paper_detail": false}],
+		["shorter draw distance (80)", {"draw_distance": 80.0}],
+		["no pop-up scenery", {"popups": false}],
+		["render scale 0.8", {"render_scale": 0.8}],
+		["BASELINE again", {}],
+	]
+	var out: Array = []
+	for c in cases:
+		var sc := {"cam": 4, "tod": 1, "wx": 1, "moves": false, "secs": 30, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false, "car": 11,
+			"tier": "high", "stage": mini(17, n - 1), "set": c[1]}
+		sc["label"] = "COST %s" % str(c[0])
+		out.append(sc)
+	return out
+
+
 static func suite(name: String) -> Array:
+	if name == "cost":
+		return cost()
 	if name == "tiers":
 		return tiers()
 	if name.begins_with("tier") and name.substr(4).is_valid_int():
