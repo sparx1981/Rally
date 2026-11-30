@@ -9,8 +9,8 @@ const PATH := "user://settings.cfg"
 const GRAPHICS_KEYS := ["render_scale", "shadows", "tilt_shift", "density", "draw_distance", "msaa", "particles", "paper_detail", "relief"]
 
 const PRESETS := {
-	"low": {"render_scale": 0.6, "shadows": 0, "tilt_shift": 0, "density": 0.45, "draw_distance": 80.0, "msaa": 0, "particles": 0.4, "paper_detail": false, "relief": false},
-	"medium": {"render_scale": 0.8, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1, "particles": 0.7, "paper_detail": true, "relief": false},
+	"low": {"render_scale": 1.0, "shadows": 0, "tilt_shift": 0, "density": 0.45, "draw_distance": 80.0, "msaa": 0, "particles": 0.4, "paper_detail": false, "relief": false},
+	"medium": {"render_scale": 1.0, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1, "particles": 0.7, "paper_detail": true, "relief": false},
 	"high": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": false},
 	# Ultra: everything High has plus surface relief (roof tiles, brick, gravel, ploughed fields, rock beds, car tread and weave).
 	"ultra": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": true},
@@ -18,7 +18,7 @@ const PRESETS := {
 
 var data := {
 	"preset": "medium",
-	"render_scale": 0.8, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1,
+	"render_scale": 1.0, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1,
 	"particles": 0.7, "paper_detail": true,
 	"popups": true,            # pop-up / unfolding scenery animation (test toggle)
 	"fps": 60, "show_fps": false, "debug_hud": false, "speed_fx": true, "season": 0, "benchmarked": false, "joker_intro_seen": false, "light_halos": true,
@@ -89,7 +89,7 @@ func _matching_preset() -> String:
 func apply() -> void:
 	var vp := get_viewport()
 	if vp:
-		vp.scaling_3d_scale = clampf(float(data["render_scale"]), 0.4, 1.0)
+		vp.scaling_3d_scale = 1.0   # render resolution is locked at 100%: any lower value made the game crash or go black on the test phone
 		var m: int = int(data["msaa"])
 		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][clampi(m, 0, 2)]
 	Engine.max_fps = int(data["fps"])
@@ -158,6 +158,8 @@ func load_settings() -> void:
 	for k in data.keys():
 		if cf.has_section_key("settings", k):
 			data[k] = cf.get_value("settings", k)
+	data["render_scale"] = 1.0   # saved lower values from older versions are put back to 100%
+	data["preset"] = _matching_preset()
 
 
 # --- Input map (keyboard + Bluetooth / USB-C game controllers) ---------------------------------------

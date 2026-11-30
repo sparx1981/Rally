@@ -39,7 +39,7 @@ func _target_ms() -> float:
 
 ## The render scale the player chose.
 func _user_scale() -> float:
-	return clampf(float(Settings.g("render_scale")), 0.4, 1.0)
+	return 1.0
 
 
 func _pace_guard(delta: float) -> void:
