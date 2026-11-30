@@ -495,8 +495,6 @@ func _start_race() -> void:
 	if _arg_float("--phase=", -1.0) >= 0.0:
 		race.stage._apply_lighting(_arg_float("--phase=", 0.0))   # dev: freeze the sky at a point of the dawn-to-night journey
 		race.player.set_headlight_level(race.stage.headlight_level)
-	if governor != null:
-		governor.new_level()
 	GameLog.event("FEATURES", race.feature_report())
 	race.lighting_changed.connect(_apply_post)
 	race.finished.connect(_on_race_finished)
@@ -1066,7 +1064,7 @@ func _autotest_new(suite_name: String) -> Dictionary:
 	return {"active": true, "suite": suite_name, "idx": 0, "in_scenario": false, "results": [], "list": AutoTest.suite(suite_name),
 		"build": FileAccess.get_file_as_string("res://build_id.txt").strip_edges() if FileAccess.file_exists("res://build_id.txt") else "dev",
 		"preset": str(Settings.g("preset")), "render_scale": Settings.g("render_scale"), "fps": Settings.g("fps"),
-		"orig": {"gfx": _gfx_snapshot(), "weather_turns": Settings.g("weather_turns"), "camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx"), "opponents": Settings.g("opponents"), "car": Game.car_index, "shadows": Settings.g("shadows"), "msaa": Settings.g("msaa"), "render_scale": Settings.g("render_scale"), "dynamic_res": Settings.g("dynamic_res")}}
+		"orig": {"gfx": _gfx_snapshot(), "weather_turns": Settings.g("weather_turns"), "camera": Settings.g("camera"), "time_moves": Settings.g("time_moves"), "glass_fx": Settings.g("glass_fx"), "opponents": Settings.g("opponents"), "car": Game.car_index, "shadows": Settings.g("shadows"), "msaa": Settings.g("msaa"), "render_scale": Settings.g("render_scale")}}
 
 
 func _autotest_resume_prompt(st: Dictionary) -> void:
@@ -1142,7 +1140,7 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 		Settings.set_value("weather_turns", orig.get("weather_turns", false))
 		_gfx_restore(orig.get("gfx", {}))
 		Settings.set_value("snow_depth", true)
-		for gk in ["shadows", "msaa", "render_scale", "dynamic_res"]:
+		for gk in ["shadows", "msaa", "render_scale"]:
 			if orig.has(gk):
 				Settings.set_value(gk, orig[gk])
 		Game.car_index = int(orig.get("car", Game.car_index))
@@ -1228,7 +1226,6 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	if sc.has("opp"):
 		Settings.set_value("opponents", int(sc["opp"]))
 	_shot["autopilot"] = true
-	governor.test_steps = [[12.0, 0.8], [24.0, 1.0], [34.0, 0.7]] if bool(sc.get("force_resize", false)) else []
 	await _start_race()
 	_shot.erase("autopilot")
 	GameLog.event("TEST", "scenario: %s" % str(sc["label"]))
@@ -1261,7 +1258,6 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	_probe_same = 0
 	_probe_proc = 0
 	var unwedge0 := int(GameLog.counts.get("UNWEDGE", 0))
-	var resize0 := int(GameLog.counts.get("RESIZE", 0))
 	var err0 := int(GameLog.counts.get("ERROR", 0))
 	while Time.get_ticks_msec() < t_end and not _at_cancel and race != null and race.state != Race.State.DONE:
 		await get_tree().process_frame
@@ -1339,13 +1335,11 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	var errs := int(GameLog.counts.get("ERROR", 0)) - err0
 	if errs > 0:
 		flags.append("%d error line(s) in the log during this run" % errs)
-	res["resizes"] = int(GameLog.counts.get("RESIZE", 0)) - resize0
 	res["flags"] = flags
 	if not flags.is_empty():
 		res["result"] = "FLAG"
 	GameLog.note("TEST", "scenario done: %s fps=%d low1=%d worst=%dms hitches=%d mem %d->%d vram=%d stuck=%s" % [str(sc["label"]), int(res["fps"]), int(res["low1"]), int(worst), hitches, int(mem0), int(res["mem1"]), int(vram), str(stuck)])
 	GameLog.end_level("autotest scenario done")
-	governor.test_steps = []
 	_clear_race()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -2969,7 +2963,6 @@ func _settings() -> void:
 			list.add_child(_button("Automatic test (benchmark and crash hunt)", func(): _autotest_view(func(): _settings()), 520))
 			list.add_child(_choice("Surface relief (roof tiles, brick, gravel, ploughed fields, rock beds) - prototype", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
-			list.add_child(_choice("Automatic resolution", ["Off", "On (keeps the frame rate steady)"], 1 if Settings.g("dynamic_res") else 0, func(i): Settings.set_value("dynamic_res", i == 1)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
 			list.add_child(_choice("Debug panel (for bug reports)", ["Off", "On"], 1 if Settings.g("debug_hud") else 0, func(i): Settings.set_value("debug_hud", i == 1)))

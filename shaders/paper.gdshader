@@ -256,7 +256,11 @@ void fragment() {
 	}
 	if (rim > 0.0) {
 		float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-		EMISSION += rim_color * fr * rim * 0.5;
+		// The brass dial bezels are thin rings that turn edge-on to the camera as the car shakes, and the edge light made
+		// them flare and flicker in daylight. They keep only a faint, softened sheen.
+		float brass = 1.0 - smoothstep(0.05, 0.13, min(distance(COLOR.rgb, vec3(0.479, 0.287, 0.0685)), distance(COLOR.rgb, vec3(0.144, 0.078, 0.0212))));
+		float k = mix(1.0, 0.16, brass * step(0.5, COLOR.a));
+		EMISSION += rim_color * mix(fr, smoothstep(0.1, 0.9, fr), brass) * rim * 0.5 * k;
 	}
 	float pane = (1.0 - smoothstep(0.012, 0.035, distance(COLOR.rgb, GLASS_KEY))) * step(0.5, COLOR.a);
 	if (pane > 0.0) {

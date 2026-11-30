@@ -1,31 +1,11 @@
 class_name PerfGovernor
 extends Node
 ## Keeps the frame rate steady without the player touching settings:
-##  * Dynamic resolution: lowers the 3D render scale when frames run long, raises it again when there is headroom.
+##  * Frame-pacing guard: a 90/120 fps cap that cannot be held drops to an even 60 fps for a while.
 ##  * First-launch self-check: a short hidden benchmark behind the title screen picks Low, Medium or High.
+## There used to be automatic resolution here (resizing the 3D render while playing). The test logs showed the game dying
+## 4 times in 4 heavy dusk-rain cockpit runs with it on and 0 times in 16 with it off, so it was removed for stability.
 
-const MIN_SCALE := 0.55
-
-var _avg := 0.0
-var _n := 0
-var _t := 0.0
-var _scale := 1.0
-var _cool := 0.0
-var _up_ok := 0.0
-var _changes: Array = []   # times (s) of recent scale changes
-var _hold_until := 0.0
-# Changing the 3D render size makes the phone's graphics driver rebuild its render targets, and the test logs showed the
-# game dying (about one run in four in the heaviest night scenes) after such changes. So resolution may only settle in the
-# first seconds of a level, with at most two changes, and is then locked until the next level.
-const SETTLE_SECONDS := 32.0
-const SETTLE_START := 10.0   # never in the first seconds: the stage is still streaming in and every logged start-up crash had a resolution change there
-const MAX_LEVEL_CHANGES := 2
-var _level_t := 0.0
-var _level_changes := 0
-## Test hook: [level seconds, scale factor] steps applied whatever the frame rate, so a test with automatic resolution on
-## really does change the render size (the thing under suspicion) instead of waiting for a slow scene to trigger it.
-var test_steps: Array = []
-var _level_start_ms := 0
 var _bench_running := false
 # Frame-pacing guard: a 90/120 fps cap that cannot be held bounces between 8, 17 and 25 ms frames, which looks
 # like stutter. When many frames overrun, lock to an even 60 fps for a while instead.
@@ -36,16 +16,6 @@ var _pace_locked_until := 0.0
 var _pace_user_cap := -1
 signal benchmark_progress(fraction: float)
 signal benchmark_done(result: Dictionary)
-
-
-## Called when a level starts: the resolution may settle again.
-func new_level() -> void:
-	test_steps = test_steps.duplicate()
-	_level_start_ms = Time.get_ticks_msec()
-	_level_t = 0.0
-	_level_changes = 0
-	_cool = 0.0
-	_up_ok = 0.0
 
 
 func is_benchmarking() -> bool:
@@ -67,7 +37,7 @@ func _target_ms() -> float:
 	return 1000.0 / float(clampi(f, 30, 60))
 
 
-## The scale the player chose; dynamic resolution never goes above it.
+## The render scale the player chose.
 func _user_scale() -> float:
 	return clampf(float(Settings.g("render_scale")), 0.4, 1.0)
 
@@ -104,71 +74,6 @@ func _pace_guard(delta: float) -> void:
 func _process(delta: float) -> void:
 	if not _bench_running and DisplayServer.get_name() != "headless" and not get_tree().paused:
 		_pace_guard(delta)
-	if _bench_running or not bool(Settings.g("dynamic_res")):
-		return
-	var vp := get_viewport()
-	if vp == null or DisplayServer.get_name() == "headless":
-		return
-	if get_tree().paused:
-		return
-	var ms := clampf(delta * 1000.0, 0.0, 100.0)
-	_avg = lerpf(_avg, ms, 0.05) if _n > 0 else ms
-	_n += 1
-	_t += delta
-	_cool = maxf(0.0, _cool - delta)
-	_level_t += delta
-	var ceiling := _user_scale()
-	if _scale > ceiling or absf(vp.scaling_3d_scale - _scale) > 0.2:
-		_scale = ceiling
-	var wall_t := float(Time.get_ticks_msec() - _level_start_ms) / 1000.0   # real seconds: a slow desktop run advances game time slowly
-	while not test_steps.is_empty() and wall_t >= float((test_steps[0] as Array)[0]):
-		var step: Array = test_steps.pop_front()
-		_scale = clampf(ceiling * float(step[1]), MIN_SCALE, ceiling)
-		vp.scaling_3d_scale = _scale
-		GameLog.event("RESIZE", "render scale set to %.2f at %.0f s into the level (test step)" % [_scale, wall_t])
-	var target := _target_ms()
-	if _t < 1.0:
-		return
-	if _level_t < SETTLE_START:
-		_t = 0.0
-		return
-	if _level_t > SETTLE_SECONDS or _level_changes >= MAX_LEVEL_CHANGES:
-		_t = 0.0
-		return   # locked: no more render-size changes this level
-	var now := Time.get_ticks_msec() / 1000.0
-	if now < _hold_until:
-		_t = 0.0
-		return
-	if _avg > target * 1.2 and _scale > MIN_SCALE:
-		_scale = maxf(MIN_SCALE, _scale - 0.08)
-		_cool = 25.0
-		_up_ok = 0.0
-		_t = 0.0
-		vp.scaling_3d_scale = _scale
-		_level_changes += 1
-		_note_change(now)
-	elif _avg < target * 0.85 and _scale < ceiling and _cool <= 0.0:
-		_up_ok += 1.0
-		if _up_ok >= 10.0:
-			_scale = minf(ceiling, _scale + 0.08)
-			_up_ok = 0.0
-			vp.scaling_3d_scale = _scale
-			_level_changes += 1
-			_note_change(now)
-		_t = 0.0
-	else:
-		_up_ok = 0.0
-		_t = 0.0
-
-
-## More than three scale changes in a minute means the scene sits on the boundary: stop adjusting for a while.
-func _note_change(now: float) -> void:
-	GameLog.event("RESIZE", "render scale now %.2f at level time %.0fs (automatic, avg frame %.1f ms)" % [_scale, _level_t, _avg])
-	_changes.append(now)
-	_changes = _changes.filter(func(t): return now - float(t) < 60.0)
-	if _changes.size() > 3:
-		_hold_until = now + 90.0
-		_changes.clear()
 
 
 ## Hidden first-launch benchmark: measure the attract demo at High, then Medium, and keep the best preset that

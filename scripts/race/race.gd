@@ -714,7 +714,7 @@ func feature_report() -> String:
 	parts.append("season=%s winter_amount=%.2f" % [str(Settings.g("season")), float(stage._winter)])
 	parts.append("time_moves=%s phase=%.2f tod=%s" % [str(Settings.g("time_moves")), stage._cur_phase, str(stage.tod)])
 	parts.append("headlight_level=%.2f halos_setting=%s" % [stage.headlight_level, str(Settings.g("light_halos"))])
-	parts.append("shadows=%s msaa=%s render_scale=%s dyn_res=%s" % [str(Settings.g("shadows")), str(Settings.g("msaa")), str(Settings.g("render_scale")), str(Settings.g("dynamic_res"))])
+	parts.append("shadows=%s msaa=%s render_scale=%s" % [str(Settings.g("shadows")), str(Settings.g("msaa")), str(Settings.g("render_scale"))])
 	parts.append("snow_tracks=%s" % str(kind == "snow" or float(stage._winter) > 0.5))
 	parts.append("scan_pulse_nodes=%d" % get_tree().get_nodes_in_group("scan_pulse").size())
 	parts.append("rx_props=%s tyre_solids=%d" % [str(stage.rx_props != null), (stage.rx_props.solids.size() if stage.rx_props else 0)])

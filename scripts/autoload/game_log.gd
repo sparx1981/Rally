@@ -69,7 +69,7 @@ func begin_level(title: String, info: Dictionary) -> void:
 	for k in info.keys():
 		_header.append("  %s = %s" % [k, str(info[k])])
 	_header.append("DEVICE  %s  %s %s  %s  %s" % [OS.get_model_name(), OS.get_name(), OS.get_version(), RenderingServer.get_video_adapter_name(), Engine.get_version_info().get("string", "")])
-	_header.append("SCREEN  %s  %.0f Hz  fx_level=%d  fps_cap=%s  render_scale=%s  dyn_res=%s  shadows=%s  msaa=%s  glass_fx=%s  time_moves=%s  season=%s" % [str(DisplayServer.window_get_size()), DisplayServer.screen_get_refresh_rate(), Settings.fx_level(), str(Settings.g("fps")), str(Settings.g("render_scale")), str(Settings.g("dynamic_res")), str(Settings.g("shadows")), str(Settings.g("msaa")), str(Settings.g("glass_fx")), str(Settings.g("time_moves")), str(Settings.g("season"))])
+	_header.append("SCREEN  %s  %.0f Hz  fx_level=%d  fps_cap=%s  render_scale=%s  shadows=%s  msaa=%s  glass_fx=%s  time_moves=%s  season=%s" % [str(DisplayServer.window_get_size()), DisplayServer.screen_get_refresh_rate(), Settings.fx_level(), str(Settings.g("fps")), str(Settings.g("render_scale")), str(Settings.g("shadows")), str(Settings.g("msaa")), str(Settings.g("glass_fx")), str(Settings.g("time_moves")), str(Settings.g("season"))])
 	if prev_unclean and not _noted_unclean:
 		_noted_unclean = true
 		_header.append("NOTE  the previous app run ended unexpectedly (this is the first level since the app restarted)")
