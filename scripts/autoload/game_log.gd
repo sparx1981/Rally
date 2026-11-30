@@ -321,7 +321,46 @@ func export_all() -> String:
 		out.append("")
 		out.append("##### AUTOMATIC TEST REPORT #####")
 		out.append(FileAccess.get_file_as_string("user://autotest_report.txt"))
+	out.append("")
+	out.append("##### ENGINE LOG (what the graphics driver and the engine reported) #####")
+	out.append_array(engine_log_lines())
 	return "\n".join(out)
+
+
+## The engine's own log files (shader and graphics errors, driver messages): the errors of this run, and the end of the run
+## before it, which is where a crash or a black screen would leave its last words.
+func engine_log_lines() -> Array[String]:
+	var out: Array[String] = []
+	var dir := DirAccess.open("user://logs")
+	if dir == null:
+		out.append("(no engine log: file logging is off or unreadable)")
+		return out
+	var names: Array = []
+	for f in dir.get_files():
+		if str(f).ends_with(".log"):
+			names.append(str(f))
+	names.sort()
+	if names.is_empty():
+		out.append("(no engine log files)")
+		return out
+	var current: String = "godot.log" if names.has("godot.log") else str(names[-1])
+	var older: Array = names.filter(func(n): return n != current)
+	if not older.is_empty():
+		var prev_lines := FileAccess.get_file_as_string("user://logs/" + str(older[-1])).split("\n")
+		out.append("--- end of the previous run (%s, last 120 lines) ---" % str(older[-1]))
+		out.append_array(Array(prev_lines.slice(maxi(0, prev_lines.size() - 120))))
+	var cur_lines := FileAccess.get_file_as_string("user://logs/" + current).split("\n")
+	out.append("--- this run (%s): errors, warnings and driver lines (%d lines in all) ---" % [current, cur_lines.size()])
+	var shown := 0
+	for l in cur_lines:
+		var u := str(l).to_upper()
+		if "ERROR" in u or "WARNING" in u or "SHADER" in u or "GLES" in u or "VULKAN" in u or "EGL" in u or "ADRENO" in u or "SCRIPT" in u:
+			out.append(str(l).left(300))
+			shown += 1
+			if shown >= 300:
+				out.append("(more lines left out)")
+				break
+	return out
 
 
 ## Writes the export where the player can find it. Returns the path used, or "" if nothing could be written.

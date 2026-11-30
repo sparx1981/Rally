@@ -528,6 +528,17 @@ func _burn_start() -> CanvasLayer:
 	var img := get_viewport().get_texture().get_image()
 	if img == null or img.is_empty():
 		return null
+	# A readback that comes back black (some phones return an empty frame) would leave a black screen with only the burning
+	# edge showing, so in that case there is no burn at all.
+	var small := img.duplicate() as Image
+	small.resize(16, 9, Image.INTERPOLATE_NEAREST)
+	var lum := 0.0
+	for yy in 9:
+		for xx in 16:
+			lum += small.get_pixel(xx, yy).get_luminance()
+	if lum / 144.0 < 0.04:
+		GameLog.note("BURN", "the loading-screen capture was black; transition skipped")
+		return null
 	var layer := CanvasLayer.new()
 	layer.layer = 40
 	add_child(layer)
@@ -549,6 +560,10 @@ func _burn_run(layer: CanvasLayer) -> void:
 	var m := (layer.get_child(0) as TextureRect).material as ShaderMaterial
 	var tw := create_tween()
 	tw.tween_method(func(v: float): m.set_shader_parameter("progress", v), 0.0, 1.0, 2.1)
+	# Whatever happens to the tween, the overlay is gone after four seconds (a timer that ignores pausing).
+	get_tree().create_timer(4.0, true, false, true).timeout.connect(func():
+		if is_instance_valid(layer):
+			layer.queue_free())
 	await tw.finished
 	if is_instance_valid(layer):
 		layer.queue_free()

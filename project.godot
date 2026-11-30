@@ -49,3 +49,8 @@ lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=2
 anti_aliasing/quality/msaa_3d=1
 environment/defaults/default_clear_color=Color(0.86, 0.82, 0.72, 1)
+
+[debug]
+
+file_logging/enable_file_logging.android=true
+file_logging/max_log_files=6
