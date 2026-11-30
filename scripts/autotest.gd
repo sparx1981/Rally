@@ -185,6 +185,7 @@ const CATALOG := [
 	{"key": "rev", "group": "Variety", "name": "Reverse stages", "desc": "Every stage and circuit that runs the other way round, with rivals and forced knocks. Checks the road, the grid, the Joker lane and the finish in reverse."},
 	{"key": "mixfwd", "group": "Variety", "name": "Forward variety", "desc": "The same kind of mix as Reverse variety but with forward stages only. Run it beside Reverse variety to see whether reversed stages crash more often."},
 	{"key": "scale", "group": "Crash hunts", "name": "Resolution check", "desc": "The Marathon stage that dropped out, run at 60%, 80% and 100% resolution with different anti-aliasing, three times each. Shows which mix of the two crashes the phone. About 14 minutes."},
+	{"key": "mixrev60", "group": "Crash hunts", "name": "Reverse variety at 60%", "desc": "Reverse variety exactly as before but at Ultra with 60% resolution (the combination that dropped out), with the engine log off. Settles whether low resolution really is the cause. About 50 minutes."},
 	{"key": "cost", "group": "Settings", "name": "Cost breakdown", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
 	{"key": "hunt3", "group": "Crash hunts", "name": "Stability check", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated at normal settings, with reversed versions of the dusk rain, snow night and rallycross scenes. The pass mark is no crashes and no black screens."},
 	{"key": "hunt2", "group": "Crash hunts", "name": "Black-screen hunt", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
@@ -341,6 +342,13 @@ static func suite(name: String) -> Array:
 		return variety(60)
 	if name == "mixfwd":
 		return variety(Catalog.stages().size() / 2, "forward")
+	if name == "mixrev60":   # the exact run that dropped out before, with the resolution lock lifted for the test only
+		var runs := variety(Catalog.stages().size() / 2, "reverse")
+		for sc60: Dictionary in runs:
+			sc60["scale"] = 0.6
+			sc60["tier"] = "ultra"
+			sc60["label"] = "60% " + str(sc60["label"])
+		return runs
 	if name == "mixrev":
 		return variety(Catalog.stages().size() / 2 - 0, "reverse")
 	var out: Array = []
