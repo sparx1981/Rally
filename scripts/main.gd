@@ -766,24 +766,24 @@ func _car_select() -> void:
 	info.custom_minimum_size.x = 430
 	row.add_child(info)
 	var iv := VBoxContainer.new()
-	iv.add_theme_constant_override("separation", 8)
+	iv.add_theme_constant_override("separation", 4)
 	info.add_child(iv)
 	var name_l := Label.new()
-	name_l.add_theme_font_size_override("font_size", 36)
+	name_l.add_theme_font_size_override("font_size", 32)
 	iv.add_child(name_l)
 	var desc := Label.new()
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 20)
+	desc.add_theme_font_size_override("font_size", 18)
 	desc.custom_minimum_size.x = 380
 	iv.add_child(desc)
 	var bars := {}
 	for stat in [["Top speed", "top"], ["Acceleration", "accel"], ["Grip", "grip"], ["Handling", "steer"]]:
 		var l := Label.new()
 		l.text = stat[0]
-		l.add_theme_font_size_override("font_size", 18)
+		l.add_theme_font_size_override("font_size", 16)
 		iv.add_child(l)
 		var pb := StatBar.new()
-		pb.custom_minimum_size = Vector2(380, 18)
+		pb.custom_minimum_size = Vector2(380, 14)
 		iv.add_child(pb)
 		bars[stat[1]] = pb
 	var refresh := func():
@@ -814,9 +814,8 @@ func _car_select() -> void:
 	nav.add_child(nxt)
 	# Class chips sit above the whole car screen, not inside the stats panel.
 	var chips := HBoxContainer.new()
-	chips.add_theme_constant_override("separation", 10)
-	var chip_lbl := _label("Show", 70)
-	chips.add_child(chip_lbl)
+	chips.add_theme_constant_override("separation", 8)
+	chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var chip_btns: Array = []
 	var chip_names: Array = ["All cars"]
 	chip_names.append_array(Catalog.CLASS_NAMES)
@@ -1292,6 +1291,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	var vram := 0.0
 	var last_s := race.player.s
 	var last_move := t0
+	var last_move_rt := 0.0
 	var stuck := false
 	var seen := {}        # problem name -> times seen (screen look, stalls)
 	var stalls := 0
@@ -1320,15 +1320,16 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 				seen[pf] = int(seen.get(pf, 0)) + 1
 		draws = maxi(draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 		vram = maxf(vram, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)
+		# Measured in race time, not wall time, so a very slow machine cannot look "stuck" while the race has hardly started.
 		if absf(race.player.s - last_s) > 3.0 or race.state != Race.State.RACING:
 			last_s = race.player.s
-			last_move = now
-		elif now - last_move > 10000:
+			last_move_rt = race.race_time
+		elif race.race_time - last_move_rt > 10.0:
 			stuck = true
 			stuck_events += 1
 			GameLog.event("TEST", "autopilot stuck at s=%.0f; putting the car back on the road" % race.player.s)
 			race.player.place_at(race.player.s, 0.0)
-			last_move = now
+			last_move_rt = race.race_time
 		if next_bump > 0.0 and float(now - t0) / 1000.0 > next_bump and race.state == Race.State.RACING:
 			next_bump += float(sc["bump"])
 			var pl: Car = race.player
@@ -1735,28 +1736,57 @@ func _joker_intro(done: Callable) -> void:
 
 
 ## A sliding carousel of locations (or circuits) with previews, best times and page dots.
-func _stage_carousel(circuits: bool, focus := -1) -> void:
+## The entries of the stage pickers, each stage directly followed by its reverse. Every entry says which stage-details page
+## it opens: `param` is a location index (rally) or location count + circuit position, and `reverse` the direction.
+func _stage_entries(rally: bool, circuits: bool) -> Array:
+	var routes := Catalog.VARIANTS.size()
+	var loc_n := Catalog.locations().size()
+	var out: Array = []
+	if rally:
+		var variant := int(Catalog.stages()[Game.stage_index].variant) % routes
+		for li in loc_n:
+			for rev in [false, true]:
+				var sd: Dictionary = Catalog.locations()[li]
+				var st: Dictionary = Catalog.stages()[li * routes + variant]
+				out.append({"param": li, "reverse": rev, "sd": sd, "title": str(sd.name) + (" (Reverse)" if rev else ""), "circuit": false,
+					"preview": st, "loc_id": str(sd.get("loc_id", sd.id)), "record_stage": (Catalog.reverse_rally_index(li, variant) if rev else li * routes + variant)})
+	if circuits:
+		var fc := Catalog.circuit_count()
+		for k in fc:
+			for rev in [false, true]:
+				var si := loc_n * routes + k + (fc if rev else 0)
+				var sd: Dictionary = Catalog.stages()[si]
+				out.append({"param": loc_n + k + (fc if rev else 0), "reverse": rev, "sd": sd, "title": str(sd.name), "circuit": true,
+					"preview": sd, "loc_id": str(sd.get("loc_id", sd.id)), "record_stage": si})
+	return out
+
+
+func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> void:
 	var pg := _page(Game.mode_name(), _event_type)
 	var content: VBoxContainer = pg.content
 	_subtitle(content, "Select Circuit" if circuits else "Select Stage")
 	var routes := Catalog.VARIANTS.size()
-	var location_count := Catalog.locations().size()
-	var entries: Array = []
-	if circuits:
-		entries = Catalog.stages().slice(location_count * routes)
-	else:
-		entries = Catalog.locations().duplicate()
-	var variant := int(Catalog.stages()[Game.stage_index].variant) % routes
+	var entries: Array = _stage_entries(not circuits, circuits)
 	var items: Array = []
-	for i in entries.size():
-		var sd: Dictionary = entries[i]
-		var item := {"title": sd.name, "title_size": 25, "size": Vector2(260, 280), "badge": STAGE_BADGES.get(sd.get("loc_id", sd.id), ""),
-			"image": Catalog.stage_preview(sd if circuits else Catalog.stages()[i * routes + variant])}
+	for e: Dictionary in entries:
+		var sd: Dictionary = e.sd
+		var item := {"title": e.title, "title_size": 21 if bool(e.reverse) else 25, "size": Vector2(260, 280), "badge": STAGE_BADGES.get(e.loc_id, ""),
+			"image": Catalog.stage_preview(e.preview)}
 		if not circuits:
-			var best := Game.best_time(i * routes + variant)
+			var best := Game.best_time(int(e.record_stage))
 			if best > 0.0:
 				item["best"] = "BEST: " + Game.fmt_time(best)
 		items.append(item)
+	# Open on the entry that matches the current stage; a given focus is a location (or circuit) number.
+	var start := 0
+	var cur_stage: Dictionary = Catalog.stages()[Game.stage_index]
+	for ei in entries.size():
+		var e: Dictionary = entries[ei]
+		if focus >= 0:
+			if int(e.param) == focus and bool(e.reverse) == focus_reverse:
+				start = ei
+		elif bool(e.reverse) == bool(cur_stage.get("reverse", false)) and ((circuits and int(e.record_stage) == Game.stage_index) or ((not circuits) and int(e.param) == int(cur_stage.get("loc", -1)))):
+			start = ei
 	var holder := HBoxContainer.new()
 	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	holder.add_theme_constant_override("separation", 8)
@@ -1770,7 +1800,6 @@ func _stage_carousel(circuits: bool, focus := -1) -> void:
 	holder.add_child(carousel)
 	var nxt := _arrow_button(">", "R")
 	holder.add_child(nxt)
-	var start := clampi(focus if focus >= 0 else (Game.stage_index - location_count * routes if (circuits and Game.stage_index >= location_count * routes) else (int(Catalog.stages()[Game.stage_index].loc) if not circuits else 0)), 0, items.size() - 1)
 	carousel.setup(items, start)
 	var dots := MenuCards.Dots.new()
 	dots.setup(ceili(items.size() / 4.0))
@@ -1781,7 +1810,7 @@ func _stage_carousel(circuits: bool, focus := -1) -> void:
 	nxt.get_child(0).pressed.connect(func(): carousel.select(carousel.selected + 1))
 	carousel.chosen.connect(func(i: int):
 		Sfx.click()
-		_stage_details(i + (location_count if circuits else 0)))
+		_stage_details(int(entries[i].param), bool(entries[i].reverse)))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pg.bar.add_child(spacer)
@@ -1818,20 +1847,18 @@ func _stage_select(focus_location := -1) -> void:
 	grid.add_theme_constant_override("v_separation", 10)
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pg.content.add_child(grid)
-	var selected := int(Catalog.stages()[Game.stage_index].loc) if focus_location < 0 else focus_location
+	var entries: Array = _stage_entries(true, Game.mode == Game.Mode.RACE)
+	var cur_stage: Dictionary = Catalog.stages()[Game.stage_index]
+	var selected := 0
 	var rows: Array = []
 	var cards: Array[Control] = []
-	var locations := Catalog.locations().duplicate()
-	var stage_route_count := locations.size() * Catalog.VARIANTS.size()
-	if Game.mode == Game.Mode.RACE:
-		locations.append_array(Catalog.stages().slice(stage_route_count))
-	for location in locations.size():
-		var sd: Dictionary = locations[location]
-		var circuit: bool = sd.get("circuit", false)
+	for ei in entries.size():
+		var e: Dictionary = entries[ei]
+		var sd: Dictionary = e.sd
+		var circuit: bool = e.circuit
 		var wx := Catalog.weather(sd.weather)
-		var b := _button("%s\n%s" % [sd.name, "Rallycross" if circuit else wx.label], _stage_details.bind(location))
-		var variant := int(Catalog.stages()[Game.stage_index].variant) % Catalog.VARIANTS.size()
-		b.icon = Catalog.stage_preview(sd if circuit else Catalog.stages()[location * Catalog.VARIANTS.size() + variant])
+		var b := _button("%s\n%s" % [e.title, "Rallycross" if circuit else wx.label], _stage_details.bind(int(e.param), bool(e.reverse)))
+		b.icon = Catalog.stage_preview(e.preview)
 		b.expand_icon = true
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1841,13 +1868,16 @@ func _stage_select(focus_location := -1) -> void:
 		b.add_theme_constant_override("icon_max_width", 230)
 		b.add_theme_stylebox_override("normal", _weather_style(wx.kind))
 		grid.add_child(b)
-		if location % grid.columns == 0:
+		if ei % grid.columns == 0:
 			rows.append([])
 		rows[-1].append(b)
 		cards.append(b)
+		var match_cur: bool = bool(e.reverse) == bool(cur_stage.get("reverse", false)) and ((circuit and int(e.record_stage) == Game.stage_index) or ((not circuit) and int(e.param) == int(cur_stage.get("loc", -1))))
+		if focus_location >= 0:
+			match_cur = int(e.param) == focus_location and not bool(e.reverse)
+		if match_cur:
+			selected = ei
 	rows.append(_focus_controls(pg.bar))
-	if selected < 0 and Game.mode == Game.Mode.RACE:
-		selected = Catalog.locations().size() + Game.stage_index - stage_route_count
 	_focus_rows(rows, cards[clampi(selected, 0, cards.size() - 1)])
 
 
@@ -1903,6 +1933,19 @@ func _field(title: String, control: Control) -> VBoxContainer:
 	return box
 
 
+## A settings-page button that sits in the same column as the other controls (under their labels' width).
+func _aligned_button(text: String, cb: Callable) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 420
+	row.add_child(gap)
+	var b := _button(text, cb, 430)
+	b.clip_text = true
+	row.add_child(b)
+	return row
+
+
 func _clip_buttons(node: Node) -> void:
 	if node is Button:
 		(node as Button).clip_text = true
@@ -1925,14 +1968,14 @@ func _toggle_button(title: String, on: bool, on_toggle: Callable) -> Button:
 
 ## Stage / circuit confirmation: the stage art and a one-line summary with a big Start button, quick picks for
 ## common setups, and a Customise drawer (Course, Conditions, Rivals tabs) for everything else.
-func _stage_details(location: int) -> void:
+func _stage_details(location: int, reverse := false) -> void:
 	var routes := Catalog.VARIANTS.size()
 	var location_count := Catalog.locations().size()
 	var circuit := location >= location_count
 	var circuit_index := location_count * routes + location - location_count
 	var sd: Dictionary = Catalog.stages()[circuit_index] if circuit else Catalog.locations()[location]
 	var ai_race := Game.mode == Game.Mode.RACE
-	var selection := {"variant": int(Catalog.stages()[Game.stage_index].variant), "time": Game.time_of_day, "laps": Game.circuit_laps,
+	var selection := {"variant": int(Catalog.stages()[Game.stage_index].variant) % routes + (routes if reverse and not circuit else 0), "time": Game.time_of_day, "laps": Game.circuit_laps,
 		"weather": Game.weather_override, "moves": Game.race_moves(), "turns": bool(Settings.g("weather_turns")), "contact": Game.ai_contact, "ghost": Game.show_ghost}
 	var ui := {"open": false, "tab": "course"}
 	_clear_menu()
@@ -1963,7 +2006,7 @@ func _stage_details(location: int) -> void:
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(fade)
 
-	var title := PaperTheme.tag(sd.name, 34)
+	var title := PaperTheme.tag(str(sd.name) + (" (Reverse)" if reverse and not circuit else ""), 34)
 	title.position = Vector2(36, 24)
 	root.add_child(title)
 	var customise := _button("Customise", func(): pass, 0)
@@ -2055,8 +2098,6 @@ func _stage_details(location: int) -> void:
 	var distance_names: Array[String] = []
 	for variant in Catalog.VARIANTS:
 		distance_names.append("%s · %.0f km" % [variant[0], float(variant[1]) / 1000.0])
-	for variant in Catalog.VARIANTS:
-		distance_names.append("Rev. %s · %.0f km" % [variant[0], float(variant[1]) / 1000.0])
 	var time_names: Array = ["Default · %s" % Catalog.TOD_NAMES[int(sd.get("tod", 0))]]
 	for mode: int in Catalog.TOD_ORDER:
 		time_names.append(Catalog.TOD_NAMES[mode])
@@ -2094,7 +2135,7 @@ func _stage_details(location: int) -> void:
 			c.queue_free()
 		summary_chips.clear()
 		var defs: Array = []
-		defs.append([("%d laps" % int(selection.laps)) if circuit else String(distance_names[int(selection.variant)]), "course"])
+		defs.append([("%d laps" % int(selection.laps)) if circuit else String(distance_names[int(selection.variant) % routes]) + (" · Reverse" if int(selection.variant) >= routes else ""), "course"])
 		defs.append([look_text.call(), "cond"])
 		defs.append([weather_text.call(), "cond"])
 		if ai_race:
@@ -2166,13 +2207,13 @@ func _stage_details(location: int) -> void:
 			var group := ButtonGroup.new()
 			for i in distance_names.size():
 				var db := _button(distance_names[i], func():
-					selection.variant = i
+					selection.variant = i + (routes if int(selection.variant) >= routes else 0)
 					refresh_bg.call()
 					refresh_chips.call()
 					fn.rebuild.call(), 0)
 				db.toggle_mode = true
 				db.button_group = group
-				db.button_pressed = i == int(selection.variant)
+				db.button_pressed = i == int(selection.variant) % routes
 				db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				db.custom_minimum_size.y = 58
 				db.add_theme_font_size_override("font_size", 19)
@@ -2321,7 +2362,7 @@ func _stage_details(location: int) -> void:
 		if ev is InputEventMouseButton and ev.pressed and bool(ui.open):
 			close_drawer.call())
 
-	var back_to_carousel := func(): _stage_carousel(circuit, location - (location_count if circuit else 0))
+	var back_to_carousel := func(): _stage_carousel(circuit, location, reverse)
 	var back := _button("Back", func():
 		if bool(ui.open):
 			close_drawer.call()
@@ -2995,21 +3036,31 @@ func _settings() -> void:
 			pr.add_theme_constant_override("separation", 12)
 			var cur: String = Settings.g("preset")
 			pr.add_child(_label("Quality preset (%s)" % cur.capitalize(), 420))
+			var chip_row := HBoxContainer.new()
+			chip_row.add_theme_constant_override("separation", 6)
+			chip_row.custom_minimum_size.x = 640   # starts in the same column as every other control below
+			pr.add_child(chip_row)
 			for p in ["low", "medium", "high", "ultra"]:
 				var pn: String = p
 				var b := _button(p.capitalize(), func():
 					Settings.apply_preset(pn)
-					_settings(), 140)
+					_settings(), 0)
+				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				b.clip_text = true
+				b.add_theme_font_size_override("font_size", 17)
 				if p == cur:
 					b.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
-				pr.add_child(b)
+				chip_row.add_child(b)
 			# "Custom" lights up by itself when the options below no longer match a preset; tapping it changes nothing.
-			var cb := _button("Custom", func(): pass, 140)
+			var cb := _button("Custom", func(): pass, 0)
+			cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cb.clip_text = true
+			cb.add_theme_font_size_override("font_size", 17)
 			if cur == "custom":
 				cb.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
 			else:
 				cb.modulate = Color(1, 1, 1, 0.55)
-			pr.add_child(cb)
+			chip_row.add_child(cb)
 			list.add_child(pr)
 			list.add_child(_choice("Pop-up scenery animation", ["Off (static, batched)", "On (unfolds as you drive)"], 1 if Settings.g("popups") else 0,
 				func(i): Settings.set_value("popups", i == 1)))
@@ -3026,16 +3077,16 @@ func _settings() -> void:
 			list.add_child(_choice("Frame rate", ["30 fps", "60 fps", "90 fps", "120 fps", "Match display"], maxi(0, fps_vals.find(int(Settings.g("fps")))), func(i): Settings.set_value("fps", fps_vals[i])))
 			list.add_child(_note("Match display runs at your screen's full refresh rate (120 Hz on the Galaxy S26 Ultra if Motion smoothness is set to Adaptive). Higher rates use more battery."))
 			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
-			list.add_child(_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings()), 360))
 			list.add_child(_choice("Surface relief (roof tiles, brick, gravel, ploughed fields, rock beds) - prototype", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
 			list.add_child(_choice("Windscreen rain & dust (cockpit views)", ["Off", "On"], 1 if Settings.g("glass_fx") else 0, func(i): Settings.set_value("glass_fx", i == 1)))
-			list.add_child(_choice("Backlit paper (sun glows through thin cards)", ["Off", "On"], 1 if Settings.g("backlit") else 0, func(i): Settings.set_value("backlit", i == 1)))
+			list.add_child(_choice("Backlit paper", ["Off", "On"], 1 if Settings.g("backlit") else 0, func(i): Settings.set_value("backlit", i == 1)))
 			list.add_child(_choice("Drifting dust and pollen", ["Off", "On"], 1 if Settings.g("motes") else 0, func(i): Settings.set_value("motes", i == 1)))
 			list.add_child(_choice("Light glow (night)", ["Off", "On"], 1 if Settings.g("light_halos") else 0, func(i): Settings.set_value("light_halos", i == 1)))
 			list.add_child(_note("Density and draw distance apply from the next stage you load."))
-			list.add_child(_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui(), 460))
+			list.add_child(_aligned_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings())))
+			list.add_child(_aligned_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui()))
 		1:
 			list.add_child(_choice("On-screen controls", ["Auto (hide with controller)", "Always show", "Off"], int(Settings.g("touch_controls")), func(i): Settings.set_value("touch_controls", i)))
 			list.add_child(_choice("Touch steering", ["Buttons", "Tilt the phone"], int(Settings.g("touch_mode")), func(i): Settings.set_value("touch_mode", i)))

@@ -381,6 +381,11 @@ static func stages() -> Array:
 	return _stages
 
 
+## How many circuits there are (each exists once forward and once in reverse).
+static func circuit_count() -> int:
+	return (stages().size() - 2 * locations().size() * VARIANTS.size()) / 2
+
+
 ## Stage index of a rally stage run backwards (location, route 0..3).
 static func reverse_rally_index(location: int, route: int) -> int:
 	return stages().size() - locations().size() * VARIANTS.size() + location * VARIANTS.size() + route

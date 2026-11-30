@@ -32,11 +32,30 @@ const SOAK := [1, 2, 6, 10]    # longer cockpit/night/dust cases
 
 ## A varied list: every stage, car, weather, time of day and camera comes round in a different mix, some runs with rivals,
 ## some with forced knocks against walls and hazards. Each stage appears at most once until every stage has been used.
-static func variety(count: int) -> Array:
+## `only`: "" mixes forward and reversed stages evenly (any stretch of the list is about half reversed), "reverse" plays
+## reversed stages only.
+static func variety(count: int, only := "") -> Array:
 	var out: Array = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261129
-	var stages: Array = range(Catalog.stages().size())
+	var fwd_pool: Array = []
+	var rev_pool: Array = []
+	for si in Catalog.stages().size():
+		if bool((Catalog.stages()[si] as Dictionary).get("reverse", false)):
+			rev_pool.append(si)
+		else:
+			fwd_pool.append(si)
+	_shuffle(fwd_pool, rng)
+	_shuffle(rev_pool, rng)
+	var stages: Array = []
+	if only == "reverse":
+		stages = rev_pool
+	else:
+		for pi in maxi(fwd_pool.size(), rev_pool.size()):
+			if pi < rev_pool.size():
+				stages.append(rev_pool[pi])
+			if pi < fwd_pool.size():
+				stages.append(fwd_pool[pi])
 	var cars: Array = range(Catalog.cars().size())
 	var tods: Array = [-1, 0, 1, 2, 3]       # stage default, day, dusk, night, dawn (the game's lighting modes)
 	var wxs: Array = [-1, 0, 1, 2]
@@ -136,11 +155,14 @@ static func hunt3() -> Array:
 		["Alpine Pass Sprint snow night cockpit", 24, {"cam": 4, "tod": 2, "wx": -1, "bump": 9}],
 		["Twilight Taiga Marathon night cockpit", 35, {"cam": 4, "tod": 2, "wx": -1, "bump": 9}],
 		["rallycross lap with rivals", 51, {"cam": 0, "tod": -1, "wx": -1, "mode": 2, "opp": 3, "bump": 9}],
+		["REVERSE dusk rain cockpit", Catalog.reverse_rally_index(17 / 4, 17 % 4), {"cam": 4, "tod": 1, "wx": 1, "bump": 0}],
+		["REVERSE Alpine Pass Sprint snow night cockpit", Catalog.reverse_rally_index(24 / 4, 24 % 4), {"cam": 4, "tod": 2, "wx": -1, "bump": 9}],
+		["REVERSE rallycross lap with rivals", 51 + Catalog.circuit_count(), {"cam": 0, "tod": -1, "wx": -1, "mode": 2, "opp": 3, "bump": 9}],
 	]
 	for round_i in 5:
 		for c in cases:
-			if round_i >= 3 and int(c[1]) != 17:
-				continue   # the dusk rain scene gets the most repeats
+			if round_i >= 3 and int(c[1]) != 17 and not str(c[0]).begins_with("REVERSE dusk"):
+				continue   # the dusk rain scenes get the most repeats
 			var sc := {"cam": 4, "tod": 2, "wx": -1, "moves": false, "secs": 45, "glass": true, "mode": 0, "opp": 0, "bump": 9, "hazard": false, "car": 11,
 				"stage": mini(int(c[1]), n - 1)}
 			for k in (c[2] as Dictionary):
@@ -155,11 +177,12 @@ const CATALOG := [
 	{"key": "full", "group": "Quick checks", "name": "Full", "desc": "Thirteen fixed scenarios across dry, rain, snow, night, cockpit and bonnet views, the gorge bridges and both tyre chicanes."},
 	{"key": "soak", "group": "Long runs", "name": "Endurance", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
 	{"key": "mix", "group": "Variety", "name": "Variety", "desc": "Thirty runs that mix every stage, car, weather, time of day and camera, with rivals, forced knocks against walls and hazard starts."},
-	{"key": "mixlong", "group": "Variety", "name": "Variety long", "desc": "Sixty runs of the same mix: enough to play every stage in the game once. The best test for finding a rare crash. Leave it running."},
+	{"key": "mixlong", "group": "Variety", "name": "Variety long", "desc": "Sixty runs of the same mix, half of them reversed stages. The best test for finding a rare crash. Leave it running."},
+	{"key": "mixrev", "group": "Variety", "name": "Reverse variety", "desc": "Every reversed stage and circuit once, each with a different car, weather, time of day and camera, with rivals and knocks. The best first run after reverse stages were added."},
 	{"key": "tiers", "group": "Settings", "name": "Settings comparison", "desc": "The same four scenes (day chase, dusk rain cockpit, night snow, rallycross with rivals) at Low, Medium, High and an Ultra candidate with surface relief added (High already includes dirt depth). Shows what each tier costs side by side."},
 	{"key": "rev", "group": "Variety", "name": "Reverse stages", "desc": "Every stage and circuit that runs the other way round, with rivals and forced knocks. Checks the road, the grid, the Joker lane and the finish in reverse."},
 	{"key": "cost", "group": "Settings", "name": "Cost breakdown", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
-	{"key": "hunt3", "group": "Crash hunts", "name": "Stability check", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated 14 times at normal settings. The pass mark is no crashes and no black screens."},
+	{"key": "hunt3", "group": "Crash hunts", "name": "Stability check", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated at normal settings, with reversed versions of the dusk rain, snow night and rallycross scenes. The pass mark is no crashes and no black screens."},
 	{"key": "hunt2", "group": "Crash hunts", "name": "Black-screen hunt", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
 	{"key": "hunt", "group": "Crash hunts", "name": "Crash hunt", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
 ]
@@ -292,6 +315,8 @@ static func suite(name: String) -> Array:
 		return variety(30)
 	if name == "mixlong":
 		return variety(60)
+	if name == "mixrev":
+		return variety(Catalog.stages().size() / 2 - 0, "reverse")
 	var out: Array = []
 	var n := Catalog.stages().size()
 	var pick: Array = range(FULL.size())
