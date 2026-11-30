@@ -13,6 +13,13 @@ var menu: Control
 var _back: Callable = Callable()
 var _paused := false
 var _settings_tab := 0
+const OPP_CHOICES := [3, 5, 7, 9]
+const OPP_LABELS := ["3", "5", "7", "9"]
+
+
+func _opp_index() -> int:
+	var i := OPP_CHOICES.find(int(Settings.g("opponents")))
+	return i if i >= 0 else 1
 var _settings_return: Callable = Callable()
 var _last_result: Dictionary = {}
 var _shot := {}
@@ -590,10 +597,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_resume()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_tab_next") and menu.has_meta("tabs"):
-		_settings_tab = (_settings_tab + 1) % 3
+		_settings_tab = (_settings_tab + 1) % 4
 		_settings()
 	elif event.is_action_pressed("ui_tab_prev") and menu.has_meta("tabs"):
-		_settings_tab = (_settings_tab + 2) % 3
+		_settings_tab = (_settings_tab + 3) % 4
 		_settings()
 
 
@@ -716,7 +723,6 @@ func _title() -> void:
 	v.add_child(_button("Settings", func():
 		_settings_return = _title
 		_settings(), 360))
-	v.add_child(_button("What's new", _changelog_view, 360))
 	if not OS.has_feature("web"):
 		v.add_child(_button("Quit", _quit_prompt, 360))
 	var pads := Input.get_connected_joypads()
@@ -806,18 +812,33 @@ func _car_select() -> void:
 	var nxt := _button(">", func(): step_car.call(1), 80)
 	nav.add_child(prev)
 	nav.add_child(nxt)
-	var cls_btn := _button("Class: All", func(): pass, 0)
-	cls_btn.pressed.connect(func():
-		cls_f[0] = int(cls_f[0]) + 1
-		if int(cls_f[0]) >= Catalog.CLASS_NAMES.size():
-			cls_f[0] = -1
-		cls_btn.text = "Class: All" if int(cls_f[0]) < 0 else "Class: %s" % Catalog.CLASS_NAMES[int(cls_f[0])]
-		# Land on a car of that class if the current one isn't.
-		if int(cls_f[0]) >= 0 and Catalog.car_class(Game.car_index) != int(cls_f[0]):
-			step_car.call(1)
-		else:
-			refresh.call())
-	iv.add_child(cls_btn)
+	# Class chips sit above the whole car screen, not inside the stats panel.
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 10)
+	var chip_lbl := _label("Show", 70)
+	chips.add_child(chip_lbl)
+	var chip_btns: Array = []
+	var chip_names: Array = ["All cars"]
+	chip_names.append_array(Catalog.CLASS_NAMES)
+	var paint_chips := func():
+		for ci in chip_btns.size():
+			var on: bool = (ci - 1) == int(cls_f[0])
+			(chip_btns[ci] as Button).add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI) if on else PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 12, 6))
+	for ci in chip_names.size():
+		var cidx := ci
+		var chip := _button(str(chip_names[ci]), func():
+			cls_f[0] = cidx - 1
+			paint_chips.call()
+			# Land on a car of that class if the current one isn't.
+			if int(cls_f[0]) >= 0 and Catalog.car_class(Game.car_index) != int(cls_f[0]):
+				step_car.call(1)
+			else:
+				refresh.call(), 150)
+		chips.add_child(chip)
+		chip_btns.append(chip)
+	content.add_child(chips)
+	content.move_child(chips, 0)
+	paint_chips.call()
 	var liv := _button("Livery: %s" % Catalog.LIVERY_NAMES[Game.livery], func(): pass, 0)
 	liv.pressed.connect(func():
 		Game.livery = (Game.livery + 1) % 3
@@ -832,7 +853,7 @@ func _car_select() -> void:
 			_event_type(), 200)
 	nav.add_child(go)
 	refresh.call()
-	_focus_rows([[prev, nxt, go], [cls_btn], [liv], _focus_controls(pg.bar)], go)
+	_focus_rows([chip_btns, [prev, nxt, go], [liv], _focus_controls(pg.bar)], go)
 
 
 class StatBar:
@@ -2187,8 +2208,8 @@ func _stage_details(location: int) -> void:
 		body.add_child(_field("AI difficulty", _stepper(["Easy", "Medium", "Hard"], int(Settings.g("ai_difficulty")), func(i: int):
 			Settings.set_value("ai_difficulty", i)
 			refresh_chips.call())))
-		body.add_child(_field("Opponents", _stepper(["3", "5"], 1 if int(Settings.g("opponents")) == 5 else 0, func(i: int):
-			Settings.set_value("opponents", 5 if i == 1 else 3)
+		body.add_child(_field("Opponents", _stepper(OPP_LABELS, _opp_index(), func(i: int):
+			Settings.set_value("opponents", OPP_CHOICES[i])
 			refresh_chips.call())))
 		body.add_child(_field("Cars", _stepper(["Any class", "%s only" % Catalog.class_name_of(Game.car_index)], 1 if bool(Settings.g("same_class")) else 0, func(i: int):
 			Settings.set_value("same_class", i == 1)
@@ -2631,8 +2652,8 @@ func _champ_intro() -> void:
 			Settings.set_value("ai_difficulty", i)
 			refresh_chips.call())))
 		if round_open:
-			body.add_child(_field("Opponents", _stepper(["3", "5"], 1 if int(Settings.g("opponents")) == 5 else 0, func(i: int):
-				Settings.set_value("opponents", 5 if i == 1 else 3)
+			body.add_child(_field("Opponents", _stepper(OPP_LABELS, _opp_index(), func(i: int):
+				Settings.set_value("opponents", OPP_CHOICES[i])
 				Game.reset_champ_entrants()
 				refresh_all.call())))
 			body.add_child(_field("Cars", _stepper(["Any class", "%s only" % Catalog.class_name_of(Game.car_index)], 1 if bool(Settings.g("same_class")) else 0, func(i: int):
@@ -2932,7 +2953,7 @@ func _settings() -> void:
 	var pg := _page("Settings", func(): _settings_return.call(), true)
 	menu.set_meta("tabs", true)
 	var top: HBoxContainer = pg["top"]
-	var tabs := ["Graphics", "Controls", "Audio & Haptics"]
+	var tabs := ["Graphics", "Controls", "Audio & Haptics", "Debug"]
 	var tab_btns: Array = []
 	for i in tabs.size():
 		var idx := i
@@ -2966,6 +2987,13 @@ func _settings() -> void:
 				if p == cur:
 					b.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
 				pr.add_child(b)
+			# "Custom" lights up by itself when the options below no longer match a preset; tapping it changes nothing.
+			var cb := _button("Custom", func(): pass, 140)
+			if cur == "custom":
+				cb.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
+			else:
+				cb.modulate = Color(1, 1, 1, 0.55)
+			pr.add_child(cb)
 			list.add_child(pr)
 			list.add_child(_choice("Pop-up scenery animation", ["Off (static, batched)", "On (unfolds as you drive)"], 1 if Settings.g("popups") else 0,
 				func(i): Settings.set_value("popups", i == 1)))
@@ -2983,19 +3011,15 @@ func _settings() -> void:
 			list.add_child(_note("Match display runs at your screen's full refresh rate (120 Hz on the Galaxy S26 Ultra if Motion smoothness is set to Adaptive). Higher rates use more battery."))
 			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
 			list.add_child(_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings()), 360))
-			list.add_child(_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui(), 460))
-			list.add_child(_button("Automatic test (benchmark and crash hunt)", func(): _autotest_view(func(): _settings()), 520))
 			list.add_child(_choice("Surface relief (roof tiles, brick, gravel, ploughed fields, rock beds) - prototype", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
-			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
-			list.add_child(_choice("Debug panel (for bug reports)", ["Off", "On"], 1 if Settings.g("debug_hud") else 0, func(i): Settings.set_value("debug_hud", i == 1)))
 			list.add_child(_choice("Windscreen rain & dust (cockpit views)", ["Off", "On"], 1 if Settings.g("glass_fx") else 0, func(i): Settings.set_value("glass_fx", i == 1)))
 			list.add_child(_choice("Backlit paper (sun glows through thin cards)", ["Off", "On"], 1 if Settings.g("backlit") else 0, func(i): Settings.set_value("backlit", i == 1)))
 			list.add_child(_choice("Drifting dust and pollen", ["Off", "On"], 1 if Settings.g("motes") else 0, func(i): Settings.set_value("motes", i == 1)))
 			list.add_child(_choice("Light glow (night)", ["Off", "On"], 1 if Settings.g("light_halos") else 0, func(i): Settings.set_value("light_halos", i == 1)))
-			list.add_child(_note("Shows car, track, sector, surface and speed in the corner of the race screen. Include it in screenshots when reporting a problem."))
 			list.add_child(_note("Density and draw distance apply from the next stage you load."))
+			list.add_child(_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui(), 460))
 		1:
 			list.add_child(_choice("On-screen controls", ["Auto (hide with controller)", "Always show", "Off"], int(Settings.g("touch_controls")), func(i): Settings.set_value("touch_controls", i)))
 			list.add_child(_choice("Touch steering", ["Buttons", "Tilt the phone"], int(Settings.g("touch_mode")), func(i): Settings.set_value("touch_mode", i)))
@@ -3038,6 +3062,12 @@ func _settings() -> void:
 				list.add_child(_slider("Co-driver volume", 0.0, 1.0, 0.05, float(Settings.g("codriver_volume")), func(v): Settings.set_value("codriver_volume", v), "%d%%", 100.0))
 			if ResourceLoader.exists(Race.CROSSING_AUDIO_SCRIPT):
 				list.add_child(_choice("Crossing sounds", ["Off", "On"], int(Settings.g("crossing_audio")), func(i): Settings.set_value("crossing_audio", i == 1)))
+		3:
+			list.add_child(_note("Tools for finding and reporting problems."))
+			list.add_child(_button("Automatic test (benchmark and crash hunt)", func(): _autotest_view(func(): _settings()), 520))
+			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
+			list.add_child(_choice("Debug panel (for bug reports)", ["Off", "On"], 1 if Settings.g("debug_hud") else 0, func(i): Settings.set_value("debug_hud", i == 1)))
+			list.add_child(_note("The debug panel shows car, track, sector, surface and speed in the corner of the race screen. Include it in screenshots when reporting a problem."))
 	var rows: Array = [tab_btns]
 	for child in list.get_children():
 		var controls := _focus_controls(child)
@@ -3083,8 +3113,8 @@ func _ai_rows(parent: Control, opponents_locked := false) -> Array:
 		fixed.custom_minimum_size.x = 0.0
 		line.add_child(fixed)
 	else:
-		var opp := _choice("Opponents", ["3", "5"], 1 if int(Settings.g("opponents")) == 5 else 0, func(i):
-			Settings.set_value("opponents", 5 if i == 1 else 3)
+		var opp := _choice("Opponents", OPP_LABELS, _opp_index(), func(i):
+			Settings.set_value("opponents", OPP_CHOICES[i])
 			if Game.mode == Game.Mode.CHAMPIONSHIP:
 				Game.reset_champ_entrants()
 				_champ_intro.call_deferred())

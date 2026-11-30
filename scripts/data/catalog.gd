@@ -500,5 +500,5 @@ static func series() -> Array:
 	return _series
 
 
-const AI_NAMES := ["M. Okafor", "L. Varga", "S. Lindqvist", "R. Moreau", "A. Tanaka", "J. Kowalski", "E. Duarte", "K. Brennan"]
+const AI_NAMES := ["M. Okafor", "L. Varga", "S. Lindqvist", "R. Moreau", "A. Tanaka", "J. Kowalski", "E. Duarte", "K. Brennan", "P. Novak", "H. Aalto"]
 const POINTS := [10, 8, 6, 4, 2, 1]

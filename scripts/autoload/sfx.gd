@@ -293,11 +293,12 @@ func _mix_surface(delta: float) -> void:
 	_gravel_mix = move_toward(_gravel_mix, _gravel_contact, delta * 6.0)
 	_gravel_roll.volume_db = linear_to_db(maxf(0.0001, roll_gain * _gravel_mix * (0.82 + minf(_gravel_slip, 0.5) * 0.20))) - tyre_duck
 	_gravel_roll.pitch_scale = 0.76 + k * 0.48
-	_roll.volume_db = linear_to_db(maxf(0.0001, roll_gain * 0.80 * (1.0 - _gravel_mix))) - tyre_duck
+	var roll_level := 0.30 if _roll_kind == "roll_snow" else 0.80   # snow hiss was far too loud
+	_roll.volume_db = linear_to_db(maxf(0.0001, roll_gain * roll_level * (1.0 - _gravel_mix))) - tyre_duck
 	_roll.pitch_scale = 0.8 + k * 0.4
 	_scrub = move_toward(_scrub, _scrub_target, delta * (14.0 if _scrub_target > _scrub else 6.0))
 	var winter := _scrub_kind == "snow"
-	var tyre_gain := _scrub * (1.0 - _gravel_mix) * (0.50 if winter else 0.95)
+	var tyre_gain := _scrub * (1.0 - _gravel_mix) * (0.26 if winter else 0.95)
 	_skid.volume_db = linear_to_db(maxf(0.0001, tyre_gain)) - tyre_duck
 	_skid.pitch_scale = (0.72 if winter else 0.84) + _scrub * 0.28
 	_gravel_scrub.volume_db = linear_to_db(maxf(0.0001, _scrub * _gravel_mix * 0.90)) - tyre_duck
@@ -533,7 +534,7 @@ func _make_wind() -> PackedFloat32Array:
 
 func _make_roll_snow() -> PackedFloat32Array:
 	var n := RATE * 2
-	var out := _noise_band(n, 150.0, 1600.0, func(t): return 0.25 + 0.25 * absf(sin(TAU * t * 7.0)))
+	var out := _noise_band(n, 120.0, 1000.0, func(t): return 0.25 + 0.25 * absf(sin(TAU * t * 7.0)))
 	for k in 260:
 		_add_click(out, _srng.randi_range(0, n - 200), _srng.randi_range(80, 200), _srng.randf_range(0.1, 0.3), 0.12)
 	_seam(out, 800)
