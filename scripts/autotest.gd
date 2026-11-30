@@ -50,6 +50,8 @@ static func variety(count: int, only := "") -> Array:
 	var stages: Array = []
 	if only == "reverse":
 		stages = rev_pool
+	elif only == "forward":
+		stages = fwd_pool
 	else:
 		for pi in maxi(fwd_pool.size(), rev_pool.size()):
 			if pi < rev_pool.size():
@@ -181,6 +183,7 @@ const CATALOG := [
 	{"key": "mixrev", "group": "Variety", "name": "Reverse variety", "desc": "Every reversed stage and circuit once, each with a different car, weather, time of day and camera, with rivals and knocks. The best first run after reverse stages were added."},
 	{"key": "tiers", "group": "Settings", "name": "Settings comparison", "desc": "The same four scenes (day chase, dusk rain cockpit, night snow, rallycross with rivals) at Low, Medium, High and an Ultra candidate with surface relief added (High already includes dirt depth). Shows what each tier costs side by side."},
 	{"key": "rev", "group": "Variety", "name": "Reverse stages", "desc": "Every stage and circuit that runs the other way round, with rivals and forced knocks. Checks the road, the grid, the Joker lane and the finish in reverse."},
+	{"key": "mixfwd", "group": "Variety", "name": "Forward variety", "desc": "The same kind of mix as Reverse variety but with forward stages only. Run it beside Reverse variety to see whether reversed stages crash more often."},
 	{"key": "cost", "group": "Settings", "name": "Cost breakdown", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
 	{"key": "hunt3", "group": "Crash hunts", "name": "Stability check", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated at normal settings, with reversed versions of the dusk rain, snow night and rallycross scenes. The pass mark is no crashes and no black screens."},
 	{"key": "hunt2", "group": "Crash hunts", "name": "Black-screen hunt", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
@@ -315,6 +318,8 @@ static func suite(name: String) -> Array:
 		return variety(30)
 	if name == "mixlong":
 		return variety(60)
+	if name == "mixfwd":
+		return variety(Catalog.stages().size() / 2, "forward")
 	if name == "mixrev":
 		return variety(Catalog.stages().size() / 2 - 0, "reverse")
 	var out: Array = []
@@ -466,6 +471,18 @@ static func format_report(st: Dictionary) -> String:
 	if not by_tier.is_empty():
 		lines.append("AVG FPS by tier: %s" % _fmt(by_tier))
 	lines.append("%d of %d scenarios done, %d problem%s." % [results.size(), total, bad, "" if bad == 1 else "s"])
+	var dir_tally := {false: [0, 0], true: [0, 0]}   # direction -> [runs, crashed or sent to the background]
+	for i2 in results.size():
+		var sc2: Dictionary = list[i2] if i2 < list.size() else {}
+		var st_i := int(sc2.get("stage", -1))
+		if st_i < 0 or st_i >= Catalog.stages().size():
+			continue
+		var rv: bool = bool((Catalog.stages()[st_i] as Dictionary).get("reverse", false))
+		dir_tally[rv][0] = int(dir_tally[rv][0]) + 1
+		if str(results[i2]["result"]) in ["CRASH", "EXIT", "BACKGRND"]:
+			dir_tally[rv][1] = int(dir_tally[rv][1]) + 1
+	if int(dir_tally[true][0]) + int(dir_tally[false][0]) > 0:
+		lines.append("BY DIRECTION  forward: %d runs, %d died or went to the background   reverse: %d runs, %d died or went to the background" % [dir_tally[false][0], dir_tally[false][1], dir_tally[true][0], dir_tally[true][1]])
 	if not issues.is_empty():
 		lines.append("")
 		lines.append("PROBLEMS TO LOOK AT")
