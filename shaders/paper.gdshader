@@ -11,6 +11,8 @@ uniform float fibre_amount = 0.09;
 uniform float fibre_scale = 0.55;
 uniform float glow = 0.0;
 uniform float winter = 0.0;
+uniform float relief = 0.0;          // surface relief: roof tiles, brick courses and plank edges catch the light
+uniform vec3 roof_lin : source_color = vec3(0.45, 0.09, 0.04);
 uniform float dirt : hint_range(0.0, 1.0) = 0.0;   // mud and dust thrown up onto the cars (set on the car material only)
 uniform vec3 dirt_col : source_color = vec3(0.36, 0.26, 0.17);
 uniform float stone_relief = 0.0;  // dry-stone walls and bridge stones get a real relief of rounded blocks
@@ -130,6 +132,54 @@ void fragment() {
 			stone_k = max(stone_k, 0.0);
 			stone_j = joint * wet_stone;
 		}
+	}
+	if (relief > 0.0 && COLOR.a > 0.5 && rim < 0.5) {
+		vec3 wnr = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		vec3 tilt = vec3(0.0);
+		float near_fade = 1.0 - smoothstep(35.0, 90.0, length(wp3 - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz));
+		float roofk = (1.0 - smoothstep(0.05, 0.12, distance(COLOR.rgb, roof_lin))) * step(0.25, wnr.y) * step(wnr.y, 0.93);
+		if (roofk > 0.0) {
+			// Roof tiles: rows up the slope, each tile a rounded plate lapping over the one below it.
+			float rows = wp3.y * 6.0;
+			float rid = floor(rows);
+			float along = (obj_pos.x + obj_pos.z) * 4.2 + mod(rid, 2.0) * 0.5;
+			float fx = fract(along) - 0.5;
+			float fy = fract(rows);
+			float plate = (1.0 - smoothstep(0.38, 0.5, abs(fx))) * smoothstep(0.0, 0.7, fy) ;
+			float lap = smoothstep(0.0, 0.10, fy) * (1.0 - smoothstep(0.88, 1.0, fy));
+			c *= 1.0 - 0.30 * (1.0 - lap) * near_fade * roofk - 0.12 * (1.0 - plate) * near_fade * roofk;
+			c *= 1.0 + 0.10 * (fract(sin(rid * 12.9 + floor(along) * 78.2) * 43758.5) - 0.5) * near_fade * roofk;
+			tilt += vec3(0.0, 0.0, 0.0) + vec3(0.0, (fy - 0.5) * 0.9, 0.0) * roofk * near_fade;
+		}
+		float vert = 1.0 - smoothstep(0.0, 0.25, abs(wnr.y));
+		float wallk = vert * (1.0 - roofk) * (1.0 - wood);
+		if (wallk > 0.0 && stone_id < 0.5) {
+			// Brick courses on the lighter house walls.
+			float rows = wp3.y * 9.0;
+			float rid = floor(rows);
+			float u = (wp3.x + wp3.z) * 5.5 + mod(rid, 2.0) * 0.5;
+			float mortar_y = 1.0 - smoothstep(0.0, 0.10, abs(fract(rows) - 0.5) * 2.0 - 0.0) ;
+			float mortar_y2 = smoothstep(0.86, 1.0, fract(rows)) + (1.0 - smoothstep(0.0, 0.14, fract(rows)));
+			float mortar_x = smoothstep(0.90, 1.0, fract(u)) + (1.0 - smoothstep(0.0, 0.07, fract(u)));
+			float mortar = clamp(mortar_y2 + mortar_x, 0.0, 1.0);
+			float lum_w = dot(COLOR.rgb, vec3(0.3, 0.55, 0.15));
+			float on = smoothstep(0.30, 0.45, lum_w) * near_fade * wallk;   // only the pale plaster-coloured walls
+			c *= 1.0 - 0.26 * mortar * on;
+			c *= 1.0 + 0.08 * (fract(sin(rid * 7.7 + floor(u) * 91.3) * 43758.5) - 0.5) * on;
+			tilt += vec3(0.0, (mortar - 0.3) * -0.5, 0.0) * on;
+		}
+		if (wood > 0.0) {
+			// Plank edges stand proud of their neighbours: a lit lip above each seam and a shadow line below it.
+			vec3 an3 = abs(obj_n);
+			float acr = (an3.y > 0.7) ? (obj_pos.x * 0.8 + obj_pos.z * 0.6) : obj_pos.y;
+			float fp2 = fract(acr * 1.25);
+			float lip = smoothstep(0.0, 0.08, fp2) - smoothstep(0.08, 0.2, fp2);
+			float shade = smoothstep(0.92, 1.0, fp2);
+			c *= 1.0 - 0.14 * shade * wood * near_fade + 0.06 * lip * wood * near_fade;
+			tilt += vec3(0.0, (lip - shade) * 0.6, 0.0) * wood * near_fade;
+		}
+		wnr = normalize(wnr + tilt * relief);
+		NORMAL = normalize((VIEW_MATRIX * vec4(wnr, 0.0)).xyz);
 	}
 	if (edge_dark > 0.0) {
 		float fe = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);

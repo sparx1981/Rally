@@ -2839,6 +2839,7 @@ func _settings() -> void:
 			list.add_child(_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings()), 360))
 			list.add_child(_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui(), 460))
 			list.add_child(_button("Automatic test (benchmark and crash hunt)", func(): _autotest_view(func(): _settings()), 520))
+			list.add_child(_choice("Surface relief (roof tiles, brick, gravel, ploughed fields, rock beds) - prototype", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Automatic resolution", ["Off", "On (keeps the frame rate steady)"], 1 if Settings.g("dynamic_res") else 0, func(i): Settings.set_value("dynamic_res", i == 1)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
@@ -3167,6 +3168,8 @@ func _parse_args() -> void:
 			Stage.ARCH_STYLE = int(a.substr(12))
 		elif a == "--debughud":
 			Settings.data["debug_hud"] = true
+		elif a.begins_with("--relief="):
+			Settings.data["relief"] = a.substr(9) == "1"
 		elif a.begins_with("--popups="):
 			Settings.data["popups"] = a.substr(9) == "1"
 		elif a.begins_with("--camera="):

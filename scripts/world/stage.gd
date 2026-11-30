@@ -176,6 +176,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 	_make_gantries()
 	if track.rx:
 		_make_rx_surfaces()
+	_apply_relief()
 	scenery.sway_material = variant_material(true, 0.0)
 	scenery.big_material = variant_material(false, 0.5)
 	scenery.flutter_material = variant_material(false, 0.0, true)
@@ -243,6 +244,7 @@ func _on_settings_changed(key: String) -> void:
 
 
 func apply_settings() -> void:
+	_apply_relief()
 	var detail := bool(Settings.g("paper_detail"))
 	for m in [paper_mat, ground_mat, road_mat]:
 		m.set_shader_parameter("fibre_amount", 0.09 if detail else 0.0)
@@ -488,6 +490,25 @@ func dev_turn(t: float) -> void:
 	_turn_len = 1.0e9   # held there: the change does not carry on
 	weather_t = clampf(t, 0.0, 0.999)
 	_update_turn(0.0)
+
+
+## Fixed-pattern surface relief (roof tiles, brick, plank edges, tarmac grain, gravel, plough lines, rock strata). A prototype
+## switch while we compare it with and without.
+func _apply_relief() -> void:
+	var on := 1.0 if bool(Settings.g("relief")) and Settings.fx_level() >= 1 else 0.0
+	if paper_mat == null or road_mat == null or ground_mat == null:
+		return
+	paper_mat.set_shader_parameter("relief", on)
+	paper_mat.set_shader_parameter("roof_lin", Vector3(PaperKit.lin(Color(def["pal"]["roof"])).r, PaperKit.lin(Color(def["pal"]["roof"])).g, PaperKit.lin(Color(def["pal"]["roof"])).b) if def.has("pal") and def["pal"].has("roof") else Vector3(0.45, 0.09, 0.04))
+	road_mat.set_shader_parameter("relief", on)
+	road_mat.set_shader_parameter("tarmac", 1.0 if str(def.get("loc_id", "")) in ["harbour", "alpine", "cliffs"] or track.rx and str(def.get("rx", {}).get("surface", "")) == "tarmac" else 0.0)
+	ground_mat.set_shader_parameter("relief", on)
+	ground_mat.set_shader_parameter("plough", 1.0 if str(def.get("loc_id", "")) in ["meadow", "autumn"] else 0.0)
+	for vm: ShaderMaterial in _variants.values():
+		vm.set_shader_parameter("relief", on)
+		vm.set_shader_parameter("roof_lin", paper_mat.get_shader_parameter("roof_lin"))
+	if _car_mat != null:
+		_car_mat.set_shader_parameter("relief", 0.0)
 
 
 ## The player's tail lamps for the wet-road reflection (only used on rain stages in low light).

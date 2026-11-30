@@ -25,6 +25,8 @@ uniform vec3 sand : source_color = vec3(0.9, 0.84, 0.68);
 #include "res://shaders/track_depth.gdshaderinc"
 
 uniform float winter = 0.0;
+uniform float relief = 0.0;        // plough lines in fields and layered ledges on rock faces
+uniform float plough = 0.0;        // 1 on farmland stages
 uniform float ripples = 0.0;       // sand: wind ripples that catch the light, strongest on the lee side of a rise
 uniform vec2 wind_dir = vec2(0.8, 0.6);
 varying vec3 wpos;
@@ -87,6 +89,37 @@ void fragment() {
 		c = mix(c, vec3(0.80, 0.85, 0.94), winter * (0.55 + 0.4 * flat_ground));
 	}
 	vec3 nv = NORMAL;
+	if (relief > 0.0) {
+		vec3 cam_w = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+		float dist_c = length(wpos - cam_w);
+		vec3 wn0 = normalize((INV_VIEW_MATRIX * vec4(nv, 0.0)).xyz);
+		vec3 tl = vec3(0.0);
+		if (plough > 0.5 && wnrm.y > 0.93) {
+			// Fields: patches of the ground sheet are ploughed in straight furrows, each field its own direction.
+			float field = smoothstep(0.50, 0.56, texture(noise, p * 0.012).r) * smoothstep(0.28, 0.45, texture(noise, p * 0.004 + 3.3).r);
+			float ang = floor(texture(noise, p * 0.012).r * 7.0) * 0.9 + 0.4;
+			vec2 dr = vec2(cos(ang), sin(ang));
+			float ph = dot(p, dr) * 3.6;
+			float furrow = 0.5 + 0.5 * cos(ph);
+			float fk = field * (1.0 - smoothstep(30.0, 110.0, dist_c));
+			c *= 1.0 - 0.20 * (1.0 - furrow) * fk;
+			c = mix(c, c * vec3(1.06, 0.97, 0.88), fk * furrow * 0.5);
+			tl += vec3(dr.x, 0.0, dr.y) * -sin(ph) * 0.55 * fk;
+		}
+		float rock_face = (rock_amount > 0.0 || chapter_style == 2) ? 1.0 - smoothstep(0.55, 0.82, wnrm.y) : 0.0;
+		if (rock_face > 0.0) {
+			// Rock strata: horizontal beds weather into ledges, so each bed's top face turns up to the sky and its lip stands out.
+			float bed = wpos.y * 1.35 + (texture(noise, p * 0.05).r - 0.5) * 1.8;
+			float ledge = fract(bed);
+			float step_prof = smoothstep(0.0, 0.16, ledge) - smoothstep(0.84, 1.0, ledge);
+			float lip = smoothstep(0.0, 0.05, ledge) * (1.0 - smoothstep(0.05, 0.14, ledge));
+			c *= 1.0 - 0.18 * (1.0 - step_prof) * rock_face - 0.0;
+			c *= 1.0 + 0.10 * lip * rock_face;
+			tl += vec3(0.0, (0.5 - ledge) * 0.9, 0.0) * rock_face * (1.0 - smoothstep(60.0, 200.0, dist_c));
+		}
+		wn0 = normalize(wn0 + tl * relief);
+		nv = normalize((VIEW_MATRIX * vec4(wn0, 0.0)).xyz);
+	}
 	if (ripples > 0.0) {
 		vec2 wd = normalize(wind_dir);
 		vec2 across = vec2(-wd.y, wd.x);

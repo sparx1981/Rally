@@ -12,6 +12,8 @@ uniform sampler2D noise : hint_default_white, filter_linear_mipmap, repeat_enabl
 uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float fibre_amount = 0.09;
 uniform float wet = 0.0;
+uniform float relief = 0.0;        // fine surface relief: tarmac aggregate and loose gravel
+uniform float tarmac = 0.0;        // 1 on a sealed road, 0 on gravel and dirt
 uniform float cobble = 0.0;        // 1 on cobbled streets: a relief of rounded setts that headlights rake across and rain pools between
 uniform vec3 lamp_pts[8];
 uniform int lamp_n = 0;
@@ -89,6 +91,36 @@ void fragment() {
 		c *= 1.0 - 0.34 * joint * cobble;
 		c *= 0.92 + 0.12 * fract(sin(dot(floor(wpos.xz * 2.6), vec2(7.1, 3.7))) * 437.5);   // each stone its own value
 		joint_w = joint * clamp(wet, 0.0, 1.0);       // water lies in the joints
+	}
+	if (relief > 0.0 && COLOR.r >= 0.5 && cobble < 0.5) {
+		float near_fade = 1.0 - smoothstep(25.0, 70.0, length(wpos - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz));
+		vec2 q = wpos.xz;
+		float e = 0.012;
+		vec3 tl = vec3(0.0);
+		if (tarmac > 0.5) {
+			// Sealed road: fine aggregate, a hundred small bumps to a metre.
+			float h0 = texture(noise, q * 9.0).r;
+			float gx = texture(noise, (q + vec2(e, 0.0)) * 9.0).r - h0;
+			float gz = texture(noise, (q + vec2(0.0, e)) * 9.0).r - h0;
+			tl = vec3(-gx, 0.0, -gz) * 5.0;
+			c *= 0.93 + 0.14 * h0;
+		} else {
+			// Loose road: pebbles as little domes, each its own size and tone, with a dusty film between them.
+			vec2 g = q * 7.0;
+			vec2 cell = floor(g);
+			vec2 f = fract(g) - 0.5;
+			float r = fract(sin(dot(cell, vec2(12.9, 78.2))) * 43758.5);
+			vec2 off = (vec2(fract(r * 7.3), fract(r * 13.1)) - 0.5) * 0.4;
+			float d = length(f - off);
+			float rad = 0.16 + 0.18 * r;
+			float dome = 1.0 - smoothstep(rad * 0.6, rad, d);
+			vec2 dir = normalize(f - off + 0.0001);
+			tl = vec3(dir.x, 0.0, dir.y) * dome * (1.0 - smoothstep(0.0, rad, d)) * -2.6 * step(0.35, r);
+			c = mix(c, c * (0.78 + 0.5 * r), dome * step(0.35, r) * 0.7);
+		}
+		vec3 wnr = normalize((INV_VIEW_MATRIX * vec4(nv_c, 0.0)).xyz);
+		wnr = normalize(wnr + tl * 0.22 * relief * near_fade);
+		nv_c = normalize((VIEW_MATRIX * vec4(wnr, 0.0)).xyz);
 	}
 	vec3 nv = nv_c;
 	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);
