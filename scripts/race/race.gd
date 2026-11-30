@@ -126,10 +126,21 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 	skids = SkidMarks.new()
 	add_child(skids)
 	var kind := stage.kind()
-	skids.setup(Color("#3a2c22") if kind == "dry" else (Color("#2a2420") if kind == "rain" else Color("#7d86a0")), kind == "snow")
+	# Dry and wet dirt roads get the same pressed-track depth as snow when the phone can afford it (High preset).
+	var dirt := kind != "snow" and Settings.fx_level() >= 2 and bool(Settings.g("dirt_depth")) and not attract and not stage.track.rx
+	var dirt_col := Color(0, 0, 0, 0)
+	if dirt:
+		dirt_col = Color(stage.def["pal"]["road"]).darkened(0.18 if kind == "dry" else 0.34)
+		dirt_col.a = 1.0
+	skids.setup(Color("#3a2c22") if kind == "dry" else (Color("#2a2420") if kind == "rain" else Color("#7d86a0")), kind == "snow" or dirt, dirt_col)
 	skids.light = stage.key_light
 	skids.focus = player
 	skids.attach_targets([stage.road_mat, stage.ground_mat])
+	if dirt:
+		var tint := Vector3(0.62, 0.56, 0.50) if kind == "dry" else Vector3(0.45, 0.41, 0.38)
+		for tm: ShaderMaterial in [stage.road_mat, stage.ground_mat]:
+			tm.set_shader_parameter("track_tint", tint)
+			tm.set_shader_parameter("track_relief", 2.6)
 	camera = ChaseCamera.new()
 	add_child(camera)
 	camera.target = player

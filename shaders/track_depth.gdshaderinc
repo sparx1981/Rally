@@ -4,6 +4,7 @@
 uniform sampler2D track_map : filter_linear, repeat_disable;
 uniform vec4 track_win = vec4(0.0, 0.0, 48.0, 0.0);   // centre x, centre z, half size (m), enabled
 uniform float track_relief = 3.2;
+uniform vec3 track_tint = vec3(0.80, 0.88, 1.0);     // colour of the trough floor (blue for snow, brown for wet earth)
 
 float track_height(vec2 tuv) {
 	vec4 s = texture(track_map, tuv);
@@ -27,5 +28,5 @@ void track_shade(vec2 xz, inout vec3 albedo, inout vec3 normal_view, mat4 view_m
 	vec3 wn = normalize((inv_view_m * vec4(normal_view, 0.0)).xyz);
 	wn = normalize(wn + vec3(-hx, 0.0, -hz) * track_relief);
 	normal_view = normalize((view_m * vec4(wn, 0.0)).xyz);
-	albedo = mix(albedo, albedo * vec3(0.80, 0.88, 1.0), trough * 0.95) * (1.0 - 0.16 * trough);
+	albedo = mix(albedo, albedo * track_tint, trough * 0.95) * (1.0 - 0.16 * trough);
 }

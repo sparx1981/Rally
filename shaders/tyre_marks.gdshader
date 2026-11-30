@@ -3,6 +3,8 @@ render_mode unshaded, cull_disabled, shadows_disabled;
 uniform vec4 rubber : source_color;
 uniform float clock_s;
 uniform bool snow = false;
+uniform vec3 soft_col = vec3(0.97, 0.98, 1.0);       // the surface colour the pressed track is drawn in (snow, mud, gravel)
+uniform vec3 soft_trough = vec3(0.66, 0.80, 1.0);    // how the bottom of the trough tints that colour
 uniform vec3 sun_dir = vec3(0.3, 0.8, 0.5);    // world direction towards the light
 uniform vec3 tone = vec3(1.0);   // light colour x strength, so tracks darken at dusk
 varying vec3 mark;
@@ -37,8 +39,8 @@ void fragment() {
 		float d = dot(n - up, sun);                        // brighter on sun-facing walls, darker on the far wall
 		float trough = 1.0 - smoothstep(0.36, 0.64, abs(x));
 		float shade = clamp(0.80 + 3.4 * d, 0.38, 1.12);
-		vec3 col = vec3(0.97, 0.98, 1.0) * shade;
-		col = mix(col, col * vec3(0.66, 0.80, 1.0), trough * 0.85);   // compressed snow reads blue
+		vec3 col = soft_col * shade;
+		col = mix(col, col * soft_trough, trough * 0.85);   // compressed snow reads blue
 		float groove = smoothstep(0.55, 0.9, abs(x)) * (1.0 - smoothstep(0.9, 1.0, abs(x)));
 		col *= 1.0 - 0.10 * (1.0 - groove) * trough;
 		ALBEDO = col * tone * 1.7;

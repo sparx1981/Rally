@@ -30,6 +30,8 @@ void vertex() {
 
 void fragment() {
 	vec3 c = road;
+	float rutmask = 0.0;
+	float puddle_m = 0.0;
 	if (COLOR.r < 0.5) {
 		// Side strip of the road card: darker print.
 		c = road * 0.52;
@@ -39,11 +41,16 @@ void fragment() {
 		float r1 = 1.0 - smoothstep(0.0, 0.05, abs(u - 0.3 - wob));
 		float r2 = 1.0 - smoothstep(0.0, 0.05, abs(u - 0.7 - wob));
 		c = mix(c, rut, clamp(r1 + r2, 0.0, 1.0) * 0.8);
+		rutmask = clamp(r1 + r2, 0.0, 1.0);
 		float sp = texture(noise, wpos.xz * 0.9).r;
 		c *= 1.0 + (step(0.62, sp) * 0.08 - step(sp, 0.36) * 0.07);
 		// Wet patches: a darker value step, never gloss.
 		float wp = smoothstep(0.55, 0.6, texture(noise, wpos.xz * 0.03 + vec2(0.2, 0.9)).r);
 		c *= 1.0 - wet * wp * 0.18;
+		// Standing water: it collects in the ruts and in the hollows between them, darker and mirror-flat.
+		float hollow = smoothstep(0.38, 0.66, texture(noise, wpos.xz * 0.11 + vec2(0.4, 0.1)).r);
+		puddle_m = clamp(rutmask * (0.35 + 0.65 * hollow) + hollow * 0.35 * (1.0 - rutmask), 0.0, 1.0) * clamp(wet, 0.0, 1.0);
+		c *= 1.0 - puddle_m * 0.30;
 		float e = min(u, 1.0 - u);
 		c = mix(c, mix(road, vec3(1.0, 0.97, 0.9), 0.4), (1.0 - smoothstep(0.012, 0.03, e)) * 0.7);
 		c = mix(c, edge_col, 1.0 - smoothstep(0.004, 0.012, e));
@@ -66,12 +73,19 @@ void fragment() {
 		float fres2 = pow(1.0 - clamp(dot(normalize(cam2 - wpos), vec3(0.0, 1.0, 0.0)), 0.0, 1.0), 3.0);
 		EMISSION += sky_tint * fres2 * wet * 0.3 * (0.5 + 0.5 * smoothstep(0.35, 0.6, texture(noise, wpos.xz * 0.05 + vec2(0.7, 0.3)).r));
 	}
+	if (puddle_m > 0.0) {
+		vec3 camp = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+		vec3 vp = normalize(camp - wpos);
+		float fresp = pow(1.0 - clamp(dot(vp, vec3(0.0, 1.0, 0.0)), 0.0, 1.0), 2.2);
+		float ripple = texture(noise, wpos.xz * 0.9 + vec2(TIME * 0.05, -TIME * 0.03)).r - 0.5;
+		EMISSION += sky_tint * (0.10 + 0.55 * fresp) * puddle_m * (1.0 + ripple * 0.6);
+	}
 	// The player's own tail lamps leave red streaks on a wet road, brighter under braking.
 	if (wet > 0.0 && tail_k > 0.0) {
 		vec3 camt = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 		vec3 vt = normalize(camt - wpos);
 		vec3 rt = reflect(-vt, vec3(0.0, 1.0, 0.0));
-		float puddle_t = 0.6 + 0.4 * smoothstep(0.35, 0.6, texture(noise, wpos.xz * 0.05 + vec2(0.7, 0.3)).r);
+		float puddle_t = 0.45 + 0.30 * smoothstep(0.35, 0.6, texture(noise, wpos.xz * 0.05 + vec2(0.7, 0.3)).r) + 1.0 * puddle_m;
 		vec3 st = vec3(0.0);
 		for (int i = 0; i < 2; i++) {
 			vec3 dt = tail_pts[i] - wpos;
@@ -85,7 +99,9 @@ void fragment() {
 		vec3 cam = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 		vec3 v = normalize(cam - wpos);
 		vec3 rv = reflect(-v, vec3(0.0, 1.0, 0.0));
-		float puddle = 0.55 + 0.45 * smoothstep(0.35, 0.6, texture(noise, wpos.xz * 0.05 + vec2(0.7, 0.3)).r);
+		float puddle = 0.40 + 0.35 * smoothstep(0.35, 0.6, texture(noise, wpos.xz * 0.05 + vec2(0.7, 0.3)).r) + 1.1 * puddle_m;
+		rv.xz += (texture(noise, wpos.xz * 1.3 + vec2(TIME * 0.06, 0.0)).r - 0.5) * 0.10 * puddle_m;   // the water shivers
+		rv = normalize(rv);
 		vec3 sp = vec3(0.0);
 		for (int i = 0; i < 8; i++) {
 			if (i >= lamp_n) break;

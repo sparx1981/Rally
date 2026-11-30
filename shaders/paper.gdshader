@@ -11,6 +11,7 @@ uniform float fibre_amount = 0.09;
 uniform float fibre_scale = 0.55;
 uniform float glow = 0.0;
 uniform float winter = 0.0;
+uniform float wet_stone = 0.0;     // rain: stone and cobbles darken and take a sheen of sky and lamp light
 uniform float flutter = 0.0;      // cloth flags: a travelling ripple that grows away from the pole
 uniform float backlit = 0.0;                       // thin paper glows where the sun shines through it from behind
 uniform vec3 sun_to = vec3(0.3, 0.6, 0.5);          // world direction towards the sun
@@ -80,6 +81,17 @@ void fragment() {
 		float pores = step(0.9, g2) * 0.12;
 		c *= 1.0 + wood * (grain + tone * 0.14 - pores - seam * 0.16);
 	}
+	float stone_k = 0.0;
+	if (wet_stone > 0.0 && COLOR.a > 0.5) {
+		// Dry-stone wall and bridge stones (printed in these greys) and nothing else.
+		vec3 sc[8] = vec3[8](vec3(0.3663, 0.3278, 0.2623), vec3(0.4735, 0.4233, 0.3325), vec3(0.2747, 0.2462, 0.1981), vec3(0.5457, 0.4969, 0.3916),
+			vec3(0.3325, 0.2918, 0.2307), vec3(0.1878, 0.1590, 0.1274), vec3(0.6514, 0.5841, 0.4678), vec3(0.4179, 0.3515, 0.2542));
+		float dmin = 1.0;
+		for (int i = 0; i < 8; i++) { dmin = min(dmin, distance(COLOR.rgb, sc[i])); }
+		float st = 1.0 - smoothstep(0.02, 0.06, dmin);
+		stone_k = st * wet_stone;
+		c *= 1.0 - 0.28 * stone_k;
+	}
 	if (edge_dark > 0.0) {
 		float fe = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 		c *= 1.0 - fe * edge_dark;
@@ -100,6 +112,12 @@ void fragment() {
 		float facing_away = clamp(-dot(wnb, normalize(sun_to)), 0.0, 1.0);
 		float thin = 0.55 + 0.45 * (1.0 - length(c) * 0.5);   // lighter, thinner paper lets more through
 		EMISSION += c * sun_tint * backlit * pow(facing_away, 0.8) * thin * 0.9;
+	}
+	if (stone_k > 0.0) {
+		vec3 wv = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+		float fw = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
+		float streak = 0.5 + 0.5 * sin(obj_pos.x * 9.0 + obj_pos.z * 7.0 + obj_pos.y * 3.0);
+		EMISSION += mix(glass_horizon, glass_zenith, clamp(wv.y * 1.4, 0.0, 1.0)) * stone_k * (0.05 + 0.40 * fw) * (0.7 + 0.3 * streak);
 	}
 	if (rim > 0.0) {
 		float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);

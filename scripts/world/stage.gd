@@ -287,6 +287,7 @@ func _make_materials() -> void:
 	road_mat.set_shader_parameter("rut", pal["rut"])
 	road_mat.set_shader_parameter("edge_col", Color(pal["road"]).lerp(Color(0.24, 0.15, 0.09), 0.7))
 	road_mat.set_shader_parameter("wet", 1.0 if wx["kind"] == "rain" else 0.0)
+	paper_mat.set_shader_parameter("wet_stone", 1.0 if wx["kind"] == "rain" else 0.0)
 
 
 func _make_lights() -> void:
@@ -448,6 +449,7 @@ func _update_turn(dt: float) -> void:
 	wx["grip"] = lerpf(float(_dry_presets[tod]["grip"]), float(_rain_presets[tod]["grip"]), weather_t)
 	_apply_lighting(_cur_phase)
 	road_mat.set_shader_parameter("wet", rain_amount)
+	paper_mat.set_shader_parameter("wet_stone", rain_amount)
 	var want_rain: bool = wx["particles"] == "rain"
 	if want_rain and not _rain_built:
 		_rain_built = true

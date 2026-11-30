@@ -25,8 +25,12 @@ var _next := 0
 var _last := {}   # key (car id + wheel) -> Vector3 last point
 
 
-func setup(col: Color, snowy := false) -> void:
+func setup(col: Color, snowy := false, dirt_col := Color(0, 0, 0, 0)) -> void:
 	snow = snowy
+	if dirt_col.a > 0.0:
+		# Soft earth: the same pressed-track drawing as snow, in the road's own colour, darker in the trough.
+		_ink.set_shader_parameter("soft_col", Vector3(dirt_col.r, dirt_col.g, dirt_col.b))
+		_ink.set_shader_parameter("soft_trough", Vector3(0.62, 0.58, 0.55))
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(1, 1)
 	_ink.shader = preload("res://shaders/tyre_marks.gdshader")
@@ -40,7 +44,7 @@ func setup(col: Color, snowy := false) -> void:
 	_ink.set_shader_parameter("snow", snow)
 	multimesh.visible_instance_count = 0
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if snow and bool(Settings.g("snow_depth")):
+	if snow and (bool(Settings.g("snow_depth")) or dirt_col.a > 0.0):
 		_build_depth_rig()
 
 
