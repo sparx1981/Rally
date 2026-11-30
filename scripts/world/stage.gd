@@ -178,7 +178,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 		_make_rx_surfaces()
 	_apply_relief()
 	scenery.sway_material = variant_material(true, 0.0)
-	scenery.big_material = variant_material(false, 0.5)
+	scenery.big_material = variant_material(false, 0.5, false, true)
 	scenery.flutter_material = variant_material(false, 0.0, true)
 	scenery.setup(track, def, paper_mat, float(Settings.g("density")), float(Settings.g("draw_distance")), bool(Settings.g("popups")))
 	_make_puddles()
@@ -500,6 +500,9 @@ func _apply_relief() -> void:
 		return
 	paper_mat.set_shader_parameter("relief", on)
 	paper_mat.set_shader_parameter("roof_lin", Vector3(PaperKit.lin(Color(def["pal"]["roof"])).r, PaperKit.lin(Color(def["pal"]["roof"])).g, PaperKit.lin(Color(def["pal"]["roof"])).b) if def.has("pal") and def["pal"].has("roof") else Vector3(0.45, 0.09, 0.04))
+	if def.has("pal") and def["pal"].has("wall"):
+		var wl := PaperKit.lin(Color(def["pal"]["wall"]))
+		paper_mat.set_shader_parameter("wall_lin", Vector3(wl.r, wl.g, wl.b))
 	road_mat.set_shader_parameter("relief", on)
 	road_mat.set_shader_parameter("tarmac", 1.0 if str(def.get("loc_id", "")) in ["harbour", "alpine", "cliffs"] or track.rx and str(def.get("rx", {}).get("surface", "")) == "tarmac" else 0.0)
 	ground_mat.set_shader_parameter("relief", on)
@@ -507,6 +510,7 @@ func _apply_relief() -> void:
 	for vm: ShaderMaterial in _variants.values():
 		vm.set_shader_parameter("relief", on)
 		vm.set_shader_parameter("roof_lin", paper_mat.get_shader_parameter("roof_lin"))
+		vm.set_shader_parameter("wall_lin", paper_mat.get_shader_parameter("wall_lin"))
 	if _car_mat != null:
 		_car_mat.set_shader_parameter("relief", 0.0)
 
@@ -2741,8 +2745,8 @@ func car_material() -> ShaderMaterial:
 var _variants := {}
 
 
-func variant_material(swaying: bool, edge: float, cloth := false) -> ShaderMaterial:
-	var key := "%s|%.2f|%s" % [swaying, edge, cloth]
+func variant_material(swaying: bool, edge: float, cloth := false, building := false) -> ShaderMaterial:
+	var key := "%s|%.2f|%s|%s" % [swaying, edge, cloth, building]
 	if not _variants.has(key):
 		var m := paper_mat.duplicate() as ShaderMaterial
 		_variants[key] = m
@@ -2754,13 +2758,14 @@ func variant_material(swaying: bool, edge: float, cloth := false) -> ShaderMater
 	vm.set_shader_parameter("sway", windy if swaying and Settings.fx_level() >= 1 else 0.0)
 	vm.set_shader_parameter("edge_dark", edge if Settings.fx_level() >= 1 else 0.0)
 	vm.set_shader_parameter("flutter", windy if cloth and Settings.fx_level() >= 1 else 0.0)
+	vm.set_shader_parameter("building", 1.0 if building else 0.0)   # only buildings get brick, roof tiles and plank relief
 	return vm
 
 
 func _sync_variants() -> void:
 	for key in _variants.keys():
 		var parts: PackedStringArray = str(key).split("|")
-		variant_material(parts[0] == "true", float(parts[1]))
+		variant_material(parts[0] == "true", float(parts[1]), parts.size() > 2 and parts[2] == "true", parts.size() > 3 and parts[3] == "true")
 	_sync_car_mat()
 
 

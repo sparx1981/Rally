@@ -430,6 +430,50 @@ func _start_race() -> void:
 			if is_instance_valid(race):
 				race.player.dirt = _arg_float("--dirt=", 0.0)
 				race.player._sync_dirt_shader(race.player.dirt))
+	if _arg_str("--findkind=") != "":
+		get_tree().create_timer(0.3).timeout.connect(func() -> void:
+			if not is_instance_valid(race):
+				return
+			var pp2: Vector3 = race.player.global_position
+			var best2 := INF
+			var bq := Vector2.ZERO
+			for pl in race.stage.scenery.placements:
+				if str(pl["kind"]) == _arg_str("--findkind="):
+					var d2: float = (pl["pos"] as Vector2).distance_to(Vector2(pp2.x, pp2.z))
+					if d2 < best2:
+						best2 = d2
+						bq = pl["pos"]
+			print("FINDKIND rel dx=%.1f dz=%.1f ground_y_rel=%.1f dist=%.1f" % [bq.x - pp2.x, bq.y - pp2.z, race.stage.track.terrain.height(bq) - pp2.y, best2]))
+	if OS.get_cmdline_user_args().has("--househero") or _arg_str("--freecam=") != "":
+		get_tree().create_timer(0.35).timeout.connect(func() -> void:
+			if not is_instance_valid(race):
+				return
+			var fc := Camera3D.new()
+			race.add_child(fc)
+			var pp: Vector3 = race.player.global_position
+			if OS.get_cmdline_user_args().has("--househero"):
+				var best := INF
+				var bp := Vector2.ZERO
+				for pl in race.stage.scenery.placements:
+					if str(pl["kind"]) in ["house", "barn", "cabin"]:
+						var d: float = (pl["pos"] as Vector2).distance_to(Vector2(pp.x, pp.z))
+						if d < best:
+							best = d
+							bp = pl["pos"]
+				var to := Vector2(pp.x, pp.z) - bp
+				var dir := to.normalized()
+				var side := Vector2(-dir.y, dir.x)
+				var cp := bp + dir * 9.5 + side * 2.5
+				var gy: float = maxf(race.stage.track.terrain.height(cp), race.stage.track.terrain.height(bp))
+				fc.fov = 42.0
+				fc.global_position = Vector3(cp.x, gy + 3.4, cp.y)
+				fc.look_at(Vector3(bp.x, race.stage.track.terrain.height(bp) + 2.4, bp.y))
+			else:
+				var v := _arg_str("--freecam=").split(",")
+				fc.fov = 55.0
+				fc.global_position = pp + Vector3(float(v[0]), float(v[1]), float(v[2]))
+				fc.look_at(pp + Vector3(float(v[3]), float(v[4]), float(v[5])))
+			fc.current = true)
 	if _arg_float("--scan=", 0.0) > 0.0:
 		var sr := _arg_float("--scan=", 0.0)
 		var sc := ScanPulse.new()
@@ -3942,6 +3986,13 @@ func _hero_setup() -> void:
 		add_child(top)
 		top.add_child(title)
 	await get_tree().create_timer(0.6).timeout
+
+
+func _arg_str(prefix: String) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with(prefix):
+			return a.substr(prefix.length())
+	return ""
 
 
 func _arg_float(prefix: String, fallback: float) -> float:

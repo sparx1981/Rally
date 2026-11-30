@@ -11,8 +11,10 @@ uniform float fibre_amount = 0.09;
 uniform float fibre_scale = 0.55;
 uniform float glow = 0.0;
 uniform float winter = 0.0;
+uniform float building = 0.0;        // 1 on the material that houses, barns and cabins use: brick, roof tiles and plank relief apply to nothing else
 uniform float relief = 0.0;          // surface relief: roof tiles, brick courses and plank edges catch the light
 uniform vec3 roof_lin : source_color = vec3(0.45, 0.09, 0.04);
+uniform vec3 wall_lin : source_color = vec3(0.86, 0.77, 0.58);
 uniform float dirt : hint_range(0.0, 1.0) = 0.0;   // mud and dust thrown up onto the cars (set on the car material only)
 uniform vec3 dirt_col : source_color = vec3(0.36, 0.26, 0.17);
 uniform float stone_relief = 0.0;  // dry-stone walls and bridge stones get a real relief of rounded blocks
@@ -133,7 +135,7 @@ void fragment() {
 			stone_j = joint * wet_stone;
 		}
 	}
-	if (relief > 0.0 && COLOR.a > 0.5 && rim < 0.5) {
+	if (relief > 0.0 && building > 0.5 && COLOR.a > 0.5 && rim < 0.5) {
 		vec3 wnr = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		vec3 tilt = vec3(0.0);
 		float near_fade = 1.0 - smoothstep(35.0, 90.0, length(wp3 - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz));
@@ -162,8 +164,10 @@ void fragment() {
 			float mortar_y2 = smoothstep(0.86, 1.0, fract(rows)) + (1.0 - smoothstep(0.0, 0.14, fract(rows)));
 			float mortar_x = smoothstep(0.90, 1.0, fract(u)) + (1.0 - smoothstep(0.0, 0.07, fract(u)));
 			float mortar = clamp(mortar_y2 + mortar_x, 0.0, 1.0);
-			float lum_w = dot(COLOR.rgb, vec3(0.3, 0.55, 0.15));
-			float on = smoothstep(0.30, 0.45, lum_w) * near_fade * wallk;   // only the pale plaster-coloured walls
+			vec3 wc[6] = vec3[6](vec3(0.6939, 0.2623, 0.1441), vec3(0.2122, 0.3663, 0.4621), vec3(0.7605, 0.5395, 0.1441), vec3(0.4735, 0.5841, 0.3231), vec3(0.8632, 0.7682, 0.5776), wall_lin);
+			float wdist = 1.0;
+			for (int i = 0; i < 6; i++) { wdist = min(wdist, distance(COLOR.rgb, wc[i])); }
+			float on = (1.0 - smoothstep(0.05, 0.10, wdist)) * near_fade * wallk;   // only the printed house-wall colours
 			c *= 1.0 - 0.26 * mortar * on;
 			c *= 1.0 + 0.08 * (fract(sin(rid * 7.7 + floor(u) * 91.3) * 43758.5) - 0.5) * on;
 			tilt += vec3(0.0, (mortar - 0.3) * -0.5, 0.0) * on;

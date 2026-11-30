@@ -97,7 +97,7 @@ void fragment() {
 		if (plough > 0.5 && wnrm.y > 0.93) {
 			// Fields: patches of the ground sheet are ploughed in straight furrows, each field its own direction.
 			float field = smoothstep(0.50, 0.56, texture(noise, p * 0.012).r) * smoothstep(0.28, 0.45, texture(noise, p * 0.004 + 3.3).r);
-			float ang = floor(texture(noise, p * 0.012).r * 7.0) * 0.9 + 0.4;
+			float ang = floor(texture(noise, p * 0.0028 + 5.1).r * 6.0) * 0.52 + 0.3;
 			vec2 dr = vec2(cos(ang), sin(ang));
 			float ph = dot(p, dr) * 3.6;
 			float furrow = 0.5 + 0.5 * cos(ph);
