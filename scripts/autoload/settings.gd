@@ -134,7 +134,14 @@ func _setup_buses() -> void:
 		AudioServer.add_bus_effect(0, master_limiter)
 
 
+## While an automatic test runs it changes graphics settings for its scenarios; none of that may reach the settings file, or
+## a test that is closed half way would leave the player on Low or Custom for good.
+var hold_saves := false
+
+
 func save_settings() -> void:
+	if hold_saves:
+		return
 	var cf := ConfigFile.new()
 	for k in data.keys():
 		cf.set_value("settings", k, data[k])

@@ -1150,6 +1150,7 @@ func _autotest_run(st: Dictionary) -> void:
 	if _at_running:
 		return
 	_at_running = true
+	Settings.hold_saves = true
 	_at_cancel = false
 	GameLog.note("TEST", "suite %s started at scenario %d of %d" % [str(st.get("suite", "?")), int(st["idx"]) + 1, (st["list"] as Array).size()])
 	var layer := CanvasLayer.new()
@@ -1183,6 +1184,7 @@ func _autotest_run(st: Dictionary) -> void:
 
 
 func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
+	Settings.hold_saves = false   # the player's own settings are written back below
 	var orig: Dictionary = st.get("orig", {})
 	Game.time_of_day = -1
 	Game.weather_override = -1
