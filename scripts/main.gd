@@ -1502,22 +1502,34 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	kicker.add_theme_font_size_override("font_size", 18)
 	kicker.add_theme_color_override("font_color", PaperTheme.ACCENT)
 	pv.add_child(kicker)
-	var pick := OptionButton.new()
-	pick.custom_minimum_size = Vector2(0, 72)
-	pick.add_theme_font_size_override("font_size", 30)
+	# A scrolling list of tests, grouped, instead of a drop-down: easy to drag on a touch screen.
+	var pick_scroll := ScrollContainer.new()
+	pick_scroll.custom_minimum_size = Vector2(0, 250)
+	pick_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pick_scroll.scroll_deadzone = 8
+	pick_scroll.follow_focus = true
+	pv.add_child(pick_scroll)
+	var pick_list := VBoxContainer.new()
+	pick_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pick_list.add_theme_constant_override("separation", 6)
+	pick_scroll.add_child(pick_list)
+	var pick_btns := {}
 	var last_group := ""
-	var sel_idx := 0
 	for entry: Dictionary in AutoTest.CATALOG:
 		if str(entry["group"]) != last_group:
 			last_group = str(entry["group"])
-			pick.add_separator(last_group.to_upper())
-		pick.add_item(str(entry["name"]))
-		var ix := pick.item_count - 1
-		pick.set_item_metadata(ix, str(entry["key"]))
-		if str(entry["key"]) == _at_sel:
-			sel_idx = ix
-	pick.select(sel_idx)
-	pv.add_child(pick)
+			var gl := Label.new()
+			gl.text = last_group.to_upper()
+			gl.add_theme_font_size_override("font_size", 15)
+			gl.add_theme_color_override("font_color", PaperTheme.ACCENT)
+			pick_list.add_child(gl)
+		var tb := _button(str(entry["name"]), func(): pass, 0)
+		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tb.clip_text = true
+		tb.custom_minimum_size.y = 54
+		tb.add_theme_font_size_override("font_size", 22)
+		pick_list.add_child(tb)
+		pick_btns[str(entry["key"])] = tb
 	var title := Label.new()
 	title.add_theme_font_size_override("font_size", 34)
 	title.visible = false   # the drop-down already shows the name
@@ -1588,10 +1600,20 @@ func _autotest_view(back: Callable, exported := "") -> void:
 			for n: Control in [title, desc]:
 				n.modulate.a = 0.0
 				n.create_tween().tween_property(n, "modulate:a", 1.0, 0.2)
+	var paint_picks := func():
+		for k in pick_btns.keys():
+			var pb: Button = pick_btns[k]
+			if str(k) == _at_sel:
+				pb.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
+			else:
+				pb.remove_theme_stylebox_override("normal")
 	show_suite.call(_at_sel, false)
-	pick.item_selected.connect(func(ix: int):
-		Sfx.click()
-		show_suite.call(str(pick.get_item_metadata(ix)), true))
+	paint_picks.call()
+	for k in pick_btns.keys():
+		var kk: String = str(k)
+		(pick_btns[k] as Button).pressed.connect(func():
+			show_suite.call(kk, true)
+			paint_picks.call())
 	start.pressed.connect(func():
 		_autotest_run(_autotest_new(_at_sel)))
 
@@ -3057,7 +3079,8 @@ func _settings() -> void:
 			var pr := HBoxContainer.new()
 			pr.add_theme_constant_override("separation", 12)
 			var cur: String = Settings.g("preset")
-			pr.add_child(_label("Quality preset (%s)" % cur.capitalize(), 420))
+			var preset_lbl := _label("Quality preset (%s)" % cur.capitalize(), 420)
+			pr.add_child(preset_lbl)
 			var chip_row := HBoxContainer.new()
 			chip_row.add_theme_constant_override("separation", 6)
 			chip_row.custom_minimum_size.x = 640   # starts in the same column as every other control below
@@ -3078,11 +3101,23 @@ func _settings() -> void:
 			cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			cb.clip_text = true
 			cb.add_theme_font_size_override("font_size", 17)
-			if cur == "custom":
-				cb.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
-			else:
-				cb.modulate = Color(1, 1, 1, 0.55)
 			chip_row.add_child(cb)
+			# The chips follow the settings live: changing any graphics option below lights Custom straight away.
+			var chip_names: Array = ["low", "medium", "high", "ultra", "custom"]
+			var paint_presets := func(_key = ""):
+				var now: String = Settings.g("preset")
+				preset_lbl.text = "Quality preset (%s)" % now.capitalize()
+				for ci in chip_row.get_child_count():
+					var chb := chip_row.get_child(ci) as Button
+					if chb == null:
+						continue
+					if str(chip_names[ci]) == now:
+						chb.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
+					else:
+						chb.remove_theme_stylebox_override("normal")
+			paint_presets.call()
+			Settings.changed.connect(paint_presets)
+			chip_row.tree_exiting.connect(func(): Settings.changed.disconnect(paint_presets))
 			list.add_child(pr)
 			list.add_child(_choice("Pop-up scenery animation", ["Off (static, batched)", "On (unfolds as you drive)"], 1 if Settings.g("popups") else 0,
 				func(i): Settings.set_value("popups", i == 1)))
@@ -3099,7 +3134,8 @@ func _settings() -> void:
 			list.add_child(_choice("Frame rate", ["30 fps", "60 fps", "90 fps", "120 fps", "Match display"], maxi(0, fps_vals.find(int(Settings.g("fps")))), func(i): Settings.set_value("fps", fps_vals[i])))
 			list.add_child(_note("Match display runs at your screen's full refresh rate (120 Hz on the Galaxy S26 Ultra if Motion smoothness is set to Adaptive). Higher rates use more battery."))
 			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
-			list.add_child(_choice("Surface relief (roof tiles, brick, gravel, ploughed fields, rock beds) - prototype", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
+			list.add_child(_choice("Surface relief", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
+			list.add_child(_note("Surface relief adds depth to roof tiles, brick, gravel, ploughed fields, rock beds and the cars' tyres and seats. It is on in the Ultra preset."))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
 			list.add_child(_choice("Windscreen rain & dust (cockpit views)", ["Off", "On"], 1 if Settings.g("glass_fx") else 0, func(i): Settings.set_value("glass_fx", i == 1)))

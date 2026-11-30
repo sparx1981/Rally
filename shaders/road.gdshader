@@ -85,10 +85,15 @@ void fragment() {
 		float e = 0.04;
 		float h0 = sett_h(wpos.xz);
 		vec2 gr = vec2(sett_h(wpos.xz + vec2(e, 0.0)) - sett_h(wpos.xz - vec2(e, 0.0)), sett_h(wpos.xz + vec2(0.0, e)) - sett_h(wpos.xz - vec2(0.0, e))) / (2.0 * e);
-		vec3 wn = normalize(vec3(-gr.x * 0.16, 1.0, -gr.y * 0.16));
+		vec3 wn = normalize(vec3(-gr.x * 0.5, 1.0, -gr.y * 0.5));
 		nv_c = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
-		float joint = 1.0 - smoothstep(0.05, 0.4, h0);
-		c *= 1.0 - 0.34 * joint * cobble;
+		float joint = 1.0 - smoothstep(0.05, 0.45, h0);
+		c *= 1.0 - 0.58 * joint * cobble;                                          // deep, dark joints
+		// A baked edge light: faces turned toward the sun side catch it, the far sides fall into shade, so every stone reads as a
+		// raised block whatever the lighting does.
+		float bevel = clamp(-dot(gr, normalize(vec2(0.55, 0.83))) * 0.075, -0.4, 0.4);
+		c *= 1.0 + bevel * cobble;
+		c *= 0.9 + 0.2 * smoothstep(0.1, 0.9, h0);                                 // tops a touch lighter than the shoulders
 		c *= 0.92 + 0.12 * fract(sin(dot(floor(wpos.xz * 2.6), vec2(7.1, 3.7))) * 437.5);   // each stone its own value
 		joint_w = joint * clamp(wet, 0.0, 1.0);       // water lies in the joints
 	}

@@ -296,6 +296,45 @@ func _unhandled_input(event: InputEvent) -> void:
 		_reset_player()
 
 
+## In the cockpit view nothing from outside may drift into the cabin or across the dials: every particle (snow, rain flurries,
+## dust, smoke, sparks) fades out within about 2 m of the driver's eyes, so it is gone before it reaches the glass.
+var _near_fade := false
+const NEAR_FADE_MIN := 1.3   # fully transparent closer than this (metres from the camera)
+const NEAR_FADE_MAX := 2.6   # fully visible beyond this
+
+
+func _set_cockpit_near_fade(on: bool) -> void:
+	_near_fade = on
+	if not get_tree().node_added.is_connected(_on_node_added):
+		get_tree().node_added.connect(_on_node_added)
+	for p in find_children("*", "CPUParticles3D", true, false):
+		_apply_near_fade(p as CPUParticles3D)
+
+
+func _on_node_added(n: Node) -> void:
+	if _near_fade and n is CPUParticles3D and is_ancestor_of(n):
+		_apply_near_fade.call_deferred(n as CPUParticles3D)
+
+
+func _apply_near_fade(p: CPUParticles3D) -> void:
+	if p == null or not is_instance_valid(p):
+		return
+	var mats: Array = []
+	if p.material_override != null:
+		mats.append(p.material_override)
+	if p.mesh != null and p.mesh.material != null:
+		mats.append(p.mesh.material)
+	for m in mats:
+		if m is BaseMaterial3D:
+			var bm := m as BaseMaterial3D
+			if _near_fade:
+				bm.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+				bm.distance_fade_min_distance = NEAR_FADE_MIN
+				bm.distance_fade_max_distance = NEAR_FADE_MAX
+			else:
+				bm.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_DISABLED
+
+
 func _reset_player() -> void:
 	if state != State.RACING or _reset_cd > 0.0 or get_tree().paused:
 		return
@@ -407,6 +446,7 @@ func _process(delta: float) -> void:
 		_last_view = vi
 		_cockpit_on = want_cockpit
 		player.cockpit(want_cockpit)
+		_set_cockpit_near_fade(want_cockpit)
 		player.set_low_view(vi == ChaseCamera.LOW)
 	var vf: Array = camera.view_focus()
 	var lighting_station := clampf(_race_distance(player) / _laps, 0.0, stage.track.length) if _laps > 0 else player.s

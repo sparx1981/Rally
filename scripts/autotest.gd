@@ -175,21 +175,18 @@ static func hunt3() -> Array:
 
 
 const CATALOG := [
-	{"key": "quick", "group": "Quick checks", "name": "Quick", "desc": "Four short runs: a chase-view dash, the rainy covered bridge, a rallycross circuit and a tyre chicane. A fast check after an update."},
-	{"key": "full", "group": "Quick checks", "name": "Full", "desc": "Thirteen fixed scenarios across dry, rain, snow, night, cockpit and bonnet views, the gorge bridges and both tyre chicanes."},
-	{"key": "soak", "group": "Long runs", "name": "Endurance", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
-	{"key": "mix", "group": "Variety", "name": "Variety", "desc": "Thirty runs that mix every stage, car, weather, time of day and camera, with rivals, forced knocks against walls and hazard starts."},
-	{"key": "mixlong", "group": "Variety", "name": "Variety long", "desc": "Sixty runs of the same mix, half of them reversed stages. The best test for finding a rare crash. Leave it running."},
-	{"key": "mixrev", "group": "Variety", "name": "Reverse variety", "desc": "Every reversed stage and circuit once, each with a different car, weather, time of day and camera, with rivals and knocks. The best first run after reverse stages were added."},
-	{"key": "tiers", "group": "Settings", "name": "Settings comparison", "desc": "The same four scenes (day chase, dusk rain cockpit, night snow, rallycross with rivals) at Low, Medium, High and an Ultra candidate with surface relief added (High already includes dirt depth). Shows what each tier costs side by side."},
-	{"key": "rev", "group": "Variety", "name": "Reverse stages", "desc": "Every stage and circuit that runs the other way round, with rivals and forced knocks. Checks the road, the grid, the Joker lane and the finish in reverse."},
-	{"key": "mixfwd", "group": "Variety", "name": "Forward variety", "desc": "The same kind of mix as Reverse variety but with forward stages only. Run it beside Reverse variety to see whether reversed stages crash more often."},
-	{"key": "scale", "group": "Crash hunts", "name": "Resolution check", "desc": "The Marathon stage that dropped out, run at 60%, 80% and 100% resolution with different anti-aliasing, three times each. Shows which mix of the two crashes the phone. About 14 minutes."},
-	{"key": "mixrev60", "group": "Crash hunts", "name": "Reverse variety at 60%", "desc": "Reverse variety exactly as before but at Ultra with 60% resolution (the combination that dropped out), with the engine log off. Settles whether low resolution really is the cause. About 50 minutes."},
-	{"key": "cost", "group": "Settings", "name": "Cost breakdown", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
-	{"key": "hunt3", "group": "Crash hunts", "name": "Stability check", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated at normal settings, with reversed versions of the dusk rain, snow night and rallycross scenes. The pass mark is no crashes and no black screens."},
-	{"key": "hunt2", "group": "Crash hunts", "name": "Black-screen hunt", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
-	{"key": "hunt", "group": "Crash hunts", "name": "Crash hunt", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
+	{"key": "quick", "group": "1 Quick checks", "name": "Quick check (4 runs)", "desc": "Four short runs: a chase-view dash, the rainy covered bridge, a rallycross circuit and a tyre chicane. A fast check after an update."},
+	{"key": "full", "group": "1 Quick checks", "name": "Full check (13 runs)", "desc": "Thirteen fixed scenarios across dry, rain, snow, night, cockpit and bonnet views, the gorge bridges and both tyre chicanes."},
+	{"key": "mixrev", "group": "2 Stability: run these", "name": "Stability: reverse stages (57)", "desc": "Every reversed stage and circuit once, each with a different car, weather, time of day and camera, with rivals and knocks. About 50 minutes."},
+	{"key": "mixfwd", "group": "2 Stability: run these", "name": "Stability: forward stages (57)", "desc": "The same kind of mix as the reverse one but with forward stages only. Run both and compare the direction line at the end of the report."},
+	{"key": "mix", "group": "2 Stability: run these", "name": "Stability: mixed 30", "desc": "Thirty runs that mix every stage, car, weather, time of day and camera, forward and reversed, with rivals, forced knocks against walls and hazard starts."},
+	{"key": "mixlong", "group": "2 Stability: run these", "name": "Stability: mixed 60 (long)", "desc": "Sixty runs of the same mix, half of them reversed stages. The best test for finding a rare crash. Leave it running."},
+	{"key": "hunt3", "group": "3 Crash hunts", "name": "Hunt: heavy scenes repeated", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated at normal settings, with reversed versions of the dusk rain, snow night and rallycross scenes."},
+	{"key": "hunt2", "group": "3 Crash hunts", "name": "Hunt: black screens", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
+	{"key": "hunt", "group": "3 Crash hunts", "name": "Hunt: marathon stages at night", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
+	{"key": "tiers", "group": "4 Performance", "name": "Compare Low, Medium, High, Ultra", "desc": "The same four scenes (day chase, dusk rain cockpit, night snow, rallycross with rivals) at Low, Medium, High and Ultra. Shows what each level costs side by side."},
+	{"key": "cost", "group": "4 Performance", "name": "Where does the time go? (rain scene)", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
+	{"key": "soak", "group": "4 Performance", "name": "Endurance: 4 long runs", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
 ]
 
 
