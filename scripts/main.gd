@@ -1334,7 +1334,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		flags.append("a car was wedged against scenery %d time(s) and had to be lifted out" % wedged)
 	if stuck:
 		flags.append("the autopilot got stuck and was put back on the road")
-	if float(res["fps"]) < 20.0:
+	if float(res["fps"]) < 20.0 and OS.has_feature("android"):
 		flags.append("very slow: %d fps average" % int(res["fps"]))
 	var errs := int(GameLog.counts.get("ERROR", 0)) - err0
 	if errs > 0:

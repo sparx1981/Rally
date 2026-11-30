@@ -189,6 +189,8 @@ static func resolution_verdict(results: Array, list: Array) -> Array:
 		out.append("  VERDICT: LIKELY RELATED. Crashes or black screens happened %d time(s) with automatic resolution ON and %d with it OFF. Recommend removing the feature." % [bad_on, bad_off])
 	elif bad_on > bad_off:
 		out.append("  VERDICT: SUSPICIOUS (only %d event with ON, %d with OFF). Run it again before deciding." % [bad_on, bad_off])
+	elif bad_on == 0 and bad_off == 0 and int(on["runs"]) < 6:
+		out.append("  VERDICT: no problems either way, but %d runs each is too few to say. Use the full Resolution hunt (16 runs each way)." % int(on["runs"]))
 	elif bad_on == 0 and bad_off == 0:
 		out.append("  VERDICT: NOT RELATED in this run. No crash or black screen in either group, including %d forced render-size changes." % int(on["resizes"]))
 	else:
