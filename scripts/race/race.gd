@@ -718,6 +718,7 @@ func feature_report() -> String:
 	parts.append("snow_tracks=%s" % str(kind == "snow" or float(stage._winter) > 0.5))
 	parts.append("scan_pulse_nodes=%d" % get_tree().get_nodes_in_group("scan_pulse").size())
 	parts.append("rx_props=%s tyre_solids=%d" % [str(stage.rx_props != null), (stage.rx_props.solids.size() if stage.rx_props else 0)])
+	parts.append("popups_setting=%s scenery_popups=%s preset=%s density=%s draw_dist=%s" % [str(Settings.g("popups")), str(stage.scenery.popups), str(Settings.g("preset")), str(Settings.g("density")), str(Settings.g("draw_distance"))])
 	parts.append("autopilot=%s" % str(autopilot))
 	return " ".join(parts)
 
@@ -1042,6 +1043,8 @@ func _collide() -> void:
 					print("  WALLHIT v %.1f -> %.1f vn=%.2f pen=%.2f ext=%.2f wall=%.2f lat=%.2f" % [v_before, c.vel.length(), hit, pen, ext, wall, c.lat])
 				c.vel *= 1.0 - 0.012 * clampf(hit / 6.0, 0.0, 1.0)   # only real impacts cost speed; scraping along does not
 				_on_impact(c, hit, cp)
+				if hit > 2.0:
+					_scuff(c, cp, push, hit)
 				if hit > 1.5 and str(bar.kind) in ["armco", "jersey", "fence"]:
 					c.spark(Vector3(cp.x, c.y + 0.35, cp.y), Vector3(-push.x, 0.0, -push.y))
 				if str(bar.kind) in ["wall", "parapet"] and hit > 3.5 and float(_tyre_cool.get(c, 0.0)) <= 0.0:
@@ -1162,6 +1165,11 @@ func _debris(p: Vector3, strength: float) -> void:
 	e.global_position = p
 	e.amount = clampi(int(strength * 1.5), 6, 24)
 	e.restart()
+
+
+## Wall damage you can see: each hard hit leaves a scrape on the wall face, in a smear of the car's paint over dark rubber and dust.
+func _scuff(c: Car, at: Vector2, push: Vector2, strength: float) -> void:
+	stage.add_scuff(at, push, strength, Color(c.stats["body"]) if c.stats.has("body") else Color("#c8553d"), c.y)
 
 
 func _on_landed(c: Car, v: float) -> void:

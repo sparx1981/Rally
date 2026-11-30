@@ -3849,6 +3849,10 @@ func _run_shot() -> void:
 		get_tree().create_timer(0.4).timeout.connect(func() -> void:
 			if is_instance_valid(race):
 				race._shockwave(race.player.global_position + race.player.fwd3() * 0.0, 1.0))
+	if OS.get_cmdline_user_args().has("--scuff") and race:
+		var rs2: Vector2 = race.player.right_axis()
+		for q in 4:
+			race.stage.add_scuff(race.player.pos + rs2 * 2.4 + race.player.fwd() * (q * 1.6 - 2.0), -rs2, 6.0 + q * 3.0, Color("#c8553d"), race.player.y)
 	if OS.get_cmdline_user_args().has("--stones") and race:
 		var rs: Vector2 = race.player.right_axis()
 		race.stage.knock_stones(race.player.pos + rs * 2.5, -rs, 14.0, race.player.y)

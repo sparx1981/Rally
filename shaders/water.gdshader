@@ -6,7 +6,8 @@ render_mode diffuse_lambert, specular_schlick_ggx;
 uniform vec4 paper_tint : source_color = vec4(1.0);
 uniform vec3 glint_dir = vec3(0.0, 1.0, 0.0);      // world direction towards the sun or moon
 uniform vec3 glint_col : source_color = vec3(1.0, 0.92, 0.74);
-uniform float glitter = 0.0;                        // 0 off, 1 full: a path of cut-paper sparkles on the sea
+uniform float glitter = 0.0;
+uniform float rain_k = 0.0;                         // 0..1: raindrops pocking the surface                        // 0 off, 1 full: a path of cut-paper sparkles on the sea
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 varying vec2 sheet;
 varying vec3 across_view;
@@ -25,10 +26,25 @@ void fragment() {
 	float detail = 1.0 - smoothstep(0.15, 1.2, fwidth(ripple));
 	float slope = cos(swell) * 0.058 + cos(ripple) * 0.046 * detail;
 	NORMAL = normalize(NORMAL + downstream_view * slope + across_view * 0.036 * sin(p.x * 1.3 + swell));
+	float ring_w = 0.0;
+	if (rain_k > 0.0) {
+		// Raindrops: each grid cell takes a drop every second or so, drawn as an expanding ring that fades as it grows.
+		for (int layer = 0; layer < 2; layer++) {
+			vec2 g = p * (layer == 0 ? 1.3 : 2.1) + vec2(float(layer) * 7.3, 0.0);
+			vec2 cell = floor(g);
+			vec2 f = fract(g) - 0.5 - (vec2(h21(cell + 3.0), h21(cell + 9.0)) - 0.5) * 0.5;
+			float t = fract(TIME * 0.9 + h21(cell));
+			float on = step(1.0 - 0.55 * rain_k, h21(cell + 1.0 + floor(TIME * 0.9 + h21(cell))));
+			float r = t * 0.42;
+			float ring = (1.0 - smoothstep(0.0, 0.035, abs(length(f) - r))) * (1.0 - t) * on;
+			ring_w += ring;
+		}
+		NORMAL = normalize(NORMAL + (downstream_view * 0.5 + across_view * 0.3) * ring_w * 0.35);
+	}
 	float sky = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
 	float crest = smoothstep(0.85, 0.99, sin(ripple)) * smoothstep(0.2, 0.92, sin(swell)) * detail;
 	vec3 base = COLOR.rgb * paper_tint.rgb;
-	ALBEDO = mix(base, vec3(0.57, 0.69, 0.71), sky * 0.42) + crest * 0.105;
+	ALBEDO = mix(base, vec3(0.57, 0.69, 0.71), sky * 0.42) + crest * 0.105 + vec3(0.9, 0.95, 1.0) * ring_w * 0.22;
 	if (glitter > 0.0) {
 		// Cut-paper sparkles: tiny square flecks scattered over the sea that blink on and off. There are more of them
 		// towards the sun (or moon), and a few everywhere so the water is never dead from any camera.

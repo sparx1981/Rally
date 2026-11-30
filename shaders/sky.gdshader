@@ -169,13 +169,13 @@ void sky() {
 		// lighter than the last on the inside, with a thin darker seam between them.
 		float ang = acos(clamp(dot(dir, -sun), -1.0, 1.0));
 		float k = (ang - 0.66) / 0.14;
-		if (k > 0.0 && k < 1.0 && dir.y > 0.02) {
+		if (k > 0.0 && k < 1.0 && dir.y > -0.10) {
 			vec3 bands[6] = vec3[6](vec3(0.64, 0.56, 0.70), vec3(0.54, 0.65, 0.72), vec3(0.58, 0.70, 0.55), vec3(0.88, 0.80, 0.55), vec3(0.88, 0.67, 0.42), vec3(0.74, 0.44, 0.38));
 			float kb = k * 6.0;
 			int bi = clamp(int(floor(kb)), 0, 5);
 			float seam = smoothstep(0.0, 0.07, fract(kb)) * smoothstep(1.0, 0.93, fract(kb));
 			vec3 rc = bands[bi] * (0.82 + 0.18 * seam);
-			float env = smoothstep(0.0, 0.08, k) * smoothstep(1.0, 0.92, k);
+			float env = smoothstep(0.0, 0.08, k) * smoothstep(1.0, 0.92, k) * smoothstep(-0.10, -0.02, dir.y);
 			col = mix(col, rc, rainbow * 0.5 * env);
 		}
 	}

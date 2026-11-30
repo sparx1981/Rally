@@ -449,6 +449,8 @@ func _update_turn(dt: float) -> void:
 	wx["grip"] = lerpf(float(_dry_presets[tod]["grip"]), float(_rain_presets[tod]["grip"]), weather_t)
 	_apply_lighting(_cur_phase)
 	road_mat.set_shader_parameter("wet", rain_amount)
+	for wm: ShaderMaterial in _water_mats:
+		wm.set_shader_parameter("rain_k", rain_amount)
 	paper_mat.set_shader_parameter("wet_stone", rain_amount)
 	var want_rain: bool = wx["particles"] == "rain"
 	if want_rain and not _rain_built:
@@ -645,6 +647,8 @@ func _make_ground() -> void:
 		var sm := ShaderMaterial.new()
 		sm.shader = preload("res://shaders/water.gdshader")
 		sm.set_shader_parameter("paper_tint", sea_color())
+		sm.set_shader_parameter("rain_k", 1.0 if kind() == "rain" else 0.0)
+		_water_mats.append(sm)
 		_sea_mat = sm
 		var sea := MeshInstance3D.new()
 		var sp := PlaneMesh.new()
@@ -1878,6 +1882,8 @@ func _water_sheet(length: float, half_width: float, water: Color, seed_v: int, f
 	mi.mesh = b.mesh()
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/water.gdshader")
+	mat.set_shader_parameter("rain_k", 1.0 if kind() == "rain" else 0.0)
+	_water_mats.append(mat)
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
@@ -2715,6 +2721,7 @@ func _sync_car_mat() -> void:
 
 ## Crowds near the action jump and wave for a couple of seconds (jumps, splashes).
 var _sea_mat: ShaderMaterial
+var _water_mats: Array = []     # river and ford sheets, so rain can start or stop on them
 var _beacons: Array = []        # lighthouse sweeps
 var _lit_beacons: Array = []
 var rainbow_force := 0.0   # dev: show the rainbow at once
@@ -2820,6 +2827,52 @@ func _stones_step(dt: float) -> void:
 			if float(st.age) > 29.0:
 				(st.node as Node3D).queue_free()
 				_stones.remove_at(i)
+
+
+## Scrapes left on walls by hard hits. A fixed ring of scuffs: the oldest is reused.
+var _scuffs: Array = []
+var _scuff_tex: GradientTexture2D
+const MAX_SCUFFS := 70
+
+
+func add_scuff(at: Vector2, toward_road: Vector2, strength: float, paint: Color, ground_y: float) -> void:
+	if _scuff_tex == null:
+		_scuff_tex = GradientTexture2D.new()
+		_scuff_tex.fill = GradientTexture2D.FILL_RADIAL
+		_scuff_tex.fill_from = Vector2(0.5, 0.5)
+		_scuff_tex.fill_to = Vector2(1.0, 0.5)
+		_scuff_tex.width = 64
+		_scuff_tex.height = 64
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 0.95), Color(1, 1, 1, 0.55), Color(1, 1, 1, 0.0)])
+		_scuff_tex.gradient = g
+	var node: MeshInstance3D
+	if _scuffs.size() < MAX_SCUFFS:
+		node = MeshInstance3D.new()
+		node.mesh = QuadMesh.new()
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
+		_scuffs.append(node)
+	else:
+		node = _scuffs.pop_front()
+		_scuffs.append(node)
+	var len_m := clampf(0.7 + strength * 0.12, 0.8, 2.4)
+	(node.mesh as QuadMesh).size = Vector2(len_m, clampf(0.28 + strength * 0.03, 0.3, 0.6))
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = _scuff_tex
+	m.albedo_color = Color("#1c1612").lerp(paint, 0.35)
+	m.albedo_color.a = 0.9
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 1.0
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	node.material_override = m
+	node.visible = true
+	# Lay it on the wall face: facing the road, along the wall, about the height of a bumper.
+	var n3 := Vector3(toward_road.x, 0.0, toward_road.y).normalized()
+	var along := Vector3(-n3.z, 0.0, n3.x)
+	node.global_transform = Transform3D(Basis(along, Vector3.UP, n3), Vector3(at.x, ground_y + 0.40, at.y) + n3 * 0.02)
 
 
 ## A visible bolt in the sky ahead, somewhere in the camera's view, with the flash.
