@@ -494,7 +494,7 @@ func _burn_start() -> CanvasLayer:
 func _burn_run(layer: CanvasLayer) -> void:
 	var m := (layer.get_child(0) as TextureRect).material as ShaderMaterial
 	var tw := create_tween()
-	tw.tween_method(func(v: float): m.set_shader_parameter("progress", v), 0.0, 1.0, 1.25)
+	tw.tween_method(func(v: float): m.set_shader_parameter("progress", v), 0.0, 1.0, 2.1)
 	await tw.finished
 	if is_instance_valid(layer):
 		layer.queue_free()
