@@ -127,27 +127,75 @@ static func hunt2() -> Array:
 
 
 ## Third hunt: every crash and glitch so far happened in the heaviest scenes, where automatic resolution is changing the 3D
-## render size (and the render targets with it). Same scenes, automatic resolution on and off.
+## render size (and the render targets with it). The same scenes with automatic resolution on and off, in alternating order,
+## and the ON runs are made to change the render size on a fixed schedule so the suspect code really runs. The report ends
+## with a verdict comparing crashes, black screens and other problems for ON against OFF.
 static func hunt3() -> Array:
 	var n := Catalog.stages().size()
 	var out: Array = []
 	var cases := [
-		["Alpine Pass Sprint snow night cockpit", 24],
-		["Twilight Taiga Marathon night cockpit", 35],
+		["Alpine Pass Sprint snow night cockpit", 24, {"cam": 4, "tod": 2, "wx": -1, "bump": 9}],
+		["Twilight Taiga Marathon night cockpit", 35, {"cam": 4, "tod": 2, "wx": -1, "bump": 9}],
+		["dusk rain cockpit", 17, {"cam": 4, "tod": 1, "wx": 1, "bump": 0}],
+		["rallycross lap with rivals", 51, {"cam": 0, "tod": -1, "wx": -1, "mode": 2, "opp": 3, "bump": 9}],
 	]
-	for round_i in 5:
+	for round_i in 4:
 		for c in cases:
-			for dyn in [true, false]:
-				if round_i >= 3 and int(c[1]) == 35:
-					continue
+			for dyn in ([true, false] if round_i % 2 == 0 else [false, true]):
 				var sc := {"cam": 4, "tod": 2, "wx": -1, "moves": false, "secs": 45, "glass": true, "mode": 0, "opp": 0, "bump": 9, "hazard": false, "car": 11,
-					"set": {"dynamic_res": dyn}, "stage": mini(int(c[1]), n - 1)}
-				sc["label"] = "HUNT3 r%d %s | automatic resolution %s" % [round_i + 1, str(c[0]), "ON" if dyn else "OFF"]
+					"set": {"dynamic_res": dyn}, "force_resize": dyn, "stage": mini(int(c[1]), n - 1)}
+				for k in (c[2] as Dictionary):
+					sc[k] = (c[2] as Dictionary)[k]
+				sc["label"] = "RES r%d %s | automatic resolution %s" % [round_i + 1, str(c[0]), "ON" if dyn else "OFF"]
 				out.append(sc)
 	return out
 
 
-# The suites as the menu lists them.
+## For any list of runs where automatic resolution was switched on in some and off in others: how each group fared, and a
+## plain-language verdict. A crash counts as a game that died, was closed or was sent to the background mid-run.
+static func resolution_verdict(results: Array, list: Array) -> Array:
+	var tally := {true: {"runs": 0, "dead": 0, "flag": 0, "black": 0, "resizes": 0}, false: {"runs": 0, "dead": 0, "flag": 0, "black": 0, "resizes": 0}}
+	var any := false
+	for i in results.size():
+		var sc: Dictionary = list[i] if i < list.size() else {}
+		var set: Dictionary = sc.get("set", {})
+		if not set.has("dynamic_res"):
+			continue
+		any = true
+		var t: Dictionary = tally[bool(set["dynamic_res"])]
+		var r: Dictionary = results[i]
+		t["runs"] = int(t["runs"]) + 1
+		if str(r["result"]) in ["CRASH", "EXIT", "BACKGRND"]:
+			t["dead"] = int(t["dead"]) + 1
+		elif str(r["result"]) == "FLAG":
+			t["flag"] = int(t["flag"]) + 1
+			for fl in r.get("flags", []):
+				if "black" in str(fl) or "froze" in str(fl) or "frames stopped" in str(fl):
+					t["black"] = int(t["black"]) + 1
+					break
+		t["resizes"] = int(t["resizes"]) + int(r.get("resizes", 0))
+	if not any:
+		return []
+	var on: Dictionary = tally[true]
+	var off: Dictionary = tally[false]
+	var out: Array = ["", "AUTOMATIC RESOLUTION: ON vs OFF"]
+	out.append("  ON : %2d runs  %d crashed or died  %d black or frozen screen  %d other problems  (%d render-size changes made)" % [on["runs"], on["dead"], on["black"], on["flag"], on["resizes"]])
+	out.append("  OFF: %2d runs  %d crashed or died  %d black or frozen screen  %d other problems" % [off["runs"], off["dead"], off["black"], off["flag"]])
+	var bad_on := int(on["dead"]) + int(on["black"])
+	var bad_off := int(off["dead"]) + int(off["black"])
+	if int(on["resizes"]) == 0 and int(on["runs"]) > 0:
+		out.append("  VERDICT: no render-size change happened in the ON runs, so this run cannot say anything about it.")
+	elif bad_on > bad_off and bad_on >= 2:
+		out.append("  VERDICT: LIKELY RELATED. Crashes or black screens happened %d time(s) with automatic resolution ON and %d with it OFF. Recommend removing the feature." % [bad_on, bad_off])
+	elif bad_on > bad_off:
+		out.append("  VERDICT: SUSPICIOUS (only %d event with ON, %d with OFF). Run it again before deciding." % [bad_on, bad_off])
+	elif bad_on == 0 and bad_off == 0:
+		out.append("  VERDICT: NOT RELATED in this run. No crash or black screen in either group, including %d forced render-size changes." % int(on["resizes"]))
+	else:
+		out.append("  VERDICT: NOT RELATED. Crashes or black screens were at least as common with it OFF (%d) as ON (%d), so something else is causing them." % [bad_off, bad_on])
+	return out
+
+
 const CATALOG := [
 	{"key": "quick", "group": "Quick checks", "name": "Quick", "desc": "Four short runs: a chase-view dash, the rainy covered bridge, a rallycross circuit and a tyre chicane. A fast check after an update."},
 	{"key": "full", "group": "Quick checks", "name": "Full", "desc": "Thirteen fixed scenarios across dry, rain, snow, night, cockpit and bonnet views, the gorge bridges and both tyre chicanes."},
@@ -155,7 +203,7 @@ const CATALOG := [
 	{"key": "mix", "group": "Variety", "name": "Variety", "desc": "Thirty runs that mix every stage, car, weather, time of day and camera, with rivals, forced knocks against walls and hazard starts."},
 	{"key": "mixlong", "group": "Variety", "name": "Variety long", "desc": "Sixty runs of the same mix: enough to play every stage in the game once. The best test for finding a rare crash. Leave it running."},
 	{"key": "tiers", "group": "Settings", "name": "Settings comparison", "desc": "The same four scenes (day chase, dusk rain cockpit, night snow, rallycross with rivals) at Low, Medium, High and an Ultra candidate with surface relief added (High already includes dirt depth). Shows what each tier costs side by side."},
-	{"key": "hunt3", "group": "Crash hunts", "name": "Resolution hunt", "desc": "The heaviest night cockpit scenes with automatic resolution on and off, to check the render-size change that was linked to crashes."},
+	{"key": "hunt3", "group": "Crash hunts", "name": "Resolution hunt", "desc": "Four heavy scenes, sixteen runs each way round: automatic resolution on (forced to change the render size) and off. Ends with a verdict on whether crashes and black screens follow the feature."},
 	{"key": "hunt2", "group": "Crash hunts", "name": "Black-screen hunt", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
 	{"key": "hunt", "group": "Crash hunts", "name": "Crash hunt", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
 ]
@@ -219,6 +267,11 @@ static func suite(name: String) -> Array:
 		return tiers().slice(sel * 4, sel * 4 + 4)
 	if name == "hunt3":
 		return hunt3()
+	if name == "res2":   # developer trial: the first scene of the resolution hunt, ON and OFF, 30 s each
+		var two := hunt3().slice(0, 2)
+		for sc2: Dictionary in two:
+			sc2["secs"] = 30
+		return two
 	if name == "hunt2":
 		return hunt2()
 	if name == "hunt":
@@ -383,6 +436,7 @@ static func format_report(st: Dictionary) -> String:
 		lines.append("PROBLEMS TO LOOK AT")
 		for it in issues:
 			lines.append("  - " + str(it))
+	lines.append_array(resolution_verdict(results, list))
 	return "\n".join(lines)
 
 

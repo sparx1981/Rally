@@ -22,6 +22,9 @@ const SETTLE_START := 10.0   # never in the first seconds: the stage is still st
 const MAX_LEVEL_CHANGES := 2
 var _level_t := 0.0
 var _level_changes := 0
+## Test hook: [level seconds, scale factor] steps applied whatever the frame rate, so a test with automatic resolution on
+## really does change the render size (the thing under suspicion) instead of waiting for a slow scene to trigger it.
+var test_steps: Array = []
 var _bench_running := false
 # Frame-pacing guard: a 90/120 fps cap that cannot be held bounces between 8, 17 and 25 ms frames, which looks
 # like stutter. When many frames overrun, lock to an even 60 fps for a while instead.
@@ -36,6 +39,7 @@ signal benchmark_done(result: Dictionary)
 
 ## Called when a level starts: the resolution may settle again.
 func new_level() -> void:
+	test_steps = test_steps.duplicate()
 	_level_t = 0.0
 	_level_changes = 0
 	_cool = 0.0
@@ -114,6 +118,11 @@ func _process(delta: float) -> void:
 	var ceiling := _user_scale()
 	if _scale > ceiling or absf(vp.scaling_3d_scale - _scale) > 0.2:
 		_scale = ceiling
+	while not test_steps.is_empty() and _level_t >= float((test_steps[0] as Array)[0]):
+		var step: Array = test_steps.pop_front()
+		_scale = clampf(ceiling * float(step[1]), MIN_SCALE, ceiling)
+		vp.scaling_3d_scale = _scale
+		GameLog.event("RESIZE", "render scale set to %.2f at level time %.0fs (test step)" % [_scale, _level_t])
 	var target := _target_ms()
 	if _t < 1.0:
 		return
@@ -151,6 +160,7 @@ func _process(delta: float) -> void:
 
 ## More than three scale changes in a minute means the scene sits on the boundary: stop adjusting for a while.
 func _note_change(now: float) -> void:
+	GameLog.event("RESIZE", "render scale now %.2f at level time %.0fs (automatic, avg frame %.1f ms)" % [_scale, _level_t, _avg])
 	_changes.append(now)
 	_changes = _changes.filter(func(t): return now - float(t) < 60.0)
 	if _changes.size() > 3:

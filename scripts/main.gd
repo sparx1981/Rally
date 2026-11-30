@@ -1228,6 +1228,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	if sc.has("opp"):
 		Settings.set_value("opponents", int(sc["opp"]))
 	_shot["autopilot"] = true
+	governor.test_steps = [[12.0, 0.8], [24.0, 1.0], [34.0, 0.7]] if bool(sc.get("force_resize", false)) else []
 	await _start_race()
 	_shot.erase("autopilot")
 	GameLog.event("TEST", "scenario: %s" % str(sc["label"]))
@@ -1260,6 +1261,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	_probe_same = 0
 	_probe_proc = 0
 	var unwedge0 := int(GameLog.counts.get("UNWEDGE", 0))
+	var resize0 := int(GameLog.counts.get("RESIZE", 0))
 	var err0 := int(GameLog.counts.get("ERROR", 0))
 	while Time.get_ticks_msec() < t_end and not _at_cancel and race != null and race.state != Race.State.DONE:
 		await get_tree().process_frame
@@ -1337,11 +1339,13 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	var errs := int(GameLog.counts.get("ERROR", 0)) - err0
 	if errs > 0:
 		flags.append("%d error line(s) in the log during this run" % errs)
+	res["resizes"] = int(GameLog.counts.get("RESIZE", 0)) - resize0
 	res["flags"] = flags
 	if not flags.is_empty():
 		res["result"] = "FLAG"
 	GameLog.note("TEST", "scenario done: %s fps=%d low1=%d worst=%dms hitches=%d mem %d->%d vram=%d stuck=%s" % [str(sc["label"]), int(res["fps"]), int(res["low1"]), int(worst), hitches, int(mem0), int(res["mem1"]), int(vram), str(stuck)])
 	GameLog.end_level("autotest scenario done")
+	governor.test_steps = []
 	_clear_race()
 	await get_tree().process_frame
 	await get_tree().process_frame
