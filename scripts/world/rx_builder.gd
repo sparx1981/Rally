@@ -133,6 +133,10 @@ static func build(track: Track, def: Dictionary) -> void:
 	track.circuit = true
 	track.rx = true
 	track.pts = trace(rx.verts, scale)
+	if bool(rx.get("reverse", false)):
+		var backwards := Array(track.pts)
+		backwards.reverse()
+		track.pts = PackedVector2Array(backwards)   # the same road, the other way round
 	track._finalize()
 	track._rebuild_grid()
 	var n := track.pts.size()
@@ -240,8 +244,8 @@ static func _find_crossing(track: Track) -> void:
 	var center := Vector2.ZERO
 	for i in range(0, n - 1):
 		for j in range(i + skip, n - 1):
-			if i == 0 and j > n - skip:
-				continue
+			if (n - 1) - (j - i) < skip:
+				continue   # neighbours across the lap line are not a crossing (this matters when the lap is driven backwards)
 			if track.pts[i].distance_squared_to(track.pts[j]) > 9.0:
 				continue
 			var hit = Geometry2D.segment_intersects_segment(track.pts[i], track.pts[i + 1], track.pts[j], track.pts[j + 1])
@@ -256,6 +260,11 @@ static func _find_crossing(track: Track) -> void:
 	if not found:
 		return
 	var length := track.length
+	if track.elev[lower] > track.elev[upper]:
+		# Driven the other way round, the higher road is met first: the bridge belongs to whichever pass is physically higher.
+		var tmp := lower
+		lower = upper
+		upper = tmp
 	var diff: float = track.elev[upper] - track.elev[lower]
 	if diff < BRIDGE_CLEARANCE:
 		var add := BRIDGE_CLEARANCE - diff

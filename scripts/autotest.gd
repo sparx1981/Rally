@@ -157,6 +157,7 @@ const CATALOG := [
 	{"key": "mix", "group": "Variety", "name": "Variety", "desc": "Thirty runs that mix every stage, car, weather, time of day and camera, with rivals, forced knocks against walls and hazard starts."},
 	{"key": "mixlong", "group": "Variety", "name": "Variety long", "desc": "Sixty runs of the same mix: enough to play every stage in the game once. The best test for finding a rare crash. Leave it running."},
 	{"key": "tiers", "group": "Settings", "name": "Settings comparison", "desc": "The same four scenes (day chase, dusk rain cockpit, night snow, rallycross with rivals) at Low, Medium, High and an Ultra candidate with surface relief added (High already includes dirt depth). Shows what each tier costs side by side."},
+	{"key": "rev", "group": "Variety", "name": "Reverse stages", "desc": "Every stage and circuit that runs the other way round, with rivals and forced knocks. Checks the road, the grid, the Joker lane and the finish in reverse."},
 	{"key": "cost", "group": "Settings", "name": "Cost breakdown", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
 	{"key": "hunt3", "group": "Crash hunts", "name": "Stability check", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated 14 times at normal settings. The pass mark is no crashes and no black screens."},
 	{"key": "hunt2", "group": "Crash hunts", "name": "Black-screen hunt", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
@@ -242,7 +243,36 @@ static func cost() -> Array:
 	return out
 
 
+## Every reversed stage played with rivals and a forced knock: does the road, the grid, the Joker lane and the finish all work
+## the other way round? "rev3" is a short desktop sample.
+static func reverse_runs(limit := 99) -> Array:
+	var out: Array = []
+	var all := Catalog.stages()
+	for i in all.size():
+		if not bool((all[i] as Dictionary).get("reverse", false)):
+			continue
+		var sc := {"cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 40, "glass": true, "mode": 2 if (all[i] as Dictionary).has("rx") else 0, "opp": 3, "bump": 12,
+			"hazard": false, "car": 11, "stage": i}
+		sc["label"] = "REVERSE %s" % str((all[i] as Dictionary)["name"])
+		out.append(sc)
+		if out.size() >= limit:
+			break
+	return out
+
+
 static func suite(name: String) -> Array:
+	if name == "rev":
+		return reverse_runs()
+	if name == "rev3":   # a short desktop sample: one circuit, a plain rally stage and the gorge overpass stage, reversed
+		var pick: Array = [Catalog.stages().size() - Catalog.locations().size() * Catalog.VARIANTS.size() - 12,
+			Catalog.reverse_rally_index(0, 0), Catalog.reverse_rally_index(10, 1)]
+		var all_runs := reverse_runs()
+		var three: Array = []
+		for sc3: Dictionary in all_runs:
+			if int(sc3["stage"]) in pick:
+				sc3["secs"] = 25
+				three.append(sc3)
+		return three
 	if name == "cost":
 		return cost()
 	if name == "tiers":

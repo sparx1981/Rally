@@ -729,6 +729,9 @@ func _make_road() -> void:
 			i1 = stack_start
 		elif i0 == stack_start:
 			i1 = stack_end
+		if i1 <= i0:
+			push_warning("road chunk range is empty (%d..%d); stopping the road build" % [i0, i1])
+			break   # never loop forever on a bad span
 		var v := PackedVector3Array()
 		var nn := PackedVector3Array()
 		var uv := PackedVector2Array()

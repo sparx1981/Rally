@@ -40,6 +40,64 @@ const KITS := {
 }
 
 
+## The same circuit driven the other way round. The road is the same line walked backwards (RxBuilder reverses the traced
+## points), so every position along the lap, written as a fraction f, becomes 1 - f and every range swaps its ends.
+static func reversed(c: Dictionary) -> Dictionary:
+	var r: Dictionary = c.duplicate(true)
+	r["id"] = str(c["id"]) + "_rev"
+	r["name"] = str(c["name"]) + " (Reverse)"
+	r["reverse"] = true
+	for key in ["widths", "elev"]:
+
+		var keys: Array = []
+		for k: Array in c[key]:
+			keys.push_front([1.0 - float(k[0]), k[1]])
+		r[key] = keys
+	for key in ["surf", "bank", "barrier", "kerbs"]:
+		if not c.has(key):
+			continue
+		var bands: Array = []
+		for b: Array in c[key]:
+			var nb: Array = b.duplicate()
+			nb[0] = 1.0 - float(b[1])
+			nb[1] = 1.0 - float(b[0])
+			bands.push_front(nb)
+		r[key] = bands
+	for key in ["jumps", "splash"]:
+		if not c.has(key):
+			continue
+		var items: Array = []
+		for it: Dictionary in c[key]:
+			var ni: Dictionary = it.duplicate()
+			ni["f"] = 1.0 - float(it["f"])
+			items.push_front(ni)
+		r[key] = items
+	if c.has("bridge"):
+		r["bridge"] = (c["bridge"] as Dictionary).duplicate()
+		r["bridge"]["f"] = 1.0 - float(c["bridge"]["f"])
+	if c.has("tunnel"):
+		r["tunnel"] = [1.0 - float(c["tunnel"][1]), 1.0 - float(c["tunnel"][0])]
+	if c.has("arch"):
+		r["arch"] = 1.0 - float(c["arch"])
+	if c.has("joker") and not (c["joker"] as Dictionary).is_empty():
+		var jk: Dictionary = (c["joker"] as Dictionary).duplicate()
+		jk["f0"] = 1.0 - float(c["joker"]["f1"])
+		jk["f1"] = 1.0 - float(c["joker"]["f0"])
+		if jk.has("div_in") or jk.has("div_out"):
+			var din = jk.get("div_in")
+			var dout = jk.get("div_out")
+			if dout != null:
+				jk["div_in"] = dout
+			else:
+				jk.erase("div_in")
+			if din != null:
+				jk["div_out"] = din
+			else:
+				jk.erase("div_out")
+		r["joker"] = jk
+	return r
+
+
 static func circuits() -> Array:
 	return [
 		{"id": "chalk_valley", "name": "Chalk Valley Bowl", "kit": "A", "tchicane": 1, "racers": 6, "length": 1480.0, "weather": "dry_day",

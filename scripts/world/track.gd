@@ -58,24 +58,28 @@ func build_stage_route(stage_def: Dictionary, surface_kind: String) -> void:
 		RxBuilder.build(self, stage_def)
 		return
 	if stage_def.get("circuit", false):
-		_build_sand_circuit(float(stage_def.width))
+		_build_sand_circuit(float(stage_def.width), bool(stage_def.get("reverse", false)))
 		return
 	chapters = Catalog.CHAPTERS.get(stage_def.loc_id, [])
+	var backwards := bool(stage_def.get("reverse", false))
+	var base_id := str(stage_def.get("preview_id", stage_def.id))   # a reversed stage borrows its forward stage's special pieces
 	generate(stage_def.seed, float(stage_def.length) + POST_FINISH, stage_def.twist, stage_def.width)
-	if stage_def.get("stacked", false):
-		_add_stacked_opening()
+	if stage_def.get("stacked", false) and not backwards:
+		_add_stacked_opening()   # the overpass opening is authored for the forward direction only
 	build_elevation(stage_def.get("elev", {}), stage_def.seed)
 	if not stacked_crossing.is_empty():
 		_grade_stacked_opening()
+	if backwards:
+		_reverse_route()
 	build_hazards(stage_def.seed, surface_kind, stage_def.twist)
 	build_bridges(stage_def.seed, stage_def.get("bridges", []))
 	if not stacked_crossing.is_empty():
 		_register_stacked_bridge()
-	var tunnel: Vector2 = Stage.SWITCHBACK_TUNNELS.get(stage_def.id, Vector2.ZERO)
+	var tunnel: Vector2 = Stage.SWITCHBACK_TUNNELS.get(base_id, Vector2.ZERO)
 	if tunnel != Vector2.ZERO:
-		add_switchback_tunnel(tunnel.x, tunnel.y)
-	if Stage.SWITCHBACK_BRIDGES.has(stage_def.id):
-		add_switchback_bridge(Stage.SWITCHBACK_BRIDGES[stage_def.id])
+		add_switchback_tunnel(_rev_old_len - tunnel.x if backwards else tunnel.x, tunnel.y)
+	if Stage.SWITCHBACK_BRIDGES.has(base_id):
+		add_switchback_bridge(_rev_old_len - Stage.SWITCHBACK_BRIDGES[base_id] if backwards else Stage.SWITCHBACK_BRIDGES[base_id])
 	for bridge in bridges:
 		var first := float(bridge.s) - float(bridge.half)
 		notes.append({"s0": first, "s1": float(bridge.s) + float(bridge.half), "kind": "bridge",
@@ -83,7 +87,36 @@ func build_stage_route(stage_def: Dictionary, surface_kind: String) -> void:
 	notes.sort_custom(func(a, b): return a.s0 < b.s0)
 
 
-func _build_sand_circuit(road_width: float) -> void:
+var reversed_route := false
+var _rev_old_len := 0.0
+
+
+## The same stage driven the other way: the road line and its altitude are walked backwards, the road before the old finish
+## becomes the start area and the old start line becomes the finish, with a fresh straight run-off beyond it.
+## Hazards, bridges and surface patches are then built on the reversed line as for any other stage.
+func _reverse_route() -> void:
+	reversed_route = true
+	_rev_old_len = length
+	var old_start := start_s
+	var p2 := Array(pts)
+	p2.reverse()
+	var e2 := Array(elev)
+	e2.reverse()
+	var last: Vector2 = p2[p2.size() - 1]
+	var tan_end: Vector2 = (last - p2[p2.size() - 2]).normalized()
+	var run_off := int(round((POST_FINISH - old_start) / STEP))
+	for j in range(1, run_off + 1):
+		p2.append(last + tan_end * STEP * j)
+		e2.append(e2[e2.size() - 1])
+	pts = PackedVector2Array(p2)
+	_rebuild_grid()
+	_finalize()
+	for i in mini(elev.size(), e2.size()):
+		elev[i] = e2[i]
+	start_s = POST_FINISH
+
+
+func _build_sand_circuit(road_width: float, backwards := false) -> void:
 	circuit = true
 	width = road_width
 	var curve := Curve2D.new()
@@ -96,6 +129,10 @@ func _build_sand_circuit(road_width: float) -> void:
 	for i in range(segments + 1):
 		pts.append(curve.sample_baked(metres * i / segments))
 	pts[-1] = pts[0]
+	if backwards:
+		var rev := Array(pts)
+		rev.reverse()
+		pts = PackedVector2Array(rev)
 	_finalize()
 	_rebuild_grid()
 	_sample_step = length / segments
@@ -451,6 +488,8 @@ func _find_corners() -> void:
 # --- queries -------------------------------------------------------------------------------------
 
 func chapter_progress(s: float) -> float:
+	if reversed_route:
+		return clampf((_rev_old_len - s) / maxf(_rev_old_len - POST_FINISH, 1.0), 0.0, 1.0)   # the scenery chapters run backwards too
 	return clampf(s / finish_s, 0.0, 1.0)
 
 

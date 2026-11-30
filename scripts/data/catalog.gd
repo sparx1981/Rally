@@ -352,7 +352,38 @@ static func stages() -> Array:
 			base.pal["rut"] = Color("#5d5a55")
 			_stages.append(base)
 			rx_index += 1
+		# Every circuit also runs the other way round, listed as its own "(Reverse)" entry after the forward ones, so the
+		# indices of all existing stages stay as they were.
+		var forward_circuits: Array = _stages.slice(locations().size() * VARIANTS.size())
+		for fwd: Dictionary in forward_circuits:
+			var rev: Dictionary = fwd.duplicate(true)
+			rev["id"] = str(fwd["id"]) + "_rev"
+			rev["loc_id"] = str(fwd["loc_id"]) + "_rev"
+			rev["name"] = str(fwd["name"]) + " (Reverse)"
+			rev["reverse"] = true
+			rev["preview_id"] = str(fwd["id"])
+			if fwd.has("rx"):
+				rev["rx"] = Rallycross.reversed(fwd["rx"])
+			_stages.append(rev)
+		# And every rally stage, after the reversed circuits: the same road, route and scenery chapters run backwards.
+		var rally_count := locations().size() * VARIANTS.size()
+		for ri in rally_count:
+			var fwd: Dictionary = _stages[ri]
+			var rev: Dictionary = fwd.duplicate(true)
+			rev["id"] = str(fwd["id"]) + "_rev"
+			rev["name"] = str(fwd["name"]) + " (Reverse)"
+			rev["variant_name"] = str(fwd["variant_name"]) + " (Reverse)"
+			rev["variant"] = int(fwd["variant"]) + VARIANTS.size()
+			rev["reverse"] = true
+			rev["preview_id"] = str(fwd["id"])
+			rev["stacked"] = false
+			_stages.append(rev)
 	return _stages
+
+
+## Stage index of a rally stage run backwards (location, route 0..3).
+static func reverse_rally_index(location: int, route: int) -> int:
+	return stages().size() - locations().size() * VARIANTS.size() + location * VARIANTS.size() + route
 
 
 ## Stage indices of the 12 rallycross circuits (Sandstone Eight stays in the stage list).
@@ -377,7 +408,7 @@ static func apply_weather(stage_index: int, override: int) -> void:
 
 
 static func stage_preview(stage: Dictionary) -> Texture2D:
-	var variant_path := "res://ui/previews/routes/%s.jpg" % stage.id
+	var variant_path := "res://ui/previews/routes/%s.jpg" % stage.get("preview_id", stage.id)
 	if stage.get("circuit", false) and not ResourceLoader.exists(variant_path):
 		return load("res://ui/previews/canyon.png")
 	return load(variant_path) if ResourceLoader.exists(variant_path) else load("res://ui/previews/%s.png" % stage.loc_id)

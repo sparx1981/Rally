@@ -1746,7 +1746,7 @@ func _stage_carousel(circuits: bool, focus := -1) -> void:
 		entries = Catalog.stages().slice(location_count * routes)
 	else:
 		entries = Catalog.locations().duplicate()
-	var variant := int(Catalog.stages()[Game.stage_index].variant)
+	var variant := int(Catalog.stages()[Game.stage_index].variant) % routes
 	var items: Array = []
 	for i in entries.size():
 		var sd: Dictionary = entries[i]
@@ -1830,7 +1830,7 @@ func _stage_select(focus_location := -1) -> void:
 		var circuit: bool = sd.get("circuit", false)
 		var wx := Catalog.weather(sd.weather)
 		var b := _button("%s\n%s" % [sd.name, "Rallycross" if circuit else wx.label], _stage_details.bind(location))
-		var variant := int(Catalog.stages()[Game.stage_index].variant)
+		var variant := int(Catalog.stages()[Game.stage_index].variant) % Catalog.VARIANTS.size()
 		b.icon = Catalog.stage_preview(sd if circuit else Catalog.stages()[location * Catalog.VARIANTS.size() + variant])
 		b.expand_icon = true
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
@@ -1901,6 +1901,13 @@ func _field(title: String, control: Control) -> VBoxContainer:
 	box.add_child(l)
 	box.add_child(control)
 	return box
+
+
+func _clip_buttons(node: Node) -> void:
+	if node is Button:
+		(node as Button).clip_text = true
+	for c in node.get_children():
+		_clip_buttons(c)
 
 
 func _toggle_button(title: String, on: bool, on_toggle: Callable) -> Button:
@@ -2048,13 +2055,17 @@ func _stage_details(location: int) -> void:
 	var distance_names: Array[String] = []
 	for variant in Catalog.VARIANTS:
 		distance_names.append("%s · %.0f km" % [variant[0], float(variant[1]) / 1000.0])
+	for variant in Catalog.VARIANTS:
+		distance_names.append("Rev. %s · %.0f km" % [variant[0], float(variant[1]) / 1000.0])
 	var time_names: Array = ["Default · %s" % Catalog.TOD_NAMES[int(sd.get("tod", 0))]]
 	for mode: int in Catalog.TOD_ORDER:
 		time_names.append(Catalog.TOD_NAMES[mode])
 	var weather_names: Array = ["Default · %s" % Catalog.weather(sd.weather).label] + Catalog.WEATHER_NAMES
 
 	var stage_index := func() -> int:
-		return circuit_index if circuit else location * routes + int(selection.variant)
+		if circuit:
+			return circuit_index
+		return location * routes + int(selection.variant) if int(selection.variant) < routes else Catalog.reverse_rally_index(location, int(selection.variant) - routes)
 	var look_text := func() -> String:
 		var mode: int = int(sd.get("tod", 0)) if int(selection.time) < 0 else int(selection.time)
 		var nxt: int = [1, 2, 3, 0][clampi(mode, 0, 3)]
@@ -2164,7 +2175,7 @@ func _stage_details(location: int) -> void:
 				db.button_pressed = i == int(selection.variant)
 				db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				db.custom_minimum_size.y = 58
-				db.add_theme_font_size_override("font_size", 21)
+				db.add_theme_font_size_override("font_size", 19)
 				grid.add_child(db)
 			body.add_child(_field("Distance", grid))
 		if not ai_race:
@@ -2243,6 +2254,9 @@ func _stage_details(location: int) -> void:
 			"cond": cond_tab.call()
 			"rivals": rivals_tab.call()
 			_: course_tab.call()
+		# Long button text must never make the drawer wider than its slot (it ran off the right edge of the screen).
+		_clip_buttons(tabs)
+		_clip_buttons(body)
 		var rows: Array = [_focus_controls(tabs), _focus_controls(body), [done]]
 		_focus_rows(rows.filter(func(r): return not r.is_empty()), (_focus_controls(body)[0] if not _focus_controls(body).is_empty() else done))
 
@@ -2688,6 +2702,8 @@ func _champ_intro() -> void:
 			cond_tab.call()
 		else:
 			rivals_tab.call()
+		_clip_buttons(tabs)
+		_clip_buttons(body)
 		var rows: Array = [_focus_controls(tabs), _focus_controls(body), [done]]
 		_focus_rows(rows.filter(func(r): return not r.is_empty()), (_focus_controls(body)[0] if not _focus_controls(body).is_empty() else done))
 
