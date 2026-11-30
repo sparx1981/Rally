@@ -113,9 +113,9 @@ void fragment() {
 		c *= 1.0 - (0.5 + 0.2 * low_cam) * joint * cobble;                         // deep, dark joints (darker still when seen from low)
 		// A baked edge light: faces turned toward the sun side catch it, the far sides fall into shade, so every stone reads as a
 		// raised block whatever the lighting does.
-		float bevel = clamp(-dot(gr, normalize(vec2(0.55, 0.83))) * 0.075, -0.4, 0.4);
+		float bevel = clamp(-dot(gr, normalize(vec2(0.55, 0.83))) * 0.05, -0.25, 0.2);
 		c *= 1.0 + bevel * cobble;
-		c *= 0.9 + 0.2 * smoothstep(0.1, 0.9, h0);                                 // tops a touch lighter than the shoulders
+		c *= 0.74 + 0.08 * smoothstep(0.1, 0.9, h0);   // overall a good deal darker: closer to the road-edge stone, not the same                                 // tops a touch lighter than the shoulders
 		c *= 0.92 + 0.12 * fract(sin(dot(floor(wpos.xz * 2.6), vec2(7.1, 3.7))) * 437.5);   // each stone its own value
 		joint_w = joint * clamp(wet, 0.0, 1.0);       // water lies in the joints
 	}
