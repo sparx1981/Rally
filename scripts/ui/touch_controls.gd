@@ -104,13 +104,13 @@ func _draw() -> void:
 		var r: Rect2 = _rects[k]
 		var on := held.has(k)
 		# Frosted-glass look: a clear tinted pane, a bright rim, a soft gloss across the top and a dark base edge.
-		var bg := Color(1.0, 0.96, 0.88, 0.50 if on else 0.30)
+		var bg := Color(1.0, 0.96, 0.88, 0.30 if on else 0.12)   # the plate behind each button: much clearer than before
 		var sh := r
 		sh.position += Vector2(2, 4) if not on else Vector2(1, 2)
-		draw_style_box(_sb(Color(0.12, 0.08, 0.05, 0.28), Color(0, 0, 0, 0)), sh)
-		draw_style_box(_sb(bg, Color(1.0, 1.0, 1.0, 0.75 if on else 0.55)), r)
+		draw_style_box(_sb(Color(0.12, 0.08, 0.05, 0.12), Color(0, 0, 0, 0)), sh)
+		draw_style_box(_sb(bg, Color(1.0, 1.0, 1.0, 0.65 if on else 0.40)), r)
 		var gloss := Rect2(r.position + Vector2(r.size.x * 0.08, 4.0), Vector2(r.size.x * 0.84, r.size.y * 0.38))
-		var gs := _sb(Color(1.0, 1.0, 1.0, 0.10 if on else 0.20), Color(0, 0, 0, 0))
+		var gs := _sb(Color(1.0, 1.0, 1.0, 0.06 if on else 0.10), Color(0, 0, 0, 0))
 		gs.set_corner_radius_all(14)
 		draw_style_box(gs, gloss)
 		var fs := int(r.size.y * (0.42 if labels[k].length() <= 2 else 0.2))
