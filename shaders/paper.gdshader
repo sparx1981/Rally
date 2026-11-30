@@ -27,6 +27,7 @@ uniform vec3 sun_tint : source_color = vec3(1.0, 0.72, 0.42);   // 0 = the stage
 uniform vec3 rim_color : source_color = vec3(1.0, 0.85, 0.65);
 uniform float sway = 0.0;         // wind sway for plants (0 = rigid)
 uniform float edge_dark = 0.0;    // darkened silhouette edge for cars and big props
+uniform float cockpit_flat = 0.0;   // the cockpit interior only: soften the sun's shadow edges, which crawl and flicker on thin dial rings
 uniform float rim = 0.0;   // 1 on the car material only
 uniform vec3 glow_color : source_color = vec3(1.0, 0.77, 0.35);
 // Car glass (recognised by its printed colour) mirrors the sky, with a faint glint of the lights at night.
@@ -278,7 +279,7 @@ void light() {
 	float nl = dot(NORMAL, LIGHT);
 	float front = clamp((nl + wrap) / (1.0 + wrap), 0.0, 1.0);
 	if (LIGHT_IS_DIRECTIONAL) {
-		vec3 shadowed = mix(leak, vec3(1.0), ATTENUATION);
+		vec3 shadowed = mix(leak, vec3(1.0), mix(ATTENUATION, 1.0, cockpit_flat * 0.85));
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * shadowed / PI;
 	} else {
 		// Headlights and lamps: plain wrap-lit falloff (their cone and shadow are in ATTENUATION).

@@ -6,12 +6,14 @@ signal changed(key: String)
 
 const PATH := "user://settings.cfg"
 
-const GRAPHICS_KEYS := ["render_scale", "shadows", "tilt_shift", "density", "draw_distance", "msaa", "particles", "paper_detail"]
+const GRAPHICS_KEYS := ["render_scale", "shadows", "tilt_shift", "density", "draw_distance", "msaa", "particles", "paper_detail", "relief"]
 
 const PRESETS := {
-	"low": {"render_scale": 0.6, "shadows": 0, "tilt_shift": 0, "density": 0.45, "draw_distance": 80.0, "msaa": 0, "particles": 0.4, "paper_detail": false},
-	"medium": {"render_scale": 0.8, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1, "particles": 0.7, "paper_detail": true},
-	"high": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true},
+	"low": {"render_scale": 0.6, "shadows": 0, "tilt_shift": 0, "density": 0.45, "draw_distance": 80.0, "msaa": 0, "particles": 0.4, "paper_detail": false, "relief": false},
+	"medium": {"render_scale": 0.8, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1, "particles": 0.7, "paper_detail": true, "relief": false},
+	"high": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": false},
+	# Ultra: everything High has plus surface relief (roof tiles, brick, gravel, ploughed fields, rock beds, car tread and weave).
+	"ultra": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": true},
 }
 
 var data := {
@@ -58,7 +60,7 @@ var fresh_install := false
 
 
 func fx_level() -> int:
-	return {"low": 0, "medium": 1, "high": 2}.get(str(data.get("preset", "medium")), 1)
+	return {"low": 0, "medium": 1, "high": 2, "ultra": 2}.get(str(data.get("preset", "medium")), 1)
 
 
 func apply_preset(name: String) -> void:

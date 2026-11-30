@@ -1499,7 +1499,7 @@ func has_glass_weather() -> bool:
 
 func cockpit(show: bool) -> void:
 	if show and _cockpit.is_empty():
-		_cockpit = CarModel.build_cockpit(stats, _model, _mat)
+		_cockpit = CarModel.build_cockpit(stats, _model, stage.cockpit_material() if stage != null else _mat)
 		_body.add_child(_cockpit["root"])
 		if not (_cockpit["screen"] as Dictionary).is_empty():
 			_screen_cracks = WindscreenCracks.new()

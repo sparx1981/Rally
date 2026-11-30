@@ -1216,8 +1216,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Settings.set_value("weather_turns", bool(sc.get("turn", false)))
 	if sc.has("tier"):
 		var tr := str(sc["tier"])
-		Settings.apply_preset("high" if tr == "ultra" else tr)
-		Settings.set_value("relief", tr == "ultra")
+		Settings.apply_preset(tr)
 		Settings.set_value("dirt_depth", tr != "low")
 	_at_set_undo = {}
 	for k in (sc.get("set", {}) as Dictionary):
@@ -2939,7 +2938,7 @@ func _settings() -> void:
 			pr.add_theme_constant_override("separation", 12)
 			var cur: String = Settings.g("preset")
 			pr.add_child(_label("Quality preset (%s)" % cur.capitalize(), 420))
-			for p in ["low", "medium", "high"]:
+			for p in ["low", "medium", "high", "ultra"]:
 				var pn: String = p
 				var b := _button(p.capitalize(), func():
 					Settings.apply_preset(pn)

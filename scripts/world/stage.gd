@@ -2746,6 +2746,17 @@ func _ground_bg() -> Color:
 
 ## Distance haze: far hills fade toward the sky colour; at dawn a thicker low mist lies over the valleys.
 ## The paper material for cars: identical to the stage's, with a thin rim of sky-tinted light on panel edges.
+## The cockpit's own copy: the same, but with the sun's shadows mostly washed out so dial rings stop flickering.
+var _cockpit_mat: ShaderMaterial
+
+
+func cockpit_material() -> ShaderMaterial:
+	if _cockpit_mat == null:
+		_cockpit_mat = car_material().duplicate() as ShaderMaterial
+	_sync_car_mat()
+	return _cockpit_mat
+
+
 func car_material() -> ShaderMaterial:
 	if _car_mat == null:
 		_car_mat = paper_mat.duplicate() as ShaderMaterial
@@ -2798,6 +2809,13 @@ func _sync_car_mat() -> void:
 		_car_mat.set_shader_parameter(nm, paper_mat.get_shader_parameter(nm))
 	_car_mat.set_shader_parameter("rim", (1.9 if kind() == "rain" else 1.0) if Settings.fx_level() >= 1 else 0.0)
 	_car_mat.set_shader_parameter("edge_dark", 0.55 if Settings.fx_level() >= 1 else 0.0)
+	if _cockpit_mat != null:
+		for u in _car_mat.shader.get_shader_uniform_list():
+			var cn: String = u["name"]
+			if cn != "dirt" and cn != "dirt_col":
+				_cockpit_mat.set_shader_parameter(cn, _car_mat.get_shader_parameter(cn))
+		_cockpit_mat.set_shader_parameter("cockpit_flat", 1.0)
+		_cockpit_mat.set_shader_parameter("rim", 0.3 if Settings.fx_level() >= 1 else 0.0)   # edge light barely lifts the interior
 
 
 ## Crowds near the action jump and wave for a couple of seconds (jumps, splashes).
@@ -2963,13 +2981,20 @@ func _spawn_bolt(fixed_yaw := 99.0) -> LightningBolt:
 		return null
 	var fwd := -cam.global_basis.z
 	fwd.y = 0.0
+	if fwd.length() < 0.35:
+		# Looking nearly straight down (the high camera): "ahead" on the ground is the top of the picture. Without this the
+		# direction collapsed to nothing and the bolt landed right on the car.
+		fwd = cam.global_basis.y
+		fwd.y = 0.0
 	fwd = fwd.normalized()
 	var yaw := randf_range(-0.55, 0.55) if fixed_yaw > 90.0 else fixed_yaw
 	var dir := fwd.rotated(Vector3.UP, yaw)
-	var dist := randf_range(170.0, 320.0)
+	# Always a long way off: a strike near the road is vanishingly unlikely and looks wrong, so the foot of the bolt sits
+	# 260 to 430 m away, on the real ground there (not at the camera's height, which could float or sink on hills).
+	var dist := randf_range(260.0, 430.0)
 	var ground_p := cam.global_position + dir * dist
-	ground_p.y = cam.global_position.y - 4.0
-	var top := ground_p + Vector3(randf_range(-30.0, 30.0), randf_range(150.0, 210.0), randf_range(-30.0, 30.0))
+	ground_p.y = track.terrain.height(Vector2(ground_p.x, ground_p.z)) if track != null and track.terrain != null else cam.global_position.y - 4.0
+	var top := ground_p + Vector3(randf_range(-40.0, 40.0), randf_range(180.0, 240.0), randf_range(-40.0, 40.0))
 	return LightningBolt.strike(self, cam.global_position, top, ground_p, randi())
 
 
