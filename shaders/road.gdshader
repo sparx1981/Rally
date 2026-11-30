@@ -83,12 +83,34 @@ void fragment() {
 	vec3 nv_c = NORMAL;
 	if (cobble > 0.0 && COLOR.r >= 0.5) {
 		float e = 0.04;
-		float h0 = sett_h(wpos.xz);
-		vec2 gr = vec2(sett_h(wpos.xz + vec2(e, 0.0)) - sett_h(wpos.xz - vec2(e, 0.0)), sett_h(wpos.xz + vec2(0.0, e)) - sett_h(wpos.xz - vec2(0.0, e))) / (2.0 * e);
+		// Parallax: from a low camera (cockpit, bonnet, low chase) near the road the joints are really sunk below the stone
+		// tops. The pattern is looked up where the view ray meets the stones' surface instead of where it meets the flat road, so
+		// the joints slide against the tops as the car moves, which is what makes a flat texture read as a cut stone.
+		vec3 cam_c = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+		vec3 to_eye = cam_c - wpos;
+		float eye_d = length(to_eye);
+		vec3 vdir = to_eye / max(eye_d, 0.001);
+		float low_cam = (1.0 - smoothstep(1.6, 6.5, to_eye.y)) * (1.0 - smoothstep(12.0, 34.0, eye_d));
+		vec2 pp = wpos.xz;
+		if (low_cam > 0.01) {
+			vec2 step_xz = -vdir.xz / max(vdir.y, 0.10) * 0.075 * low_cam;   // sideways shift for the full joint depth (about 7 cm)
+			float ray_d = 0.0;
+			float surf = sett_h(pp);
+			for (int i = 0; i < 6; i++) {
+				if (ray_d >= 1.0 - surf) {
+					break;
+				}
+				ray_d += 1.0 / 6.0;
+				pp = wpos.xz + step_xz * ray_d;
+				surf = sett_h(pp);
+			}
+		}
+		float h0 = sett_h(pp);
+		vec2 gr = vec2(sett_h(pp + vec2(e, 0.0)) - sett_h(pp - vec2(e, 0.0)), sett_h(pp + vec2(0.0, e)) - sett_h(pp - vec2(0.0, e))) / (2.0 * e);
 		vec3 wn = normalize(vec3(-gr.x * 0.5, 1.0, -gr.y * 0.5));
 		nv_c = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 		float joint = 1.0 - smoothstep(0.05, 0.45, h0);
-		c *= 1.0 - 0.58 * joint * cobble;                                          // deep, dark joints
+		c *= 1.0 - (0.5 + 0.2 * low_cam) * joint * cobble;                         // deep, dark joints (darker still when seen from low)
 		// A baked edge light: faces turned toward the sun side catch it, the far sides fall into shade, so every stone reads as a
 		// raised block whatever the lighting does.
 		float bevel = clamp(-dot(gr, normalize(vec2(0.55, 0.83))) * 0.075, -0.4, 0.4);

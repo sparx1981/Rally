@@ -1556,6 +1556,26 @@ func _make_gantries() -> void:
 				split += 10.0
 
 
+## A round fade from solid to fully clear at the edge of the square it is drawn on. (The glow texture used before kept full
+## opacity and only darkened its colour, so its edge showed as a dark square on the road.)
+static var _disc_tex: GradientTexture2D
+
+
+static func _soft_disc() -> GradientTexture2D:
+	if _disc_tex == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.45), Color(1, 1, 1, 0)])
+		_disc_tex = GradientTexture2D.new()
+		_disc_tex.gradient = g
+		_disc_tex.fill = GradientTexture2D.FILL_RADIAL
+		_disc_tex.fill_from = Vector2(0.5, 0.5)
+		_disc_tex.fill_to = Vector2(1.0, 0.5)
+		_disc_tex.width = 128
+		_disc_tex.height = 128
+	return _disc_tex
+
+
 func _make_puddles() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(def["seed"]) + 99
@@ -1586,7 +1606,7 @@ func _make_puddles() -> void:
 			rq.size = Vector2(5.4, 5.4)
 			var rm := StandardMaterial3D.new()
 			rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			rm.albedo_texture = LightHalo._radial()
+			rm.albedo_texture = _soft_disc()
 			rm.albedo_color = Color(0.20, 0.24, 0.27, 0.55)
 			rm.cull_mode = BaseMaterial3D.CULL_DISABLED
 			rm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
