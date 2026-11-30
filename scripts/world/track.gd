@@ -872,19 +872,24 @@ func build_hazards(seed_v: int, kind: String, twist: float) -> void:
 			continue
 		var info: Array = pk.get(kind, pk["dry"])
 		var pkind: String = info[0]
-		if kind == "snow" and k % 2 == 1:
-			info = ["deep snow", 0.72, 0.55]
+		if kind == "snow" and k % 3 == 1:
+			info = ["deep snow", 0.78, 0.26]   # was drag 0.55, which stopped the car dead
 			pkind = "deep snow"
+		elif kind == "snow" and k % 3 == 2:
+			info = ["bare road", 0.94, 0.0]    # a ploughed, gritted stretch where the tarmac shows through
+			pkind = "bare road"
 		var half := rng.randf() < 0.5
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
 		var l0 := -width * 0.5 if not half else (0.0 if side > 0 else -width * 0.5)
 		var l1 := width * 0.5 if not half else (width * 0.5 if side > 0 else 0.0)
-		patches.append({"s0": sc, "s1": sc + rng.randf_range(14.0, 30.0), "lat0": l0, "lat1": l1, "kind": pkind, "grip": info[1], "drag": info[2]})
+		patches.append({"s0": sc, "s1": sc + rng.randf_range(30.0, 48.0), "lat0": l0, "lat1": l1, "kind": pkind, "grip": info[1], "drag": info[2]})
 	patches.sort_custom(func(a, b): return a["s0"] < b["s0"])
 	# Pace notes for the hazards.
 	for f in features:
 		notes.append({"s0": f["s0"], "s1": f["s1"], "kind": f["type"], "dir": 0.0, "sev": 0, "hairpin": false})
 	for p in patches:
+		if p["kind"] == "bare road":
+			continue   # nothing to warn about
 		notes.append({"s0": p["s0"], "s1": p["s1"], "kind": p["kind"], "dir": 0.0, "sev": 0, "hairpin": false})
 	notes.sort_custom(func(a, b): return a["s0"] < b["s0"])
 

@@ -355,6 +355,7 @@ func _loose_color() -> Color:
 	match patch_kind:
 		"mud": return Color("#5a4632")
 		"ice", "deep snow": return Color("#eef2f7")
+		"bare road": return Color("#8a8680")
 	if not on_road:
 		return Color(stage.def.pal.ground).darkened(0.35)
 	match stage.kind():

@@ -816,8 +816,8 @@ func _surface_strip(s0: float, s1: float, col: Color, kind: String) -> void:
 		for k in range(i, j):
 			var d0 := minf(track.dist[k] - s0, s1 - track.dist[k])
 			var d1 := minf(track.dist[k + 1] - s0, s1 - track.dist[k + 1])
-			var c0 := tarmac.lerp(col, clampf(d0 / 4.0, 0.0, 1.0))
-			var c1 := tarmac.lerp(col, clampf(d1 / 4.0, 0.0, 1.0))
+			var c0 := tarmac.lerp(col, clampf(d0 / 10.0, 0.0, 1.0))
+			var c1 := tarmac.lerp(col, clampf(d1 / 10.0, 0.0, 1.0))
 			var cm := PaperKit.lin(c0.lerp(c1, 0.5), 1.0)
 			var gm := PaperKit.lin(c0.lerp(c1, 0.5).darkened(0.09), 1.0)
 			var hw0 := track.road_half_width(track.dist[k]) - 0.15
@@ -1631,36 +1631,63 @@ func _make_hazards() -> void:
 						post.position = Vector3(q.x, track.elev[j] - 0.6 + (h + 0.6) * 0.5, q.y)
 						add_child(post)
 	for pt in track.patches:
-		if pt.get("rx", false):
+		if pt.get("rx", false) or OS.get_cmdline_user_args().has("--nopatch"):
 			continue   # rallycross sectors are drawn by _make_rx_surfaces
 		var b := PaperKit.Builder.new(rng.randi())
 		var len_s: float = float(pt["s1"]) - float(pt["s0"])
-		var col: Color = {"gravel": Color(def["pal"]["road"]).lightened(0.18), "mud": Color("#86694c"), "ice": Color("#c9dcea"), "deep snow": Color("#f4f5f8")}[pt["kind"]]
-		# Follow the very same longitudinal and lateral limits used by patch_at.
-		var steps := maxi(2,ceili(len_s/2.0))
-		var prev := PackedVector3Array()
-		for k in steps+1:
-			var sm := lerpf(pt.s0,pt.s1,k/float(steps))
-			var n := track.nrm[track.index_at(sm)]
-			var line := PackedVector3Array()
-			for lat: float in [pt.lat0,pt.lat1]:
-				var xy := track.point_at(sm)+n*lat
-				line.append(Vector3(xy.x,track.road_h(sm)+ROAD_Y+0.027,xy.y))
-			if k:
-				var ink := PaperKit.lin(col.lightened(0.018*(k%3)))
-				b.quad(prev[0],line[0],line[1],prev[1],Vector3.UP,ink)
-				if pt.kind == "mud":
-					for rut: float in [0.30,0.68]:
-						var r0 := prev[0].lerp(prev[1],rut)+Vector3.UP*0.008
-						var r1 := line[0].lerp(line[1],rut)+Vector3.UP*0.008
-						var width := Vector3(n.x,0,n.y)*0.11
-						b.quad(r0-width,r1-width,r1+width,r0+width,Vector3.UP,PaperKit.lin(Color("#715640")))
-				if pt.kind == "ice" and k%4 == 2:
-					var a := prev[0].lerp(prev[1],0.27)+Vector3.UP*0.009
-					var z := line[0].lerp(line[1],0.46)+Vector3.UP*0.009
-					var slim := Vector3(n.x,0,n.y)*0.045
-					b.quad(a-slim,a+slim,z+slim,z-slim,Vector3.UP,PaperKit.lin(Color("#e0ebee")))
-			prev = line
+		var base_road := Color(def["pal"]["road"])
+		var blend_from := Color("#e0e7f1") if kind() == "snow" else base_road   # what the patch fades from: the snow-covered road
+		var col: Color = {"gravel": base_road.lightened(0.18), "mud": Color("#86694c"), "ice": Color("#c9dcea"), "deep snow": Color("#f4f5f8"), "bare road": Color("#66625b")}[pt["kind"]]
+		# A patch fades into the road instead of starting on a line: along its ends over about 14 m, and across any edge that
+		# is not the road's own edge over about 1.8 m. Every corner carries its own colour, so the change is a smooth gradient.
+		var half_w := track.width * 0.5
+		var steps := maxi(2, ceili(len_s / 2.0))
+		var cols_n := maxi(2, ceili((float(pt.lat1) - float(pt.lat0)) / 1.3))
+		var weight := func(sv: float, lv: float) -> float:
+			var w := clampf(minf(sv - float(pt.s0), float(pt.s1) - sv) / 14.0, 0.0, 1.0)
+			if float(pt.lat0) > -half_w + 0.05:
+				w = minf(w, smoothstep(0.0, 1.8, lv - float(pt.lat0)))
+			if float(pt.lat1) < half_w - 0.05:
+				w = minf(w, smoothstep(0.0, 1.8, float(pt.lat1) - lv))
+			return w
+		for k in steps:
+			var s_a := lerpf(pt.s0, pt.s1, k / float(steps))
+			var s_b := lerpf(pt.s0, pt.s1, (k + 1) / float(steps))
+			var na := track.nrm[track.index_at(s_a)]
+			var nb := track.nrm[track.index_at(s_b)]
+			var pa := track.point_at(s_a)
+			var pb := track.point_at(s_b)
+			var y_a := track.road_h(s_a) + ROAD_Y + 0.027
+			var y_b := track.road_h(s_b) + ROAD_Y + 0.027
+			for c in cols_n:
+				var l0 := lerpf(pt.lat0, pt.lat1, c / float(cols_n))
+				var l1 := lerpf(pt.lat0, pt.lat1, (c + 1) / float(cols_n))
+				var w00: float = weight.call(s_a, l0)
+				var w01: float = weight.call(s_a, l1)
+				var w10: float = weight.call(s_b, l0)
+				var w11: float = weight.call(s_b, l1)
+				if maxf(maxf(w00, w01), maxf(w10, w11)) < 0.03:
+					continue
+				var tone := 0.014 * float((k + c) % 3)
+				var q0 := pa + na * l0
+				var q1 := pa + na * l1
+				var q2 := pb + nb * l1
+				var q3 := pb + nb * l0
+				b.quad4(Vector3(q0.x, y_a, q0.y), Vector3(q3.x, y_b, q3.y), Vector3(q2.x, y_b, q2.y), Vector3(q1.x, y_a, q1.y), Vector3.UP,
+					PaperKit.lin(blend_from.lerp(col, w00).lightened(tone)), PaperKit.lin(blend_from.lerp(col, w10).lightened(tone)),
+					PaperKit.lin(blend_from.lerp(col, w11).lightened(tone)), PaperKit.lin(blend_from.lerp(col, w01).lightened(tone)))
+				var wm: float = weight.call((s_a + s_b) * 0.5, (l0 + l1) * 0.5)
+				if wm > 0.9 and pt.kind == "mud" and c == cols_n / 2:
+					for rut: float in [0.30, 0.68]:
+						var ra := pa + na * lerpf(pt.lat0, pt.lat1, rut)
+						var rb := pb + nb * lerpf(pt.lat0, pt.lat1, rut)
+						var width := Vector3(na.x, 0, na.y) * 0.11
+						b.quad(Vector3(ra.x, y_a + 0.008, ra.y) - width, Vector3(rb.x, y_b + 0.008, rb.y) - width, Vector3(rb.x, y_b + 0.008, rb.y) + width, Vector3(ra.x, y_a + 0.008, ra.y) + width, Vector3.UP, PaperKit.lin(Color("#715640")))
+				if wm > 0.9 and pt.kind == "ice" and k % 4 == 2 and c == cols_n / 2:
+					var ia := pa + na * lerpf(pt.lat0, pt.lat1, 0.27)
+					var ib := pb + nb * lerpf(pt.lat0, pt.lat1, 0.46)
+					var slim := Vector3(na.x, 0, na.y) * 0.045
+					b.quad(Vector3(ia.x, y_a + 0.009, ia.y) - slim, Vector3(ia.x, y_a + 0.009, ia.y) + slim, Vector3(ib.x, y_b + 0.009, ib.y) + slim, Vector3(ib.x, y_b + 0.009, ib.y) - slim, Vector3.UP, PaperKit.lin(Color("#e0ebee")))
 		var mi := MeshInstance3D.new()
 		mi.mesh = b.mesh()
 		mi.material_override = paper_mat

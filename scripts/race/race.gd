@@ -198,6 +198,10 @@ func skip_to_hazard(type: String) -> void:
 	if type == "bridge" and not stage.track.bridges.is_empty():
 		skip_to_s(float(stage.track.bridges[0]["s"]) - 70.0)
 		return
+	for pch in stage.track.patches:
+		if str(pch["kind"]) == type:
+			skip_to_s(float(pch["s0"]) - 14.0)
+			return
 	for x in stage.track.features:
 		if x["type"] == type:
 			f = x
@@ -717,6 +721,11 @@ func feature_report() -> String:
 	parts.append("shadows=%s msaa=%s render_scale=%s" % [str(Settings.g("shadows")), str(Settings.g("msaa")), str(Settings.g("render_scale"))])
 	parts.append("snow_tracks=%s" % str(kind == "snow" or float(stage._winter) > 0.5))
 	parts.append("scan_pulse_nodes=%d" % get_tree().get_nodes_in_group("scan_pulse").size())
+	var pl: Array = []
+	for pch in stage.track.patches:
+		if not pch.get("rx", false):
+			pl.append("%s@%d" % [str(pch["kind"]), int(pch["s0"])])
+	parts.append("patches=[%s]" % ",".join(pl))
 	parts.append("rx_props=%s tyre_solids=%d" % [str(stage.rx_props != null), (stage.rx_props.solids.size() if stage.rx_props else 0)])
 	parts.append("popups_setting=%s scenery_popups=%s preset=%s density=%s draw_dist=%s" % [str(Settings.g("popups")), str(stage.scenery.popups), str(Settings.g("preset")), str(Settings.g("density")), str(Settings.g("draw_distance"))])
 	parts.append("autopilot=%s" % str(autopilot))

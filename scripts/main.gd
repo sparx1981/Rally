@@ -791,14 +791,33 @@ func _car_select() -> void:
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 12)
 	iv.add_child(nav)
-	var prev := _button("<", func():
-		Game.car_index = (Game.car_index + Catalog.cars().size() - 1) % Catalog.cars().size()
-		refresh.call(), 80)
-	var nxt := _button(">", func():
-		Game.car_index = (Game.car_index + 1) % Catalog.cars().size()
-		refresh.call(), 80)
+	# Class filter: -1 shows every car, otherwise only that class is stepped through.
+	var cls_f := [-1]
+	var step_car := func(dir: int):
+		var n := Catalog.cars().size()
+		var i := Game.car_index
+		for _k in n:
+			i = (i + dir + n) % n
+			if int(cls_f[0]) < 0 or Catalog.car_class(i) == int(cls_f[0]):
+				break
+		Game.car_index = i
+		refresh.call()
+	var prev := _button("<", func(): step_car.call(-1), 80)
+	var nxt := _button(">", func(): step_car.call(1), 80)
 	nav.add_child(prev)
 	nav.add_child(nxt)
+	var cls_btn := _button("Class: All", func(): pass, 0)
+	cls_btn.pressed.connect(func():
+		cls_f[0] = int(cls_f[0]) + 1
+		if int(cls_f[0]) >= Catalog.CLASS_NAMES.size():
+			cls_f[0] = -1
+		cls_btn.text = "Class: All" if int(cls_f[0]) < 0 else "Class: %s" % Catalog.CLASS_NAMES[int(cls_f[0])]
+		# Land on a car of that class if the current one isn't.
+		if int(cls_f[0]) >= 0 and Catalog.car_class(Game.car_index) != int(cls_f[0]):
+			step_car.call(1)
+		else:
+			refresh.call())
+	iv.add_child(cls_btn)
 	var liv := _button("Livery: %s" % Catalog.LIVERY_NAMES[Game.livery], func(): pass, 0)
 	liv.pressed.connect(func():
 		Game.livery = (Game.livery + 1) % 3
@@ -813,7 +832,7 @@ func _car_select() -> void:
 			_event_type(), 200)
 	nav.add_child(go)
 	refresh.call()
-	_focus_rows([[prev, nxt, go], [liv], _focus_controls(pg.bar)], go)
+	_focus_rows([[prev, nxt, go], [cls_btn], [liv], _focus_controls(pg.bar)], go)
 
 
 class StatBar:
@@ -1868,6 +1887,7 @@ func _toggle_button(title: String, on: bool, on_toggle: Callable) -> Button:
 	b.toggle_mode = true
 	b.button_pressed = on
 	b.custom_minimum_size.y = 58
+	b.clip_text = true   # a long title must never make the panel wider than the screen
 	b.text = "%s · %s" % [title, "On" if on else "Off"]
 	b.toggled.connect(func(v: bool):
 		b.text = "%s · %s" % [title, "On" if v else "Off"]
@@ -2154,7 +2174,7 @@ func _stage_details(location: int) -> void:
 			selection.moves = v
 			refresh_chips.call()
 			fn.rebuild.call()))
-		body.add_child(_toggle_button("Weather turns (rain moves in, or clears)", bool(selection.turns), func(v: bool):
+		body.add_child(_toggle_button("Weather turns", bool(selection.turns), func(v: bool):
 			selection.turns = v
 			refresh_chips.call()))
 		body.add_child(_note("About a third of the way through, a dry stage clouds over and the rain moves in (grip drops, the road shines, the glass fills), and a rainy stage clears and starts to dry. Snow stages stay as they are."))
