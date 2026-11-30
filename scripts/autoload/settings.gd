@@ -89,7 +89,7 @@ func _matching_preset() -> String:
 func apply() -> void:
 	var vp := get_viewport()
 	if vp:
-		vp.scaling_3d_scale = 1.0   # render resolution is locked at 100%: any lower value made the game crash or go black on the test phone
+		vp.scaling_3d_scale = scale_override   # render resolution is locked at 100%: any lower value made the game crash or go black on the test phone
 		var m: int = int(data["msaa"])
 		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][clampi(m, 0, 2)]
 	Engine.max_fps = int(data["fps"])
@@ -137,6 +137,8 @@ func _setup_buses() -> void:
 ## While an automatic test runs it changes graphics settings for its scenarios; none of that may reach the settings file, or
 ## a test that is closed half way would leave the player on Low or Custom for good.
 var hold_saves := false
+## Only the automatic resolution test sets this below 1.0; everything else renders at 100%.
+var scale_override := 1.0
 
 
 func save_settings() -> void:

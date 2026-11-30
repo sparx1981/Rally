@@ -184,6 +184,7 @@ const CATALOG := [
 	{"key": "tiers", "group": "Settings", "name": "Settings comparison", "desc": "The same four scenes (day chase, dusk rain cockpit, night snow, rallycross with rivals) at Low, Medium, High and an Ultra candidate with surface relief added (High already includes dirt depth). Shows what each tier costs side by side."},
 	{"key": "rev", "group": "Variety", "name": "Reverse stages", "desc": "Every stage and circuit that runs the other way round, with rivals and forced knocks. Checks the road, the grid, the Joker lane and the finish in reverse."},
 	{"key": "mixfwd", "group": "Variety", "name": "Forward variety", "desc": "The same kind of mix as Reverse variety but with forward stages only. Run it beside Reverse variety to see whether reversed stages crash more often."},
+	{"key": "scale", "group": "Crash hunts", "name": "Resolution check", "desc": "The Marathon stage that dropped out, run at 60%, 80% and 100% resolution with different anti-aliasing, three times each. Shows which mix of the two crashes the phone. About 14 minutes."},
 	{"key": "cost", "group": "Settings", "name": "Cost breakdown", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
 	{"key": "hunt3", "group": "Crash hunts", "name": "Stability check", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated at normal settings, with reversed versions of the dusk rain, snow night and rallycross scenes. The pass mark is no crashes and no black screens."},
 	{"key": "hunt2", "group": "Crash hunts", "name": "Black-screen hunt", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
@@ -286,7 +287,27 @@ static func reverse_runs(limit := 99) -> Array:
 	return out
 
 
+## Why did 60% resolution crash the phone in one test and not another? The scene that dropped out, played at several
+## resolution and anti-aliasing mixes, three times each in rotation, with a full-resolution control.
+static func scale_hunt() -> Array:
+	var variants := [
+		["60% no AA (Low)", 0.6, 0], ["60% AA 2x", 0.6, 1], ["60% AA 4x", 0.6, 2],
+		["80% no AA", 0.8, 0], ["80% AA 4x", 0.8, 2], ["100% AA 4x (control)", 1.0, 2],
+	]
+	var out: Array = []
+	var stage_i := 81   # Autumn Ridge Marathon (Reverse), the stage that dropped out
+	for round_i in 3:
+		for v in variants:
+			var sc := {"cam": 2, "tod": -1, "wx": 2, "moves": true, "secs": 45, "glass": true, "mode": 2, "opp": 3, "bump": 0, "hazard": false, "car": 11,
+				"stage": stage_i, "tier": "high", "scale": float(v[1]), "set": {"msaa": int(v[2])}}
+			sc["label"] = "SCALE r%d %s" % [round_i + 1, str(v[0])]
+			out.append(sc)
+	return out
+
+
 static func suite(name: String) -> Array:
+	if name == "scale":
+		return scale_hunt()
 	if name == "rev":
 		return reverse_runs()
 	if name == "rev3":   # a short desktop sample: one circuit, a plain rally stage and the gorge overpass stage, reversed

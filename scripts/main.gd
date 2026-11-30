@@ -1185,6 +1185,7 @@ func _autotest_run(st: Dictionary) -> void:
 
 func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 	Settings.hold_saves = false   # the player's own settings are written back below
+	Settings.scale_override = 1.0
 	var orig: Dictionary = st.get("orig", {})
 	Game.time_of_day = -1
 	Game.weather_override = -1
@@ -1278,6 +1279,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	for k in (sc.get("set", {}) as Dictionary):
 		_at_set_undo[k] = Settings.g(k)   # put back after this run, so one run's switch never leaks into the next
 		Settings.set_value(k, (sc["set"] as Dictionary)[k])
+	Settings.scale_override = float(sc.get("scale", 1.0))
+	Settings.apply()
 	if sc.has("car"):
 		Game.car_index = int(sc["car"])
 	if sc.has("opp"):
@@ -1401,6 +1404,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	GameLog.end_level("autotest scenario done")
 	for uk in _at_set_undo.keys():
 		Settings.set_value(uk, _at_set_undo[uk])
+	Settings.scale_override = 1.0
+	Settings.apply()
 	_clear_race()
 	await get_tree().process_frame
 	await get_tree().process_frame
