@@ -33,6 +33,7 @@ RPM_BANDS = (950, 1800, 3200, 4700, 6400)  # keep in step with scripts/car/recor
 N_FFT, HOP = 4096, 512
 MAX_ORDER_HZ = 7000.0
 LOOP_SECONDS = 2.0
+PHASE_JITTER = 0.2  # radians; 0 = perfect pulse train, large = buzzy organ tone
 RPM_STEP = 250
 
 
@@ -138,7 +139,7 @@ def noise_floor(mag, freqs, f_half, nb=24):
     out = np.zeros((mag.shape[1], nb))
     for b in range(nb):
         sel = (freqs >= edges[b]) & (freqs < edges[b + 1])
-        out[:, b] = 20 * np.log10(np.percentile(mag[sel], 20, axis=0) + 1e-9)
+        out[:, b] = 20 * np.log10(np.percentile(mag[sel], 50, axis=0) + 1e-9)
     return out, edges
 
 
@@ -154,7 +155,7 @@ def analyze(x, cylinders, rpm_range=(900, 7500), n_orders=None):
     f_half = rpm / 60.0 / 2.0  # frequency of one half-crank order
     n_orders = n_orders or int(MAX_ORDER_HZ / (rpm_range[0] / 120.0))
     n_orders = min(n_orders, 160)
-    levels = measure_orders(harm, freqs, f_half, n_orders)
+    levels = measure_orders(mag, freqs, f_half, n_orders)  # full spectrum: HPSS would drop the firing thumps
     floor_db, edges = noise_floor(mag, freqs, f_half)
     return dict(times=times, rpm=rpm, slope=slope, conf=conf, levels=levels, floor=floor_db,
                 floor_edges=edges, cylinders=cylinders, n_orders=n_orders)
@@ -212,16 +213,16 @@ def render_loop(rpm, state, grid, tables, a, seed=0, seconds=LOOP_SECONDS):
         amp = 10 ** (row[m - 1] / 20) * 2  # scipy 'spectrum' scaling: sine of amplitude A peaks at A/2
         # slow, loop-periodic wobble keeps it alive without a pitch or seam artifact
         wob = 1 + 0.12 * np.sin(2 * np.pi * rng.integers(1, 6) / seconds * t + rng.uniform(0, 6.28))
-        y += amp * wob * np.cos(2 * np.pi * f * t + rng.normal(0, 0.5))
+        y += amp * wob * np.cos(2 * np.pi * f * t + rng.normal(0, PHASE_JITTER))
     # exactly-periodic noise: random-phase spectrum shaped by the measured floor, then irfft
     fl_row = np.array([np.interp(rpm, grid, fl[:, j]) for j in range(fl.shape[1])])
     fr = np.fft.rfftfreq(n, 1 / RATE)
     centres = np.sqrt(a["floor_edges"][:-1] * a["floor_edges"][1:])
     env = 10 ** (np.interp(np.log(np.maximum(fr, 1)), np.log(centres), fl_row) / 20)
     env[fr < 50] = 0
-    # floor is a 20th percentile (~0.67 of the rms |Z|); a Hann-STFT bin of white noise sigma is ~0.0191*sigma
+    # floor is a median (~0.83 of the rms |Z|); a Hann-STFT bin of white noise sigma is ~0.0191*sigma
     sigma_per_z = 1.0 / (np.sqrt(0.375 * N_FFT) / (N_FFT / 2))
-    spec = env / 0.67 * sigma_per_z * np.exp(1j * rng.uniform(0, 2 * np.pi, len(fr))) * np.sqrt(n)
+    spec = env / 0.83 * sigma_per_z * np.exp(1j * rng.uniform(0, 2 * np.pi, len(fr))) * np.sqrt(n)
     y += np.fft.irfft(spec, n)
     return y, f_half * 120.0
 
@@ -236,6 +237,38 @@ def render_bank(grid, tables, a, out_dir, family, target_rms=0.17):
             if peak > 0.95:
                 y *= 0.95 / peak
             write_wav(out_dir / f"{family}_{state}_{i}.wav", y)
+
+
+def render_sweep(path, grid, tables, a, lo, hi, seconds=12.0, state="power"):
+    """A continuous rpm run from the fitted model: the quickest way to judge it by ear."""
+    n = int(RATE * seconds)
+    rpm = np.linspace(lo, hi, n)
+    lv, fl = tables[state]
+    y = np.zeros(n)
+    phase = np.cumsum(rpm / 120.0) * 2 * np.pi / RATE
+    blk = 512
+    for b0 in range(0, n, blk):
+        b1 = min(n, b0 + blk)
+        r = rpm[(b0 + b1) // 2]
+        row = np.array([np.interp(r, grid, lv[:, j]) for j in range(lv.shape[1])])
+        for m in range(1, len(row) + 1):
+            if m * r / 120.0 >= MAX_ORDER_HZ or row[m - 1] < -100:
+                continue
+            y[b0:b1] += 10 ** (row[m - 1] / 20) * 2 * np.cos(m * phase[b0:b1] + 0.3 * m)
+    rng = np.random.default_rng(3)
+    centres = np.sqrt(a["floor_edges"][:-1] * a["floor_edges"][1:])
+    hop, win = 1024, np.hanning(2048)
+    sigma_per_z = 1.0 / (np.sqrt(0.375 * N_FFT) / (N_FFT / 2))
+    fr = np.fft.rfftfreq(2048, 1 / RATE)
+    for b0 in range(0, n - 2048, hop):
+        r = rpm[b0 + 1024]
+        flr = np.array([np.interp(r, grid, fl[:, j]) for j in range(fl.shape[1])])
+        env = 10 ** (np.interp(np.log(np.maximum(fr, 1)), np.log(centres), flr) / 20)
+        env[fr < 50] = 0
+        spec = env / 0.83 * sigma_per_z * np.exp(1j * rng.uniform(0, 6.283, len(fr))) * np.sqrt(2048)
+        y[b0:b0 + 2048] += np.fft.irfft(spec, 2048) * win
+    y *= 0.17 / (np.sqrt(np.mean(y ** 2)) + 1e-12)
+    write_wav(path, y * min(1.0, 0.95 / (np.abs(y).max() + 1e-12)))
 
 
 def save_model(path, grid, tables, a, coverage):
@@ -272,7 +305,12 @@ def validate(x, a, out_dir, family, rpm_tol=250):
             rep = np.frombuffer(w.readframes(w.getnframes()), "<i2") / 32768.0
         s1, s2 = band_spectrum(seg[:N_FFT * 4]), band_spectrum(rep)
         s1, s2 = s1 - s1.mean(), s2 - s2.mean()
-        rows.append((band, float(np.sqrt(np.mean((s1 - s2) ** 2))), "ok"))
+        d = s2 - s1
+        edges = np.geomspace(60, 8000, 33)
+        cen = np.sqrt(edges[:-1] * edges[1:])
+        oct_txt = " ".join(f"{int(c)}Hz:{d[(cen >= c / 1.41) & (cen < c * 1.41)].mean():+.0f}"
+                           for c in (125, 250, 500, 1000, 2000, 4000) if ((cen >= c / 1.41) & (cen < c * 1.41)).any())
+        rows.append((band, float(np.sqrt(np.mean(d ** 2))), "replica-minus-source dB: " + oct_txt))
     return rows
 
 
@@ -333,6 +371,11 @@ def run(src, cylinders, out_dir, family, use_demucs):
     print("RPM bins measured  power:", int(cov["power"].sum()), " coast:", int(cov["coast"].sum()),
           "(coast is borrowed from power if the clip never lifts off)")
     render_bank(grid, tables, a, out_dir, family)
+    lo, hi = np.percentile(a["rpm"], 2), np.percentile(a["rpm"], 98)
+    render_sweep(out_dir / f"{family}_sweep.wav", grid, tables, a, lo, hi)
+    for band in RPM_BANDS:
+        if band < lo - 300 or band > hi + 300:
+            print(f"  WARNING band {band} rpm is outside the clip's {lo:.0f}-{hi:.0f} rpm range: it is a copy of the nearest data, not real")
     save_model(out_dir / "model.json", grid, tables, a, cov)
     for band, d, note in validate(x, a, out_dir, family):
         print(f"  band {band:>5} rpm: spectral distance {d if d is None else round(d, 1)} dB ({note})")
