@@ -7,6 +7,7 @@ extends RefCounted
 const KRAFT := Color(0.91, 0.827, 0.675)
 const CREAM := Color(0.97, 0.94, 0.87)
 const INK := Color(0.2, 0.13, 0.08)
+const FLUTE_MIN_THICK := 0.11
 
 
 class Builder:
@@ -14,6 +15,9 @@ class Builder:
 	var n := PackedVector3Array()
 	var c := PackedColorArray()
 	var tone_rng := RandomNumberGenerator.new()
+	## When set, cards at least FLUTE_MIN_THICK thick show a corrugated-cardboard cut edge (two liner sheets
+	## around a zig-zag of flute) instead of a flat dark strip.
+	var fluted := false
 
 	func _init(seed_v: int = 1) -> void:
 		tone_rng.seed = seed_v
@@ -102,12 +106,48 @@ class Builder:
 					var q2 := in2[idx[k + 2]]
 					tri3(xf * Vector3(q0.x, q0.y, z), xf * Vector3(q1.x, q1.y, z), xf * Vector3(q2.x, q2.y, z), fn, fc, fc, fc)
 		if opts.get("sides", true):
+			var use_flute := fluted and t >= FLUTE_MIN_THICK
 			for i in cnt:
 				var j := (i + 1) % cnt
 				var e := p[j] - p[i]
 				var on := (bas * Vector3(e.y, -e.x, 0.0)).normalized()
+				if use_flute:
+					flute_edge(xf * Vector3(p[i].x, p[i].y, half), xf * Vector3(p[j].x, p[j].y, half),
+						xf * Vector3(p[j].x, p[j].y, -half), xf * Vector3(p[i].x, p[i].y, -half), on, t, col, i)
+					continue
 				quad(xf * Vector3(p[i].x, p[i].y, half), xf * Vector3(p[j].x, p[j].y, half),
 					xf * Vector3(p[j].x, p[j].y, -half), xf * Vector3(p[i].x, p[i].y, -half), on, side_c)
+
+	## The cut edge of a thick card as corrugated board: a liner sheet on each face and, between them, a zig-zag of
+	## flute drawn as alternating light and dark triangles (the way the layered edge reads on real cardboard).
+	## a0/a1 are the edge's ends on the front face, b1/b0 the same ends on the back face.
+	func flute_edge(a0: Vector3, a1: Vector3, b1: Vector3, b0: Vector3, nn: Vector3, t: float, col: Color, seed_i: int) -> void:
+		var liner := PaperKit.lin(KRAFT.lerp(col, 0.12) * 0.86, 1.0)
+		var flute_lt := PaperKit.lin(KRAFT.lerp(col, 0.08) * 0.74, 1.0)
+		var flute_dk := PaperKit.lin(Color(0.36, 0.24, 0.14).lerp(col, 0.1), 1.0)
+		var lt := 0.17   # liner thickness as a fraction of the card's
+		var fa0 := a0.lerp(b0, lt)
+		var fa1 := a1.lerp(b1, lt)
+		var fb0 := a0.lerp(b0, 1.0 - lt)
+		var fb1 := a1.lerp(b1, 1.0 - lt)
+		quad(a0, a1, fa1, fa0, nn, liner)
+		quad(fb0, fb1, b1, b0, nn, liner)
+		var len := a0.distance_to(a1)
+		var steps := clampi(int(round(len / (t * 1.5))), 1, 5)
+		for s in steps:
+			var u0 := float(s) / steps
+			var u1 := float(s + 1) / steps
+			var p0 := fa0.lerp(fa1, u0)
+			var p1 := fa0.lerp(fa1, u1)
+			var q0 := fb0.lerp(fb1, u0)
+			var q1 := fb0.lerp(fb1, u1)
+			var flip := ((s + seed_i) & 1) == 1
+			if flip:
+				tri3(p0, p1, q0, nn, flute_lt, flute_lt, flute_lt)
+				tri3(p1, q1, q0, nn, flute_dk, flute_dk, flute_dk)
+			else:
+				tri3(p0, p1, q1, nn, flute_dk, flute_dk, flute_dk)
+				tri3(p0, q1, q0, nn, flute_lt, flute_lt, flute_lt)
 
 	## Two cards slotted at 90 degrees (trees, posts): never seen edge-on.
 	func cross(poly: PackedVector2Array, xf: Transform3D, col: Color, opts: Dictionary = {}) -> void:
