@@ -33,6 +33,7 @@ RPM_BANDS = (950, 1800, 3200, 4700, 6400)  # keep in step with scripts/car/recor
 N_FFT, HOP = 4096, 512
 MAX_ORDER_HZ = 7000.0
 LOOP_SECONDS = 2.0
+NOISE_GAIN = 0.7  # master level of the synthetic noise floor; lower it if the sound is still hissy
 PHASE_JITTER = 0.2  # radians; 0 = perfect pulse train, large = buzzy organ tone
 RPM_STEP = 250
 
@@ -134,12 +135,30 @@ def measure_orders(mag, freqs, f_half, n_orders):
 
 
 def noise_floor(mag, freqs, f_half, nb=24):
-    """Broadband floor: per-frame lower envelope of the spectrum, resampled to nb log bands (dB)."""
+    """Broadband floor measured ONLY in the gaps between engine orders (half-way between m and m+1).
+
+    A median over a whole band counts the engine's own dense harmonics as noise, which re-renders as hiss.
+    """
     edges = np.geomspace(60, MAX_ORDER_HZ, nb + 1)
-    out = np.zeros((mag.shape[1], nb))
-    for b in range(nb):
-        sel = (freqs >= edges[b]) & (freqs < edges[b + 1])
-        out[:, b] = 20 * np.log10(np.percentile(mag[sel], 50, axis=0) + 1e-9)
+    df = freqs[1] - freqs[0]
+    n_ord = int(MAX_ORDER_HZ / max(f_half.min(), 1.0))
+    out = np.full((mag.shape[1], nb), -120.0)
+    ms = np.arange(1, n_ord) + 0.5
+    for i in range(mag.shape[1]):
+        fm = ms * f_half[i]
+        ok = fm < MAX_ORDER_HZ
+        pos = np.round(fm[ok] / df).astype(int)
+        idx = np.clip(pos[:, None] + np.arange(-1, 2)[None, :], 0, mag.shape[0] - 1)
+        v = mag[idx, i].min(1)  # deepest point near the gap centre
+        band = np.searchsorted(edges, fm[ok]) - 1
+        for b in range(nb):
+            sel = v[band == b]
+            if len(sel):
+                out[i, b] = 20 * np.log10(np.median(sel) + 1e-9)
+    for b in range(nb):  # bands with no gap samples (very low rpm): borrow the next band up
+        bad = out[:, b] <= -119
+        if bad.any() and b + 1 < nb:
+            out[bad, b] = out[bad, b + 1]
     return out, edges
 
 
@@ -223,7 +242,7 @@ def render_loop(rpm, state, grid, tables, a, seed=0, seconds=LOOP_SECONDS):
     # floor is a median (~0.83 of the rms |Z|); a Hann-STFT bin of white noise sigma is ~0.0191*sigma
     sigma_per_z = 1.0 / (np.sqrt(0.375 * N_FFT) / (N_FFT / 2))
     spec = env / 0.83 * sigma_per_z * np.exp(1j * rng.uniform(0, 2 * np.pi, len(fr))) * np.sqrt(n)
-    y += np.fft.irfft(spec, n)
+    y += np.fft.irfft(spec, n) * NOISE_GAIN
     return y, f_half * 120.0
 
 
@@ -266,7 +285,7 @@ def render_sweep(path, grid, tables, a, lo, hi, seconds=12.0, state="power"):
         env = 10 ** (np.interp(np.log(np.maximum(fr, 1)), np.log(centres), flr) / 20)
         env[fr < 50] = 0
         spec = env / 0.83 * sigma_per_z * np.exp(1j * rng.uniform(0, 6.283, len(fr))) * np.sqrt(2048)
-        y[b0:b0 + 2048] += np.fft.irfft(spec, 2048) * win
+        y[b0:b0 + 2048] += np.fft.irfft(spec, 2048) * win * NOISE_GAIN
     y *= 0.17 / (np.sqrt(np.mean(y ** 2)) + 1e-12)
     write_wav(path, y * min(1.0, 0.95 / (np.abs(y).max() + 1e-12)))
 
