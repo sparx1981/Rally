@@ -13,11 +13,12 @@ Stages
   selftest  build a synthetic engine sweep and run the whole chain on it (no network needed)
 
 Requires: ffmpeg, numpy, scipy. Optional: yt-dlp (fetch), demucs + a CUDA GPU (--demucs).
-Usage:  python3 tools/engine_resynth.py run URL_OR_FILE --cylinders 4 --out build/engine_bank
+Usage:  python tools/engine_resynth.py run URL_OR_FILE --cylinders 4 --out build/engine_bank
 """
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import wave
@@ -38,12 +39,14 @@ RPM_STEP = 250
 # ---------------------------------------------------------------- IO
 def fetch(url, out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["yt-dlp", "-x", "--audio-format", "wav", "-o", str(out_dir / "source.%(ext)s"), url],
+    subprocess.run([sys.executable, "-m", "yt_dlp", "-x", "--audio-format", "wav", "-o", str(out_dir / "source.%(ext)s"), url],
                    check=True)
     return out_dir / "source.wav"
 
 
 def load_mono(path, rate=RATE):
+    if shutil.which("ffmpeg") is None:
+        sys.exit("ffmpeg not found on PATH. Windows: winget install Gyan.FFmpeg, then open a new terminal.")
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(rate),
                           "-f", "f32le", "-"], check=True, capture_output=True).stdout
     return np.frombuffer(raw, dtype=np.float32).astype(np.float64)
