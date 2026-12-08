@@ -26,7 +26,7 @@ var data := {
 	"progressive_trigger": false, "controller_trigger_mode": 0, "cockpit_fov": 58.0,
 	"touch_mode": 0, "tilt_sens": 1.0, "tilt_invert": false, "touch_controls": 0,
 	"haptics": true, "haptic_strength": 1.0, "phone_vibration": true,
-	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.0, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 3, "supersample": 1.0,
+	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.0, "pop_set": 0, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 3, "supersample": 1.0,
 	"codriver_voice": "nick", "codriver_timing": 2, "codriver_volume": 0.66, "crossing_audio": true,
 }
 

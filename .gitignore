@@ -6,3 +6,4 @@ build/
 *.jks
 *.tmp
 export_credentials.cfg
+audio/trial/

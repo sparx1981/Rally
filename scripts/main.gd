@@ -3345,6 +3345,10 @@ func _settings() -> void:
 			list.add_child(_slider("Road noise volume", 0.0, 1.0, 0.05, float(Settings.g("road_vol")), func(v): Settings.set_value("road_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Scenery pop-up sound volume", 0.0, 1.0, 0.05, float(Settings.g("popup_vol")), func(v): Settings.set_value("popup_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Exhaust pop volume", 0.0, 1.0, 0.05, float(Settings.g("pop_vol")), func(v): Settings.set_value("pop_vol", v), "%d%%", 100.0))
+			if Sfx.has_trial_pops():
+				list.add_child(_choice("Exhaust pop sound", ["Original", "Trial set (5 recorded)"], int(Settings.g("pop_set")), func(i):
+					Settings.set_value("pop_set", i)
+					Sfx.play("pop_es_0" if i == 1 else "pop_0", -4.5)))
 			if ResourceLoader.exists(Race.CO_DRIVER_SCRIPT):
 				var voice_script := load(Race.CO_DRIVER_SCRIPT)
 				var voices: Array[String] = voice_script.available_voices()

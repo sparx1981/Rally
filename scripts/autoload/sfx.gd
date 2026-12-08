@@ -68,6 +68,11 @@ func _ready() -> void:
 	_streams["roll_wet"] = RecordedEngine.loop_from_file("wet_roll.wav")
 	for i in 3:
 		_streams["pop_%d" % i] = load("res://audio/recorded/exhaust_pop_%d.wav" % i)
+	# Private audition pops (audio/trial is not in the public repo; absent files simply leave this option hidden).
+	for i in 5:
+		var trial := "res://audio/trial/exhaust_pop_es_%d.wav" % i
+		if ResourceLoader.exists(trial):
+			_streams["pop_es_%d" % i] = load(trial)
 	for i in 12:
 		var p := AudioStreamPlayer.new()
 		p.bus = "SFX"
@@ -150,6 +155,10 @@ func _looping_player(src: AudioStream, bus: String) -> AudioStreamPlayer:
 	p.volume_db = -80.0
 	add_child(p)
 	return p
+
+
+static func has_trial_pops() -> bool:
+	return ResourceLoader.exists("res://audio/trial/exhaust_pop_es_0.wav")
 
 
 func play(name: String, volume_db := 0.0, pitch := 1.0) -> void:
@@ -380,7 +389,8 @@ func _process(delta: float) -> void:
 		popped.emit()
 		var pop_vol := float(Settings.g("pop_vol"))   # exhaust pop volume (Audio settings); 0 = silent
 		if pop_vol > 0.001:
-			play("pop_%d" % _rng.randi_range(0, 2), -4.5 - _interior_mix * 3.0 + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
+			var use_trial := int(Settings.g("pop_set")) == 1 and _streams.has("pop_es_0")
+			play(("pop_es_%d" % _rng.randi_range(0, 4)) if use_trial else ("pop_%d" % _rng.randi_range(0, 2)), -4.5 - _interior_mix * 3.0 + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
 
 
 # --- synthesis helpers -------------------------------------------------------------------------------
