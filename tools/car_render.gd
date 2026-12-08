@@ -22,6 +22,8 @@ func _run() -> void:
 			yaw = float(a.substr(6))
 		elif a.begins_with("--dist="):
 			dist = float(a.substr(7))   # camera distance in metres (the default 7.4 fills the frame; past 40 the baked cars switch to their LOD meshes)
+		elif a == "--nolod":
+			CarModel.lod_enabled = false   # compare with the generator's full-detail meshes at every distance
 		elif a == "--brake":
 			brake = true   # tip the wing flaps up as they are under braking
 		elif a == "--gloss":

@@ -114,6 +114,7 @@ const GLB_DIR := "res://assets/cars/"
 static var use_glb := true
 ## Beyond this many metres the baked cars swap to their decimated Shell_LOD1 / Wheel_LOD1_n meshes.
 const LOD_DISTANCE := 40.0
+static var lod_enabled := true   # build distance meshes for generator cars too (tools/lab can switch it off to compare)
 const MATERIAL_CLASS := {"Paint": 0.1, "Trim": 0.2, "Metal": 0.3, "Lamp": 0.4, "Rubber": 0.5}
 
 
@@ -121,6 +122,59 @@ static func _baked_matches(car: Dictionary, number: int, meta: Dictionary) -> bo
 	return number == int(meta["number"]) and String(car.get("paint", "sweep")) == String(meta["paint"]) \
 		and Color(car["body"]).to_html(false) == meta["body"] and Color(car["accent"]).to_html(false) == meta["accent"] \
 		and Color(car["stripe"]).to_html(false) == meta["stripe"] and bool(car.get("gold_wheels", false)) == bool(meta["gold_wheels"])
+
+
+## A simplified copy of a coachwork mesh for distance rendering, for ANY livery. Mesh simplifiers collapse the paper cards' edges and smear the
+## paint between stripes, so this drops detail instead: triangles smaller than LOD_MIN_AREA (card edge strips, ribs, bolts, wipers, glyph
+## strokes) go, everything else stays exactly as it was, so the paint, stripes, silhouette and wheel arches are untouched. Lit lamp
+## lenses (vertex alpha 0) always stay. Null if the mesh is empty or nothing would be removed.
+const LOD_MIN_AREA := 0.003
+const LOD_WHEEL_MIN_AREA := 0.0006   # wheels are all small facets: a far lower bar, or the spokes and tread vanish
+
+static func _lod_mesh(source: ArrayMesh, min_area := LOD_MIN_AREA) -> ArrayMesh:
+	if source == null or source.get_surface_count() == 0:
+		return null
+	var a := source.surface_get_arrays(0)
+	var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	if pv.size() < 600:
+		return null
+	var pn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var pc: PackedColorArray = a[Mesh.ARRAY_COLOR]
+	var wv := PackedVector3Array()
+	var wn := PackedVector3Array()
+	var wc := PackedColorArray()
+	for i in range(0, pv.size(), 3):
+		var area := (pv[i + 1] - pv[i]).cross(pv[i + 2] - pv[i]).length() * 0.5
+		if area >= min_area or pc[i].a < 0.5:
+			for k in 3:
+				wv.append(pv[i + k])
+				wn.append(pn[i + k])
+				wc.append(pc[i + k])
+	if wv.size() >= pv.size() or wv.is_empty():
+		return null
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = wv
+	arr[Mesh.ARRAY_NORMAL] = wn
+	arr[Mesh.ARRAY_COLOR] = wc
+	var uv2 := PackedVector2Array()
+	uv2.resize(wv.size())
+	uv2.fill(Vector2.RIGHT)
+	arr[Mesh.ARRAY_TEX_UV2] = uv2
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+
+static func _lod_node(source: ArrayMesh, mat: Material) -> MeshInstance3D:
+	var lm := _lod_mesh(source)
+	if lm == null:
+		return null
+	var n := MeshInstance3D.new()
+	n.mesh = lm
+	n.material_override = mat
+	n.visibility_range_begin = LOD_DISTANCE
+	return n
 
 
 ## The game edits body meshes in place (dents, torn parts), so it needs ONE surface of plain, unindexed triangles
@@ -672,6 +726,11 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 		dn.material_override = mat
 		body.add_child(dn)
 		detach[key] = dn
+	if lod_enabled:
+		var body_lod := _lod_node(mi.mesh as ArrayMesh, mat)
+		if body_lod != null:
+			mi.visibility_range_end = LOD_DISTANCE
+			body.add_child(body_lod)   # after the full mesh and detachables: the game reads body.get_child(0) as the shell
 	var flap_nodes: Array = []
 	for f in flaps:
 		var fmi := MeshInstance3D.new()
@@ -683,6 +742,7 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 		flap_nodes.append(fmi)
 	var gold: bool = car.get("gold_wheels", false)
 	var wheel_mesh := _wheel_mesh(Color("#d9b24a") if gold else acc, wr, 0.42 if style in ["buggy", "truck", "suv"] else 0.3, style)
+	var wheel_lod_mesh: ArrayMesh = _lod_mesh(wheel_mesh, LOD_WHEEL_MIN_AREA) if lod_enabled else null
 	var wheels: Array = []
 	var wx := W * 0.5 - 0.1 + (0.2 if style == "buggy" else 0.0)
 	var wz := L * 0.5 - 0.8
@@ -697,6 +757,14 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 		if p.x < 0.0:
 			wmi.rotation.y = PI
 		spin.add_child(wmi)
+		if wheel_lod_mesh != null:
+			wmi.visibility_range_end = LOD_DISTANCE
+			var wlod := MeshInstance3D.new()
+			wlod.mesh = wheel_lod_mesh
+			wlod.material_override = mat
+			wlod.rotation = wmi.rotation
+			wlod.visibility_range_begin = LOD_DISTANCE
+			spin.add_child(wlod)
 		root.add_child(steer)
 		wheels.append(steer)
 	# Driver's eyes: left seat, just behind the windscreen base, below the roof line.

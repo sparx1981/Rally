@@ -13,6 +13,7 @@ func _ready() -> void:
 			cars_arg = a.substr(7)
 		elif a.begins_with("--out="):
 			out = a.substr(6)
+	CarModel.lod_enabled = false   # the Blender step makes its own LOD meshes; runtime LODs would become stray nodes
 	CarModel.use_glb = false   # always export the generator's own model, never an earlier bake from assets/cars
 	DirAccess.make_dir_recursive_absolute(out)
 	var body_mat := StandardMaterial3D.new()
