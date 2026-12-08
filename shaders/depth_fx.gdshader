@@ -27,6 +27,12 @@ uniform float cam_near = 0.3;
 uniform int depth_mode = 0;                     // 0 = the engine's documented depth (phones); 1 = desktop software-GL mapping (dev renders only)
 uniform vec2 car_uv = vec2(0.5, 0.6);           // where the player's car is on screen
 uniform float car_z = 40.0;                     // its distance in front of the camera, metres (0 = effect off)
+uniform float ink_amt = 0.0;                    // FX_INK: outline strength where a nearer object overlaps a farther one (0 = off)
+uniform vec3 ink_col : source_color = vec3(0.17, 0.10, 0.06);
+uniform float layer_amt = 0.0;                  // FX_INK: a short crisp drop shadow cast by the nearer card onto the farther one
+uniform vec3 layer_col : source_color = vec3(0.10, 0.07, 0.14);
+uniform vec2 sun_dir = vec2(-0.6, -0.8);        // the direction on screen the light comes from (unit)
+uniform float ink_far = 80.0;                   // metres at which the outline has faded out
 
 float hash12(vec2 p) {
 	return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -96,7 +102,33 @@ void fragment() {
 #endif
 	float a_ao = 0.0;
 	float a_h = 0.0;
+	float a_ink = 0.0;
+	float a_lay = 0.0;
 	if (!sky) {
+#ifdef FX_INK
+		if (ink_amt > 0.0 || layer_amt > 0.0) {
+			// Outline: this pixel belongs to the nearer card if a neighbour is clearly farther. Layer shadow: a nearer card sits a
+			// short step toward the light, so the shadow falls on this farther surface just beside its edge.
+			float lw = 1.0 + 1.2 * (1.0 - smoothstep(10.0, 60.0, z));
+			vec2 ex = vec2(lw, 0.0) * px;
+			vec2 ey = vec2(0.0, lw) * px;
+			float zl = lin_depth(texture(dtex, uv - ex).r, INV_PROJECTION_MATRIX);
+			float zr = lin_depth(texture(dtex, uv + ex).r, INV_PROJECTION_MATRIX);
+			float zu = lin_depth(texture(dtex, uv - ey).r, INV_PROJECTION_MATRIX);
+			float zd = lin_depth(texture(dtex, uv + ey).r, INV_PROJECTION_MATRIX);
+			float far_n = max(max(zl, zr), max(zu, zd));
+			float rel = (far_n - z) / z;
+			float near_fade = 1.0 - smoothstep(ink_far * 0.45, ink_far, z);
+			a_ink = smoothstep(0.07, 0.18, rel) * near_fade * ink_amt;
+			if (layer_amt > 0.0) {
+				float step_px = clamp(0.32 / z * focal, 2.0, 11.0);
+				float zs = lin_depth(texture(dtex, uv + sun_dir * step_px * px).r, INV_PROJECTION_MATRIX);
+				float zs2 = lin_depth(texture(dtex, uv + sun_dir * step_px * 1.8 * px).r, INV_PROJECTION_MATRIX);
+				float gap = max(z - zs, z - zs2);
+				a_lay = smoothstep(0.35, 1.2, gap) * (1.0 - smoothstep(6.0, 18.0, gap)) * (1.0 - smoothstep(30.0, 110.0, z)) * layer_amt;
+			}
+		}
+#endif
 		if (ao_amount > 0.0) {
 			float R = clamp(ao_radius / z * focal, 3.0, 48.0);
 			float rot2 = hash12(uv * VIEWPORT_SIZE + 3.7) * 6.2832;
@@ -114,8 +146,14 @@ void fragment() {
 		}
 		a_h = clamp(1.0 - exp(-max(z - haze_start, 0.0) * haze_density), 0.0, haze_max);
 	}
+	a_ao = 1.0 - (1.0 - a_ao) * (1.0 - a_lay);   // the layer shadow darkens the same way the occlusion does
 	float a = 1.0 - (1.0 - a_ao) * (1.0 - a_h);
-	vec3 c = a > 0.0001 ? (ao_col * a_ao * (1.0 - a_h) + haze_col * a_h) / a : vec3(0.0);
+	vec3 c = a > 0.0001 ? (mix(ao_col, layer_col, a_lay / max(a_ao, 0.0001)) * a_ao * (1.0 - a_h) + haze_col * a_h) / a : vec3(0.0);
+	if (a_ink > 0.0) {
+		float a2 = a_ink + a * (1.0 - a_ink);
+		c = (ink_col * a_ink + c * a * (1.0 - a_ink)) / a2;
+		a = a2;
+	}
 #ifdef FX_DOF
 	ALBEDO = mix(base, c, a);
 	ALPHA = 1.0;

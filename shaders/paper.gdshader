@@ -16,6 +16,7 @@ uniform float building = 0.0;        // 1 on the material that houses, barns and
 uniform float relief = 0.0;          // surface relief: roof tiles, brick courses and plank edges catch the light
 uniform vec3 roof_lin : source_color = vec3(0.45, 0.09, 0.04);
 uniform vec3 wall_lin : source_color = vec3(0.86, 0.77, 0.58);
+uniform float edge_sheen = 0.0;      // 0..1: card edges and bevels that face the light pick up a pale sheen, fading out with distance (Ultra)
 uniform float car_paint = 0.0;       // cars only: a clear-coat sheen on the paint (sky reflected at grazing angles, a tight sun glint); 0 = flat paper
 uniform float dirt : hint_range(0.0, 1.0) = 0.0;   // mud and dust thrown up onto the cars (set on the car material only)
 uniform vec3 dirt_col : source_color = vec3(0.36, 0.26, 0.17);
@@ -273,6 +274,15 @@ void fragment() {
 		float fw = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
 		float streak = 0.5 + 0.5 * sin(obj_pos.x * 9.0 + obj_pos.z * 7.0 + obj_pos.y * 3.0);
 		EMISSION += mix(glass_horizon, glass_zenith, clamp(wv.y * 1.4, 0.0, 1.0)) * (stone_k * (0.05 + 0.40 * fw) * (0.7 + 0.3 * streak) + stone_j * 0.30 * (0.3 + fw));
+	}
+	if (edge_sheen > 0.0 && rim < 0.5) {
+		// The cut edge of a card catches the light: strongest on faces turned away from the camera (the bevels and thickness strips),
+		// only on those that face the sun, and faded out with distance so thin edges never shimmer.
+		float fr_e = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
+		vec3 nw_e = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		float lit_e = smoothstep(-0.1, 0.55, dot(nw_e, normalize(sun_to)));
+		float fade_e = 1.0 - smoothstep(16.0, 55.0, length(VERTEX));
+		EMISSION += mix(vec3(1.0), sun_tint, 0.5) * fr_e * lit_e * fade_e * edge_sheen * 0.75;
 	}
 	if (car_paint > 0.0 && UV2.x > 0.5 && rim > 0.5 && COLOR.a > 0.5) {   // rim > 0.5 = the exterior car material (the cockpit copy has 0.3)
 		// Clear-coated paint: the sky shows at grazing angles and a small bright glint rides the curve facing the sun. Dark

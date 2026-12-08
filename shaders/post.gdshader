@@ -47,11 +47,27 @@ uniform vec3 grade_shadow = vec3(0.10, 0.30, 0.34);
 uniform float grade_shadow_amt = 0.0;
 uniform vec3 grade_high = vec3(1.08, 0.97, 0.80);
 uniform float grade_high_amt = 0.0;
+uniform float film = 0.0;               // 0..1: filmic curve (a soft toe and a per-channel shoulder, so bright colour rolls to cream like film)
+uniform sampler2D lut_a : filter_linear, repeat_disable;   // colour look: 16x16x16 as a 256x16 strip (see tools/make_luts.py)
+uniform sampler2D lut_b : filter_linear, repeat_disable;
+uniform float lut_mix = 0.0;            // 0 = look A, 1 = look B (crossfade when the weather or light changes)
+uniform float lut_amt = 0.0;            // how much of the look is applied; 0 = off
 uniform float grade_sky_cool = 0.0;     // cools the top of the screen (only for views that look at the sky)
 uniform float grade_sky_height = 0.42;  // fraction of the screen height the cooling fades out over
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+vec3 lut_apply(sampler2D t, vec3 c) {
+	vec3 q = clamp(c, 0.0, 1.0) * 15.0;
+	float b0 = floor(q.b);
+	float bf = q.b - b0;
+	float b1 = min(b0 + 1.0, 15.0);
+	float y = (q.g + 0.5) / 16.0;
+	vec3 s0 = texture(t, vec2((b0 * 16.0 + q.r + 0.5) / 256.0, y)).rgb;
+	vec3 s1 = texture(t, vec2((b1 * 16.0 + q.r + 0.5) / 256.0, y)).rgb;
+	return mix(s0, s1, bf);
 }
 
 void fragment() {
@@ -199,6 +215,19 @@ void fragment() {
 		col = mix(col, col * grade_high, hw);
 		float sk = clamp(1.0 - uv.y / grade_sky_height, 0.0, 1.0) * grade_sky_cool;
 		col = mix(col, col * vec3(0.82, 0.95, 1.12), sk);
+	}
+	if (film > 0.0) {
+		// Toe: a little deeper blacks. Shoulder: each channel rolls off on its own, so a very bright warm colour drifts toward cream.
+		vec3 toe = col * col * (3.0 - 2.0 * col);
+		vec3 c2 = mix(col, toe, 0.35);
+		vec3 over = max(c2 - 0.68, vec3(0.0));
+		c2 = min(c2, vec3(0.68)) + (1.0 - exp(-over * 3.0)) / 3.0 * 0.95;
+		col = mix(col, c2, film);
+	}
+	if (lut_amt > 0.0) {
+		vec3 la = lut_apply(lut_a, col);
+		vec3 lb = lut_mix > 0.0 ? lut_apply(lut_b, col) : la;
+		col = mix(col, mix(la, lb, lut_mix), lut_amt);
 	}
 	vec2 d = uv - 0.5;
 	float v = smoothstep(0.35, 0.95, length(d * vec2(1.25, 1.0)));

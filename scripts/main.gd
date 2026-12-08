@@ -515,6 +515,8 @@ func _start_race() -> void:
 		if _shot.has("lat"):
 			race.player.place_at(float(at), float(_shot["lat"]))
 	_apply_post()
+	if not race.autopilot and not _shot.has("path") and DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--nowarm"):
+		await ShaderWarmup.run(race.camera)   # compile the rarely used effect shaders now, behind the loading screen
 	var burn: CanvasLayer = null
 	if not race.autopilot and not _shot.has("path") and DisplayServer.get_name() != "headless":
 		burn = _burn_start()   # the loading screen burns away to reveal the race
@@ -588,6 +590,55 @@ var _eye := 1.0             # eye adaptation: rises slowly under cover, so leavi
 var _hero_art := false   # the loading-art scene sets its own bloom
 
 
+var _look_a := ""
+var _look_b := ""
+var _look_t := 1.0
+var _luts := {}
+
+
+## The colour look (lookup table) for the current weather and light.
+func _look_name() -> String:
+	if race == null or race.stage == null or not bool(Settings.g("film_look")) or Settings.fx_level() < 2 or _hero_art:
+		return ""
+	var k: String = race.stage.kind()
+	var tod: int = race.stage.tod
+	if k == "snow":
+		return "snow" if tod != 2 else "night"
+	if tod == 2:
+		return "night"
+	if k == "rain":
+		return "rain"
+	return "golden" if tod == 1 else "day"
+
+
+func _lut(name: String) -> Texture2D:
+	if not _luts.has(name):
+		_luts[name] = load("res://assets/luts/%s.png" % name)
+	return _luts[name]
+
+
+func _apply_look(m: ShaderMaterial) -> void:
+	var want := _look_name()
+	if want == "":
+		m.set_shader_parameter("lut_amt", 0.0)
+		m.set_shader_parameter("film", 0.0)
+		_look_b = ""
+		return
+	if _look_b == "":
+		_look_a = want
+		_look_b = want
+		_look_t = 1.0
+	elif want != _look_b:
+		_look_a = _look_b
+		_look_b = want
+		_look_t = 0.0
+	m.set_shader_parameter("lut_a", _lut(_look_a))
+	m.set_shader_parameter("lut_b", _lut(_look_b))
+	m.set_shader_parameter("lut_mix", _look_t)
+	m.set_shader_parameter("lut_amt", 0.6)
+	m.set_shader_parameter("film", 0.5)
+
+
 func _apply_post() -> void:
 	var m := post.material as ShaderMaterial
 	post.visible = not OS.get_cmdline_user_args().has("--nopost")   # dev: raw 3D picture (for reading back depth values)
@@ -602,6 +653,7 @@ func _apply_post() -> void:
 	m.set_shader_parameter("grain", 0.01 if bool(Settings.g("paper_detail")) else 0.0)
 	m.set_shader_parameter("highlight_roll", 1.0 if bonnet else 0.45)
 	m.set_shader_parameter("sharpen", 0.6 if Settings.fx_level() >= 2 else 0.0)
+	_apply_look(m)
 	# Glow (Ultra): a cheap two-ring bloom on the brightest parts of the picture. Not used for the loading art, which sets its own.
 	if _hero_art:
 		pass
@@ -1026,6 +1078,9 @@ func _process(delta: float) -> void:
 	if race != null and race.stage != null and not _hero_art:
 		(post.material as ShaderMaterial).set_shader_parameter("exposure", _base_exposure * _eye)
 	(post.material as ShaderMaterial).set_shader_parameter("speed_blur", _blur)
+	if _look_t < 1.0:
+		_look_t = minf(1.0, _look_t + delta / 1.6)   # crossfade between colour looks when the weather or light changes
+		(post.material as ShaderMaterial).set_shader_parameter("lut_mix", _look_t)
 	_jolt = 1.0 if OS.get_cmdline_user_args().has("--jolt") else maxf(0.0, _jolt - delta * 3.2)   # dev: --jolt holds the effect for a render
 	(post.material as ShaderMaterial).set_shader_parameter("chroma", (_blur + _jolt * 0.6) if Settings.fx_level() >= 2 else 0.0)
 	if not _hero_art and (_jolt > 0.0 or _jolt_was):
@@ -3228,6 +3283,14 @@ func _settings() -> void:
 			list.add_child(_choice("Glow around bright lights", ["Off", "On"], 1 if Settings.g("glow") else 0, func(i): Settings.set_value("glow", i == 1)))
 			list.add_child(_choice("Depth effects (experimental)", ["Off", "Shading + haze", "Shading, haze + focus"], int(Settings.g("depth_fx")), func(i): Settings.set_value("depth_fx", i)))
 			list.add_child(_note("Uses the scene's depth for soft contact shading, a cool haze on distant scenery and, on the last setting, a depth-based focus blur instead of the tilt-shift. High and Ultra only; if the picture goes wrong or the game drops out, switch this off."))
+			list.add_child(_choice("Ink outlines & layer shadows (experimental)", ["Off", "On"], 1 if Settings.g("ink_lines") else 0, func(i): Settings.set_value("ink_lines", i == 1)))
+			list.add_child(_note("Draws a thin ink line round the nearer card where it overlaps a farther one, and a short drop shadow like stacked cut paper. Uses the scene's depth, so run Settings > Debug > Depth texture check first; High and Ultra only."))
+			list.add_child(_choice("Paper edge sheen", ["Off", "On"], 1 if Settings.g("edge_sheen") else 0, func(i): Settings.set_value("edge_sheen", i == 1)))
+			list.add_child(_note("Paper edge sheen puts a pale glint on the cut edges and bevels of cards that face the sun, nearby only. It is on in the Ultra preset."))
+			list.add_child(_choice("Film colour look", ["Off", "On"], 1 if Settings.g("film_look") else 0, func(i): Settings.set_value("film_look", i == 1)))
+			list.add_child(_note("Film colour look gives each weather and time of day its own colour grade (warm days, golden dusk, cool rain, blue night) and a film-style highlight roll-off. High and Ultra only."))
+			list.add_child(_choice("Car paint gloss (clear coat)", ["Off", "Subtle", "Full"], 0 if float(Settings.g("car_gloss")) < 0.2 else (1 if float(Settings.g("car_gloss")) < 0.75 else 2), func(i): Settings.set_value("car_gloss", [0.0, 0.5, 1.0][i])))
+			list.add_child(_note("Car paint gloss gives the cars a clear-coat sheen: a soft reflection of the sky on the bodywork and a bright band that slides along it. It is on (Full) in the Ultra preset. It only shows from the Medium preset up."))
 			list.add_child(_note("Glow softly blooms headlights, brake lights and other bright lights at dusk, dawn and night (not in full daylight). It is on in the Ultra preset."))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
@@ -3575,6 +3638,14 @@ func _parse_args() -> void:
 			Settings.data["relief"] = a.substr(9) == "1"
 		elif a.begins_with("--depthfx="):
 			Settings.data["depth_fx"] = int(a.substr(10))
+		elif a.begins_with("--carpaint="):
+			Settings.data["car_gloss"] = float(a.substr(11))
+		elif a.begins_with("--edgesheen="):
+			Settings.data["edge_sheen"] = a.substr(12) == "1"
+		elif a.begins_with("--ink="):
+			Settings.data["ink_lines"] = a.substr(6) == "1"
+		elif a.begins_with("--filmlook="):
+			Settings.data["film_look"] = a.substr(11) == "1"
 		elif a.begins_with("--glow="):
 			Settings.data["glow"] = a.substr(7) == "1"
 		elif a.begins_with("--popups="):

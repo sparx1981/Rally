@@ -1147,6 +1147,18 @@ func _make_beam_cones(mounts: PackedVector3Array) -> void:
 		_beam_cones.append(cone)
 
 
+## Where the beam is and how strongly the air shows it, for the rain and snow shaders (drops inside the beam light up).
+func push_beam_globals() -> void:
+	var k := 0.0
+	if _beam_cone_mat != null:
+		k = float(_beam_cone_mat.get_shader_parameter("k"))
+	var b := _body.global_basis
+	var o := _body.global_position + b.y * 0.65 + b.z * half_len
+	var d := (b.z - b.y * 0.085).normalized()
+	RenderingServer.global_shader_parameter_set("beam_o", Vector4(o.x, o.y, o.z, 0.955))
+	RenderingServer.global_shader_parameter_set("beam_d", Vector4(d.x, d.y, d.z, k))
+
+
 ## How strongly the beam shows: rain and snow fill the air with drops, dusk haze and dust catch a little.
 func _update_beam_cones(level: float) -> void:
 	if _beam_cone_mat == null:

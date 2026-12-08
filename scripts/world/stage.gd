@@ -544,11 +544,9 @@ func _apply_relief() -> void:
 		vm.set_shader_parameter("relief", on)
 		vm.set_shader_parameter("roof_lin", paper_mat.get_shader_parameter("roof_lin"))
 		vm.set_shader_parameter("wall_lin", paper_mat.get_shader_parameter("wall_lin"))
-	var paint := 1.0 if str(Settings.g("preset")) == "ultra" else 0.0   # clear-coat sheen on car paint: Ultra only for now
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--carpaint="):
-			paint = float(str(a).substr(11))   # dev: force the clear-coat strength (0 = flat paper, 1 = Ultra default)
+	var paint := float(Settings.g("car_gloss"))   # clear-coat sheen on car paint: 0 off, 0.5 subtle, 1 full (Ultra default); dev flag --carpaint=<n>
 	paper_mat.set_shader_parameter("car_paint", paint)
+	paper_mat.set_shader_parameter("edge_sheen", 1.0 if bool(Settings.g("edge_sheen")) and Settings.fx_level() >= 2 else 0.0)
 	if _car_mat != null:
 		_car_mat.set_shader_parameter("relief", on)
 		_car_mat.set_shader_parameter("car_relief", on)
@@ -2695,6 +2693,7 @@ func _make_weather(rebuild := false) -> void:
 		qm.size = Vector2(0.05, 1.1)
 		var streak := ShaderMaterial.new()
 		streak.shader = preload("res://shaders/rain.gdshader")
+		streak.set_shader_parameter("dim", _air_dim())
 		qm.material = streak
 		_particles.set_meta("base_amount", 900)
 		_particles.lifetime = 0.9
@@ -2707,14 +2706,11 @@ func _make_weather(rebuild := false) -> void:
 		_particles.initial_velocity_max = 30.0
 		_particles.position = Vector3(0, 22, 0)
 	else:
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mat.vertex_color_use_as_albedo = true
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://shaders/snow.gdshader")
+		mat.set_shader_parameter("dim", _air_dim())
 		qm.material = mat
 		qm.size = Vector2(0.2, 0.2)
-		mat.albedo_color = Color(0.97, 0.97, 1.0)
-		mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 		_particles.set_meta("base_amount", 700)
 		_particles.lifetime = 7.0
 		_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -2736,6 +2732,11 @@ func _make_weather(rebuild := false) -> void:
 	_particles.preprocess = _particles.lifetime
 	_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	weather_fx.add_child(_particles)
+
+
+## Rain and snow are drawn unlit, so at dusk and night they are dimmed by hand; drops inside the headlight beam then glow.
+func _air_dim() -> float:
+	return 0.55 if tod == 2 else (0.82 if tod == 1 else 1.0)
 
 
 ## Low paper mist lying in the valleys below the road (rain, dusk, night and the misty locations).
