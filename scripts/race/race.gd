@@ -7,6 +7,7 @@ extends Node3D
 signal lighting_changed
 signal finished(result: Dictionary)
 signal pause_requested
+signal jolt(strength: float)   # the player landed hard or hit something: the post pass answers with a brief vignette and colour fringe
 
 enum State { COUNTDOWN, RACING, DONE }
 
@@ -1203,6 +1204,9 @@ func _on_impact(c: Car, strength: float, at: Vector2 = Vector2.INF, paper := fal
 	Haptics.impulse(k, 0.08 + k * 0.12)
 	Sfx.impact(k, paper)
 	camera.kick(k)
+	if k > 0.35:
+		camera.punch(k * 0.8)
+		jolt.emit(k * 0.8)
 
 
 var _cheered := {}
@@ -1269,6 +1273,8 @@ func _on_landed(c: Car, v: float) -> void:
 	Haptics.impulse(k, 0.1 + k * 0.15)
 	Sfx.land(k)
 	camera.kick(k * 0.8)
+	camera.punch(k)
+	jolt.emit(k)
 
 
 ## A hard landing sends a ring of dust grains racing out across the ground, like a wavefront from the point of impact.

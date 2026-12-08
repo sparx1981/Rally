@@ -505,6 +505,7 @@ func _start_race() -> void:
 	GameLog.event("FEATURES", race.feature_report())
 	race.lighting_changed.connect(_apply_post)
 	race.finished.connect(_on_race_finished)
+	race.jolt.connect(func(k: float) -> void: _jolt = maxf(_jolt, k))
 	race.pause_requested.connect(_pause)
 	if _shot.has("hazard"):
 		race.skip_to_hazard(_shot["hazard"])
@@ -580,6 +581,9 @@ const GRADE_PALETTES := {
 	"snow_ice": [Color(0.13, 0.28, 0.52), Color(0.96, 0.99, 1.04)],       # icy blue throughout
 }
 var _base_exposure := 1.0   # the weather and light exposure, before the eye-adaptation factor
+var _jolt := 0.0            # 0..1, set by a hard landing or hit: a brief extra vignette and colour fringe
+var _vig_base := 0.35
+var _jolt_was := false
 var _eye := 1.0             # eye adaptation: rises slowly under cover, so leaving a tunnel is briefly bright and entering one briefly dark
 var _hero_art := false   # the loading-art scene sets its own bloom
 
@@ -624,7 +628,8 @@ func _apply_post() -> void:
 		var sky_view := view in [ChaseCamera.LOW, ChaseCamera.BONNET, ChaseCamera.COCKPIT]
 		# Mounted views already have dark edges (roof, pillars, dashboard), so they take less vignette.
 		var mounted := view in [ChaseCamera.BONNET, ChaseCamera.COCKPIT]
-		m.set_shader_parameter("vignette", float(wx["vig"]) + (0.02 if mounted else 0.06))
+		_vig_base = float(wx["vig"]) + (0.02 if mounted else 0.06)
+		m.set_shader_parameter("vignette", _vig_base + _jolt * 0.2)
 		var soft := 1.0   # snow and night: less warm-up and sky cooling, so snow does not turn yellow
 		if race.stage.kind() == "snow" or race.stage.tod == 2:
 			soft = 0.4
@@ -1021,7 +1026,11 @@ func _process(delta: float) -> void:
 	if race != null and race.stage != null and not _hero_art:
 		(post.material as ShaderMaterial).set_shader_parameter("exposure", _base_exposure * _eye)
 	(post.material as ShaderMaterial).set_shader_parameter("speed_blur", _blur)
-	(post.material as ShaderMaterial).set_shader_parameter("chroma", _blur if Settings.fx_level() >= 2 else 0.0)
+	_jolt = 1.0 if OS.get_cmdline_user_args().has("--jolt") else maxf(0.0, _jolt - delta * 3.2)   # dev: --jolt holds the effect for a render
+	(post.material as ShaderMaterial).set_shader_parameter("chroma", (_blur + _jolt * 0.6) if Settings.fx_level() >= 2 else 0.0)
+	if not _hero_art and (_jolt > 0.0 or _jolt_was):
+		(post.material as ShaderMaterial).set_shader_parameter("vignette", _vig_base + _jolt * 0.2)
+	_jolt_was = _jolt > 0.0
 	var pm := post.material as ShaderMaterial
 	pm.set_shader_parameter("shimmer", 0.0)   # exhaust heat shimmer removed
 	# Brake-disc heat: only after hard braking, only over the player's wheels.

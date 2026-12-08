@@ -552,6 +552,24 @@ func _make_brake_glow() -> void:
 		_disc_bloom.append(bloom)
 
 
+var _disc_light: OmniLight3D
+
+
+## Ultra, player car only: hot discs light the arches and the road beside the car with a soft orange spill.
+func _make_disc_light() -> void:
+	if not is_player or str(Settings.g("preset")) != "ultra" or _disc_light != null:
+		return
+	_disc_light = OmniLight3D.new()
+	_disc_light.light_color = Color(1.0, 0.5, 0.16)
+	_disc_light.omni_range = 3.4
+	_disc_light.omni_attenuation = 1.6
+	_disc_light.light_energy = 0.0
+	_disc_light.shadow_enabled = false
+	_disc_light.visible = false
+	_disc_light.position = Vector3(0, 0.28, half_len * 0.55)
+	_body.add_child(_disc_light)
+
+
 func disc_heat() -> float:
 	return _disc_heat
 
@@ -568,6 +586,12 @@ func _update_brake_glow(delta: float) -> void:
 		d.visible = level > 0.05
 		if d.visible:
 			(d.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.45, 0.12) * (level * 2.0)
+	if _disc_light == null:
+		_make_disc_light()
+	if _disc_light != null:
+		var spill := clampf((level - 0.25) * 1.4, 0.0, 1.0) * (1.0 if night else 0.35)
+		_disc_light.visible = spill > 0.02
+		_disc_light.light_energy = spill * 1.5
 	for bsp: Sprite3D in _disc_bloom:
 		bsp.visible = level > 0.12
 		if bsp.visible:

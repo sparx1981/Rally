@@ -28,6 +28,7 @@ var _speed_t := 0.0
 var _roll := 0.0
 var _brake_fov := 0.0
 var _gear_kick := 0.0
+var _punch := 0.0         # a quick widening of the lens on a hard landing or hit, easing back in
 var _air := 0.0          # 0..1: a dolly-zoom (vertigo) effect while the car is flying
 var _air_time := 0.0
 var dev_air := -1.0      # dev: force the effect for a render
@@ -35,6 +36,10 @@ var dev_air := -1.0      # dev: force the effect for a render
 
 func gear_kick() -> void:
 	_gear_kick = 1.0
+
+
+func punch(amount: float) -> void:
+	_punch = maxf(_punch, clampf(amount, 0.0, 1.0))
 var _init_done := false
 var _last_view := -1
 
@@ -112,6 +117,8 @@ func follow(dt: float) -> void:
 	_air = lerpf(_air, air_goal, clampf(dt * (3.5 if air_goal > _air else 7.0), 0.0, 1.0))
 	fov *= 1.0 - 0.22 * _air
 	_gear_kick = maxf(0.0, _gear_kick - dt * 6.0)
+	fov += _punch * (1.5 if is_mounted(vi) else 4.0)
+	_punch = maxf(0.0, _punch - dt * 3.2)
 	_speed_t += dt
 	var sh := Vector3.ZERO
 	if _speed_fov > 0.02:
