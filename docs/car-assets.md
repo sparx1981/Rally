@@ -58,8 +58,14 @@ What changed, and what did not:
 Faces are sorted by their painted colour into named PBR materials: `Paint` (rough 0.42, metal 0.1), `Trim` (0.7),
 `Metal` (0.32 / 0.9), `Lamp` (emissive; vertex alpha 0 marks a lit lens), `Rubber` (0.92), `Glass` (alpha-blended).
 Albedo stays in the **vertex colour** (material base colour is white), so per-car paint is unchanged. The sort is a heuristic
-on hue/value, not hand-assigned. In the game every surface still uses the paper shader through `material_override`, which
-is why the render is unchanged; the PBR materials are for other viewers (Blender, vork, glTF viewers).
+on hue/value, not hand-assigned.
+
+**In the game:** the paper shader ignores glTF materials, so the loader tags every vertex with its material class in `UV2.y`
+(`CarModel.MATERIAL_CLASS`: Paint 0.1, Trim 0.2, Metal 0.3, Lamp 0.4, Rubber 0.5; the generator's cars stay at 0 = unchanged) and
+`shaders/paper.gdshader` fakes each class in emission, like the existing clear coat: lacquer sun glint on paint, satin trim,
+polished-mirror metal (hubs, cages, grille bars), glossy lamp lenses, dead-matte rubber. `pbr_amount` (default 1) scales the effect;
+it applies on the exterior car material (`rim > 0.5`) only, so cockpit, props and terrain are untouched.
+Review renders: `tools/car_render.tscn -- --gloss` (adds the rim light and clear coat the stage sets for cars), with and without `--procedural`.
 
 ## Node layout (kept from the generator)
 

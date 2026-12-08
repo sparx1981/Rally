@@ -31,6 +31,7 @@ uniform float sway = 0.0;         // wind sway for plants (0 = rigid)
 uniform float edge_dark = 0.0;    // darkened silhouette edge for cars and big props
 uniform float cockpit_flat = 0.0;   // the cockpit interior only: soften the sun's shadow edges, which crawl and flicker on thin dial rings
 uniform float rim = 0.0;   // 1 on the car material only
+uniform float pbr_amount = 1.0;   // cars baked from assets/cars/*.glb only: strength of the per-material look (UV2.y = class 0.1 paint, .2 trim, .3 metal, .4 lamp, .5 rubber)
 uniform vec3 glow_color : source_color = vec3(1.0, 0.77, 0.35);
 // Car glass (recognised by its printed colour) mirrors the sky, with a faint glint of the lights at night.
 uniform vec3 glass_horizon : source_color = vec3(0.86, 0.75, 0.6);
@@ -258,6 +259,13 @@ void fragment() {
 	if (OUTPUT_IS_SRGB && UV2.x > 0.5) {
 		c = mix(c, sqrt(max(c, vec3(0.0))), 0.83);
 	}
+	// Baked cars tag every vertex with its material class in UV2.y; 0 (the generator's cars, props, terrain) changes nothing.
+	float mk = (UV2.x > 0.5 && rim > 0.5) ? floor(UV2.y * 10.0 + 0.5) : 0.0;
+	if (mk > 2.5 && mk < 3.5) {
+		c *= mix(1.0, 0.72, pbr_amount);   // bare metal has almost no diffuse colour; the reflection below carries it
+	} else if (mk > 4.5) {
+		c *= mix(1.0, 0.85, pbr_amount);   // rubber stays dead matte
+	}
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
@@ -301,6 +309,29 @@ void fragment() {
 		float band = exp(-pow(rw.y / 0.11, 2.0)) * 0.55;
 		float env_k = 0.13 + 0.55 * fr_p;
 		EMISSION += paint * car_paint * (sky_p * env_k + glass_horizon * band * 0.5 + sun_tint * sunk * 0.85 * (1.0 - glass_night));
+	}
+	if (mk > 0.5 && COLOR.a > 0.5 && pbr_amount > 0.0) {
+		// Per-material reflections (the paper look has no specular, so the PBR classes are faked in emission like the clear coat).
+		vec3 rwm = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+		vec3 nwm = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		float frm = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+		vec3 sky_m = mix(glass_horizon, glass_zenith, clamp(rwm.y * 1.5, 0.0, 1.0));
+		sky_m = mix(vec3(0.04, 0.04, 0.05), sky_m, smoothstep(-0.3, 0.12, rwm.y));
+		float sun_d = max(dot(rwm, normalize(sun_to)), 0.0);
+		float sun_lit = smoothstep(0.0, 0.25, dot(nwm, normalize(sun_to))) * (1.0 - glass_night);
+		float band_m = exp(-pow(rwm.y / 0.11, 2.0));
+		vec3 refl = vec3(0.0);
+		if (mk < 1.5) {          // paint: lacquer, a tighter and brighter sun glint than the base clear coat
+			refl = sky_m * (0.05 + 0.25 * frm) + sun_tint * pow(sun_d, 90.0) * sun_lit * 0.9;
+		} else if (mk < 2.5) {   // trim: satin black plastic, only a faint grazing sheen
+			refl = sky_m * 0.10 * frm + sun_tint * pow(sun_d, 14.0) * sun_lit * 0.07;
+		} else if (mk < 3.5) {   // metal: a polished mirror, tinted by its own colour, with a broad sun highlight
+			vec3 tint = mix(vec3(0.85), clamp(COLOR.rgb * 3.0, 0.0, 1.0), 0.55);
+			refl = tint * (sky_m * (0.38 + 0.70 * frm) + glass_horizon * band_m * 0.7 + sun_tint * pow(sun_d, 16.0) * sun_lit * 1.3);
+		} else if (mk < 4.5) {   // lamp lens: glossy cover over a warm bulb
+			refl = sky_m * (0.12 + 0.5 * frm) + sun_tint * pow(sun_d, 40.0) * sun_lit * 1.1 + c * glow_color * 0.30;
+		}
+		EMISSION += refl * pbr_amount;
 	}
 	if (rim > 0.0) {
 		float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);

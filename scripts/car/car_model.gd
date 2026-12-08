@@ -112,6 +112,7 @@ const BULLS := {"patrol": "hoop", "suv": "hoop", "truck": "hoop"}
 ## generating the model procedurally. Anything else (other liveries, grid numbers, ghosts) falls back to the generator.
 const GLB_DIR := "res://assets/cars/"
 static var use_glb := true
+const MATERIAL_CLASS := {"Paint": 0.1, "Trim": 0.2, "Metal": 0.3, "Lamp": 0.4, "Rubber": 0.5}
 
 
 static func _baked_matches(car: Dictionary, number: int, meta: Dictionary) -> bool:
@@ -126,6 +127,7 @@ static func _flat_mesh(source: Mesh, coachwork: bool) -> ArrayMesh:
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var c := PackedColorArray()
+	var klass := PackedFloat32Array()
 	for s in source.get_surface_count():
 		var a := source.surface_get_arrays(s)
 		var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
@@ -133,7 +135,11 @@ static func _flat_mesh(source: Mesh, coachwork: bool) -> ArrayMesh:
 		var pc: PackedColorArray = a[Mesh.ARRAY_COLOR] if a[Mesh.ARRAY_COLOR] != null else PackedColorArray()
 		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 		var order := idx if not idx.is_empty() else PackedInt32Array(range(pv.size()))
+		# The glb's named PBR material becomes a class number in UV2.y; paper.gdshader turns it into the look (gloss, metal, matte).
+		var source_mat := source.surface_get_material(s)
+		var k: float = MATERIAL_CLASS.get(source_mat.resource_name if source_mat != null else "", 0.0)
 		for i in order:
+			klass.append(k)
 			v.append(pv[i])
 			n.append(pn[i])
 			c.append(pc[i] if not pc.is_empty() else Color.WHITE)
@@ -145,7 +151,8 @@ static func _flat_mesh(source: Mesh, coachwork: bool) -> ArrayMesh:
 	if coachwork:
 		var mask := PackedVector2Array()
 		mask.resize(v.size())
-		mask.fill(Vector2.RIGHT)
+		for i in v.size():
+			mask[i] = Vector2(1.0, klass[i])
 		arr[Mesh.ARRAY_TEX_UV2] = mask
 	var m := ArrayMesh.new()
 	if v.size() > 0:

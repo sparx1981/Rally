@@ -9,6 +9,7 @@ func _ready() -> void:
 
 func _run() -> void:
 	var ids := "lince,vortex,stiletto".split(",")
+	var gloss := false
 	var yaw := -38.0
 	var pitch := 9.0
 	var out := OS.get_environment("OUT") if OS.get_environment("OUT") != "" else "/tmp/car-renders"
@@ -17,6 +18,8 @@ func _run() -> void:
 			ids = a.substr(7).split(",")
 		elif a.begins_with("--yaw="):
 			yaw = float(a.substr(6))
+		elif a == "--gloss":
+			gloss = true   # switch on what the stage sets for cars (rim light, clear coat) so material differences are visible
 		elif a == "--procedural":
 			CarModel.use_glb = false   # skip res://assets/cars/*.glb and render the generator's own model
 		elif a.begins_with("--pitch="):
@@ -41,6 +44,9 @@ func _run() -> void:
 		var mat := ShaderMaterial.new()
 		mat.shader = preload("res://shaders/paper.gdshader")
 		mat.set_shader_parameter("fibre", Stage.fibre_tex())
+		if gloss:
+			mat.set_shader_parameter("rim", 1.0)
+			mat.set_shader_parameter("car_paint", 1.0)
 		var env := Environment.new()
 		env.background_mode = Environment.BG_CLEAR_COLOR
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
