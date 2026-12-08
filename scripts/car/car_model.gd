@@ -1466,6 +1466,8 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		# Fire extinguisher strapped to the floor between the seats.
 		b.box(Vector3(0, floor_y + 0.12, head.z - 0.15), Vector3(0.09, 0.09, 0.36), I, Color("#c8553d"))
 		b.box(Vector3(0, floor_y + 0.12, head.z + 0.05), Vector3(0.05, 0.05, 0.06), I, ink)
+		# Per-car character: seat covers and shells, door cards and fascia details by era (see Interior).
+		Interior.apply(b, style, car, {"head": head, "top_y": top_y, "floor_y": floor_y, "hx": hx, "W": W, "dash_z": dash_z})
 	else:
 		b.box(Vector3(0, head.y - 0.32, head.z + 0.73), Vector3(W * 0.48, 0.14, 0.13), I, panel)
 		for side: float in [-1.0, 1.0]:
@@ -1677,26 +1679,40 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	wheel.rotation.x = -0.5
 	var wb := PaperKit.Builder.new(22)
 	var face := Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
-	var thickness := .012 if separate_cups else .018
+	var look := Interior.wheel_look(style, dark, panel)
+	var rim_r: float = look["r"]
+	var thickness: float = look["thick"]
+	var rim_col: Color = look["rim"]
+	var flat_bottom: bool = look.get("flat", false)
 	for i in 32:
-		var a := Vector2.from_angle(TAU*i/32.)*.17
-		var z := Vector2.from_angle(TAU*(i+1)/32.)*.17
-		Coachwork.rod(wb,Vector3(a.x,a.y,0),Vector3(z.x,z.y,0),thickness,dark)
-	var hub := Color("#b5afa0") if separate_cups else panel.lightened(.15)
+		var a := Vector2.from_angle(TAU*i/32.)*rim_r
+		var z := Vector2.from_angle(TAU*(i+1)/32.)*rim_r
+		if flat_bottom:
+			a.y = maxf(a.y, -rim_r * 0.72)
+			z.y = maxf(z.y, -rim_r * 0.72)
+		Coachwork.rod(wb,Vector3(a.x,a.y,0),Vector3(z.x,z.y,0),thickness,rim_col)
+		if look.get("ring", false):   # chrome horn ring inside a wooden rim
+			var a2 := a * 0.82
+			var z2 := z * 0.82
+			Coachwork.rod(wb,Vector3(a2.x,a2.y,0),Vector3(z2.x,z2.y,0),.003,Color("#cfd2d4"))
+	var hub: Color = look["hub"]
 	wb.card(PaperKit.circle(.035,0,0,16),face,hub,{"thick":.032})
-	var splay := 1.12+layout.w*2.4
-	for angle: float in [-splay,splay,PI]:
+	for angle: float in look["spokes"]:
 		var spoke := face * Transform3D(Basis(Vector3.BACK,angle),Vector3(0,0,.004))
-		wb.card(PackedVector2Array([Vector2(-.022,.02),Vector2(.022,.02),Vector2(.013,.168),Vector2(-.013,.168)]),spoke,hub,{"thick":.012,"lip":.0})
-		for hole in 3:
-			wb.card(PaperKit.circle(.006,0,.07+hole*.026,8),spoke.translated_local(Vector3.BACK*.008),dark,{"thick":.002,"lip":.0})
-	wb.box(Vector3(0, 0.168, 0.018), Vector3(0.029, 0.036, 0.024), face, car["accent"])
+		wb.card(PackedVector2Array([Vector2(-.022,.02),Vector2(.022,.02),Vector2(.013,rim_r-.002),Vector2(-.013,rim_r-.002)]),spoke,hub,{"thick":.012,"lip":.0})
+		if look.get("drilled", false):
+			for hole in 3:
+				wb.card(PaperKit.circle(.006,0,.07+hole*.026,8),spoke.translated_local(Vector3.BACK*.008),dark,{"thick":.002,"lip":.0})
+	if look.get("paddles", false):   # shift paddles behind the rim
+		for ps: float in [-1.0, 1.0]:
+			wb.box(Vector3(ps * 0.11, 0.07, 0.03), Vector3(0.022, 0.075, 0.008), I, Color("#8d9094"))
+	wb.box(Vector3(0, rim_r - 0.002, 0.018), Vector3(0.029, 0.036, 0.024), face, car["accent"])   # top-centre marker
 	# Gloved hands at nine and three o'clock, turning with the wheel: a fist over the rim, a thumb and a sleeve cuff trailing back.
 	var glove := Color("#2d2f36")
 	var skin := Color("#e0b48f")
 	for hs: float in [-1.0, 1.0]:
-		var hx := hs * 0.105
-		var hy := 0.134
+		var hx := hs * 0.105 * rim_r / 0.17
+		var hy := 0.134 * rim_r / 0.17
 		wb.box(Vector3(hx, hy, -0.01), Vector3(0.062, 0.085, 0.07), I, glove)
 		wb.box(Vector3(hx - hs * 0.012, hy + 0.052, -0.02), Vector3(0.03, 0.045, 0.04), I, glove)
 		wb.box(Vector3(hx + hs * 0.002, hy - 0.07, -0.085), Vector3(0.05, 0.05, 0.12), I, Color(car["accent"]).darkened(0.35))
