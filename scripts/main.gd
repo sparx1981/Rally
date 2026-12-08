@@ -586,11 +586,12 @@ func _apply_post() -> void:
 	# Glow (Ultra): a cheap two-ring bloom on the brightest parts of the picture. Not used for the loading art, which sets its own.
 	if _hero_art:
 		pass
-	elif bool(Settings.g("glow")) and Settings.fx_level() >= 2:
+	elif bool(Settings.g("glow")) and Settings.fx_level() >= 2 and race != null and race.stage != null and race.stage.tod != 0:
+		# Not in full daylight: the ground and sky are already near white there, so glow only outlines dark objects.
 		m.set_shader_parameter("bloom", 1.0)
 		m.set_shader_parameter("bloom_peak", 0.7)
 		m.set_shader_parameter("bloom_px", 12.0 * h / 1080.0)
-		m.set_shader_parameter("bloom_cut", 0.86)
+		m.set_shader_parameter("bloom_cut", 0.95)
 		m.set_shader_parameter("bloom_rings", 2)
 		m.set_shader_parameter("bloom_n", 8)
 	else:
@@ -3161,7 +3162,7 @@ func _settings() -> void:
 			list.add_child(_choice("Surface relief", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
 			list.add_child(_note("Surface relief adds depth to roof tiles, brick, gravel, ploughed fields, rock beds and the cars' tyres and seats. It is on in the Ultra preset."))
 			list.add_child(_choice("Glow around bright lights", ["Off", "On"], 1 if Settings.g("glow") else 0, func(i): Settings.set_value("glow", i == 1)))
-			list.add_child(_note("Glow softly blooms headlights, brake lights, the low sun and bright sky. It is on in the Ultra preset."))
+			list.add_child(_note("Glow softly blooms headlights, brake lights and other bright lights at dusk, dawn and night (not in full daylight). It is on in the Ultra preset."))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
 			list.add_child(_choice("Windscreen rain & dust (cockpit views)", ["Off", "On"], 1 if Settings.g("glass_fx") else 0, func(i): Settings.set_value("glass_fx", i == 1)))

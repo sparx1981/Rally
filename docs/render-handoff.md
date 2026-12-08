@@ -100,5 +100,14 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
 
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Glow (gameplay bloom), Ultra only.** New
+  `glow` setting (on in the Ultra preset, Off elsewhere, own toggle under Surface relief) drives
+  `bloom` in `post.gdshader` (`bloom_peak`, `bloom_rings`, `bloom_n`: 2 rings x 8 taps, only light
+  brighter than the pixel it spills onto). Off in full daylight, because the ground is already
+  near white and glow just outlines dark objects there. Added "no screen glow (bloom)" to the
+  Cost breakdown test. Checked on desktop software-GL at dusk, night and day; the effect is subtle
+  (headlights, brake lights, sparks). Unverified on the phone: cost on Adreno (run Cost breakdown and
+  compare the "no screen glow" line), and look at dawn.
+
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · Created this note after merging
   `main`. No rendering changes yet.
