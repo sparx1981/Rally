@@ -100,6 +100,14 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
 
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · Three small grade/light wins in `_apply_post`
+  (`scripts/main.gd`) and `car.gd`: (1) rain gets an overcast grade (deeper teal shadows 0.5, warm
+  highlights halved, cooler sky); the night check now reads the stage's real lighting mode instead of
+  the raw setting, so stages that default to night are softened too; (2) lamp light bleeds over the
+  road behind and ahead of the car at night and in rain (`LightHalo.road_wash`, tail wash swells
+  under braking; stronger when wet); (3) bonnet and cockpit views take less vignette (+0.02 vs +0.06).
+  Viewed on desktop at night in rain only; unverified on the phone.
+
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · Dev-only **Depth texture check** button in
   Settings > Debug (`scripts/fx/depth_check.gd`, `shaders/depth_check.gdshader`): renders two walls at 10 m
   and 40 m in a sub-viewport and reports the raw depth values the shader sees. Run it on the phone and

@@ -196,6 +196,9 @@ func _update_contact() -> void:
 ## small light that washes the road behind.
 var _brake_lamps: Array = []
 var _halos: Array = []
+var _wash_tail: MeshInstance3D   # lamp light lying on the road behind and ahead of the car (night and rain)
+var _wash_head: MeshInstance3D
+var _wash_wet := 0.0
 var _street_light: OmniLight3D
 var _street_t := 0.0
 var _street_target := 0.0
@@ -267,6 +270,10 @@ func _update_rear_lamps() -> void:
 	for r in _rev_lamps:
 		r.visible = reversing and not r.get_meta("broken", false)
 	_brake_light.visible = braking and rear_ok
+	if _wash_tail:
+		# The tail wash swells and brightens under braking.
+		var bk := 1.0 if (braking and rear_ok) else 0.0
+		(_wash_tail.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.16, 0.10) * (0.30 * _wash_wet * (1.0 + 1.6 * bk))
 	_rev_light.visible = reversing
 
 
@@ -1043,6 +1050,16 @@ func enable_lights(shadows: bool, night := false) -> void:
 			tl.position = Vector3(sx * half_wid * 0.72, lamp.y, -half_len - 0.12)
 			_body.add_child(tl)
 			_halos.append(tl)
+	if LightHalo.enabled() and (night or stage.kind() == "rain"):
+		# Lamp light bleeding over the road: strongest on a wet surface.
+		var wet := 1.0 if stage.kind() == "rain" else 0.45
+		_wash_tail = LightHalo.road_wash(Color("#ff2a1a"), half_wid * 2.0 + 1.4, 4.2, 0.30 * wet)
+		_wash_tail.position = Vector3(0, 0.03, -half_len - 1.4)
+		_body.add_child(_wash_tail)
+		_wash_head = LightHalo.road_wash(Color("#ffe8c0"), 4.2, 9.0, 0.22 * wet)
+		_wash_head.position = Vector3(0, 0.03, half_len + 5.0)
+		_body.add_child(_wash_head)
+		_wash_wet = wet
 	if LightHalo.enabled():
 		_make_beam_cones(mounts)
 		_update_beam_cones(1.0 if night else 0.0)
@@ -1285,6 +1302,11 @@ func set_ground_view(on: bool) -> void:
 
 func _apply_halos() -> void:
 	var k := smoothstep(0.12, 0.7, _last_level)
+	if _wash_tail:
+		_wash_tail.visible = _last_level > 0.12
+		_wash_tail.scale = Vector3(1.0, 1.0, lerpf(0.5, 1.0, k))
+	if _wash_head:
+		_wash_head.visible = _last_level > 0.12 and not _ground_view
 	for i in _halos.size():
 		var h := _halos[i] as Node3D
 		var own_headlight := h.has_meta("head") and _ground_view

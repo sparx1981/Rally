@@ -604,15 +604,24 @@ func _apply_post() -> void:
 		m.set_shader_parameter("saturation", float(wx["sat"]) * 1.22)
 		m.set_shader_parameter("tint", wx["tint"])
 		m.set_shader_parameter("green_pull", wx["green_pull"])
-		m.set_shader_parameter("vignette", float(wx["vig"]) + 0.06)
-		var soft := 1.0   # snow and night: less warm-up and sky cooling, so snow does not turn yellow
-		if race.stage.kind() == "snow" or Game.time_of_day == 2:
-			soft = 0.4
 		var view := race.camera.view_index() if race.camera != null else int(Settings.g("camera"))
 		var sky_view := view in [ChaseCamera.LOW, ChaseCamera.BONNET, ChaseCamera.COCKPIT]
-		m.set_shader_parameter("grade_shadow_amt", 0.35)
+		# Mounted views already have dark edges (roof, pillars, dashboard), so they take less vignette.
+		var mounted := view in [ChaseCamera.BONNET, ChaseCamera.COCKPIT]
+		m.set_shader_parameter("vignette", float(wx["vig"]) + (0.02 if mounted else 0.06))
+		var soft := 1.0   # snow and night: less warm-up and sky cooling, so snow does not turn yellow
+		if race.stage.kind() == "snow" or race.stage.tod == 2:
+			soft = 0.4
+		var shadow_amt := 0.35
+		var sky_amt := 0.7 * soft
+		if race.stage.kind() == "rain":
+			# Overcast: no warm highlights, deeper teal shadows and a cool grey-blue sky.
+			soft *= 0.5
+			shadow_amt = 0.5
+			sky_amt = 0.95 * (0.5 if race.stage.tod == 2 else 1.0)
+		m.set_shader_parameter("grade_shadow_amt", shadow_amt)
 		m.set_shader_parameter("grade_high_amt", 0.6 * soft)
-		m.set_shader_parameter("grade_sky_cool", (0.7 * soft) if sky_view else 0.0)
+		m.set_shader_parameter("grade_sky_cool", sky_amt if sky_view else 0.0)
 		m.set_shader_parameter("vig_color", wx["vig_col"])
 		m.set_shader_parameter("shadow_tint", Color(wx["leak"]).darkened(0.6))
 

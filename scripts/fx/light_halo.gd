@@ -77,6 +77,19 @@ static func flicker_windows(t: float) -> void:
 		(_window_mats[k] as StandardMaterial3D).albedo_color = Color(c.r * 0.4 * f, c.g * 0.4 * f, c.b * 0.4 * f, 1.0)
 
 
+## A soft glow lying flat on the road: lamp light bleeding over a wet or dusty surface. Lies at the node's origin, long axis along z.
+static func road_wash(color: Color, width: float, length: float, strength: float) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(width, length)
+	mi.mesh = pm
+	var m := _material(_radial(), color, strength, false)
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_DISABLED
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
 static func make(color: Color, size: float, strength := 1.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var q := QuadMesh.new()
