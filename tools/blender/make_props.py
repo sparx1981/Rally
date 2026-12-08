@@ -581,6 +581,132 @@ def truss_bay(variant):
     return p
 
 
+# --- hay bales -----------------------------------------------------------------------------------------
+
+import random
+
+
+def _rbox_pt(p, H, r):
+    """Point on the rounded box for a point p on the surface of the cube [-1,1]^3 (godot axes)."""
+    q = Vector((p[0] * H[0], p[1] * H[1], p[2] * H[2]))
+    c = Vector((max(-(H[0] - r), min(H[0] - r, q.x)), max(-(H[1] - r), min(H[1] - r, q.y)), max(-(H[2] - r), min(H[2] - r, q.z))))
+    n = q - c
+    if n.length < 1e-6:
+        n = Vector(p)
+    n.normalize()
+    return c + n * r, n
+
+
+def bale_into(pr, centre, yaw, variant, seed, H=(0.85, 0.45, 0.5), r=0.11, hairs=1300):
+    rnd = random.Random(seed)
+    cx, cy, cz = centre
+    ca, sa = math.cos(yaw), math.sin(yaw)
+
+    def W(v):
+        return (cx + v.x * ca + v.z * sa, cy + v.y, cz - v.x * sa + v.z * ca)
+
+    def Wn(n):
+        return (n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca)
+
+    straw = Color_hex("#d9bd78")
+    N = {0: 6, 1: 6, 2: 10}   # grid cells along each axis
+    streak = {(a, g, j): rnd.uniform(-0.07, 0.07) for a in range(3) for g in (-1, 1) for j in range(12)}
+    # six faces of the cube: (fixed axis, sign)
+    for ax in range(3):
+        for sg in (-1, 1):
+            u, v = [a for a in range(3) if a != ax]
+            nu, nv = N[u] * 2 // 2, N[v]
+            for i in range(nu):
+                for j in range(nv):
+                    quad = []
+                    for di, dj in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                        p = [0, 0, 0]
+                        p[ax] = sg
+                        p[u] = -1 + 2 * (i + di) / nu
+                        p[v] = -1 + 2 * (j + dj) / nv
+                        quad.append(_rbox_pt(p, H, r))
+                    pts = [W(q[0]) for q in quad]
+                    nrm = Wn(sum((q[1] for q in quad), Vector()).normalized())
+                    # straw flakes: streaks along the bale's length with a random tint per cell
+                    t = streak[(ax, sg, j)] + rnd.uniform(-0.025, 0.025)
+                    col = [min(1, max(0, c + t)) for c in straw]
+                    if ax == 0:
+                        col = [c * 0.9 for c in col]  # cut ends read a touch darker and denser
+                    pr._face(pts, lin(hex_of(col)), nrm)
+    # ties
+    def ring(xp, half_w, off, colhex):
+        pts = []
+        per = 24
+        for k in range(per * 4):
+            side, f = divmod(k, per)
+            f = f / per
+            a = [(xp, 1, -1 + 2 * f), (xp, 1 - 2 * f, 1), (xp, -1, 1 - 2 * f), (xp, -1 + 2 * f, -1)][side]
+            pts.append(a)
+        loops = []
+        for dx in (-half_w, half_w):
+            row = []
+            for a in pts:
+                pp, nn = _rbox_pt((a[0] + dx / H[0], a[1], a[2]), H, r)
+                row.append((pp + nn * off, nn))
+            loops.append(row)
+        for k in range(len(pts)):
+            k2 = (k + 1) % len(pts)
+            qq = [loops[0][k], loops[0][k2], loops[1][k2], loops[1][k]]
+            nrm = Wn((qq[0][1] + qq[1][1]).normalized())
+            pr._face([W(q[0]) for q in qq], lin(colhex), nrm)
+
+    if variant in (0, 2, 3):
+        for xp in (-0.42, 0.42):
+            ring(xp, 0.035, 0.012, "#d56a28" if variant != 3 else "#2e5aa8")
+    else:
+        for xp in (-0.55, -0.18, 0.18, 0.55):
+            ring(xp, 0.007, 0.010, "#33363a")
+    # hair-like straw: lots of thin blades lying outwards and drooping, thickest at the cut ends
+    for _ in range(hairs):
+        p = [rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1)]
+        ax = rnd.choices([0, 1, 2], weights=[1.6, 1.4, 1.2])[0]
+        p[ax] = rnd.choice((-1, 1))
+        base, n = _rbox_pt(p, H, r)
+        d = (n * 0.55 + Vector((rnd.uniform(-1, 1), rnd.uniform(-0.5, 0.9), rnd.uniform(-1, 1))) * 0.8)
+        d.normalize()
+        L = rnd.uniform(0.07, 0.17) * (1.7 if rnd.random() < 0.1 else 1.0)
+        t = d.cross(Vector((0, 1, 0)))
+        if t.length < 0.1:
+            t = d.cross(Vector((1, 0, 0)))
+        t.normalize()
+        w = rnd.uniform(0.006, 0.011)
+        tip = base + d * L + Vector((0, -L * rnd.uniform(0.15, 0.45), 0))
+        base = base - n * 0.015
+        tone = rnd.uniform(-0.12, 0.10)
+        c0 = [min(1, max(0, c * 1.05 + tone)) for c in straw]
+        nf = d.cross(t)
+        pr._face([W(base - t * w), W(base + t * w), W(tip)], lin(hex_of(c0)), Wn(nf))
+        pr._face([W(base + t * w), W(base - t * w), W(tip)], lin(hex_of(c0)), Wn(-nf))
+
+
+def Color_hex(h):
+    h = h.lstrip("#")
+    return [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+
+
+def hex_of(c):
+    return "#%02x%02x%02x" % tuple(int(max(0, min(1, x)) * 255 + 0.5) for x in c)
+
+
+def hay_bale(variant):
+    pr = Prop("hay_bale_%d" % variant)
+    if variant == 2:   # two stacked, upper one turned a little
+        bale_into(pr, (0, 0.45, 0), 0.0, 0, 11)
+        bale_into(pr, (0.12, 1.33, 0.02), 0.28, 0, 12)
+    elif variant == 3:   # pyramid of three
+        bale_into(pr, (0, 0.45, -0.52), 0.0, 3, 21)
+        bale_into(pr, (0, 0.45, 0.52), 0.05, 3, 22)
+        bale_into(pr, (0.1, 1.33, 0.0), 0.2, 3, 23)
+    else:
+        bale_into(pr, (0, 0.45, 0), 0.0, variant, 5 + variant)
+    return pr
+
+
 BUILDERS = {
     "floodlight": floodlight,
     "control_tower": control_tower,
@@ -588,6 +714,8 @@ BUILDERS = {
     "tyre_stack_red": lambda: tyre_stack("tyre_stack_red", "#c93a30"),
     "tyre_stack_white": lambda: tyre_stack("tyre_stack_white", "#eee8dc"),
 }
+for _v in range(4):
+    BUILDERS["hay_bale_%d" % _v] = (lambda v: (lambda: hay_bale(v)))(_v)
 BUILDERS["truss_bay_0"] = lambda: truss_bay(0)
 BUILDERS["truss_bay_1"] = lambda: truss_bay(1)
 for _fn in (farmhouse, windmill, church, chalet, cottage, adobe, silo, terrace):

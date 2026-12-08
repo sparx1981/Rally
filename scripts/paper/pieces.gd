@@ -581,6 +581,13 @@ static func barn(pal: Dictionary, rng: RandomNumberGenerator, variant: int) -> D
 
 
 static func bale(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	# Blender-built rounded bales with straw hair (plain strap, wire, stacked pair, small pyramid).
+	var roll := rng.randf()
+	var variant := 0 if roll < 0.35 else (1 if roll < 0.6 else (2 if roll < 0.88 else 3))
+	var gm := PropLib.mesh("hay_bale_%d" % variant)
+	if gm != null:
+		var up := variant >= 2
+		return {"mesh": gm, "r": 1.2 if variant == 3 else 1.0, "solid": true, "h": 1.8 if up else 0.9, "size": 0.35}
 	var b := PaperKit.Builder.new(rng.randi())
 	var straw := Color("#e3c06a")
 	var n := 1 + rng.randi() % 2
