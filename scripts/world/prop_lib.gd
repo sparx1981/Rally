@@ -1,0 +1,77 @@
+class_name PropLib
+extends RefCounted
+## Blender-built scenery props (assets/props/<name>.glb, made by tools/blender/make_props.py).
+## Optional: every caller keeps its procedural builder as the fallback, so a missing or unimportable glb
+## simply leaves the original look in place.
+
+const DIR := "res://assets/props/"
+static var enabled := true
+static var _cache := {}
+
+
+## The prop's mesh as one unindexed surface (vertex colour = paint, alpha 0 = lit lamp pane), or null.
+static func mesh(prop: String) -> ArrayMesh:
+	if not enabled:
+		return null
+	if _cache.has(prop):
+		return _cache[prop]
+	var out: ArrayMesh = null
+	var path := DIR + prop + ".glb"
+	if ResourceLoader.exists(path):
+		var scene := load(path) as PackedScene
+		if scene != null:
+			var root := scene.instantiate()
+			var src := _first_mesh(root)
+			if src != null:
+				out = _flat(src.mesh)
+			root.free()
+	_cache[prop] = out
+	return out
+
+
+## Add the prop under `parent` at `xf` (in parent space). Returns the node, or null when unavailable.
+static func place(parent: Node3D, prop: String, xf: Transform3D, mat: Material) -> MeshInstance3D:
+	var m := mesh(prop)
+	if m == null:
+		return null
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = mat
+	mi.transform = xf
+	parent.add_child(mi)
+	return mi
+
+
+static func _first_mesh(n: Node) -> MeshInstance3D:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+		return n
+	for c in n.get_children():
+		var r := _first_mesh(c)
+		if r != null:
+			return r
+	return null
+
+
+static func _flat(source: Mesh) -> ArrayMesh:
+	var v := PackedVector3Array()
+	var nrm := PackedVector3Array()
+	var c := PackedColorArray()
+	for s in source.get_surface_count():
+		var a := source.surface_get_arrays(s)
+		var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var pn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		var pc: PackedColorArray = a[Mesh.ARRAY_COLOR] if a[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(pv.size()))
+		for i in idx:
+			v.append(pv[i])
+			nrm.append(pn[i])
+			c.append(pc[i] if not pc.is_empty() else Color.WHITE)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	arr[Mesh.ARRAY_COLOR] = c
+	var m := ArrayMesh.new()
+	if v.size() > 0:
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m

@@ -717,15 +717,22 @@ func _control_tower(b: PaperKit.Builder) -> void:
 	# Windows are on the -z face: turn the tower so they look at the track.
 	var toward: Vector2 = (track.pts[pt.i]-pt.p).normalized()
 	var xf := Transform3D(Basis.looking_at(Vector3(toward.x, 0.0, toward.y), Vector3.UP), _frame(pt).origin)
-	b.box(Vector3(0, 4.0, 0), Vector3(7.0, 8.0, 6.0), xf, Color("#d4d0c6"))
+	if PropLib.place(self, "control_tower", xf, material) == null:
+		_control_tower_paper(b, xf)
 	_solid_line(xf, 7.0, 3.6)
 	for floor_i in 3:
-		b.box(Vector3(0, 1.8 + floor_i * 2.5, -3.02), Vector3(6.2, 1.3, 0.06), xf, Color("#4f7487"), Color(-1, 0, 0), night)
 		if night and LightHalo.enabled():
 			var th := LightHalo.make(Color("#ffe2a0"), 5.0, 0.3)
 			add_child(th)
 			_lit_nodes.append(th)
 			th.global_position = xf * Vector3(0, 1.8 + floor_i * 2.5, -3.6)
+
+
+## Fallback when assets/props/control_tower.glb is missing: the same tower from paper boxes.
+func _control_tower_paper(b: PaperKit.Builder, xf: Transform3D) -> void:
+	b.box(Vector3(0, 4.0, 0), Vector3(7.0, 8.0, 6.0), xf, Color("#d4d0c6"))
+	for floor_i in 3:
+		b.box(Vector3(0, 1.8 + floor_i * 2.5, -3.02), Vector3(6.2, 1.3, 0.06), xf, Color("#4f7487"), Color(-1, 0, 0), night)
 	var trim := Color("#924f3d")
 	var steel := Color("#747675")
 	for k in 12:
@@ -859,6 +866,11 @@ func _joker_signage(b: PaperKit.Builder) -> void:
 func _bleachers(b: PaperKit.Builder, station: float) -> void:
 	var pt := _at(station, 1.0, 12.0)
 	var xf := _frame(pt)
+	if PropLib.place(self, "grandstand", xf, material) != null:
+		for x in [-6.0, -3.0, 0.0, 3.0, 6.0]:
+			var w := xf * Vector3(x, 0.0, 2.5)
+			solids.append([Vector2(w.x, w.z), 2.8])
+		return
 	_solid_line(xf, 10.0, 2.6, 0.0)
 	for tier in 4:
 		b.box(Vector3(0, 0.5 + tier * 0.55, tier * 1.0), Vector3(10.0, 0.4, 1.0), xf, Color("#b6b9bd"))
@@ -877,32 +889,39 @@ func _floodlights(b: PaperKit.Builder) -> void:
 		var toward: Vector2 = (track.pts[pt.i]-pt.p).normalized()
 		var xf := Transform3D(Basis.looking_at(Vector3(toward.x, 0.0, toward.y), Vector3.UP), _frame(pt).origin)
 		_solid_line(xf, 1.0, 0.9)
-		for lx in [-0.5, 0.5]:
-			for lz in [-0.5, 0.5]:
-				b.box(Vector3(lx, 8.0, lz), Vector3(0.12, 16.0, 0.12), xf, Color("#8a8f96"))
-		for h in 4:
-			b.box(Vector3(0, 3.0 + h * 4.0, 0), Vector3(1.3, 0.08, 1.3), xf, Color("#8a8f96"))
-		var steel := Color("#787e80")
-		for bay in 4:
-			var y := bay*4.
-			for side: float in [-.5,.5]:
-				_beam(b,xf,Vector3(side,y,-.50),Vector3(side,y+4.,.50),.065,steel)
-		for rail: float in [-.22,.22]:
-			b.box(Vector3(rail,7.8,.63),Vector3(.055,15.6,.055),xf,steel)
-		for rung in 33:
-			b.box(Vector3(0,.35+rung*.46,.63),Vector3(.46,.05,.055),xf,steel)
-		b.box(Vector3(0,15.12,0),Vector3(2.72,.15,1.84),xf,steel)
-		for side: float in [-1,1]:
-			b.box(Vector3(side*1.29,15.6,0),Vector3(.065,.94,.065),xf,steel)
-			b.box(Vector3(side*1.29,16.06,0),Vector3(.065,.065,1.8),xf,steel)
-		b.box(Vector3(0, 16.5, 0), Vector3(3.2, 1.0, 0.5), xf, Color("#4a4e54"))
-		for h in 6:
-			b.box(Vector3(-1.3 + h * 0.52, 16.5, -0.3), Vector3(0.36, 0.5, 0.1), xf, Color("#fff2c4"), Color(-1, 0, 0), night)
+		if PropLib.place(self, "floodlight", xf, material) == null:
+			_floodlight_paper(b, xf)
 		if night and LightHalo.enabled():
 			var fh := LightHalo.make(Color("#fff0c8"), 14.0, 0.8)
 			add_child(fh)
 			_lit_nodes.append(fh)
 			fh.global_position = xf * Vector3(0, 16.5, -0.6)
+
+
+
+## Fallback when assets/props/floodlight.glb is missing.
+func _floodlight_paper(b: PaperKit.Builder, xf: Transform3D) -> void:
+	for lx in [-0.5, 0.5]:
+		for lz in [-0.5, 0.5]:
+			b.box(Vector3(lx, 8.0, lz), Vector3(0.12, 16.0, 0.12), xf, Color("#8a8f96"))
+	for h in 4:
+		b.box(Vector3(0, 3.0 + h * 4.0, 0), Vector3(1.3, 0.08, 1.3), xf, Color("#8a8f96"))
+	var steel := Color("#787e80")
+	for bay in 4:
+		var y := bay*4.
+		for side: float in [-.5,.5]:
+			_beam(b,xf,Vector3(side,y,-.50),Vector3(side,y+4.,.50),.065,steel)
+	for rail: float in [-.22,.22]:
+		b.box(Vector3(rail,7.8,.63),Vector3(.055,15.6,.055),xf,steel)
+	for rung in 33:
+		b.box(Vector3(0,.35+rung*.46,.63),Vector3(.46,.05,.055),xf,steel)
+	b.box(Vector3(0,15.12,0),Vector3(2.72,.15,1.84),xf,steel)
+	for side: float in [-1,1]:
+		b.box(Vector3(side*1.29,15.6,0),Vector3(.065,.94,.065),xf,steel)
+		b.box(Vector3(side*1.29,16.06,0),Vector3(.065,.065,1.8),xf,steel)
+	b.box(Vector3(0, 16.5, 0), Vector3(3.2, 1.0, 0.5), xf, Color("#4a4e54"))
+	for h in 6:
+		b.box(Vector3(-1.3 + h * 0.52, 16.5, -0.3), Vector3(0.36, 0.5, 0.1), xf, Color("#fff2c4"), Color(-1, 0, 0), night)
 
 
 ## Night: lamp masts along the main straight (the run into and out of the start line), each throwing a
