@@ -213,6 +213,18 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dicti
 		dn.material_override = mat
 		body.add_child(dn)
 		detach[String(key)] = dn
+	var flaps: Array = []
+	for i in int(meta.get("flaps", 0)):
+		var flap_src := src.find_child("Flap_%d" % i, true, false) as MeshInstance3D
+		if flap_src == null:
+			continue
+		var fmi := MeshInstance3D.new()
+		fmi.name = "Flap_%d" % i
+		fmi.mesh = _flat_mesh(flap_src.mesh, true)
+		fmi.material_override = mat
+		fmi.position = flap_src.position
+		body.add_child(fmi)
+		flaps.append(fmi)
 	if shell_lod != null:
 		body.add_child(shell_lod)   # after the full mesh and the detachable parts: the game reads body.get_child(0) as the shell
 	var wheel_mesh := _flat_mesh((src.find_child("Wheel_0", true, false) as MeshInstance3D).mesh, true)
@@ -252,7 +264,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dicti
 	var e: Array = meta["exhaust"]
 	return {"root": root, "body": body, "wheels": wheels, "length": float(meta["length"]), "width": float(meta["width"]), "wheel_r": float(meta["wheel_r"]),
 		"head": Vector3(h[0], h[1], h[2]), "lamp": Vector3(l[0], l[1], l[2]), "exhaust": Vector3(e[0], e[1], e[2]), "style": String(meta["style"]),
-		"beam_mounts": beams, "rear_lenses": rear_lenses, "detach": detach, "glazing": panes}
+		"beam_mounts": beams, "rear_lenses": rear_lenses, "detach": detach, "glazing": panes, "flaps": flaps}
 
 
 static func shape(style: String) -> Dictionary:
@@ -287,6 +299,7 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 	var b := PaperKit.Builder.new(number * 13 + 1)
 	# Parts that can be torn off in a crash are separate meshes: front and rear bumper, left and right mirror.
 	var det := {"bf": PaperKit.Builder.new(61), "br": PaperKit.Builder.new(62), "ml": PaperKit.Builder.new(63), "mr": PaperKit.Builder.new(64)}
+	var flaps: Array = []   # wing flaps: {"pos": hinge, "builder": mesh builder}, each becomes a pivoting MeshInstance3D
 	var I := Transform3D()
 	var y0 := ride
 	var ink := Color("#2e2a28")
@@ -352,8 +365,8 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 		b.box(tailpipe + Vector3(0, 0, -0.105), Vector3(0.075, 0.055, 0.03), I, ink)
 		# Orange tow loops at both ends (the rally recovery strap) and a short roof aerial.
 		for tow_z: float in [1.0, -1.0]:
-			b.box(Vector3(W * 0.37, y0 + 0.12, tow_z * (L * 0.5 + 0.04)), Vector3(0.05, 0.035, 0.12), I, Color("#e2763a"))
-			b.box(Vector3(W * 0.37, y0 + 0.14, tow_z * (L * 0.5 + 0.10)), Vector3(0.05, 0.075, 0.025), I, Color("#e2763a"))
+			b.box(Vector3(W * 0.12, y0 + 0.06, tow_z * (L * 0.5 + 0.04)), Vector3(0.05, 0.035, 0.12), I, Color("#e2763a"))
+			b.box(Vector3(W * 0.12, y0 + 0.08, tow_z * (L * 0.5 + 0.10)), Vector3(0.05, 0.075, 0.025), I, Color("#e2763a"))
 		var aerial_z := (cab_r + cab_f) * 0.5
 		b.box(Vector3(-W * 0.30, top_y + cab_h + 0.015, aerial_z), Vector3(0.05, 0.03, 0.05), I, ink)
 		b.box(Vector3(-W * 0.30, top_y + cab_h + 0.15, aerial_z), Vector3(0.012, 0.26, 0.012), I, ink)
@@ -371,13 +384,23 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 					var height := 0.065 if lamps == "blade" else 0.14
 					var lens := PackedVector2Array([Vector2(lamp_x-xs*0.22,lamp_y-height*0.34),Vector2(lamp_x+xs*0.19,lamp_y-height*0.62),
 						Vector2(lamp_x+xs*0.23,lamp_y+height*0.70),Vector2(lamp_x-xs*0.16,lamp_y+height*0.26)])
+					# A black bezel behind the lens, two projector cups inside it and a thin daytime strip under it.
+					b.card(PaperKit.scaled(lens, 1.22, Vector2(lamp_x, lamp_y)), front.translated_local(Vector3(0, 0, -0.010)), ink, {"thick": 0.03, "edge": 0.0, "lip": 0.0})
 					b.card(lens,front,Color("#fff4d4"),{"thick":0.025,"edge":0.025,"glow":true})
+					for cup in 2:
+						var cup_at := Vector2(lamp_x + xs * (-0.07 + cup * 0.15), lamp_y + height * 0.05)
+						var cup_r := clampf(height * 0.30, 0.018, 0.04)
+						b.card(PaperKit.circle(cup_r * 1.35, cup_at.x, cup_at.y, 10), front.translated_local(Vector3(0, 0, 0.012)), ink, {"thick": 0.012, "edge": 0.0, "lip": 0.0})
+						b.card(PaperKit.circle(cup_r, cup_at.x, cup_at.y, 10), front.translated_local(Vector3(0, 0, 0.022)), Color("#fffbea"), {"thick": 0.01, "edge": 0.0, "lip": 0.0, "glow": true})
 				"split":
 					for segment in 2:
 						beams.append(Vector3(xs*(W*0.25+segment*0.18),lamp_y+0.02,front.origin.z+0.038))
 						b.card(PaperKit.rrect(0.16,0.105,0.028,xs*(W*0.25+segment*0.18),lamp_y-0.032),front,Color("#fff3cc"),{"thick":0.025,"glow":true})
 				"round":
 					var mount := front
+					if style != "mini":
+						# A chrome bezel ring around the reflector bowl.
+						b.card(PaperKit.circle(0.148, xs * W * 0.3, lamp_y, 14), front.translated_local(Vector3(0, 0, -0.004)), Color("#c9c4b8"), {"thick": 0.03, "edge": 0.012, "lip": 0.006})
 					if style == "mini":
 						b.card(PaperKit.circle(0.148, xs * W * 0.3, lamp_y, 12), front, Color("#c6c0b5"),
 							{"thick": 0.034, "edge": 0.017, "lip": 0.008})
@@ -405,6 +428,12 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 					for cell in 2:
 						Coachwork.reflector(b,housing.origin+Vector3((cell-.5)*W*.104,0,.016),W*.049,.057)
 
+			# An amber indicator in its own black seat at the outer corner, and a lit daytime strip under the main lamp.
+			b.card(PaperKit.rrect(0.125, 0.058, 0.016, xs * W * 0.45, lamp_y - 0.115), front.translated_local(Vector3(0, 0, -0.006)), ink, {"thick": 0.028, "edge": 0.0, "lip": 0.0})
+			b.card(PaperKit.rrect(0.105, 0.040, 0.012, xs * W * 0.45, lamp_y - 0.115), front.translated_local(Vector3(0, 0, 0.010)), Color("#e8a53a"), {"thick": 0.014, "edge": 0.006, "lip": 0.0})
+			if lamps in ["blade", "taper", "split"] or lamps not in ["round", "quad", "popup"]:
+				b.box(Vector3(xs * emitter_x, lamp_y - 0.085, front.origin.z + 0.012), Vector3(W * 0.15, 0.012, 0.014), I, Color("#fff6dc"), Color(-1, 0, 0), true)
+
 			var lens_size := Vector2(W*0.18,0.12)
 			if style == "evo":
 				lens_size = Vector2(0.21,0.24)
@@ -431,6 +460,13 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 			b.box(Vector3(xs*size.x*.32,0,0),Vector3(size.x*.21,size.y*.8,.009),lens_face,Color("#d88b45"))
 			for rib in 4:
 				b.box(Vector3((rib-1.5)*size.x*.17,0,.006),Vector3(.006,size.y*.74,.007),lens_face,Color("#a04435"))
+			# Black bezel behind the lens, a white reversing lamp on the inner end, a lit LED row along the brake segment
+			# and a small round fog lamp on the bumper below.
+			b.card(PaperKit.rrect(size.x * 1.14, size.y * 1.25, 0.04, lens.position.x, lens.position.y - size.y * 0.625), back.translated_local(Vector3(0, 0, -0.012)), ink, {"thick": 0.03, "edge": 0.0, "lip": 0.0})
+			b.box(Vector3(-xs * size.x * 0.34, 0, 0.012), Vector3(size.x * 0.17, size.y * 0.58, 0.01), lens_face, Color("#f4f1e4"), Color(-1, 0, 0), true)
+			for led in 3:
+				b.box(Vector3(xs * size.x * (0.06 - led * 0.07), size.y * 0.30, 0.013), Vector3(0.016, 0.016, 0.008), lens_face, Color("#ff8a70"), Color(-1, 0, 0), true)
+			b.card(PaperKit.circle(0.035, xs * W * 0.17, y0 + 0.17, 8), back.translated_local(Vector3(0, 0, 0.003)), Color("#d23a2c"), {"thick": 0.014, "edge": 0.006, "lip": 0.0, "glow": true})
 			rear_lenses.append(lens)
 
 		var grille := Transform3D(Basis(), Vector3(0, y0 + float(P["nose"]) * 0.38, L * 0.5 + 0.022))
@@ -547,7 +583,7 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 		b.card(PaperKit.circle(0.077, 0, 0, 10), exhaust, Color("#8e8980"), {"thick": 0.20, "lip": 0.0})
 		b.card(PaperKit.circle(0.052, 0, 0, 10), exhaust.translated_local(Vector3(0, 0, 0.102)), ink, {"thick": 0.004, "edge": 0.0, "lip": 0.0})
 		# Wings and spoilers.
-		_wing(b, P, L, W, top_y, cab_h, cab_r, acc, ink)
+		_wing(b, P, L, W, top_y, cab_h, cab_r, acc, ink, flaps)
 		# Rally lamp pod.
 		if P.get("pod", false):
 			var pod_z := L * 0.5 - 0.42
@@ -636,6 +672,15 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 		dn.material_override = mat
 		body.add_child(dn)
 		detach[key] = dn
+	var flap_nodes: Array = []
+	for f in flaps:
+		var fmi := MeshInstance3D.new()
+		fmi.name = "Flap_%d" % flap_nodes.size()
+		fmi.mesh = (f["builder"] as PaperKit.Builder).mesh(true)
+		fmi.material_override = mat
+		fmi.position = f["pos"]
+		body.add_child(fmi)
+		flap_nodes.append(fmi)
 	var gold: bool = car.get("gold_wheels", false)
 	var wheel_mesh := _wheel_mesh(Color("#d9b24a") if gold else acc, wr, 0.42 if style in ["buggy", "truck", "suv"] else 0.3, style)
 	var wheels: Array = []
@@ -659,7 +704,7 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 	if style == "buggy":
 		head = Vector3(0.0, y0 + 1.0, 0.0)
 	return {"root": root, "body": body, "wheels": wheels, "length": L, "width": W, "wheel_r": wr, "head": head,
-		"lamp": Vector3(0, y0 + float(P["nose"]) * 0.7, L * 0.5 + 0.1), "exhaust": Vector3(-W * 0.29, y0 + 0.03, -L * 0.5 - 0.12), "style": style, "beam_mounts": beams, "rear_lenses": rear_lenses, "detach": detach, "glazing": panes}
+		"lamp": Vector3(0, y0 + float(P["nose"]) * 0.7, L * 0.5 + 0.1), "exhaust": Vector3(-W * 0.29, y0 + 0.03, -L * 0.5 - 0.12), "style": style, "beam_mounts": beams, "rear_lenses": rear_lenses, "detach": detach, "glazing": panes, "flaps": flap_nodes}
 
 
 static var _glass: ShaderMaterial
@@ -816,7 +861,26 @@ static func _print_number(b: PaperKit.Builder, number: int, face: Transform3D, h
 			b.quad(quad[0], quad[1], quad[2], quad[3], face.basis.z, PaperKit.lin(ink))
 
 
-static func _wing(b: PaperKit.Builder, P: Dictionary, L: float, W: float, top_y: float, cab_h: float, cab_r: float, acc: Color, ink: Color) -> void:
+## A wing plane in two parts: a fixed main plane and a separate rear flap behind a real slot, joined by hinge brackets. Each flap becomes
+## its own mesh pivoting at the hinge line (see the "flaps" entry of build()'s result); Car tips it up under braking.
+## Corners are the same quad slab() takes: a, b = rear left/right, d, e = front right/left.
+static func _split_slab(b: PaperKit.Builder, flaps: Array, a: Vector3, bb: Vector3, d: Vector3, e: Vector3, thick: float, col: Color) -> void:
+	var m1l := e.lerp(a, 0.60)
+	var m1r := d.lerp(bb, 0.60)
+	var m2l := e.lerp(a, 0.67)
+	var m2r := d.lerp(bb, 0.67)
+	b.slab(m1l, m1r, d, e, thick, col)
+	var hinge := (m2l + m2r) * 0.5
+	var fb := PaperKit.Builder.new(70 + flaps.size())
+	fb.slab(a - hinge, bb - hinge, m2r - hinge, m2l - hinge, thick * 0.8, col.lightened(0.07))
+	flaps.append({"pos": hinge, "builder": fb})
+	var gap_mid_l := (m1l + m2l) * 0.5
+	var gap_mid_r := (m1r + m2r) * 0.5
+	for t: float in [0.06, 0.5, 0.94]:
+		b.box(gap_mid_l.lerp(gap_mid_r, t), Vector3(0.035, thick + 0.03, 0.075), Transform3D(), Color("#2e2a28"))
+
+
+static func _wing(b: PaperKit.Builder, P: Dictionary, L: float, W: float, top_y: float, cab_h: float, cab_r: float, acc: Color, ink: Color, flaps: Array) -> void:
 	var wing: String = P["wing"]
 	var y0: float = P["ride"]
 	var tail_top := y0 + float(P["tail"])
@@ -832,7 +896,7 @@ static func _wing(b: PaperKit.Builder, P: Dictionary, L: float, W: float, top_y:
 			for layer in 2:
 				var wy := ry - 0.055 + layer * 0.185
 				var aft := rz - 0.47 - layer * 0.16
-				b.slab(Vector3(-W*0.45,wy,aft),Vector3(W*0.45,wy,aft),Vector3(W*0.43,wy+0.045,aft+0.29),Vector3(-W*0.43,wy+0.045,aft+0.29),0.035,acc if layer else ink)
+				_split_slab(b,flaps,Vector3(-W*0.45,wy,aft),Vector3(W*0.45,wy,aft),Vector3(W*0.43,wy+0.045,aft+0.29),Vector3(-W*0.43,wy+0.045,aft+0.29),0.035,acc if layer else ink)
 			return
 		"roof_big":
 			var rz := cab_r + float(P["back"])
@@ -841,19 +905,19 @@ static func _wing(b: PaperKit.Builder, P: Dictionary, L: float, W: float, top_y:
 				b.prism(PackedVector2Array([Vector2(-0.53, -0.14), Vector2(-0.60, 0.16),
 					Vector2(-0.20, 0.18), Vector2(-0.10, -0.03)]),
 					side * W * 0.35 - 0.024, side * W * 0.35 + 0.024, Transform3D(Basis(), Vector3(0, ry, rz)), ink)
-			b.slab(Vector3(-W * 0.46, ry + 0.15, rz - 0.63), Vector3(W * 0.46, ry + 0.15, rz - 0.63),
+			_split_slab(b, flaps, Vector3(-W * 0.46, ry + 0.15, rz - 0.63), Vector3(W * 0.46, ry + 0.15, rz - 0.63),
 				Vector3(W * 0.42, ry + 0.21, rz - 0.20), Vector3(-W * 0.42, ry + 0.21, rz - 0.20), 0.05, acc)
 			return
 		"roof":
 			# Spoiler off the back of the roof (hatchbacks).
 			var rz := cab_r + float(P["back"])
 			var ry := top_y + cab_h
-			b.slab(Vector3(-W * 0.4, ry, rz + 0.05), Vector3(W * 0.4, ry, rz + 0.05),
-				Vector3(W * 0.4, ry - 0.08, rz - 0.45), Vector3(-W * 0.4, ry - 0.08, rz - 0.45), 0.05, acc)
+			_split_slab(b, flaps, Vector3(W * 0.4, ry - 0.08, rz - 0.45), Vector3(-W * 0.4, ry - 0.08, rz - 0.45),
+				Vector3(-W * 0.4, ry, rz + 0.05), Vector3(W * 0.4, ry, rz + 0.05), 0.05, acc)   # mirrored in x so the paint faces up as before
 			return
 		"boot":
 			var bz := -L * 0.5 + 0.25
-			b.slab(Vector3(-W * 0.42, tail_top + 0.12, bz - 0.15), Vector3(W * 0.42, tail_top + 0.12, bz - 0.15), Vector3(W * 0.42, tail_top + 0.16, bz + 0.2), Vector3(-W * 0.42, tail_top + 0.16, bz + 0.2), 0.05, acc)
+			_split_slab(b, flaps, Vector3(-W * 0.42, tail_top + 0.12, bz - 0.15), Vector3(W * 0.42, tail_top + 0.12, bz - 0.15), Vector3(W * 0.42, tail_top + 0.16, bz + 0.2), Vector3(-W * 0.42, tail_top + 0.16, bz + 0.2), 0.05, acc)
 			return
 	var wy: float = top_y + {"small": 0.25, "big": 0.42, "huge": 0.58, "boot_high": 0.42}.get(wing, 0.4)
 	var wz := -L * 0.5 + 0.28
@@ -862,7 +926,7 @@ static func _wing(b: PaperKit.Builder, P: Dictionary, L: float, W: float, top_y:
 		var pb := Vector3(xs * span, y0 + float(P["tail"]) - 0.05, wz)
 		b.box(Vector3(pb.x, (pb.y + wy) * 0.5, wz), Vector3(0.07, wy - pb.y, 0.18), Transform3D(), ink)
 	var chord: float = {"small": 0.38, "big": 0.5, "huge": 0.66, "boot_high": 0.45}.get(wing, 0.45)
-	b.slab(Vector3(-span * 0.5, wy, wz - chord * 0.5), Vector3(span * 0.5, wy, wz - chord * 0.5), Vector3(span * 0.5, wy + 0.08, wz + chord * 0.5), Vector3(-span * 0.5, wy + 0.08, wz + chord * 0.5), 0.05, acc)
+	_split_slab(b, flaps, Vector3(-span * 0.5, wy, wz - chord * 0.5), Vector3(span * 0.5, wy, wz - chord * 0.5), Vector3(span * 0.5, wy + 0.08, wz + chord * 0.5), Vector3(-span * 0.5, wy + 0.08, wz + chord * 0.5), 0.05, acc)
 	if wing == "huge" or wing == "big":
 		for xs in [-0.5, 0.5]:
 			b.card(PaperKit.rrect(chord * 1.15, 0.34, 0.05, 0, wy - 0.12), Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(xs * span, 0, wz)), acc.darkened(0.2), {"thick": 0.03, "edge": 0.02, "lip": 0.0})

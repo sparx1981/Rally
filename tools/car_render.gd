@@ -10,6 +10,7 @@ func _ready() -> void:
 func _run() -> void:
 	var ids := "lince,vortex,stiletto".split(",")
 	var gloss := false
+	var brake := false
 	var dist := 7.4
 	var yaw := -38.0
 	var pitch := 9.0
@@ -21,6 +22,8 @@ func _run() -> void:
 			yaw = float(a.substr(6))
 		elif a.begins_with("--dist="):
 			dist = float(a.substr(7))   # camera distance in metres (the default 7.4 fills the frame; past 40 the baked cars switch to their LOD meshes)
+		elif a == "--brake":
+			brake = true   # tip the wing flaps up as they are under braking
 		elif a == "--gloss":
 			gloss = true   # switch on what the stage sets for cars (rim light, clear coat) so material differences are visible
 		elif a == "--procedural":
@@ -71,6 +74,9 @@ func _run() -> void:
 		vp.add_child(fill)
 		var m := CarModel.build(catalog[idx], idx + 1, mat)
 		var root: Node3D = m["root"]
+		if brake:
+			for flap: Node3D in m.get("flaps", []):
+				flap.rotation.x = 0.55
 		root.rotation.y = deg_to_rad(yaw)
 		vp.add_child(root)
 		var cam := Camera3D.new()

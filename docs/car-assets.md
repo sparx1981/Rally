@@ -8,40 +8,40 @@
 Triangles count every instance (4 wheels). File sizes are the `.glb` exported straight from Godot vs. after Blender.
 | Car | Tris before | Tris after | File before | File after (incl. LOD) |
 |---|---:|---:|---:|---:|
-| alder | 13,838 | 10,010 | 2.75 MB | 0.56 MB |
-| badger | 14,312 | 10,816 | 2.85 MB | 0.68 MB |
-| celeste | 14,078 | 10,314 | 2.80 MB | 0.59 MB |
-| comet | 13,942 | 10,242 | 2.78 MB | 0.59 MB |
-| cormorant | 15,144 | 11,388 | 3.01 MB | 0.68 MB |
-| drover | 13,938 | 10,442 | 2.78 MB | 0.64 MB |
-| fennec | 13,392 | 9,704 | 2.67 MB | 0.52 MB |
-| gallo | 15,266 | 11,450 | 3.04 MB | 0.69 MB |
-| gazelle | 13,900 | 10,156 | 2.77 MB | 0.57 MB |
-| halcyon | 15,096 | 11,204 | 3.00 MB | 0.63 MB |
-| lince | 15,002 | 11,234 | 2.99 MB | 0.67 MB |
-| lynx | 14,968 | 11,008 | 2.98 MB | 0.61 MB |
-| marmot | 14,634 | 10,882 | 2.91 MB | 0.63 MB |
-| marten | 14,414 | 10,458 | 2.87 MB | 0.57 MB |
-| mirage | 14,236 | 10,356 | 2.83 MB | 0.57 MB |
-| mule | 14,700 | 11,256 | 2.93 MB | 0.72 MB |
-| nimbus | 15,208 | 11,460 | 3.03 MB | 0.67 MB |
-| otter | 14,772 | 11,088 | 2.94 MB | 0.66 MB |
-| pip | 14,518 | 10,750 | 2.89 MB | 0.59 MB |
-| quadra | 14,416 | 10,648 | 2.87 MB | 0.62 MB |
-| rook | 14,920 | 11,172 | 2.97 MB | 0.66 MB |
+| alder | 15,266 | 11,182 | 3.04 MB | 0.67 MB |
+| badger | 15,908 | 12,156 | 3.17 MB | 0.80 MB |
+| celeste | 15,530 | 11,510 | 3.09 MB | 0.71 MB |
+| comet | 15,538 | 11,582 | 3.09 MB | 0.72 MB |
+| cormorant | 16,596 | 12,584 | 3.30 MB | 0.80 MB |
+| drover | 15,534 | 11,782 | 3.09 MB | 0.77 MB |
+| fennec | 15,508 | 11,212 | 3.09 MB | 0.66 MB |
+| gallo | 16,718 | 12,646 | 3.33 MB | 0.81 MB |
+| gazelle | 15,352 | 11,352 | 3.06 MB | 0.69 MB |
+| halcyon | 16,524 | 12,376 | 3.29 MB | 0.74 MB |
+| lince | 16,454 | 12,430 | 3.27 MB | 0.79 MB |
+| lynx | 16,420 | 12,204 | 3.27 MB | 0.72 MB |
+| marmot | 16,278 | 12,270 | 3.24 MB | 0.76 MB |
+| marten | 16,530 | 11,966 | 3.29 MB | 0.72 MB |
+| mirage | 15,664 | 11,528 | 3.12 MB | 0.69 MB |
+| mule | 16,104 | 12,404 | 3.21 MB | 0.83 MB |
+| nimbus | 16,660 | 12,656 | 3.32 MB | 0.78 MB |
+| otter | 16,176 | 12,236 | 3.22 MB | 0.78 MB |
+| pip | 15,898 | 11,874 | 3.17 MB | 0.70 MB |
+| quadra | 15,844 | 11,820 | 3.15 MB | 0.74 MB |
+| rook | 16,372 | 12,368 | 3.26 MB | 0.78 MB |
 | sandhopper | 10,426 | 7,030 | 2.07 MB | 0.39 MB |
-| scarab | 13,146 | 9,446 | 2.62 MB | 0.52 MB |
-| stiletto | 14,268 | 10,372 | 2.84 MB | 0.56 MB |
-| strega | 14,346 | 10,594 | 2.86 MB | 0.61 MB |
-| summit | 13,974 | 10,102 | 2.78 MB | 0.57 MB |
-| tempest | 15,084 | 11,384 | 3.00 MB | 0.69 MB |
-| ventura | 14,532 | 10,564 | 2.90 MB | 0.55 MB |
-| verbena | 13,968 | 10,284 | 2.78 MB | 0.59 MB |
-| vortex | 14,392 | 10,432 | 2.86 MB | 0.58 MB |
-| wraith | 14,204 | 10,228 | 2.83 MB | 0.56 MB |
-| **Total (31 cars)** | **443,034** | **326,474** | **88.2 MB** | **18.8 MB** |
+| scarab | 14,790 | 10,834 | 2.95 MB | 0.65 MB |
+| stiletto | 15,696 | 11,544 | 3.12 MB | 0.66 MB |
+| strega | 15,798 | 11,790 | 3.14 MB | 0.73 MB |
+| summit | 15,402 | 11,274 | 3.07 MB | 0.68 MB |
+| tempest | 16,536 | 12,580 | 3.29 MB | 0.80 MB |
+| ventura | 16,128 | 11,904 | 3.21 MB | 0.67 MB |
+| verbena | 15,564 | 11,624 | 3.10 MB | 0.71 MB |
+| vortex | 16,556 | 11,988 | 3.30 MB | 0.73 MB |
+| wraith | 16,320 | 11,736 | 3.25 MB | 0.70 MB |
+| **Total (31 cars)** | **490,090** | **364,442** | **97.6 MB** | **22.4 MB** |
 
-Overall: triangles **-26%**, disk size **-79%** (the 'before' glb already includes the generator additions below; the original, un-enhanced export was 440,154 tris / 87.6 MB).
+Overall: triangles **-26%**, disk size **-77%** (the 'before' glb already includes the generator additions below; the original, un-enhanced export was 440,154 tris / 87.6 MB).
 
 What changed, and what did not:
 * **Disk / download size** drops ~79%: vertices are shared (the Godot export is an unindexed triangle soup), tangents and
@@ -55,7 +55,17 @@ What changed, and what did not:
 
 ## Generator additions
 
-`CarModel.build` now also adds an exhaust tailpipe, orange tow loops front and rear, and a short roof aerial to every non-buggy car.
+`CarModel.build` / `Coachwork` now also add (non-buggy cars):
+* an exhaust tailpipe, orange tow loops front and rear (centred under the lamps, clear of them) and a short roof aerial;
+* **lamps:** black bezels, projector cups and a lit daytime strip on blade/taper/split headlamps, a chrome ring on round ones, an amber
+  indicator in its own seat at each front corner; tail lamps get a bezel, a white reversing lamp, an LED row and a round fog lamp;
+* **interior** (what shows through the windows): door cards with pulls and speaker slots, a raised centre tunnel with gear lever and
+  handbrake, ribbed floor mats, pedals, an instrument hood, a fire extinguisher and a parcel shelf, so the cabin no longer reads as one flat slab;
+* **wing flaps:** every rear wing, roof spoiler and boot spoiler (22 of the 31 cars) is a fixed main plane plus a separate rear flap behind
+  a real slot, joined by hinge brackets. Each flap is its own mesh (`Flap_n`, pivot on the hinge line, listed in the model's `"flaps"`). `Car`
+  tips them up to ~31 degrees under braking and lets them lie slightly flat at speed. Baked glbs carry the flaps too (the json has a `flaps` count).
+  Preview with `tools/car_render.tscn -- --brake`.
+
 Wheel-arch lips and a fuel cap were tried and dropped: the box arches hide them.
 `shaders/paper.gdshader` has a new `car_grime` uniform (default 0.5): road dust and mud sprayed up from the sills, thicker towards the rear,
 skipping dark tyres and trim. It applies to every car, baked or generated. Set `car_grime` to 0 for clean cars.

@@ -80,7 +80,7 @@ func _write_meta(m: Dictionary, car: Dictionary, number: int, path: String) -> v
 		"gold_wheels": car.get("gold_wheels", false), "length": m["length"], "width": m["width"], "wheel_r": m["wheel_r"],
 		"head": [m["head"].x, m["head"].y, m["head"].z], "lamp": [m["lamp"].x, m["lamp"].y, m["lamp"].z],
 		"exhaust": [m["exhaust"].x, m["exhaust"].y, m["exhaust"].z], "beam_mounts": beams, "rear_lenses": lenses,
-		"detach": m["detach"].keys().map(func(k): return String(k)),
+		"flaps": m["flaps"].size(), "detach": m["detach"].keys().map(func(k): return String(k)),
 		"wheel_flip": m["wheels"].map(func(w): return w.get_child(0).get_child(0).rotation.y != 0.0),
 	}
 	var f := FileAccess.open(path, FileAccess.WRITE)

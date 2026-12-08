@@ -2146,6 +2146,13 @@ func _sync_visual(delta: float) -> void:
 		if i < 2:
 			wnode.rotation.y = -steer * 0.45
 		wnode.get_child(0).rotation.x = _spin
+	# Wing flaps: tip up as an air brake under braking, lie flat at speed to cut drag.
+	var flaps: Array = _model.get("flaps", [])
+	if not flaps.is_empty():
+		var airbrake := clampf(brake * 1.4, 0.0, 1.0)
+		var flap_target := airbrake * 0.55 - clampf(speed() / 50.0, 0.0, 1.0) * 0.08 * (1.0 - airbrake)
+		for flap: Node3D in flaps:
+			flap.rotation.x = lerpf(flap.rotation.x, flap_target, clampf(delta * 9.0, 0.0, 1.0))
 	_update_wheel_debris()
 	_update_stones(delta)
 	_update_parts(delta)

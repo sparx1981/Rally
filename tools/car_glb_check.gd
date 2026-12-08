@@ -18,7 +18,7 @@ func _ready() -> void:
 			and (sb[Mesh.ARRAY_TEX_UV2] as PackedVector2Array).size() == vb.size() \
 			and a["detach"].keys() == b["detach"].keys() and a["wheels"].size() == b["wheels"].size() \
 			and (a["glazing"] == null) == (b["glazing"] == null) and a["beam_mounts"] == b["beam_mounts"] \
-			and a["rear_lenses"] == b["rear_lenses"] and a["head"].is_equal_approx(b["head"]) and a["length"] == b["length"]
+			and a["rear_lenses"] == b["rear_lenses"] and a["flaps"].size() == b["flaps"].size() and a["head"].is_equal_approx(b["head"]) and a["length"] == b["length"]
 		for i in a["wheels"].size():
 			ok = ok and (a["wheels"][i] as Node3D).position.is_equal_approx((b["wheels"][i] as Node3D).position)
 		var from_glb: bool = vb.size() != va.size()

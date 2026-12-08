@@ -138,6 +138,33 @@ static func cabin(b: PaperKit.Builder, glazing: PaperKit.Builder, style: String,
 	b.box(Vector3(0,front.y+.045,front.z-.17),Vector3(width*.87,.1,.21),Transform3D(),trim)
 	b.box(Vector3(0,front.y+.02,(front.z+rear.z)*.5),Vector3(width*.93,.045,front.z-rear.z),Transform3D(),trim.darkened(.2))
 
+	# The deck under the windows is a flat slab, so give the cabin depth and things to look at: door cards with armrests,
+	# a raised centre tunnel with gear lever and handbrake, rubber floor mats, pedals, a dash hood, an extinguisher
+	# and a rear parcel shelf.
+	var floor_top := front.y + .045
+	var cabin_len := front.z - rear.z
+	var card_col := trim.lightened(.10)
+	var tunnel_col := trim.lightened(.05)
+	for s2: float in [-1, 1]:
+		var wall_x := s2 * (half - .04)
+		b.box(Vector3(wall_x, front.y + .045, (front.z + rear.z) * .5 + .02), Vector3(.03, .07, cabin_len - .34), Transform3D(), card_col)                 # door card, flush with the sill
+		b.box(Vector3(wall_x - s2 * .02, front.y + .06, front.z - .30), Vector3(.02, .035, .15), Transform3D(), metal.darkened(.25))                          # door pull
+		for k in 3:
+			b.box(Vector3(wall_x - s2 * .02, front.y + .032 + k * .014, rear.z + .5), Vector3(.01, .008, .13), Transform3D(), trim.darkened(.4))              # speaker slots
+		b.box(Vector3(s2 * half * .49, floor_top + .006, front.z - .66), Vector3(half * .72, .012, .95), Transform3D(), trim.lightened(.12))                  # floor mat
+		for rib in 6:
+			b.box(Vector3(s2 * half * .49, floor_top + .014, front.z - .30 - rib * .15), Vector3(half * .66, .006, .04), Transform3D(), trim.darkened(.25))   # mat ribs
+	b.box(Vector3(0, floor_top + .05, (front.z + rear.z) * .5), Vector3(.2, .1, cabin_len - .5), Transform3D(), tunnel_col)
+	b.box(Vector3(0, floor_top + .095, (front.z + rear.z) * .5 + .12), Vector3(.012, .12, .012), Transform3D(), metal)                                   # gear lever
+	b.box(Vector3(0, floor_top + .16, (front.z + rear.z) * .5 + .12), Vector3(.045, .045, .045), Transform3D(), trim.darkened(.5))                        # knob
+	b.box(Vector3(.065, floor_top + .1, (front.z + rear.z) * .5 - .12), Vector3(.025, .02, .22), Transform3D(), metal.darkened(.2))                      # handbrake
+	for k in 3:
+		b.box(Vector3(half * .48 - .07 + k * .07, floor_top + .02, front.z - .2 + k * 0.0), Vector3(.045 if k else .06, .012, .05), Transform3D().rotated(Vector3.RIGHT, -.5), metal)   # pedals
+	b.box(Vector3(half * .48, front.y + .13, front.z - .15), Vector3(.34, .05, .1), Transform3D(), trim.darkened(.25))                                       # instrument hood
+	b.box(Vector3(-half * .50, floor_top + .1, front.z - .42), Vector3(.075, .19, .075), Transform3D(), Color("#c23b2d"))                                    # extinguisher
+	b.box(Vector3(-half * .50, floor_top + .205, front.z - .42), Vector3(.05, .025, .05), Transform3D(), metal)
+	b.box(Vector3(0, front.y + .055, rear.z + .2), Vector3(width * .8, .03, .3), Transform3D(), trim.darkened(.1))                                         # parcel shelf
+
 	var wheel := Vector3(half*.48,front.y+.135,front.z-.32)
 	var wheel_top := Vector3(0,.89,-.46)
 	for k in 16:
