@@ -133,15 +133,24 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 	wsum.resize(total)
 	var near_e := PackedFloat32Array()
 	near_e.resize(total)
+	var near_g := PackedFloat32Array()
+	near_g.resize(total)
 	# 1. Splat the road altitude into the cells near the road.
 	var R := 46.0
 	var r_cells := int(ceil(R / cell))
 	var n := track.pts.size()
+	var eff_e := PackedFloat32Array()
+	eff_e.resize(n)
+	for i in n:
+		eff_e[i] = track.elev[i] + (track.heights[i] if absf(track.heights[i]) < 1.0 else 0.0)
 	for i in range(0, n, 2):
 		if track.on_stacked_span(track.dist[i]):
 			continue
 		var p := track.pts[i]
-		var e := track.elev[i]
+		# Road bumps and dips (jump crests, hollows) are part of the surface the ground must sit under; bridge decks
+		# (large offsets) are not, so the valley stays below them.
+		var e0 := eff_e[i]
+		var grade := (eff_e[mini(i + 1, n - 1)] - eff_e[maxi(i - 1, 0)]) / maxf(track.dist[mini(i + 1, n - 1)] - track.dist[maxi(i - 1, 0)], 0.1)
 		var cx := int((p.x - origin.x) / cell)
 		var cz := int((p.y - origin.y) / cell)
 		for dz in range(-r_cells, r_cells + 1):
@@ -153,7 +162,10 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 				if x < 0 or x >= nx:
 					continue
 				var k := z * nx + x
-				var d := Vector2(origin.x + x * cell - p.x, origin.y + z * cell - p.y).length()
+				var dvec := Vector2(origin.x + x * cell - p.x, origin.y + z * cell - p.y)
+				var d := dvec.length()
+				# The road climbs along its length: read its height where this node's foot meets it, not at the sample.
+				var e := e0 + clampf(dvec.dot(track.tang[i]), -3.0, 3.0) * grade
 				# Inverse-distance blend of nearby road altitudes (smooth slopes between switchbacks),
 				# with the closest stretch of road dominating near the edge.
 				var wgt := 1.0 / (d * d * d + 4.0)
@@ -162,6 +174,7 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 				if d < mind[k]:
 					mind[k] = d
 					near_e[k] = e
+					near_g[k] = absf(grade)
 					if not _route_progress.is_empty():
 						_route_progress[k] = track.chapter_progress(track.dist[i])
 				filled[k] = 1
@@ -238,9 +251,15 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 			var across := -wx * wind.y + wz * wind.x
 			var ridge := smoothstep(-0.02, 0.36, ynoise.get_noise_2d(along * 0.16, across * 1.15))
 			v += ridge * (22.0 + nv * 5.0) * smoothstep(hw + 20.0, hw + 95.0, d)
-		if d < hw + 2.5:
-			# Keep the sampled terrain clear of the circuit's banked bridge approaches.
-			v = road_e[k] - (0.42 if track.circuit else 0.1)
+		# Any triangle that touches the road has corners up to ~1.4 cells away, so every node that close is pinned
+		# just under the road (else a raised verge or hill corner drags the ground up through the track), then eased out.
+		var pin := hw + cell * 1.45
+		var sink := 0.42 if track.circuit else 0.26
+		var pinned := road_e[k] - sink - cell * 0.22 * minf(near_g[k], 0.4)
+		if d < pin:
+			v = pinned
+		elif d < pin + cell * 1.6:
+			v = lerpf(pinned, v, smoothstep(pin, pin + cell * 1.6, d))
 		h[k] = v
 		far[k] = 1 if d > hw + 300.0 else 0
 		min_h = minf(min_h, v)
