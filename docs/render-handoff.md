@@ -136,6 +136,14 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
 
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · (1) **Jolt on hard landings and hits** (all presets; the fringe is High and above):
+  `ChaseCamera.punch` widens the lens briefly (less in bonnet and cockpit); `Race.jolt` drives a short vignette boost and colour
+  fringe in `Main._process` (`_jolt`, dev flag `--jolt` holds it for a render). The landing dust ring, camera kick, sound and haptics
+  already existed. (2) **Brake-disc light spill, Ultra only**: one orange `OmniLight3D` on the player car, no shadows, lights the
+  arches and road beside the car after hard braking (the disc glow, bloom and post heat shimmer already existed). Both seen on
+  desktop in forced renders (`--jolt`, `--heat`); unverified on the phone. (3) Wrote `docs/render-techniques-review.md`: what the
+  game already does and a ranked list of what could be added.
+
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · Three small world touches. (1) **Night sky** (`sky.gdshader`, all presets, night only):
   stars a little brighter, a soft halo round the paper moon, and a shooting star in about half of every 11-second cycle (0.8 s
   streak, placed 10 to 35 degrees above the horizon so low, bonnet and cockpit views can see it; the high chase views look down at
