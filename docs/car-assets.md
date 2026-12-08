@@ -75,8 +75,10 @@ skipping dark tyres and trim. It applies to every car, baked or generated. Set `
 Each baked glb also carries `Shell_LOD1` (body decimated to 40%) and `Wheel_LOD1_n` (wheels at 30%). `CarModel.build_from_glb` hides the
 full meshes and shows these beyond `CarModel.LOD_DISTANCE` (40 m) using Godot's visibility ranges. The damage code only edits the full
 body, which is fine because dents are not visible at that range. The file-size figure above includes these LODs; the triangle counts do not.
-Only baked cars get LODs; cars built by the generator (other liveries, grid numbers) are always full detail. Preview with
-`tools/car_render.tscn -- --dist=60`.
+Cars built by the generator (other liveries, grid numbers, ghosts) get LODs too: `CarModel._lod_mesh` copies the body and wheel meshes
+at spawn, dropping triangles below `LOD_MIN_AREA` (body) / `LOD_WHEEL_MIN_AREA` (wheels) but keeping lit lamp panes, so paint, stripes and
+silhouette survive. Spawn cost is about +5% (31 cars: 593 ms -> 621 ms). Disable with `CarModel.lod_enabled = false`.
+Preview with `tools/car_render.tscn -- --dist=60` (add `--nolod` to compare).
 
 ## Materials
 
