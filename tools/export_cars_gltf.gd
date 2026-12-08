@@ -13,6 +13,7 @@ func _ready() -> void:
 			cars_arg = a.substr(7)
 		elif a.begins_with("--out="):
 			out = a.substr(6)
+	CarModel.use_glb = false   # always export the generator's own model, never an earlier bake from assets/cars
 	DirAccess.make_dir_recursive_absolute(out)
 	var body_mat := StandardMaterial3D.new()
 	body_mat.vertex_color_use_as_albedo = true

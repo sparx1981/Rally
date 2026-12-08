@@ -31,6 +31,7 @@ uniform float sway = 0.0;         // wind sway for plants (0 = rigid)
 uniform float edge_dark = 0.0;    // darkened silhouette edge for cars and big props
 uniform float cockpit_flat = 0.0;   // the cockpit interior only: soften the sun's shadow edges, which crawl and flicker on thin dial rings
 uniform float rim = 0.0;   // 1 on the car material only
+uniform float car_grime = 0.5;   // cars only: a gradient of road dust and mud up from the sills and around the wheel arches, 0 = clean
 uniform float pbr_amount = 1.0;   // cars baked from assets/cars/*.glb only: strength of the per-material look (UV2.y = class 0.1 paint, .2 trim, .3 metal, .4 lamp, .5 rubber)
 uniform vec3 glow_color : source_color = vec3(1.0, 0.77, 0.35);
 // Car glass (recognised by its printed colour) mirrors the sky, with a faint glint of the lights at night.
@@ -265,6 +266,14 @@ void fragment() {
 		c *= mix(1.0, 0.72, pbr_amount);   // bare metal has almost no diffuse colour; the reflection below carries it
 	} else if (mk > 4.5) {
 		c *= mix(1.0, 0.85, pbr_amount);   // rubber stays dead matte
+	}
+	if (car_grime > 0.0 && rim > 0.5 && UV2.x > 0.5 && COLOR.a > 0.5 && mk < 4.5 && mk != 4.0) {
+		// Spray from the tyres: densest low on the body, broken up by a slow noise so it looks splashed on, not painted.
+		float low_k = 1.0 - smoothstep(0.10, 0.62, obj_pos.y);
+		float splash = 0.55 + 0.45 * sin(obj_pos.x * 7.0 + obj_pos.z * 5.0 + sin(obj_pos.z * 11.0) * 1.7);
+		float rear_k = 0.7 + 0.3 * smoothstep(-1.0, 1.0, -obj_pos.z * 0.5);
+		float gr = low_k * splash * rear_k * car_grime * 0.5 * smoothstep(0.05, 0.2, dot(c, vec3(0.3, 0.55, 0.15)));   // dark tyres and trim stay clean
+		c = mix(c, dirt_col * vec3(0.9, 0.85, 0.8), clamp(gr, 0.0, 0.5));
 	}
 	ALBEDO = c;
 	ROUGHNESS = 1.0;

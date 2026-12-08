@@ -112,6 +112,8 @@ const BULLS := {"patrol": "hoop", "suv": "hoop", "truck": "hoop"}
 ## generating the model procedurally. Anything else (other liveries, grid numbers, ghosts) falls back to the generator.
 const GLB_DIR := "res://assets/cars/"
 static var use_glb := true
+## Beyond this many metres the baked cars swap to their decimated Shell_LOD1 / Wheel_LOD1_n meshes.
+const LOD_DISTANCE := 40.0
 const MATERIAL_CLASS := {"Paint": 0.1, "Trim": 0.2, "Metal": 0.3, "Lamp": 0.4, "Rubber": 0.5}
 
 
@@ -185,6 +187,14 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dicti
 	mi.mesh = _flat_mesh(shell_src.mesh, true)
 	mi.material_override = mat
 	body.add_child(mi)
+	var shell_lod_src := src.find_child("Shell_LOD1", true, false) as MeshInstance3D
+	var shell_lod: MeshInstance3D
+	if shell_lod_src != null:
+		mi.visibility_range_end = LOD_DISTANCE
+		shell_lod = MeshInstance3D.new()
+		shell_lod.mesh = _flat_mesh(shell_lod_src.mesh, true)
+		shell_lod.material_override = mat
+		shell_lod.visibility_range_begin = LOD_DISTANCE
 	var panes: MeshInstance3D
 	var glass_src := src.find_child("Glazing", true, false) as MeshInstance3D
 	if glass_src != null:
@@ -203,7 +213,11 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dicti
 		dn.material_override = mat
 		body.add_child(dn)
 		detach[String(key)] = dn
+	if shell_lod != null:
+		body.add_child(shell_lod)   # after the full mesh and the detachable parts: the game reads body.get_child(0) as the shell
 	var wheel_mesh := _flat_mesh((src.find_child("Wheel_0", true, false) as MeshInstance3D).mesh, true)
+	var wheel_lod_src := src.find_child("Wheel_LOD1_0", true, false) as MeshInstance3D
+	var wheel_lod_mesh: ArrayMesh = _flat_mesh(wheel_lod_src.mesh, true) if wheel_lod_src != null else null
 	var wheels: Array = []
 	for i in 4:
 		var steer := Node3D.new()
@@ -216,6 +230,14 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dicti
 		if meta["wheel_flip"][i]:
 			wmi.rotation.y = PI
 		spin.add_child(wmi)
+		if wheel_lod_mesh != null:
+			wmi.visibility_range_end = LOD_DISTANCE
+			var wlod := MeshInstance3D.new()
+			wlod.mesh = wheel_lod_mesh
+			wlod.material_override = mat
+			wlod.rotation = wmi.rotation
+			wlod.visibility_range_begin = LOD_DISTANCE
+			spin.add_child(wlod)
 		root.add_child(steer)
 		wheels.append(steer)
 	src.free()
@@ -324,6 +346,17 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 			mb.box(Vector3(xs * (cw * 0.5 + 0.056), top_y + 0.10, cab_f - 0.12), Vector3(0.14, 0.035, 0.046), I, ink)
 			mb.box(Vector3(xs * (cw * 0.5 + 0.12), top_y + 0.12, cab_f - 0.160), Vector3(0.11, 0.057, 0.013), I, glass.lightened(0.3))
 			mb.box(Vector3(xs * (cw * 0.5 + 0.12), top_y + 0.12, cab_f - 0.12), Vector3(0.14, 0.09, 0.07), I, body_c)
+		# Exhaust tailpipe poking out under the rear bumper.
+		var tailpipe := Vector3(-W * 0.29, y0 + 0.05, -L * 0.5 - 0.03)
+		b.box(tailpipe, Vector3(0.11, 0.09, 0.22), I, Color("#8d8b84"))
+		b.box(tailpipe + Vector3(0, 0, -0.105), Vector3(0.075, 0.055, 0.03), I, ink)
+		# Orange tow loops at both ends (the rally recovery strap) and a short roof aerial.
+		for tow_z: float in [1.0, -1.0]:
+			b.box(Vector3(W * 0.37, y0 + 0.12, tow_z * (L * 0.5 + 0.04)), Vector3(0.05, 0.035, 0.12), I, Color("#e2763a"))
+			b.box(Vector3(W * 0.37, y0 + 0.14, tow_z * (L * 0.5 + 0.10)), Vector3(0.05, 0.075, 0.025), I, Color("#e2763a"))
+		var aerial_z := (cab_r + cab_f) * 0.5
+		b.box(Vector3(-W * 0.30, top_y + cab_h + 0.015, aerial_z), Vector3(0.05, 0.03, 0.05), I, ink)
+		b.box(Vector3(-W * 0.30, top_y + cab_h + 0.15, aerial_z), Vector3(0.012, 0.26, 0.012), I, ink)
 		var front := Transform3D(Basis(), Vector3(0, 0, L * 0.5 + 0.012))
 		var back := Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, -L * 0.5 - 0.012))
 		var lamp_y := y0 + (float(P["nose"]) - 0.05) * 0.72

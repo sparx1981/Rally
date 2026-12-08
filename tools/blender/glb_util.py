@@ -47,6 +47,6 @@ def stats(path):
         vert_per_mesh.append(v)
     inst = [0] * len(j["meshes"])
     for n in j["nodes"]:
-        if "mesh" in n:
+        if "mesh" in n and "LOD" not in n.get("name", ""):   # distance meshes are extra, not part of the car's own count
             inst[n["mesh"]] += 1
     return sum(t * c for t, c in zip(tri_per_mesh, inst)), sum(v * c for v, c in zip(vert_per_mesh, inst)), len(j["meshes"])

@@ -37,7 +37,9 @@ def classify(rgba, wheel):
     h, s, v = colorsys.rgb_to_hsv(max(r, 0), max(g, 0), max(b, 0))
     if v < 0.30 and s < 0.5:
         return "Rubber" if wheel else "Trim"
-    if s < 0.14 and v < 0.80:
+    # Warm greys (cream roll cages, pale trim) stay painted; only neutral or cool greys are bare metal. On wheels the
+    # warm-grey rims are real alloy, so the test is looser there.
+    if s < (0.14 if wheel else 0.08) and v < 0.80:
         return "Metal"
     return "Paint"
 
@@ -114,7 +116,20 @@ def decimate(obj, ratio):
     bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
-def process(src, dst, wheel_ratio):
+def make_lod(obj, ratio, name, data=None):
+    """A decimated sibling of `obj` (same parent and transform), for distance rendering. Returns the new object."""
+    lod = obj.copy()
+    lod.data = data if data is not None else obj.data.copy()
+    lod.name = name
+    bpy.context.scene.collection.objects.link(lod)
+    lod.parent = obj.parent
+    lod.matrix_parent_inverse = obj.matrix_parent_inverse.copy()
+    if data is None:
+        decimate(lod, ratio)
+    return lod
+
+
+def process(src, dst, wheel_ratio, lod_ratio=0.4):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     _mat_cache.clear()
     bpy.ops.import_scene.gltf(filepath=src)
@@ -140,6 +155,15 @@ def process(src, dst, wheel_ratio):
             objs[n].data = shared
         for m in old:
             bpy.data.meshes.remove(m)
+    # Distance meshes: CarModel.build_from_glb shows these beyond LOD_DISTANCE and hides the full-detail ones.
+    if lod_ratio < 1.0:
+        shell = objs.get("Shell")
+        if shell is not None:
+            make_lod(shell, lod_ratio, "Shell_LOD1")
+        if wheels:
+            wlod = make_lod(objs[wheels[0]], 0.3, "Wheel_LOD1_0")
+            for i, n in enumerate(wheels[1:], 1):
+                make_lod(objs[n], 0.3, f"Wheel_LOD1_{i}", data=wlod.data)
     bpy.ops.export_scene.gltf(
         filepath=dst, export_format="GLB", export_vertex_color="ACTIVE", export_tangents=False, export_normals=True,
         export_texcoords=False, export_cameras=False, export_lights=False, export_apply=False, export_yup=True,
@@ -158,7 +182,7 @@ def main():
     rows = []
     for cid in ids:
         src, dst = os.path.join(in_dir, cid + ".glb"), os.path.join(out_dir, cid + ".glb")
-        process(src, dst, ratio)
+        process(src, dst, ratio, float(opts.get("lod-ratio", 0.4)))
         if os.path.exists(os.path.join(in_dir, cid + ".json")):
             shutil.copy(os.path.join(in_dir, cid + ".json"), os.path.join(out_dir, cid + ".json"))
         t0, v0, _ = glb_util.stats(src)

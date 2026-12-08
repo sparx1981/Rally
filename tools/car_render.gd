@@ -10,6 +10,7 @@ func _ready() -> void:
 func _run() -> void:
 	var ids := "lince,vortex,stiletto".split(",")
 	var gloss := false
+	var dist := 7.4
 	var yaw := -38.0
 	var pitch := 9.0
 	var out := OS.get_environment("OUT") if OS.get_environment("OUT") != "" else "/tmp/car-renders"
@@ -18,6 +19,8 @@ func _run() -> void:
 			ids = a.substr(7).split(",")
 		elif a.begins_with("--yaw="):
 			yaw = float(a.substr(6))
+		elif a.begins_with("--dist="):
+			dist = float(a.substr(7))   # camera distance in metres (the default 7.4 fills the frame; past 40 the baked cars switch to their LOD meshes)
 		elif a == "--gloss":
 			gloss = true   # switch on what the stage sets for cars (rim light, clear coat) so material differences are visible
 		elif a == "--procedural":
@@ -73,9 +76,11 @@ func _run() -> void:
 		var cam := Camera3D.new()
 		cam.fov = 24
 		vp.add_child(cam)
-		var d := 7.4
+		var d := dist
 		cam.position = Vector3(0, 0.8 + d * sin(deg_to_rad(pitch)), d * cos(deg_to_rad(pitch)))
 		cam.look_at(Vector3(0, 0.55, 0))
+		if d > 20.0:
+			cam.fov = 24.0 * 7.4 / d * 2.0   # keep the car readable when it is far away
 		cam.current = true
 		for _f in 6:
 			await get_tree().process_frame
