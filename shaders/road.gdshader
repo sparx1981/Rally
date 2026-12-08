@@ -83,6 +83,7 @@ void fragment() {
 		c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.0 + 0.14 * damp);
 		puddle_m = max(puddle_m, 0.0);
 		float e = min(u, 1.0 - u);
+#ifdef VERGE_BLEND
 		if (verge_mix > 0.0) {
 			// Ragged, wandering transition: loose grit first, then the verge colour creeping in with a noisy front.
 			float n1 = texture(noise, wpos.xz * 0.45).r;
@@ -92,7 +93,9 @@ void fragment() {
 			c = mix(c, mix(road, verge_col, 0.55), grit);
 			c = mix(c, verge_col, (1.0 - smoothstep(0.0, 0.05, eb)) * 0.95);
 			c *= 1.0 + (n2 - 0.5) * 0.12 * (1.0 - smoothstep(0.0, 0.2, e));
-		} else {
+		} else
+#endif
+		{
 			c = mix(c, mix(road, vec3(1.0, 0.97, 0.9), 0.4), (1.0 - smoothstep(0.012, 0.03, e)) * 0.7);
 			c = mix(c, edge_col, 1.0 - smoothstep(0.004, 0.012, e));
 		}

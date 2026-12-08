@@ -38,17 +38,22 @@ var paper_mat: ShaderMaterial
 var ground_mat: ShaderMaterial
 var road_mat: ShaderMaterial
 var _road_ssr_shader: Shader
+var _road_ssr_defs := ""
 
 
 ## Ultra on a rain stage (or one that can turn to rain) gets the road variant that mirrors the screen in wet patches; everyone
 ## else keeps the plain opaque road. Needs the screen texture, so that road is drawn after the opaque scene.
 func _road_shader() -> Shader:
 	var rainy: bool = wx["kind"] == "rain" or bool(Settings.g("weather_turns"))
-	if str(Settings.g("preset")) != "ultra" or not rainy or OS.get_cmdline_user_args().has("--nossr"):
+	var ssr: bool = str(Settings.g("preset")) == "ultra" and rainy and not OS.get_cmdline_user_args().has("--nossr")
+	# The frayed road edge is left out on Android: its Adreno shader compiler crashes on the larger road program.
+	var defs := ("#define SSR\n" if ssr else "") + ("" if OS.has_feature("android") else "#define VERGE_BLEND\n")
+	if defs == "":
 		return ROAD_SHADER
-	if _road_ssr_shader == null:
+	if _road_ssr_shader == null or _road_ssr_defs != defs:
 		_road_ssr_shader = Shader.new()
-		_road_ssr_shader.code = ROAD_SHADER.code.replace("//DEFINES", "#define SSR")
+		_road_ssr_shader.code = ROAD_SHADER.code.replace("//DEFINES", defs)
+		_road_ssr_defs = defs
 	return _road_ssr_shader
 var key_light: DirectionalLight3D
 var fill_light: DirectionalLight3D
@@ -339,7 +344,7 @@ func _make_materials() -> void:
 	road_mat.set_shader_parameter("leak", leak)
 	road_mat.set_shader_parameter("wrap", wrap_v)
 	road_mat.set_shader_parameter("road", pal["road"])
-	if not track.rx:
+	if not track.rx and not OS.has_feature("android"):
 		road_mat.set_shader_parameter("verge_col", Color(pal["ground"]).lerp(Color(pal["road"]), 0.25))
 		road_mat.set_shader_parameter("verge_mix", 1.0)
 	road_mat.set_shader_parameter("rut", pal["rut"])
