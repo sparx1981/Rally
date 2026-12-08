@@ -238,6 +238,11 @@ void fragment() {
 		c = mix(c, vec3(lum) * vec3(0.92, 0.97, 1.05), winter * 0.30);   // foliage loses its green
 		c = mix(c, vec3(0.84, 0.88, 0.96), winter * smoothstep(0.35, 0.85, wn.y) * 0.92);
 	}
+	// The compatibility renderer lights in display space. Recover the printed paint
+	// colour from linear mesh ink so dark body creases and tyre shoulders remain legible.
+	if (OUTPUT_IS_SRGB && UV2.x > 0.5) {
+		c = mix(c, sqrt(max(c, vec3(0.0))), 0.83);
+	}
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;

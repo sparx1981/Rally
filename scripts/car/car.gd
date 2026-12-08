@@ -1299,6 +1299,7 @@ func sync_now() -> void:
 	rotation.y = h
 
 
+var _pristine_glass: PackedVector3Array
 var _pristine_shell: PackedVector3Array
 var _damage_count := 0
 var _parts: Array = []
@@ -1408,6 +1409,27 @@ func add_damage(at: Vector2, strength: float) -> void:
 	for i in vertices.size():
 		var original := _pristine_shell[i]
 		vertices[i] = _crush_point(original, vertices[i], center, outward, radius, crush)
+	# Keep the thin panes seated in the folded window seals after a side impact.
+	var panes := _model.glazing as MeshInstance3D
+	if panes:
+		var glass_arrays := panes.mesh.surface_get_arrays(0)
+		var points: PackedVector3Array = glass_arrays[Mesh.ARRAY_VERTEX]
+		if _pristine_glass.is_empty():
+			_pristine_glass = points.duplicate()
+		for i in points.size():
+			points[i] = _crush_point(_pristine_glass[i],points[i],center,outward,radius,crush)
+		glass_arrays[Mesh.ARRAY_VERTEX] = points
+		var glass_normals: PackedVector3Array = glass_arrays[Mesh.ARRAY_NORMAL]
+		for i in range(0,points.size(),3):
+			var normal := (points[i+2]-points[i]).cross(points[i+1]-points[i]).normalized()
+			if normal.length_squared()>.5:
+				glass_normals[i]=normal
+				glass_normals[i+1]=normal
+				glass_normals[i+2]=normal
+		glass_arrays[Mesh.ARRAY_NORMAL] = glass_normals
+		var glass_mesh := ArrayMesh.new()
+		glass_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,glass_arrays)
+		panes.mesh = glass_mesh
 	for light in _brake_lamps + _rev_lamps + _lights + _halos:
 		if not light.has_meta("undamaged_position"):
 			light.set_meta("undamaged_position", light.position)
@@ -1534,8 +1556,8 @@ func cockpit(show: bool) -> void:
 ## Where the driver's eyes are (for the cockpit camera).
 func eye_transform() -> Transform3D:
 	# A touch forward and up from the seat back: a clear view over the dash, still inside the cabin.
-	var hp: Vector3 = _model["head"] + Vector3(0.0, 0.045, -0.025)
-	return global_transform * _body.transform * Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.045), hp)
+	var hp: Vector3 = _model["head"] + Vector3(0.0, 0.018, -0.16)
+	return global_transform * _body.transform * Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.095), hp)
 
 
 ## Bonnet camera mount: above the front of the bonnet, ahead of any lamp pod.

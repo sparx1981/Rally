@@ -219,12 +219,17 @@ class Builder:
 			var mid := (p0 + p1) * 0.5 - (a + b + d + e) * 0.25
 			quad(p0 + off, p1 + off, p1 - off, p0 - off, mid.normalized(), cside)
 
-	func mesh() -> ArrayMesh:
+	func mesh(coachwork := false) -> ArrayMesh:
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = v
 		arr[Mesh.ARRAY_NORMAL] = n
 		arr[Mesh.ARRAY_COLOR] = c
+		if coachwork:
+			var mask := PackedVector2Array()
+			mask.resize(v.size())
+			mask.fill(Vector2.RIGHT)
+			arr[Mesh.ARRAY_TEX_UV2] = mask
 		var m := ArrayMesh.new()
 		if v.size() > 0:
 			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)

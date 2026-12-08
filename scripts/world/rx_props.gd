@@ -40,37 +40,41 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	_lamp_mat.emission_enabled = true
 	_lamp_mat.emission = Color("#ffe9a0")
 	_lamp_mat.emission_energy_multiplier = 1.6 if night else 0.35
-	var rx: Dictionary = d.rx
 	var b := PaperKit.Builder.new(int(d.seed))
-	_start_gantry(b)
 	_control_tower(b)
-	_paddock(b)
-	_braking_boards_and_booths(b)
-	_tyre_chicanes(b)
-	_flags()
-	if night:
-		_photographers_at_start()
-	if not t.joker.is_empty():
-		_joker_signage(b)
 	_floodlights(b)
-	if night:
-		_track_lights(b)
-	for band: Array in rx.get("bank", []):
-		if float(band[2]) > 0.05:
-			_bleachers(b, (float(band[0]) + float(band[1])) * 0.5 * t.length)
-	match str(rx.kit):
-		"D":
-			_containers(b)
-			_monument_arch(b, float(rx.get("arch", 0.2)) * t.length)
-		"A":
-			_campervans(b)
-		"C":
-			_mining_relics(b)
+	if not d.has("rx"):
+		_arena_marshals(b)
+	else:
+		var rx: Dictionary = d.rx
+		_start_gantry(b)
+		_paddock(b)
+		_braking_boards_and_booths(b)
+		_tyre_chicanes(b)
+		_flags()
+		if night:
+			_photographers_at_start()
+		if not t.joker.is_empty():
+			_joker_signage(b)
+		if night:
+			_track_lights(b)
+		for band: Array in rx.get("bank", []):
+			if float(band[2]) > 0.05:
+				_bleachers(b, (float(band[0]) + float(band[1])) * 0.5 * t.length)
+		match str(rx.kit):
+			"D":
+				_containers(b)
+				_monument_arch(b, float(rx.get("arch", 0.2)) * t.length)
+			"A":
+				_campervans(b)
+			"C":
+				_mining_relics(b)
 	var mi := MeshInstance3D.new()
 	mi.mesh = b.mesh()
 	mi.material_override = material
 	add_child(mi)
-	_drone()
+	if d.has("rx"):
+		_drone()
 
 
 func _add_cone(p: Vector2, y: float) -> void:
@@ -298,41 +302,38 @@ func _tyre_chicanes(b: PaperKit.Builder) -> void:
 					var along := (float(row) - 0.5) * 0.95
 					var p: Vector2 = track.pts[j] + track.nrm[j] * lat + track.tang[j] * along
 					var y := track.road_h_i(j) + lat * track.bank_slope(j) + Stage.ROAD_Y
-					_tyre_stack(b, Vector3(p.x, y, p.y), Color("#c93a30") if (n + row) % 2 == 0 else Color("#eee8dc"))
+					tyre_stack(b, Vector3(p.x, y, p.y), Color("#c93a30") if (n + row) % 2 == 0 else Color("#eee8dc"))
 					solids.append([p, 0.52, "rxtyre"])
 				lat -= signf(lat) * 0.95
 				n += 1
 
 
 ## A stack of three painted tyres (8-sided rings with a hole through the top), standing at pos.
-func _tyre_stack(b: PaperKit.Builder, pos: Vector3, paint: Color) -> void:
-	var outer := 0.46
-	var inner := 0.22
-	var sides := 8
-	var col := PaperKit.lin(paint, 1.0)
-	var mid := PaperKit.lin(paint.darkened(0.14), 1.0)
-	var dark := PaperKit.lin(Color("#1c1c1f"), 1.0)
-	for t in 3:
-		var y0 := 0.01 + t * 0.33
-		var y1 := y0 + 0.32
-		for q in sides:
-			var a0 := TAU * float(q) / sides
-			var a1 := TAU * float(q + 1) / sides
-			var am := (a0 + a1) * 0.5
-			var o0 := Vector3(cos(a0) * outer, 0, sin(a0) * outer)
-			var o1 := Vector3(cos(a1) * outer, 0, sin(a1) * outer)
-			b.quad(pos + o1 + Vector3(0, y0, 0), pos + o0 + Vector3(0, y0, 0), pos + o0 + Vector3(0, y1, 0), pos + o1 + Vector3(0, y1, 0),
-				Vector3(cos(am), 0, sin(am)), col if t != 1 else mid)
-	for q in sides:
-		var a0 := TAU * float(q) / sides
-		var a1 := TAU * float(q + 1) / sides
-		var am := (a0 + a1) * 0.5
-		var o0 := Vector3(cos(a0) * outer, 0.99, sin(a0) * outer)
-		var o1 := Vector3(cos(a1) * outer, 0.99, sin(a1) * outer)
-		var i0 := Vector3(cos(a0) * inner, 0.99, sin(a0) * inner)
-		var i1 := Vector3(cos(a1) * inner, 0.99, sin(a1) * inner)
-		b.quad(pos + o1, pos + i1, pos + i0, pos + o0, Vector3.UP, col)
-		b.quad(pos + i0, pos + i1, pos + i1 - Vector3(0, 0.99, 0), pos + i0 - Vector3(0, 0.99, 0), Vector3(-cos(am), 0, -sin(am)), dark)
+static func tyre_stack(b: PaperKit.Builder, pos: Vector3, paint: Color, strap_axis := Vector3.RIGHT) -> void:
+	var rubber := Color("#353331")
+	for layer in 3:
+		var base := pos + Vector3.UP*(.01+layer*.325)
+		for j in 12:
+			var angle := j*TAU/12.
+			var next := (j+1)*TAU/12.
+			var u := Vector3(cos(angle),0,sin(angle))
+			var v := Vector3(cos(next),0,sin(next))
+			var outward := (u+v).normalized()
+			var low := base+Vector3.UP*.035
+			var high := base+Vector3.UP*.27
+			var top := base+Vector3.UP*.31
+			b.quad(base+u*.41,base+v*.41,low+v*.46,low+u*.46,outward,PaperKit.lin(rubber))
+			b.quad(low+u*.46,low+v*.46,high+v*.46,high+u*.46,outward,PaperKit.lin(paint if layer==1 else rubber))
+			b.quad(high+u*.46,high+v*.46,top+v*.4,top+u*.4,(outward+Vector3.UP).normalized(),PaperKit.lin(rubber.lightened(.08)))
+			if layer==2:
+				b.quad(top+u*.4,top+v*.4,top+v*.22,top+u*.22,Vector3.UP,PaperKit.lin(rubber))
+				b.quad(top+u*.22,top+v*.22,pos+v*.22,pos+u*.22,-outward,PaperKit.lin(rubber.darkened(.5)))
+	var belt := Color("#b87942")
+	var frame := Transform3D(Basis.looking_at(strap_axis,Vector3.UP),pos)
+	for end: float in [-1,1]:
+		b.box(Vector3(0,.49,end*.461),Vector3(.064,.96,.012),frame,belt)
+		b.box(Vector3(0,.49,end*.47),Vector3(.081,.071,.018),frame,Color("#969286"))
+	b.box(Vector3(0,.977,0),Vector3(.064,.012,.93),frame,belt)
 
 
 ## One painted tyre ring (outer wall, top ring, bottom, hole), cached per colour.
@@ -657,10 +658,64 @@ func set_start_lights(n: int) -> void:
 			(start_lights[k].get_meta("halo") as Node3D).visible = k < n
 
 
+static func guardrail(b: PaperKit.Builder,p0: Vector2,p1: Vector2,y0: float,y1: float,face0: Vector2,face1: Vector2,joint: bool) -> void:
+	var ribs := [Vector2(.42,0),Vector2(.49,.066),Vector2(.585,0),Vector2(.69,.066),Vector2(.78,0)]
+	for rib in 4:
+		var a: Vector2 = ribs[rib]
+		var z: Vector2 = ribs[rib+1]
+		var u := Vector3(face0.x,0,face0.y)
+		var v := Vector3(face1.x,0,face1.y)
+		var l := Vector3(p0.x,y0,p0.y)
+		var r := Vector3(p1.x,y1,p1.y)
+		var normal := ((u+v)*.5*(z.x-a.x)+Vector3.UP*(a.y-z.y)).normalized()
+		var col := PaperKit.lin(Color("#a8aba9"))
+		var aa := l+u*a.y+Vector3.UP*a.x
+		var bb := r+v*a.y+Vector3.UP*a.x
+		var cc := r+v*z.y+Vector3.UP*z.x
+		var dd := l+u*z.y+Vector3.UP*z.x
+		b.quad(aa,bb,cc,dd,normal,col)
+		b.quad(aa,bb,cc,dd,-normal,col)
+	if joint:
+		for h: float in [.49,.69]:
+			b.box(Vector3(p0.x+face0.x*.067,y0+h,p0.y+face0.y*.067),Vector3(.05,.04,.05),Transform3D(),Color("#686b6d"))
+
+
+func _arena_marshals(b: PaperKit.Builder) -> void:
+	# The steel rail follows the approach and meets the first tyre stack at the service opening.
+	for k in 6:
+		var sta := 18.+k*4.
+		var near := track.index_at(sta)
+		var far := track.index_at(sta+4.)
+		var n0 := track.nrm[near]
+		var n1 := track.nrm[far]
+		var p0 := track.point_at(sta)+n0*(track.road_half_width(sta)+1.3)
+		var p1 := track.point_at(sta+4.)+n1*(track.road_half_width(sta+4.)+1.3)
+		if minf(track.clearance(p0),track.clearance(p1))<track.width*.5:
+			continue
+		var y0 := track.terrain.height(p0)
+		var y1 := track.terrain.height(p1)
+		guardrail(b,p0,p1,y0,y1,-n0,-n1,true)
+		b.box(Vector3(p0.x,y0+.39,p0.y),Vector3(.14,.79,.14),Transform3D(),Color("#777c79"))
+		for j in 4:
+			solids.append([p0.lerp(p1,j/4.),.48,"rx"])
+	# Two short runs protect a service opening. Sample each stack on the actual verge.
+	for k in range(-6,7):
+		if absi(k)<2:
+			continue
+		var station := 48.+k*.95
+		var idx := track.index_at(station)
+		var normal := track.nrm[idx]
+		var xy := track.point_at(station)+normal*(track.road_half_width(station)+1.3)
+		if track.overlaps_water(xy,.6) or track.clearance(xy)<track.road_half_width(station):
+			continue
+		tyre_stack(b,Vector3(xy.x,track.terrain.height(xy),xy.y),Color("#484541"),Vector3(normal.x,0,normal.y))
+		solids.append([xy,.47,"rxtyre"])
+
+
 func _control_tower(b: PaperKit.Builder) -> void:
 	var pt := _at(46.0, 1.0, 16.0)
 	# Windows are on the -z face: turn the tower so they look at the track.
-	var toward := -Vector2(pt.n.x, pt.n.y)
+	var toward: Vector2 = (track.pts[pt.i]-pt.p).normalized()
 	var xf := Transform3D(Basis.looking_at(Vector3(toward.x, 0.0, toward.y), Vector3.UP), _frame(pt).origin)
 	b.box(Vector3(0, 4.0, 0), Vector3(7.0, 8.0, 6.0), xf, Color("#d4d0c6"))
 	_solid_line(xf, 7.0, 3.6)
@@ -671,6 +726,23 @@ func _control_tower(b: PaperKit.Builder) -> void:
 			add_child(th)
 			_lit_nodes.append(th)
 			th.global_position = xf * Vector3(0, 1.8 + floor_i * 2.5, -3.6)
+	var trim := Color("#924f3d")
+	var steel := Color("#747675")
+	for k in 12:
+		b.box(Vector3(-3.27+k*.59,3.9,3.04),Vector3(.055,7.8,.09),xf,Color("#bcb7aa"))
+	for floor_i in 3:
+		for k in 5:
+			b.box(Vector3(-3.08+1.54*k,1.8+2.5*floor_i,-3.08),Vector3(.076,1.38,.09),xf,trim)
+		b.box(Vector3(0,1.11+2.5*floor_i,-3.1),Vector3(6.5,.095,.22),xf,steel)
+	# Stair runs along the side, with a landing at the timing-room entrance.
+	b.box(Vector3(3.54,3.34,1.91),Vector3(.09,1.92,1.02),xf,trim)
+	for k in 13:
+		b.box(Vector3(4.02,.10+k*.19,-2.85+k*.37),Vector3(1.04,.13,.40),xf,steel)
+	b.box(Vector3(4.03,2.38,2.11),Vector3(1.12,.16,1.28),xf,steel)
+	for k in [0,4,8,12]:
+		b.box(Vector3(4.52,.61+k*.19,-2.85+k*.37),Vector3(.06,1.05,.06),xf,trim)
+	_beam(b,xf,Vector3(4.52,1.14,-2.85),Vector3(4.52,3.42,1.59),.065,trim)
+	b.box(Vector3(4.52,3.42,2.09),Vector3(.065,.065,1.06),xf,trim)
 	b.box(Vector3(0, 8.3, 0), Vector3(7.8, 0.5, 6.8), xf, Color("#8a4a3a"))
 	b.box(Vector3(2.8, 10.4, 2.0), Vector3(0.12, 4.0, 0.12), xf, Color("#6a6e74"))
 	b.box(Vector3(2.8, 12.2, 1.0), Vector3(0.05, 0.5, 2.0), xf, Color("#e8903a"))   # wind sock
@@ -796,13 +868,13 @@ func _bleachers(b: PaperKit.Builder, station: float) -> void:
 
 
 func _floodlights(b: PaperKit.Builder) -> void:
-	var n := 6
+	var n := 6 if def.has("rx") else 3
 	for k in n:
 		var s := track.length * (float(k) + 0.5) / n
 		var fside := 1.0 if k % 2 == 0 else -1.0
 		var pt := _at(s, fside, 14.0)
 		# Turn the tower so its lamp bank (-z face) looks at the road, not along it.
-		var toward := -Vector2(pt.n.x, pt.n.y) * fside
+		var toward: Vector2 = (track.pts[pt.i]-pt.p).normalized()
 		var xf := Transform3D(Basis.looking_at(Vector3(toward.x, 0.0, toward.y), Vector3.UP), _frame(pt).origin)
 		_solid_line(xf, 1.0, 0.9)
 		for lx in [-0.5, 0.5]:
@@ -810,6 +882,19 @@ func _floodlights(b: PaperKit.Builder) -> void:
 				b.box(Vector3(lx, 8.0, lz), Vector3(0.12, 16.0, 0.12), xf, Color("#8a8f96"))
 		for h in 4:
 			b.box(Vector3(0, 3.0 + h * 4.0, 0), Vector3(1.3, 0.08, 1.3), xf, Color("#8a8f96"))
+		var steel := Color("#787e80")
+		for bay in 4:
+			var y := bay*4.
+			for side: float in [-.5,.5]:
+				_beam(b,xf,Vector3(side,y,-.50),Vector3(side,y+4.,.50),.065,steel)
+		for rail: float in [-.22,.22]:
+			b.box(Vector3(rail,7.8,.63),Vector3(.055,15.6,.055),xf,steel)
+		for rung in 33:
+			b.box(Vector3(0,.35+rung*.46,.63),Vector3(.46,.05,.055),xf,steel)
+		b.box(Vector3(0,15.12,0),Vector3(2.72,.15,1.84),xf,steel)
+		for side: float in [-1,1]:
+			b.box(Vector3(side*1.29,15.6,0),Vector3(.065,.94,.065),xf,steel)
+			b.box(Vector3(side*1.29,16.06,0),Vector3(.065,.065,1.8),xf,steel)
 		b.box(Vector3(0, 16.5, 0), Vector3(3.2, 1.0, 0.5), xf, Color("#4a4e54"))
 		for h in 6:
 			b.box(Vector3(-1.3 + h * 0.52, 16.5, -0.3), Vector3(0.36, 0.5, 0.1), xf, Color("#fff2c4"), Color(-1, 0, 0), night)

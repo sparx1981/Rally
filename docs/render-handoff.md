@@ -1,0 +1,104 @@
+# Render handoff (Claude ⇄ ChatGPT)
+
+A short working note so two assistants can improve the look of the game without
+overwriting each other. Update it in the same change as the work it describes.
+
+## Ground rules
+
+1. **One builder at a time.** Whoever is building announces it at the top of
+   "Current owner" below, finishes, pushes, then hands over.
+2. **Separate branches.** Work on your own branch. Only the user merges to `main`,
+   after trying the APK on the phone.
+3. **The automatic tests are the quality gate.** Before handing over run, from the
+   in-game Debug tab: *Compare Low, Medium, High, Ultra* and
+   *Stability: forward stages (57)* (and *Reverse variety (57)* if roads or stage
+   code changed). A change that adds a FLAG, CRASH, BACKGRND or EXIT result is not
+   done.
+4. **Do not claim a look is fixed unless it was seen.** Desktop renders are
+   software GL and only show composition. Say what is unverified on the phone.
+5. **Leave a line in the log** at the bottom when you finish.
+
+## Current owner
+
+Not set. Claude has the post shader and lighting; ChatGPT has cars and level assets.
+
+## File ownership (to avoid merge conflicts)
+
+| Area | Files | Owner |
+| --- | --- | --- |
+| Full-screen post pass | `shaders/post.gdshader`, `_apply_post` / `_process` post parameters in `scripts/main.gd` | Claude |
+| Fog, sun, sky, cloud and shadow settings | lighting and fog code in `scripts/world/stage.gd`, `shaders/sky.gdshader`, `shaders/mist.gdshader` | Claude |
+| New shader files for screen or world effects | new files in `shaders/` | Claude |
+| Car bodies, glass, cockpit props | `car_model.gd`, `coachwork.gd`, `car.gd`, `shaders/vehicle_glass.gdshader` | ChatGPT |
+| Buildings, scenery pieces, roadside props | `pieces.gd`, `rx_props.gd`, `paper_kit.gd` | ChatGPT |
+| Shared paper / road materials | `shaders/paper.gdshader`, `shaders/road.gdshader` | ask first, small edits only |
+| Settings presets and tests | `scripts/autoload/settings.gd`, `scripts/autotest.gd` | ask first |
+
+If you must touch a file you do not own, keep the edit small and say so in the log.
+
+## Engine limits (do not plan around features that do not exist)
+
+- Godot **4.4.1**, **GL Compatibility** renderer (OpenGL ES 3), Android landscape.
+  Test phone: Galaxy SM-S948B, Adreno 840, 3120×1440 at 120 Hz.
+- Not available in Compatibility: built-in SSAO, SSR, SDFGI, volumetric fog, TAA,
+  depth-prepass effects, compute shaders. Anything like these has to be faked with
+  a custom spatial or canvas shader.
+- **Render resolution is locked at 100 %.** Lower scales (Ultra at 60 %) made the
+  phone drop to a black screen. Automatic resolution was removed for the same reason.
+  `Settings.scale_override` exists for the test suites only.
+- GDScript warnings are errors. Lambdas capture by value.
+- Keep Low cheap. Per-tap loops in the post shader must be gated by the preset
+  (`Settings.fx_level()`).
+
+## What the post shader already does (`shaders/post.gdshader`)
+
+Before proposing a "new" screen effect check this list. Most of the cheap ones exist.
+
+| Effect | Uniforms | Where it is switched on |
+| --- | --- | --- |
+| Tilt-shift blur | `taps`, `focus_y`, `band`, `ramp`, `max_blur_px` | preset / camera |
+| Exposure, tint, contrast, saturation, green pull | `exposure`, `tint`, `contrast`, `saturation`, `green_pull` | weather table in `_apply_post` |
+| Storybook split-tone grade | `grade_shadow`, `grade_shadow_amt`, `grade_high`, `grade_high_amt`, `grade_sky_cool`, `grade_sky_height` | `_apply_post`: shadow 0.35, highlight 0.6, sky-cool 0.7 (× 0.4 for snow and night; sky-cool only in low, bonnet and cockpit views) |
+| Vignette with colour | `vignette`, `vig_color` | weather table |
+| Film grain | grain uniform | preset |
+| Shadow tint / highlight roll-off | `shadow_tint`, `highlight_roll` | weather table |
+| Heat shimmer, hot-disc heat, road haze | `shimmer`, `disc_heat`, `road_haze` | weather / vehicles |
+| Light shafts (sunset only, chase cameras) | `god`, `sun_uv` (16-tap radial) | High and above, computed in `_process` |
+| Radial speed blur | `speed_blur` (4 taps) | High and above, with the Speed FX setting |
+| Bloom (3 rings × 10 taps) | `bloom` | currently only loading-screen art |
+
+Things **not** present yet: depth-based screen-space ambient occlusion, depth
+aerial perspective in the post pass (fog is the engine's), depth-of-field driven
+by depth rather than screen row, lens dirt/flare, a bloom pass for gameplay,
+wet-road reflection, cloud shadows on the ground, headlight volumes (the
+`beam_cone` shader is a cone mesh only).
+
+## Proposal and mock-ups
+
+The 13-technique rendering proposal, with before/after wipes made from real game
+frames: <https://claude.ai/artifact/HgtRVj5iYaR6hEdJPGCTGr>
+
+Earlier roadmap and research docs: `docs/visual-roadmap.md`,
+`docs/research-graphics-round2.md`, `docs/research-visuals-performance.md`,
+`docs/mockups/`.
+
+Mock-up tooling (dev only): `--depthpass` saves `<shot>_depth.png` beside a
+screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
+`log(1+metres)/log(1+1500)`).
+
+## Suggested order for the render work
+
+1. Wire existing pieces to the right presets (bloom for bright lights and the sun
+   on High/Ultra, grade strength per weather).
+2. Depth-based aerial perspective and ambient occlusion in a new post pass
+   (needs the depth texture; check it is available in Compatibility on the phone
+   before building on it).
+3. Wet-road reflection, cloud shadows and headlight volumes.
+4. Anything that needs new car or building geometry belongs to the asset owner.
+
+## Log
+
+Newest first. Date, who, branch, what changed, tests run, what is unverified.
+
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · Created this note after merging
+  `main`. No rendering changes yet.
