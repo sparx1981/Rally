@@ -979,7 +979,7 @@ func _make_sponsor_arches() -> void:
 	arch_stations = picked.duplicate()
 	for st: float in picked:
 		var i := track.index_at(st)
-		var hw := track.road_half_width(st) + 0.9
+		var hw := track.road_half_width(st) + 3.5
 		var tan2 := track.tang[i]
 		var base := track.pts[i]
 		var nrm2 := track.nrm[i]
