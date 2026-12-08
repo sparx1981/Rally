@@ -213,7 +213,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 		_make_road_markings()
 	if Settings.fx_level() >= 2:
 		_make_verge_detail()
-	if track.rx:
+	if track.circuit:
 		rx_props = RxProps.new()
 		rx_props.name = "RallycrossProps"
 		add_child(rx_props)
@@ -1786,11 +1786,7 @@ func _make_barriers() -> void:
 							board_count += 1
 							next_board = k + 30.0
 				elif armco:
-					var lo := 0.42
-					var hi := 0.78
-					b.slab(Vector3(p0.x, y0 + hi, p0.y), Vector3(p1.x, y1 + hi, p1.y), Vector3(p1.x, y1 + lo, p1.y), Vector3(p0.x, y0 + lo, p0.y), 0.06, Color("#b4b8bb"))
-					var o := track.nrm[i0] * -side * 0.04
-					b.slab(Vector3(p0.x + o.x, y0 + 0.61, p0.y + o.y), Vector3(p1.x + o.x, y1 + 0.61, p1.y + o.y), Vector3(p1.x + o.x, y1 + 0.57, p1.y + o.y), Vector3(p0.x + o.x, y0 + 0.57, p0.y + o.y), 0.02, Color("#7d8286"))
+					RxProps.guardrail(b,p0,p1,y0,y1,-track.nrm[i0]*side,-track.nrm[i1]*side,k>=next_post)
 				else:
 					for rh in [0.45, 0.95]:
 						b.slab(Vector3(p0.x, y0 + rh + 0.09, p0.y), Vector3(p1.x, y1 + rh + 0.09, p1.y), Vector3(p1.x, y1 + rh - 0.04, p1.y), Vector3(p0.x, y0 + rh - 0.04, p0.y), 0.06, Color("#9a7552"))
@@ -1874,41 +1870,13 @@ func _rx_wall(b: PaperKit.Builder, kind: String, p0: Vector2, p1: Vector2, y0: f
 	var frame := Transform3D(Basis(Vector3.UP, yaw), Vector3((p0.x + p1.x) * 0.5, (y0 + y1) * 0.5, (p0.y + p1.y) * 0.5))
 	match kind:
 		"tyre":
-			# Stacks of three painted tyres, red and white in turn, standing side by side along the wall.
-			b.box(Vector3(0, 0.47, 0), Vector3(0.62, 0.94, seg + 0.02), frame, Color("#26262a"))
-			var stacks := maxi(1, roundi(seg / 0.95))
-			var pitch := seg / float(stacks)
-			var sides := 8
-			var big := 0.46
-			var small := 0.22
-			var dark := PaperKit.lin(Color("#1c1c1f"), 1.0)
-			var bas := frame.basis
+			var stacks := maxi(1,roundi(seg/.95))
 			for k in stacks:
-				var z := -seg * 0.5 + pitch * (k + 0.5)
-				var paint := Color("#c93a30") if (n * 3 + k) % 2 == 0 else Color("#eee8dc")
-				for t in 3:
-					var y_lo := 0.01 + t * 0.33
-					var y_hi := y_lo + 0.32
-					var col := PaperKit.lin(paint if t != 1 else paint.darkened(0.14), 1.0)
-					for q in sides:
-						var a0 := TAU * float(q) / sides
-						var a1 := TAU * float(q + 1) / sides
-						var am := (a0 + a1) * 0.5
-						var o0 := Vector3(cos(a0) * big, 0, z + sin(a0) * big)
-						var o1 := Vector3(cos(a1) * big, 0, z + sin(a1) * big)
-						var nrm := bas * Vector3(cos(am), 0, sin(am))
-						b.quad(frame * (o1 + Vector3(0, y_lo, 0)), frame * (o0 + Vector3(0, y_lo, 0)), frame * (o0 + Vector3(0, y_hi, 0)), frame * (o1 + Vector3(0, y_hi, 0)), nrm, col)
-				# Top face of the stack is a ring, with the hole running down through it.
-				for q in sides:
-					var a0 := TAU * float(q) / sides
-					var a1 := TAU * float(q + 1) / sides
-					var am := (a0 + a1) * 0.5
-					var o0 := Vector3(cos(a0) * big, 0.99, z + sin(a0) * big)
-					var o1 := Vector3(cos(a1) * big, 0.99, z + sin(a1) * big)
-					var i0 := Vector3(cos(a0) * small, 0.99, z + sin(a0) * small)
-					var i1 := Vector3(cos(a1) * small, 0.99, z + sin(a1) * small)
-					b.quad(frame * o1, frame * i1, frame * i0, frame * o0, bas * Vector3.UP, PaperKit.lin(paint.lightened(0.05), 1.0))
-					b.quad(frame * i0, frame * i1, frame * (i1 - Vector3(0, 0.99, 0)), frame * (i0 - Vector3(0, 0.99, 0)), bas * Vector3(-cos(am), 0, -sin(am)), dark)
+				var t := (k+.5)/stacks
+				var xy := p0.lerp(p1,t)
+				var pos := Vector3(xy.x,lerpf(y0,y1,t),xy.y)
+				var ink := Color("#b45140") if (n+k)%2==0 else Color("#ccc5b6")
+				RxProps.tyre_stack(b,pos,ink,Vector3(out.x,0,out.y))
 		"jersey":
 			b.box(Vector3(0, 0.50, 0), Vector3(0.55, 1.0, seg + 0.02), frame, Color("#bfbab0"), Color("#d0cbc0"))
 			b.box(Vector3(0, 0.12, 0), Vector3(0.75, 0.24, seg + 0.02), frame, Color("#aaa59b"))
@@ -3227,6 +3195,14 @@ func _long_bridge(b: PaperKit.Builder, br: Dictionary, hw: float) -> void:
 			_structural_member(b, a, a + rise, 0.15, 0.16, paint)
 			if br.kind == "truss":
 				_structural_member(b, a + rise if bay % 2 else a, z if bay % 2 else z + rise, 0.14, 0.16, paint)
+			var joint := Transform3D(Basis(Vector3.UP,atan2(z.x-a.x,z.z-a.z)),a)
+			for height: float in [0.,rise.y]:
+				b.box(Vector3(0,height,0),Vector3(.21,.32,.44),joint,paint.darkened(.14))
+				for bolt: float in [-.14,.14]:
+					b.box(Vector3(0,height,bolt),Vector3(.238,.041,.041),joint,Color("#a49d8e"))
+			if bay in [1,7]:
+				b.box(Vector3(0,-.84,0),Vector3(.94,.18,1.18),joint,Color("#454449"))
+				b.box(Vector3(0,-.98,0),Vector3(1.22,.13,1.42),joint,STONE_DARK)
 			if bay == 7:
 				_structural_member(b, z, z + rise, 0.15, 0.16, paint)
 			if bay in [1, 7]:
@@ -3593,12 +3569,18 @@ func _make_circuit_stands() -> void:
 			var h := 1.42 + tier * 0.45
 			b.box(Vector3(0, h - 0.6, 2.35 - tier * 1.08), Vector3(23.5, 1.2, 1.15), xf, Color("#b49d7e"))
 			for seat in 31:
-				if (tier * 13 + seat * 7) % 9 < 3:
+				if absi(seat-15)<=1 or (tier * 13 + seat * 7) % 9 < 3:
 					continue
 				var col: Color = [Color("#c8553d"), Color("#2f8a8a"), Color("#e8b04a"), Color("#526d9d")][(tier + seat) % 4]
 				var at := Vector3((seat - 15) * 0.71, h + 0.32, 2.35 - tier * 1.08)
 				b.box(at, Vector3(0.28, 0.54, 0.26), xf, col)
 				b.box(at + Vector3.UP * 0.35, Vector3(0.18, 0.18, 0.19), xf, Color("#d7ab82"))
+			b.box(Vector3(0,h+.025,2.78-tier*1.08),Vector3(1.58,.05,.10),xf,Color("#d5a752"))
+		for flank: float in [-1,1]:
+			for post in 5:
+				var foot := Vector3(flank*.93,1.42+post*.45,2.35-post*1.08)
+				b.box(foot+Vector3.UP*.48,Vector3(.064,.96,.064),xf,frame)
+			_structural_member(b,xf*Vector3(flank*.93,2.38,2.35),xf*Vector3(flank*.93,4.18,-1.97),.064,.064,frame)
 		for x: float in [-11.5, 0.0, 11.5]:
 			b.box(Vector3(x, 2.65, -2.8), Vector3(0.21, 6.0, 0.24), xf, frame)
 		b.box(Vector3(0, 5.64, -0.38), Vector3(24.8, 0.20, 6.3), xf, Color("#a64b37"))

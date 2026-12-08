@@ -1556,8 +1556,8 @@ func cockpit(show: bool) -> void:
 ## Where the driver's eyes are (for the cockpit camera).
 func eye_transform() -> Transform3D:
 	# A touch forward and up from the seat back: a clear view over the dash, still inside the cabin.
-	var hp: Vector3 = _model["head"] + Vector3(0.0, 0.045, -0.025)
-	return global_transform * _body.transform * Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.045), hp)
+	var hp: Vector3 = _model["head"] + Vector3(0.0, 0.018, -0.16)
+	return global_transform * _body.transform * Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.095), hp)
 
 
 ## Bonnet camera mount: above the front of the bonnet, ahead of any lamp pod.

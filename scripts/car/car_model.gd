@@ -74,6 +74,27 @@ const DASHBOARDS := {
 
 
 
+# Speedometer offset, tachometer offset, vertical stagger and shoulder cut of the binnacle.
+# Measured relative to each car's instrument mounting point; negative X is towards the co-driver.
+const PACK_LAYOUT := {
+	"classic": Vector4(-.125,.095,.012,.085), "mini": Vector4(-.032,.205,-.008,.110),
+	"escort": Vector4(.105,-.11,.004,.045), "stratos": Vector4(-.115,.092,-.018,.115),
+	"groupb_rwd": Vector4(.115,-.085,-.015,.065), "quattro": Vector4(.125,-.09,.006,.032),
+	"t16": Vector4(-.098,.107,-.014,.075), "groups": Vector4(.13,-.055,-.018,.11),
+	"gt4": Vector4(-.10,.105,-.025,.095), "integrale": Vector4(.12,-.092,.012,.04),
+	"impreza": Vector4(.115,-.085,-.025,.078), "evo": Vector4(-.115,.09,.012,.048),
+	"wrc": Vector4(.10,-.11,-.012,.055), "rally2": Vector4(-.11,.097,-.01,.06),
+	"rally1": Vector4(.112,-.10,.007,.034), "estate": Vector4(-.108,.106,.004,.05),
+	"suv": Vector4(.115,-.106,.012,.028), "truck": Vector4(-.106,.106,-.012,.022),
+	"buggy": Vector4(0,0,0,.04), "beetle": Vector4(-.075,.135,-.016,.12),
+	"e36": Vector4(.122,-.09,-.013,.067), "capri": Vector4(-.104,.118,.01,.08),
+	"cossie": Vector4(.095,-.115,.006,.05), "pikes": Vector4(-.125,.082,-.018,.038),
+	"berlinette": Vector4(.125,-.082,-.025,.104), "gtv6": Vector4(-.132,.092,.008,.07),
+	"m1": Vector4(.115,-.086,-.009,.089), "r5": Vector4(.102,-.105,.014,.036),
+	"sixr4": Vector4(-.121,.099,-.012,.043), "celica": Vector4(.09,-.125,-.018,.082),
+	"patrol": Vector4(-.124,.096,.012,.027)
+}
+
 ## Front grille shape per style (default "slats"), plus roof racks and bull bars on utility bodies.
 const GRILLES := {
 	"classic": "oval", "capri": "oval", "cossie": "oval", "escort": "slim", "groupb_rwd": "slim",
@@ -242,6 +263,11 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 			b.card(PaperKit.rrect(lens.size.x, lens.size.y, 0.07 if style == "stratos" else 0.032,
 				lens.position.x, lens.position.y - lens.size.y * 0.5), back, Color("#c84738"),
 				{"thick": 0.02, "edge": 0.018, "lip": 0.0, "glow": true})
+			var lens_face := back.translated_local(Vector3(lens.position.x,lens.position.y,.014))
+			var size := lens.size
+			b.box(Vector3(xs*size.x*.32,0,0),Vector3(size.x*.21,size.y*.8,.009),lens_face,Color("#d88b45"))
+			for rib in 4:
+				b.box(Vector3((rib-1.5)*size.x*.17,0,.006),Vector3(.006,size.y*.74,.007),lens_face,Color("#a04435"))
 			rear_lenses.append(lens)
 
 		var grille := Transform3D(Basis(), Vector3(0, y0 + float(P["nose"]) * 0.38, L * 0.5 + 0.022))
@@ -366,10 +392,14 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 			if style == "truck":
 				pod_z = cab_f - float(P["rake"]) - 0.1
 				pod_y = top_y + cab_h + 0.12
-			b.box(Vector3(0, pod_y, pod_z), Vector3(W * 0.66, 0.14, 0.14), I, ink)
+			b.box(Vector3(0,pod_y-.071,pod_z),Vector3(W*.63,.035,.060),I,ink)
+			for foot: float in [-.21,.21]:
+				b.box(Vector3(foot*W,pod_y-.095,pod_z),Vector3(.04,.065,.07),I,ink)
 			for k in 4:
 				var lx := -W * 0.25 + k * W * 0.167
 				beams.append(Vector3(lx,pod_y+0.02,pod_z+0.11))
+				var housing := Transform3D(Basis.IDENTITY,Vector3(lx,pod_y+.02,pod_z+.037))
+				b.card(PaperKit.circle(.115,0,0,18),housing,body_c.darkened(.26),{"thick":.108,"edge":.018,"lip":.006,"back":body_c.darkened(.30)})
 				Coachwork.reflector(b,Vector3(lx,pod_y+.02,pod_z+.095),.111,.111)
 		# Bonnet retaining pins follow the sloped leading panel on each side.
 		var nose_run := L * 0.5 - float(P["bon"])
@@ -902,7 +932,13 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var speed_readout: Label3D
 	# Low roof prototypes need a smaller instrument pack to clear the sightline at 58°.
 	var dial_scale := clampf((cab_h - 0.42) * 1.8 + 0.66, 0.66, 1.0)
-	var dial_y := top_y + 0.15 - (1.0 - dial_scale) * 0.14
+	if style == "groups":
+		dial_scale *= 0.86
+	var dial_y := top_y + 0.15 - (1.0 - dial_scale) * 0.14 + maxf(cab_h-.56,0.)*.24
+	var layout: Vector4 = PACK_LAYOUT.get(style, PACK_LAYOUT.evo)
+	var speed_at := Vector3(cluster_x + layout.x*dial_scale, dial_y + layout.z*dial_scale, dash_z - .035)
+	var tach_at := Vector3(cluster_x + layout.y*dial_scale, dial_y, dash_z - .035)
+	var separate_cups := style in ["classic","mini","stratos","capri","beetle","berlinette","gtv6"]
 	var speed_pivot: Node3D
 	var speed_mesh: MeshInstance3D
 	var gb := PaperKit.Builder.new(24)   # glass panes (drawn with a tinted see-through material)
@@ -989,7 +1025,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 			b.box(Vector3(sx, top_y + 0.25, head.z - 0.3), Vector3(0.30, 0.18, 0.14), I, dark)
 			b.box(Vector3(sx, floor_y + 0.2, head.z + 0.05), Vector3(0.5, 0.12, 0.6), I, Color("#2e2a28"))
 		b.box(Vector3(0, floor_y + 0.2, head.z + 0.25), Vector3(0.22, 0.3, 0.8), I, Color("#3a3430"))
-		var cage := Color("#b8b2a8")
+		var cage := body_c if style in ["truck","suv","patrol"] else Color("#b8b2a8")
 		for xs in [-1.0, 1.0]:
 			var a2 := Vector3(xs * (hx - 0.08), top_y + 0.05, cab_f - 0.05)
 			var c2 := Vector3(xs * (hx - 0.08), roof_y - 0.06, cab_f - rake - 0.05)
@@ -1002,9 +1038,9 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var cx: float = -head.x
 		# Instrument binnacle over the driver's dials, with a speedo and three small gauges.
 		var tilt := (Basis(Vector3.RIGHT, -0.5) * Basis(Vector3.UP, PI)).scaled(Vector3.ONE * dial_scale)
-		var speed_face := Transform3D(tilt, Vector3(dx + 0.10 * dial_scale, dial_y, dash_z - 0.035))
+		var speed_face := Transform3D(tilt, speed_at)
 		if digital:
-			var lcd := Vector3(dx + 0.10 * dial_scale, dial_y, dash_z - 0.052)
+			var lcd := speed_at + Vector3.FORWARD*.017
 			b.box(lcd, Vector3(0.19, 0.10, 0.022) * dial_scale, I, dark)
 			b.box(lcd + Vector3.FORWARD * 0.013, Vector3(0.17, 0.082, 0.008) * dial_scale, I, face_color)
 			speed_readout = Label3D.new()
@@ -1041,16 +1077,29 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 			var pointer := gauge * Transform3D(Basis(Vector3.BACK, -0.65 + k * 0.58), Vector3.ZERO)
 			b.box(Vector3(0, 0.009, 0.006), Vector3(0.005, 0.024, 0.003), pointer, ink)
 		# Gauge pod standing on the dash behind the dials.
-		b.box(Vector3.ZERO, Vector3(0.56, 0.16, 0.05), Transform3D(tilt, Vector3(dx - 0.05 * dial_scale, dial_y - 0.01 * dial_scale, dash_z + 0.04)), Color("#2e2a28"))
+		var bezel := Color("#88847b")
+		if separate_cups:
+			for at: Vector3 in [speed_at,tach_at]:
+				var cup := Transform3D(tilt,at+Vector3.BACK*.024)
+				b.card(PaperKit.circle(.104,0,0,28),cup,panel,{"thick":.041,"edge":.014,"lip":.006})
+		else:
+			var cut := layout.w
+			var profile := PackedVector2Array([Vector2(-.23,-.094),Vector2(.38,-.094),
+				Vector2(.38,.03),Vector2(.38-cut,.101),Vector2(-.23+cut,.101),Vector2(-.23,.035)])
+			var hood := Transform3D(tilt,Vector3(dx,dial_y,dash_z+.037))
+			b.card(profile,hood,panel.darkened(.28),{"thick":.048,"edge":.015,"lip":.008})
+			for corner: float in [-.18,.325]:
+				b.card(PaperKit.circle(.008,corner,-.055,8),hood.translated_local(Vector3.BACK*.027),bezel,{"thick":.004})
+
 		if digital:
 			var screen := Vector3(dx - 0.255 * dial_scale, dial_y + 0.040 * dial_scale, dash_z - 0.062)
-			b.box(screen, Vector3(0.080, 0.055, 0.014) * dial_scale, I, face_color)
+			b.box(screen, Vector3(0.080, 0.055, 0.014) * dial_scale, I, dark if style == "groups" else face_color)
 			gear_readout = Label3D.new()
 			gear_readout.position = screen + Vector3.FORWARD * 0.011
 			gear_readout.rotation.y = PI
 			gear_readout.font_size = 54
 			gear_readout.pixel_size = 0.0008 * dial_scale
-			gear_readout.modulate = Color("#223329")
+			gear_readout.modulate = Color("#ffc464") if style == "groups" else Color("#223329")
 			gear_readout.outline_size = 0
 		elif style in ["classic", "mini", "estate", "escort"]:
 			# A rolled trim strip and glovebox latch on the passenger side.
@@ -1058,7 +1107,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 			b.box(Vector3(-W * 0.23, top_y - 0.012, dash_z - 0.15), Vector3(0.085, 0.027, 0.018), I, dark)
 		# Co-driver: tripmaster with a lit display, intercom box and the pace-note book on the dash.
 		b.box(Vector3(cx, top_y + 0.1, dash_z - 0.02), Vector3(0.24, 0.1, 0.08), I, Color("#26282c"))
-		b.box(Vector3(cx, top_y + 0.11, dash_z - 0.065), Vector3(0.18, 0.045, 0.01), I, Color("#b8e0a0"), Color(-1, 0, 0), true)
+		b.box(Vector3(cx, top_y + 0.11, dash_z - 0.065), Vector3(0.18, 0.045, 0.01), I, PaperKit.CREAM if separate_cups else Color("#b8e0a0"), Color(-1, 0, 0), not separate_cups)
 		b.box(Vector3(cx - 0.17, top_y + 0.08, dash_z - 0.01), Vector3(0.08, 0.06, 0.06), I, Color("#3a3c40"))
 		trip_display = Label3D.new()
 		trip_display.position = Vector3(cx, top_y + 0.11, dash_z - 0.073)
@@ -1081,6 +1130,22 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		for k in 3:
 			b.box(Vector3(-0.014 + 0.012 * k, 0.024, -0.05 + 0.046 * k), Vector3(0.14 - 0.02 * k, 0.003, 0.009), notebook, ink)
 			b.box(Vector3(-0.09 + k * 0.085, 0.022, 0.08), Vector3(0.018, 0.014, 0.038), notebook, dark)
+		if style in ["truck","patrol","suv"]:
+			var roller := Vector3(cx-.025,top_y+.113,dash_z+.06)
+			Coachwork.rod(b,roller-Vector3.RIGHT*.13,roller+Vector3.RIGHT*.13,.038,PaperKit.KRAFT)
+			for end: float in [-1,1]:
+				b.box(roller+Vector3(end*.137,-.017,0),Vector3(.016,.085,.078),I,ink)
+			var cable := Vector3(cx-.17,top_y+.055,dash_z-.065)
+			for turn in 20:
+				var t := float(turn)/20.
+				var u := float(turn+1)/20.
+				var v0 := Vector3(.013*cos(t*TAU*4),-.11*t,.013*sin(t*TAU*4))
+				var v1 := Vector3(.013*cos(u*TAU*4),-.11*u,.013*sin(u*TAU*4))
+				Coachwork.rod(b,cable+v0,cable+v1,.003,dark)
+		elif separate_cups:
+			var drum := Vector3(cx,top_y+.11,dash_z-.079)
+			for digit in 4:
+				b.box(drum+Vector3((digit-1.5)*.041,0,0),Vector3(.002,.042,.002),I,ink)
 		# Switch panel on the centre console: a row of coloured toggles and a big red kill switch.
 		b.box(Vector3(0, top_y - 0.08, dash_z - 0.14), Vector3(0.3, 0.14, 0.02), I, Color("#3a3430"))
 		for k in 6:
@@ -1111,13 +1176,19 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		for side: float in [-1.0, 1.0]:
 			b.box(Vector3(side * W * 0.19, head.y - 0.46, head.z + 0.74), Vector3(0.045, 0.26, 0.05), I, dark)
 	# Rev dial on the dash.
-	var dial_pos := Vector3(cluster_x - 0.08 * dial_scale, dial_y, dash_z - 0.035)
+	var dial_pos := tach_at
 	if style == "buggy":
 		dial_pos = Vector3(head.x, head.y - 0.20, head.z + 0.66)
 	var dial_face := Transform3D((Basis(Vector3.RIGHT, -0.5) * Basis(Vector3.UP, PI)).scaled(Vector3.ONE * dial_scale), dial_pos)
 	b.card(PaperKit.circle(0.09, 0, 0, 16), dial_face, face_color, {"thick": 0.01, "edge": 0.012, "lip": 0.0})
+	for k in 33:
+		var angle := lerpf(2.2,-1.8,k/32.0)
+		var tick := dial_face * Transform3D(Basis(Vector3.BACK,angle),Vector3.ZERO)
+		b.box(Vector3(0,.075,.007),Vector3(.002,.006,.003),tick,dark)
 	for k in 9:
 		var angle := lerpf(2.2, -1.8, k / 8.0)
+		var mark := Vector3(-sin(angle)*.050,cos(angle)*.050,.009)
+		_print_number(b,k,dial_face.translated_local(mark),.014,dark)
 		var tick := dial_face * Transform3D(Basis(Vector3.BACK, angle), Vector3.ZERO)
 		b.box(Vector3(0, 0.065, 0.007), Vector3(0.008, 0.018, 0.003), tick, Color("#c8553d") if k >= 7 else dark)
 	var root := Node3D.new()
@@ -1212,7 +1283,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	dial_glow.mesh = dial_quad
 	var dial_n := 2 + int(dash[1])
 	dial_glow.instance_count = dial_n
-	dial_glow.set_instance_transform(0, Transform3D(Basis(), Vector3(cluster_x + 0.10 * dial_scale, dial_y, dash_z - 0.060)))
+	dial_glow.set_instance_transform(0, Transform3D(Basis(), speed_at + Vector3.FORWARD*.025))
 	dial_glow.set_instance_transform(1, Transform3D(Basis(), dial_pos + Vector3(0, 0, -0.030)))
 	for k in int(dash[1]):
 		dial_glow.set_instance_transform(2 + k, Transform3D(Basis().scaled(Vector3.ONE * 0.45), Vector3(cluster_x - (0.21 + k * 0.065) * dial_scale, dial_y - 0.02 * dial_scale, dash_z - 0.055)))
@@ -1247,8 +1318,10 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	root.add_child(warn_halo_node)
 	# Trim and materials: a rivetted strip across the dash (wood on the classics, brushed aluminium elsewhere), a contrast
 	# stitch line along the soft-touch top, and two round louvred vents either side of the console.
-	var wood_trim := style in ["classic", "mini", "estate", "truck", "capri", "beetle", "berlinette", "escort"]
+	var wood_trim := style in ["classic", "estate", "capri", "beetle", "berlinette", "escort"]
 	var trim_c := Color("#b0663f") if wood_trim else Color("#b9bdc1")
+	if style in ["mini","truck","suv","patrol"]:
+		trim_c = body_c
 	b.box(Vector3(0, top_y - 0.02, dash_z - 0.146), Vector3(W * 0.78, 0.024, 0.010), I, trim_c)
 	if not wood_trim:
 		for k in 11:
@@ -1259,7 +1332,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var vc := Vector3(vx, top_y + 0.015, dash_z - 0.148)
 		for a in 8:
 			var ang := float(a) * TAU / 8.0
-			b.box(vc + Vector3(cos(ang), sin(ang), 0.0) * 0.036, Vector3(0.03, 0.011, 0.012), Transform3D(Basis(Vector3.BACK, ang + PI * 0.5), Vector3.ZERO), Color("#2a2624"))
+			b.box(Vector3.ZERO, Vector3(0.03, 0.011, 0.012), Transform3D(Basis(Vector3.BACK, ang + PI * 0.5), vc + Vector3(cos(ang), sin(ang), 0.0) * 0.036), Color("#2a2624"))
 		b.box(vc, Vector3(0.062, 0.062, 0.006), I, Color("#1c1a19"))
 		for slat in 4:
 			b.box(vc + Vector3(0, (slat - 1.5) * 0.015, -0.006), Vector3(0.062, 0.006, 0.008), I, Color("#7d776c"))
@@ -1308,22 +1381,20 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	wheel.position = Vector3(head.x, head.y - 0.3, head.z + 0.47)
 	wheel.rotation.x = -0.5
 	var wb := PaperKit.Builder.new(22)
-	var ring := PackedVector2Array()
-	for i in 14:
-		var ang := TAU * i / 14.0
-		ring.append(Vector2(cos(ang), sin(ang)) * 0.17)
 	var face := Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
-	# Rim as 14 short segments (an open ring, not a filled disc), plus spokes and a centre mark.
-	for i in 14:
-		var a0 := ring[i]
-		var a1 := ring[(i + 1) % 14]
-		var mid := (a0 + a1) * 0.5
-		var seg := PaperKit.rect((a1 - a0).length() + 0.02, 0.035, 0, -0.0175)
-		wb.card(seg, face * Transform3D(Basis(Vector3.BACK, (a1 - a0).angle()), Vector3(mid.x, mid.y, 0)), dark, {"thick": 0.03, "edge": 0.0, "lip": 0.0})
-	wb.card(PaperKit.circle(0.04, 0, 0, 10), face, Color("#5a524c"), {"thick": 0.035, "edge": 0.0, "lip": 0.0})
-	for angle: float in [-1.33, 1.33, PI]:
-		var spoke := face * Transform3D(Basis(Vector3.BACK, angle), Vector3(0, 0, 0.004))
-		wb.card(PackedVector2Array([Vector2(-0.026, 0.02), Vector2(0.026, 0.02), Vector2(0.014, 0.155), Vector2(-0.014, 0.155)]), spoke, Color("#686057"), {"thick": 0.012, "edge": 0.0, "lip": 0.0})
+	var thickness := .012 if separate_cups else .018
+	for i in 32:
+		var a := Vector2.from_angle(TAU*i/32.)*.17
+		var z := Vector2.from_angle(TAU*(i+1)/32.)*.17
+		Coachwork.rod(wb,Vector3(a.x,a.y,0),Vector3(z.x,z.y,0),thickness,dark)
+	var hub := Color("#b5afa0") if separate_cups else panel.lightened(.15)
+	wb.card(PaperKit.circle(.035,0,0,16),face,hub,{"thick":.032})
+	var splay := 1.12+layout.w*2.4
+	for angle: float in [-splay,splay,PI]:
+		var spoke := face * Transform3D(Basis(Vector3.BACK,angle),Vector3(0,0,.004))
+		wb.card(PackedVector2Array([Vector2(-.022,.02),Vector2(.022,.02),Vector2(.013,.168),Vector2(-.013,.168)]),spoke,hub,{"thick":.012,"lip":.0})
+		for hole in 3:
+			wb.card(PaperKit.circle(.006,0,.07+hole*.026,8),spoke.translated_local(Vector3.BACK*.008),dark,{"thick":.002,"lip":.0})
 	wb.box(Vector3(0, 0.168, 0.018), Vector3(0.029, 0.036, 0.024), face, car["accent"])
 	# Gloved hands at nine and three o'clock, turning with the wheel: a fist over the rim, a thumb and a sleeve cuff trailing back.
 	var glove := Color("#2d2f36")

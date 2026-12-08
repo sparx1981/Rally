@@ -178,6 +178,25 @@ static func equipment(b: PaperKit.Builder, style: String, p: Dictionary, paint: 
 		if style in ["suv","truck"]:
 			b.box(Vector3(s*w*.28,p.ride+.024,p.L*.5+.10),Vector3(.085,.09,.12),Transform3D(),accent)
 
+	# The exposed trailing edge is visible from the chase camera. Desert cars carry
+	# a turned-up stone guard, while the latest works cars have a finned exit ramp.
+	var desert := style in ["buggy", "truck", "suv"]
+	if desert or style in ["rally1", "wrc", "groups"]:
+		var back: float = -p.L * .5
+		var exit := Vector3(0, p.ride + .065, back - .055)
+		var inlet := Vector3(0, p.ride - .018, back + .38)
+		var span := Vector3.RIGHT * w * (.34 if desert else .40)
+		panel(b, exit - span, exit + span, inlet + span, inlet - span,
+			Vector3(0, -1, -.25), alloy if desert else charcoal)
+		rod(b, exit - span, exit + span, .014, alloy if desert else charcoal)
+		for fraction: float in [-.78, -.26, .26, .78]:
+			var offset := span * fraction
+			if desert:
+				rod(b, exit + offset, inlet + offset, .012, alloy.darkened(.24))
+			else:
+				panel(b, exit + offset, inlet + offset, inlet + offset - Vector3.UP * .025,
+					exit + offset - Vector3.UP * .089, Vector3.RIGHT, charcoal)
+
 
 ## Loft the bonnet from a narrow centre panel out over both wheel openings.
 ## Axle stations and deck corners are sampled exactly so the arch bead and bonnet print meet the skin.
