@@ -1,10 +1,9 @@
 extends Node
-## Builds a handful of Pieces.bale results and prints which are the Blender meshes.
+## Prints triangle counts of building meshes and their trimmed far forms.
 func _ready() -> void:
-	var pal := {}
-	for i in 8:
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 100 + i
-		var o := Pieces.bale(pal, rng)
-		print("BALE ", i, " tris=", (o["mesh"] as Mesh).get_faces().size() / 3, " h=", o["h"])
+	var pal: Dictionary = Catalog.stages()[0]["pal"]
+	for k in ["house", "barn", "cabin", "farmhouse", "windmill", "church", "chalet", "cottage", "silo", "terrace"]:
+		var o := Pieces.make(k, pal, 123, 0, "meadow")
+		var far: Mesh = Pieces.far_mesh(k, pal, o)
+		print("LOD ", k, " near=", (o["mesh"] as Mesh).get_faces().size() / 3, " far=", far.get_faces().size() / 3)
 	get_tree().quit()

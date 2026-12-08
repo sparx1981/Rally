@@ -852,6 +852,13 @@ func lod_distance() -> float:
 	return clampf(draw_distance * 0.3, 24.0, 42.0)
 
 
+## Buildings swap to their trimmed form much later than small props do, so the change is far too small to see.
+func far_distance(info: Dictionary, kind: String) -> float:
+	if kind in ["house", "barn", "cabin"] or kind in Pieces.BUILDINGS:
+		return clampf(draw_distance * 0.7, lod_distance(), 90.0)
+	return lod_distance()
+
+
 func _build_chunk(cid: int) -> void:
 	var node := Node3D.new()
 	_content.add_child(node)
@@ -873,12 +880,13 @@ func _build_chunk(cid: int) -> void:
 			if float(far_info.get("h", 9.0)) < shadow_min_h:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if far_info.has("far"):
-				mi.visibility_range_end = lod_distance()
+				var fd := far_distance(far_info, str(pl["kind"]))
+				mi.visibility_range_end = fd
 				var fmi := MeshInstance3D.new()
 				fmi.mesh = far_info["far"]
 				fmi.material_override = _mat_for(str(pl["kind"]))
 				fmi.rotation.y = mi.rotation.y
-				fmi.visibility_range_begin = lod_distance()
+				fmi.visibility_range_begin = fd
 				fmi.visibility_range_end = draw_distance
 				fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				pivot.add_child(fmi)
@@ -931,8 +939,9 @@ func _build_chunk(cid: int) -> void:
 			var group_info: Dictionary = lib[placements[arr[0]]["kind"]][placements[arr[0]]["var"]]
 			if float(group_info.get("h", 9.0)) < shadow_min_h:
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var gfd := far_distance(group_info, str(placements[arr[0]]["kind"]))
 			if group_info.has("far"):
-				mmi.visibility_range_end = lod_distance()
+				mmi.visibility_range_end = gfd
 				var fmm := MultiMesh.new()
 				fmm.transform_format = MultiMesh.TRANSFORM_3D
 				fmm.mesh = group_info["far"]
@@ -947,7 +956,7 @@ func _build_chunk(cid: int) -> void:
 				fmi2.multimesh = fmm
 				fmi2.material_override = _mat_for(str(placements[arr[0]]["kind"]))
 				fmi2.position = center
-				fmi2.visibility_range_begin = lod_distance()
+				fmi2.visibility_range_begin = gfd
 				fmi2.visibility_range_end = draw_distance + CHUNK * 0.5
 				fmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				node.add_child(fmi2)

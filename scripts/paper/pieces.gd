@@ -87,6 +87,9 @@ static func _crown(b: PaperKit.Builder, r: float, y: float, col: Color, col2: Co
 ## A very cheap stand-in used beyond the near range: two crossed flat cards with the piece's outline and main
 ## colours (a pine is about 5,700 triangles close up and about 40 here). Returns null for pieces with no far form.
 static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
+	if kind in ["house", "barn", "cabin"] or kind in BUILDINGS:
+		# Buildings keep their own walls, roof and colours: only the small trim is dropped, so the swap is hard to spot.
+		return area_lod(info["mesh"], 0.05)
 	if not kind in ["pine", "pine_snow", "tree", "birch", "bush", "rock", "logs", "house", "barn", "cabin"]:
 		return null
 	var b := PaperKit.Builder.new(5)
@@ -127,6 +130,48 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 					b.box(Vector3(0, hh * 0.5, 0), Vector3(r * 1.7, hh, r * 1.3), Transform3D(), wall)
 					b.box(Vector3(0, hh + h * 0.12, 0), Vector3(r * 1.9, h * 0.28, r * 1.4), Transform3D(), Color("#7a4a3a"))
 	return b.mesh()
+
+
+## The same mesh without its small triangles (windows, trim, chimney pots): same silhouette, same colours.
+## Lit panes (vertex alpha below 0.5) are always kept. Returns the original when nothing would be dropped.
+static func area_lod(m: Mesh, min_area: float) -> Mesh:
+	if m == null or m.get_surface_count() == 0:
+		return m
+	var a: Array = m.surface_get_arrays(0)
+	var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var idx = a[Mesh.ARRAY_INDEX]
+	var order := PackedInt32Array()
+	if idx != null and (idx as PackedInt32Array).size() > 0:
+		order = idx
+	else:
+		order.resize(pv.size())
+		for i in pv.size():
+			order[i] = i
+	var pc = a[Mesh.ARRAY_COLOR]
+	var keep := PackedInt32Array()
+	for t in range(0, order.size(), 3):
+		var i0 := order[t]
+		var area := (pv[order[t + 1]] - pv[i0]).cross(pv[order[t + 2]] - pv[i0]).length() * 0.5
+		if area >= min_area or (pc != null and (pc as PackedColorArray)[i0].a < 0.5):
+			keep.append(order[t])
+			keep.append(order[t + 1])
+			keep.append(order[t + 2])
+	if keep.size() >= order.size() or keep.is_empty():
+		return m
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	for slot in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+		var src = a[slot]
+		if src == null or (src as Array).size() == 0:
+			continue
+		var dst = src.duplicate()
+		dst.resize(keep.size())
+		for k in keep.size():
+			dst[k] = src[keep[k]]
+		out[slot] = dst
+	var res := ArrayMesh.new()
+	res.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	return res
 
 
 static func _out(b: PaperKit.Builder, r: float, solid: bool, h: float, size: float) -> Dictionary:
