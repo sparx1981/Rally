@@ -3,6 +3,7 @@
 // grey, a quiet two-scale fibre fixed to the surface. Vertex alpha 0 marks a lit (glowing) pane.
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_back;
+//DEFINES
 
 uniform vec3 leak : source_color = vec3(0.627, 0.376, 0.172);
 uniform float wrap = 0.3;
@@ -260,6 +261,7 @@ void fragment() {
 	if (OUTPUT_IS_SRGB && UV2.x > 0.5) {
 		c = mix(c, sqrt(max(c, vec3(0.0))), 0.83);
 	}
+#ifdef PBR_CARS
 	// Baked cars tag every vertex with its material class in UV2.y; 0 (the generator's cars, props, terrain) changes nothing.
 	float mk = (UV2.x > 0.5 && rim > 0.5) ? floor(UV2.y * 10.0 + 0.5) : 0.0;
 	if (mk > 2.5 && mk < 3.5) {
@@ -275,6 +277,7 @@ void fragment() {
 		float gr = low_k * splash * rear_k * car_grime * 0.5 * smoothstep(0.05, 0.2, dot(c, vec3(0.3, 0.55, 0.15)));   // dark tyres and trim stay clean
 		c = mix(c, dirt_col * vec3(0.9, 0.85, 0.8), clamp(gr, 0.0, 0.5));
 	}
+#endif
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
@@ -319,6 +322,7 @@ void fragment() {
 		float env_k = 0.13 + 0.55 * fr_p;
 		EMISSION += paint * car_paint * (sky_p * env_k + glass_horizon * band * 0.5 + sun_tint * sunk * 0.85 * (1.0 - glass_night));
 	}
+#ifdef PBR_CARS
 	if (mk > 0.5 && COLOR.a > 0.5 && pbr_amount > 0.0) {
 		// Per-material reflections (the paper look has no specular, so the PBR classes are faked in emission like the clear coat).
 		vec3 rwm = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
@@ -342,6 +346,7 @@ void fragment() {
 		}
 		EMISSION += refl * pbr_amount;
 	}
+#endif
 	if (rim > 0.0) {
 		float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 		// The brass dial bezels are thin rings that turn edge-on to the camera as the car shakes, and the edge light made

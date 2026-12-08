@@ -1051,7 +1051,7 @@ class CarPreview:
 		vp.msaa_3d = Viewport.MSAA_4X
 		add_child(vp)
 		mat = ShaderMaterial.new()
-		mat.shader = preload("res://shaders/paper.gdshader")
+		mat.shader = Stage.paper_shader()
 		mat.set_shader_parameter("fibre", Stage.fibre_tex())
 		var env := Environment.new()
 		env.background_mode = Environment.BG_CLEAR_COLOR
@@ -3827,7 +3827,7 @@ func _lineup() -> void:
 	fill.rotation = Vector3(deg_to_rad(-35), deg_to_rad(10), 0)
 	w.add_child(fill)
 	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/paper.gdshader")
+	mat.shader = Stage.paper_shader()
 	mat.set_shader_parameter("fibre", Stage.fibre_tex())
 	var cars := Catalog.cars()
 	var pick := ""

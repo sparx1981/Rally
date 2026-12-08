@@ -3,7 +3,20 @@ extends Node3D
 ## Assembles one rally stage: light set, printed ground, road strip, start/finish gantries,
 ## puddles, scenery and weather (paper rain streaks / paper snow flakes), plus a few paper birds.
 
-const PAPER_SHADER := preload("res://shaders/paper.gdshader")
+const PAPER_SOURCE := preload("res://shaders/paper.gdshader")
+static var _paper_variant: Shader
+
+
+## The paper material's shader. The baked-car PBR look and road grime are left out on Android: the Adreno shader
+## compiler crashed the app on them at the first menu frame.
+static func paper_shader() -> Shader:
+	if _paper_variant == null:
+		if OS.has_feature("android"):
+			_paper_variant = PAPER_SOURCE
+		else:
+			_paper_variant = Shader.new()
+			_paper_variant.code = PAPER_SOURCE.code.replace("//DEFINES", "#define PBR_CARS")
+	return _paper_variant
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 const ROAD_SHADER := preload("res://shaders/road.gdshader")
 const ROAD_Y := 0.07
@@ -293,7 +306,7 @@ func _make_materials() -> void:
 	var leak: Color = wx["leak"]
 	var wrap_v: float = wx["wrap"]
 	paper_mat = ShaderMaterial.new()
-	paper_mat.shader = PAPER_SHADER
+	paper_mat.shader = paper_shader()
 	paper_mat.set_shader_parameter("fibre", fibre_tex())
 	paper_mat.set_shader_parameter("leak", leak)
 	paper_mat.set_shader_parameter("wrap", wrap_v)
