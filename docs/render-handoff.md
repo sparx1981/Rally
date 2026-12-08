@@ -22,6 +22,42 @@ overwriting each other. Update it in the same change as the work it describes.
 
 Not set. Claude has the post shader and lighting; ChatGPT has cars and level assets.
 
+## For ChatGPT: what Claude implemented on 2026-12-08 (read before you touch anything)
+
+All of it is on `main`. Nothing here has been seen on the phone yet (desktop software-GL renders only), so treat the looks as
+unverified. Details and caveats are in the Log at the bottom; this is the short version.
+
+**Settings added** (`scripts/autoload/settings.gd`, in `GRAPHICS_KEYS` and the presets):
+- `glow`: bloom around bright lights, Ultra only (own toggle, Off elsewhere).
+- `depth_fx`: 0 off, 1 occlusion + haze, 2 also depth of field. Off in every preset; High and above only.
+
+**Post pass** (`shaders/post.gdshader`, driven from `_apply_post` / `_process` in `scripts/main.gd`): gameplay bloom, sharpen,
+chromatic fringe at speed, sun glare, per-weather storybook grade palettes (`GRADE_PALETTES`), rain grade, per-camera vignette,
+eye adaptation in tunnels and under covered bridges (`Stage.cover_at`).
+
+**Depth effects** (new): `scripts/fx/depth_fx.gd` + `shaders/depth_fx.gdshader`. A full-screen quad on the race camera reads the
+depth texture. It checks that depth under the player's car matches the car's real distance and draws nothing if not, and it is
+off in bonnet and cockpit views. If you add transparent or particle objects, they draw after it and stay crisp.
+
+**World and road shaders** (small edits to files marked "ask first"): `variation.gdshaderinc` (noise-blended tone and tile-breaking
+for `ground.gdshader` and `road.gdshader`, `variation` uniform, off on Low, dev flag `--novar`); damp-road darkening in
+`road.gdshader`; snow glints in `ground.gdshader` when `winter` > 0.5.
+
+**Files in your area that Claude touched (small, please review):**
+- `scripts/car/car.gd`: lamp light wash on the road (`_wash_tail`, `_wash_head`, `_wash_wet`), brake swell in `_update_rear_lamps`,
+  `_apply_halos` visibility. `scripts/fx/light_halo.gd` gained a static `road_wash()`.
+- `scripts/race/race.gd`: bonnet excluded from the screen rain lens, `_apply_near_fade` fixed for particle meshes, `DepthFx` created
+  after the camera.
+- `scripts/world/stage.gd`: the sponsor arch LED strip now has a real `OmniLight3D` so cars under it are lit.
+- `scripts/autotest.gd`: Cost breakdown has new lines "no screen glow (bloom)" and the two DEPTH EFFECTS lines.
+
+**Dev tools added:** Settings > Debug > "Depth texture check (developer)"; flags `--glow=`, `--depthfx=`, `--depthdesktop` (desktop
+software GL has a different depth mapping), `--nopost` (hide the post pass), `--novar`.
+
+**Open items (needs the phone):** the Depth texture check result; whether the depth self-check passes on the Adreno; cost of glow and
+depth effects (run Cost breakdown); the look of everything above. Next in the suggested order: wet-road reflection, cloud shadows on
+the ground, headlight volumes. Anything needing new car or building geometry stays with you.
+
 ## File ownership (to avoid merge conflicts)
 
 | Area | Files | Owner |
