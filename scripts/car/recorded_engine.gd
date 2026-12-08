@@ -26,6 +26,9 @@ var _sub: Array[Node] = []
 func _init(parent: Node, style: String, with_coast: bool, exhaust_position := Vector3.ZERO) -> void:
 	_with_coast = with_coast
 	var family: String = FAMILIES.get(style, "turbo")
+	var trial := trial_family()
+	if trial != "":
+		family = trial   # a private test bank replaces every car's engine
 	_gain_mul = float(GAIN_MUL.get(style, 1.0))
 	_pitch_mul = float(PITCH_MUL.get(style, 1.0))
 	var states := ["power", "coast"] if with_coast else ["power"]
@@ -80,9 +83,25 @@ func stop() -> void:
 	_voices.clear()
 
 
+## Test engine banks (audio/trial, not in the public repo): Settings "engine_set" 1 = Celica, 2 = DS3. "" = the normal banks.
+const TRIAL_SETS := ["", "celica", "ds3"]
+
+
+static func trial_family() -> String:
+	var i := clampi(int(Settings.g("engine_set")), 0, TRIAL_SETS.size() - 1)
+	if i > 0 and ResourceLoader.exists("res://audio/trial/%s_power_0.wav" % TRIAL_SETS[i]):
+		return "trial/" + TRIAL_SETS[i]
+	return ""
+
+
+static func has_trial_engines() -> bool:
+	return ResourceLoader.exists("res://audio/trial/celica_power_0.wav") or ResourceLoader.exists("res://audio/trial/ds3_power_0.wav")
+
+
 static func loop_from_file(file: String) -> AudioStreamWAV:
 	if not _loops.has(file):
-		var sample := load("res://audio/recorded/" + file) as AudioStreamWAV
+		var path := ("res://audio/%s" % file) if file.begins_with("trial/") else ("res://audio/recorded/" + file)
+		var sample := load(path) as AudioStreamWAV
 		sample.loop_begin = 0
 		sample.loop_end = roundi(sample.get_length() * sample.mix_rate)
 		sample.loop_mode = AudioStreamWAV.LOOP_FORWARD

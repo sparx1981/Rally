@@ -20,6 +20,7 @@ const ANTILAG_STYLES := ["quattro", "t16", "integrale", "gt4", "impreza", "evo",
 var _streams := {}
 var _pool: Array[AudioStreamPlayer] = []
 var _pool_i := 0
+var _engine_style := ""
 var _engine_voice: RecordedEngine
 var _skid: AudioStreamPlayer
 var _gravel_scrub: AudioStreamPlayer
@@ -63,6 +64,7 @@ var _srng := RandomNumberGenerator.new()   # synthesis thread only
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.seed = 77
+	Settings.changed.connect(func(key): if key == "engine_set" and _engine_voice != null and _engine_style != "": engine_start(_engine_style))
 	_streams["impact"] = IMPACT_OGG
 	_streams["land"] = LAND_OGG
 	_streams["roll_wet"] = RecordedEngine.loop_from_file("wet_roll.wav")
@@ -157,6 +159,52 @@ func _looping_player(src: AudioStream, bus: String) -> AudioStreamPlayer:
 	return p
 
 
+## One exhaust pop/backfire bang. The only place a pop is heard, so the Audio setting really silences them.
+func exhaust_pop(gain_db := 0.0) -> void:
+	var pop_vol := float(Settings.g("pop_vol"))   # exhaust pop volume (Audio settings); 0 = silent
+	if pop_vol <= 0.001:
+		return
+	var use_trial := int(Settings.g("pop_set")) == 1 and _streams.has("pop_es_0")
+	var stream_name := ("pop_es_%d" % _rng.randi_range(0, 4)) if use_trial else ("pop_%d" % _rng.randi_range(0, 2))
+	play(stream_name, -4.5 - _interior_mix * 3.0 + gain_db + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
+
+
+## Menu / loading-screen music (a private test track in audio/trial; absent in the public repo, then nothing plays).
+const MUSIC_PATH := "res://audio/trial/menu_music.mp3"
+var _music: AudioStreamPlayer
+var _music_wanted := false
+var _music_tween: Tween
+
+
+static func has_music() -> bool:
+	return ResourceLoader.exists(MUSIC_PATH)
+
+
+func music_on(on: bool) -> void:
+	_music_wanted = on
+	if not has_music():
+		return
+	if _music == null:
+		_music = AudioStreamPlayer.new()
+		_music.bus = "Music"
+		var st := load(MUSIC_PATH) as AudioStreamMP3
+		st.loop = true
+		_music.stream = st
+		_music.volume_db = -60.0
+		add_child(_music)
+	if _music_tween:
+		_music_tween.kill()
+	_music_tween = create_tween()
+	if on:
+		if not _music.playing:
+			_music.volume_db = -60.0
+			_music.play()
+		_music_tween.tween_property(_music, "volume_db", 0.0, 1.5)
+	else:
+		_music_tween.tween_property(_music, "volume_db", -60.0, 0.8)
+		_music_tween.tween_callback(_music.stop)
+
+
 static func has_trial_pops() -> bool:
 	return ResourceLoader.exists("res://audio/trial/exhaust_pop_es_0.wav")
 
@@ -231,6 +279,7 @@ func cheer() -> void:
 
 
 func engine_start(style: String) -> void:
+	_engine_style = style
 	if _engine_voice:
 		_engine_voice.stop()
 	_engine_voice = RecordedEngine.new(self, style, true)
@@ -387,10 +436,7 @@ func _process(delta: float) -> void:
 		_recent_load = 0.0
 		_pop_cd = 0.44
 		popped.emit()
-		var pop_vol := float(Settings.g("pop_vol"))   # exhaust pop volume (Audio settings); 0 = silent
-		if pop_vol > 0.001:
-			var use_trial := int(Settings.g("pop_set")) == 1 and _streams.has("pop_es_0")
-			play(("pop_es_%d" % _rng.randi_range(0, 4)) if use_trial else ("pop_%d" % _rng.randi_range(0, 2)), -4.5 - _interior_mix * 3.0 + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
+		exhaust_pop()
 
 
 # --- synthesis helpers -------------------------------------------------------------------------------

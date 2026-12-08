@@ -13,7 +13,7 @@ const PRESETS := {
 	"medium": {"render_scale": 1.0, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1, "particles": 0.7, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false},
 	"high": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": true, "ink_lines": false, "edge_sheen": false},
 	# Ultra: everything High has plus the depth effects (contact shading and haze), surface relief (roof tiles, brick, gravel, ploughed fields, rock beds, car tread and weave) and glow around bright lights.
-	"ultra": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": true, "glow": true, "depth_fx": 1, "car_gloss": 1.0, "film_look": true, "ink_lines": false, "edge_sheen": true},
+	"ultra": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": true, "glow": true, "depth_fx": 2, "car_gloss": 1.0, "film_look": true, "ink_lines": true, "edge_sheen": true},
 }
 
 var data := {
@@ -26,8 +26,8 @@ var data := {
 	"progressive_trigger": false, "controller_trigger_mode": 0, "cockpit_fov": 58.0,
 	"touch_mode": 0, "tilt_sens": 1.0, "tilt_invert": false, "touch_controls": 0,
 	"haptics": true, "haptic_strength": 1.0, "phone_vibration": true,
-	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.0, "pop_set": 0, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 3, "supersample": 1.0,
-	"codriver_voice": "nick", "codriver_timing": 2, "codriver_volume": 0.66, "crossing_audio": true,
+	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.0, "pop_set": 0, "engine_set": 0, "music_vol": 0.5, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 4, "base_preset": "medium", "supersample": 1.0,
+	"codriver_on": true, "codriver_voice": "nick", "codriver_timing": 2, "codriver_volume": 0.66, "crossing_audio": true,
 }
 
 
@@ -50,6 +50,8 @@ func set_value(key: String, value: Variant) -> void:
 	data[key] = value
 	if key in GRAPHICS_KEYS:
 		data["preset"] = _matching_preset()
+		if data["preset"] != "custom":
+			data["base_preset"] = data["preset"]
 	save_settings()
 	apply()
 	changed.emit(key)
@@ -60,7 +62,12 @@ var fresh_install := false
 
 
 func fx_level() -> int:
-	return {"low": 0, "medium": 1, "high": 2, "ultra": 2}.get(str(data.get("preset", "medium")), 1)
+	# A tweaked ("custom") setup keeps the effects tier of the preset it started from, so changing one option on Ultra
+	# does not switch every High/Ultra-only effect off.
+	var p := str(data.get("preset", "medium"))
+	if p == "custom":
+		p = str(data.get("base_preset", "medium"))
+	return {"low": 0, "medium": 1, "high": 2, "ultra": 2}.get(p, 1)
 
 
 func apply_preset(name: String) -> void:
@@ -69,6 +76,7 @@ func apply_preset(name: String) -> void:
 	for k in PRESETS[name].keys():
 		data[k] = PRESETS[name][k]
 	data["preset"] = name
+	data["base_preset"] = name
 	save_settings()
 	apply()
 	changed.emit("preset")
@@ -98,6 +106,7 @@ func apply() -> void:
 	RenderingServer.directional_soft_shadow_filter_set_quality(
 		RenderingServer.SHADOW_QUALITY_SOFT_LOW if sh <= 1 else RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
 	_set_bus("Master", float(data["master_vol"]))
+	_set_bus("Music", float(data.get("music_vol", 0.5)))
 	_set_bus("SFX", float(data["sfx_vol"]))
 	_set_bus("Engine", float(data["engine_vol"]))
 
@@ -110,7 +119,7 @@ func _set_bus(name: String, lin: float) -> void:
 
 
 func _setup_buses() -> void:
-	for name in ["SFX", "Engine", "Voice"]:
+	for name in ["SFX", "Engine", "Voice", "Music"]:
 		if AudioServer.get_bus_index(name) == -1:
 			AudioServer.add_bus()
 			var i := AudioServer.bus_count - 1
@@ -183,15 +192,19 @@ func load_settings() -> void:
 	for k in data.keys():
 		if cf.has_section_key("settings", k):
 			data[k] = cf.get_value("settings", k)
-	if saved_rev < 3:
-		# A preset gained settings (Ultra now has the depth effects on): players on a plain preset move to its new values;
-		# anyone on Custom keeps their own choices.
+	if saved_rev < 4:
+		# A preset gained settings (Ultra now has all the depth effects and ink outlines on): players on a plain preset move
+		# to its new values; anyone on Custom keeps their own choices.
 		if PRESETS.has(saved_preset):
 			for k in PRESETS[saved_preset].keys():
 				data[k] = PRESETS[saved_preset][k]
-		data["preset_rev"] = 3
+		data["preset_rev"] = 4
 	data["render_scale"] = 1.0   # saved lower values from older versions are put back to 100%
 	data["preset"] = _matching_preset()
+	if data["preset"] != "custom":
+		data["base_preset"] = data["preset"]
+	elif not cf.has_section_key("settings", "base_preset"):
+		data["base_preset"] = "high" if int(data["shadows"]) >= 2 else ("medium" if int(data["shadows"]) == 1 else "low")
 
 
 # --- Input map (keyboard + Bluetooth / USB-C game controllers) ---------------------------------------

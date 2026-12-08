@@ -77,6 +77,7 @@ func _clear_race() -> void:
 	if race:
 		race.queue_free()
 		race = null
+	Sfx.music_on(true)   # menus, loading screens and the live backgrounds have the test music (if the track is in this build)
 
 
 ## Results screen left open: after the finish camera has had its moment, stop simulating the world behind it
@@ -396,6 +397,7 @@ func _start_race() -> void:
 	if _shot.has("path"):
 		race.sim_dt = 1.0 / 30.0
 	world.add_child(race)
+	Sfx.music_on(false)
 	race.setup(Game.stage_index, Game.mode, entrants, false, Game.race_tod(), Game.race_moves())
 	GameLog.begin_level("%s - %s" % [sdef.get("name", "?"), sdef.get("variant_name", "")], {
 		"stage_index": Game.stage_index, "stage_id": sdef.get("id", "?"), "seed": sdef.get("seed", 0), "mode": ["time trial", "championship", "race"][int(Game.mode)],
@@ -3342,9 +3344,13 @@ func _settings() -> void:
 			list.add_child(_slider("Master volume", 0.0, 1.0, 0.05, float(Settings.g("master_vol")), func(v): Settings.set_value("master_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Effects volume", 0.0, 1.0, 0.05, float(Settings.g("sfx_vol")), func(v): Settings.set_value("sfx_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Engine volume", 0.0, 1.0, 0.05, float(Settings.g("engine_vol")), func(v): Settings.set_value("engine_vol", v), "%d%%", 100.0))
+			if Sfx.has_music():
+				list.add_child(_slider("Menu music volume", 0.0, 1.0, 0.05, float(Settings.g("music_vol")), func(v): Settings.set_value("music_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Road noise volume", 0.0, 1.0, 0.05, float(Settings.g("road_vol")), func(v): Settings.set_value("road_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Scenery pop-up sound volume", 0.0, 1.0, 0.05, float(Settings.g("popup_vol")), func(v): Settings.set_value("popup_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Exhaust pop volume", 0.0, 1.0, 0.05, float(Settings.g("pop_vol")), func(v): Settings.set_value("pop_vol", v), "%d%%", 100.0))
+			if RecordedEngine.has_trial_engines():
+				list.add_child(_choice("Engine sound (test banks)", ["Original", "Celica 1989", "Citroën DS3"], int(Settings.g("engine_set")), func(i): Settings.set_value("engine_set", i)))
 			if Sfx.has_trial_pops():
 				list.add_child(_choice("Exhaust pop sound", ["Original", "Trial set (5 recorded)"], int(Settings.g("pop_set")), func(i):
 					Settings.set_value("pop_set", i)
@@ -3352,11 +3358,14 @@ func _settings() -> void:
 			if ResourceLoader.exists(Race.CO_DRIVER_SCRIPT):
 				var voice_script := load(Race.CO_DRIVER_SCRIPT)
 				var voices: Array[String] = voice_script.available_voices()
-				if voices.size() > 1:
-					var voice_names := voices.map(func(id): return voice_script.VOICE_NAMES[id])
-					var voice_index := voices.find(voice_script.selected_voice(voices))
-					list.add_child(_choice("Co-driver voice", voice_names, voice_index,
-						func(i): Settings.set_value("codriver_voice", voices[i])))
+				var voice_names: Array = ["Off"]
+				voice_names.append_array(voices.map(func(id): return voice_script.VOICE_NAMES[id]))
+				var voice_index := (voices.find(voice_script.selected_voice(voices)) + 1) if Settings.g("codriver_on") else 0
+				list.add_child(_choice("Co-driver voice", voice_names, voice_index,
+					func(i):
+						Settings.set_value("codriver_on", i > 0)
+						if i > 0:
+							Settings.set_value("codriver_voice", voices[i - 1])))
 				list.add_child(_choice("Co-driver voice timing", ["Off", "Late", "Normal", "Early"], int(Settings.g("codriver_timing")),
 					func(i): Settings.set_value("codriver_timing", i)))
 				list.add_child(_slider("Co-driver volume", 0.0, 1.0, 0.05, float(Settings.g("codriver_volume")), func(v): Settings.set_value("codriver_volume", v), "%d%%", 100.0))
@@ -3663,6 +3672,8 @@ func _parse_args() -> void:
 			Settings.data["car_gloss"] = float(a.substr(11))
 		elif a.begins_with("--edgesheen="):
 			Settings.data["edge_sheen"] = a.substr(12) == "1"
+		elif a.begins_with("--engineset="):
+			Settings.data["engine_set"] = int(a.substr(12))
 		elif a.begins_with("--ink="):
 			Settings.data["ink_lines"] = a.substr(6) == "1"
 		elif a.begins_with("--filmlook="):

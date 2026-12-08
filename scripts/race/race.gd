@@ -275,7 +275,7 @@ func _make_hud() -> void:
 func _on_popped() -> void:
 	if player:
 		player.exhaust_puff(0.45)
-		player.backfire(1.0)
+		player.backfire(1.0, false)   # the anti-lag pop is already played by Sfx
 
 
 func _exit_tree() -> void:

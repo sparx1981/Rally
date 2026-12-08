@@ -797,7 +797,7 @@ func _flame_ramp(k: float) -> void:
 
 
 ## A bang and a lick of flame from the exhaust (strength 0..1), with a puff of smoke and a few sparks.
-func backfire(strength := 0.8) -> void:
+func backfire(strength := 0.8, with_sound := true) -> void:
 	if _flame == null or in_water:
 		return
 	_flame_t = randf_range(0.05, 0.11) * (0.8 + strength * 0.5)
@@ -811,8 +811,8 @@ func backfire(strength := 0.8) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if not loud and cam != null:
 		loud = global_position.distance_to(cam.global_position) < 22.0
-	if loud:
-		Sfx.play("thud", (-4.5 if is_player else -12.0) - randf() * 3.0, randf_range(2.1, 2.7))
+	if loud and with_sound:
+		Sfx.exhaust_pop((0.0 if is_player else -8.0) - randf() * 3.0)
 
 
 func _update_backfire(delta: float) -> void:

@@ -145,7 +145,7 @@ func stop_calls() -> void:
 func call_ahead(station: float, speed: float) -> void:
 	var timing := clampi(int(Settings.g("codriver_timing")), 0, LEAD_SECONDS.size() - 1)
 	var volume := float(Settings.g("codriver_volume"))
-	if timing == 0 or volume <= 0.001:
+	if timing == 0 or volume <= 0.001 or not bool(Settings.g("codriver_on")):
 		stop_calls()
 		return
 	while _cursor < _notes.size() and (_called[_cursor] == 1 or float(_notes[_cursor].s0) < station - 7.0):
