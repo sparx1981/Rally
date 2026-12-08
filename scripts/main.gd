@@ -586,12 +586,14 @@ var _hero_art := false   # the loading-art scene sets its own bloom
 
 func _apply_post() -> void:
 	var m := post.material as ShaderMaterial
+	post.visible = not OS.get_cmdline_user_args().has("--nopost")   # dev: raw 3D picture (for reading back depth values)
 	var ts := int(Settings.g("tilt_shift"))
 	var h := float(DisplayServer.window_get_size().y)
 	if h <= 0.0:
 		h = 720.0
 	var bonnet := race != null and not race.attract and ChaseCamera.is_ground_level(int(Settings.g("camera")))
-	m.set_shader_parameter("taps", 0 if bonnet else [0, 8, 16][clampi(ts, 0, 2)])
+	var depth_focus := Settings.fx_level() >= 2 and int(Settings.g("depth_fx")) >= 2 and race != null and not race.attract
+	m.set_shader_parameter("taps", 0 if (bonnet or depth_focus) else [0, 8, 16][clampi(ts, 0, 2)])
 	m.set_shader_parameter("max_blur_px", (10.0 if ts == 1 else 15.0) * h / 1080.0)
 	m.set_shader_parameter("grain", 0.01 if bool(Settings.g("paper_detail")) else 0.0)
 	m.set_shader_parameter("highlight_roll", 1.0 if bonnet else 0.45)
@@ -3215,6 +3217,8 @@ func _settings() -> void:
 			list.add_child(_choice("Surface relief", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
 			list.add_child(_note("Surface relief adds depth to roof tiles, brick, gravel, ploughed fields, rock beds and the cars' tyres and seats. It is on in the Ultra preset."))
 			list.add_child(_choice("Glow around bright lights", ["Off", "On"], 1 if Settings.g("glow") else 0, func(i): Settings.set_value("glow", i == 1)))
+			list.add_child(_choice("Depth effects (experimental)", ["Off", "Shading + haze", "Shading, haze + focus"], int(Settings.g("depth_fx")), func(i): Settings.set_value("depth_fx", i)))
+			list.add_child(_note("Uses the scene's depth for soft contact shading, a cool haze on distant scenery and, on the last setting, a depth-based focus blur instead of the tilt-shift. High and Ultra only; if the picture goes wrong or the game drops out, switch this off."))
 			list.add_child(_note("Glow softly blooms headlights, brake lights and other bright lights at dusk, dawn and night (not in full daylight). It is on in the Ultra preset."))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
@@ -3560,6 +3564,8 @@ func _parse_args() -> void:
 			Settings.data["debug_hud"] = true
 		elif a.begins_with("--relief="):
 			Settings.data["relief"] = a.substr(9) == "1"
+		elif a.begins_with("--depthfx="):
+			Settings.data["depth_fx"] = int(a.substr(10))
 		elif a.begins_with("--glow="):
 			Settings.data["glow"] = a.substr(7) == "1"
 		elif a.begins_with("--popups="):

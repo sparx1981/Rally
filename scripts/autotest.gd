@@ -250,6 +250,8 @@ static func cost() -> Array:
 		["no windscreen rain and dust", {"glass_fx": false}],
 		["no light glows (halos)", {"light_halos": false}],
 		["no screen glow (bloom)", {"glow": false}],
+		["DEPTH EFFECTS: shading + haze", {"depth_fx": 1}],
+		["DEPTH EFFECTS: shading + haze + focus blur", {"depth_fx": 2}],
 		["half the scenery", {"density": 0.5}],
 		["no particles", {"particles": 0.0}],
 		["no anti-aliasing", {"msaa": 0}],

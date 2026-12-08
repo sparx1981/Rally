@@ -67,7 +67,7 @@ Before proposing a "new" screen effect check this list. Most of the cheap ones e
 | Radial speed blur | `speed_blur` (4 taps) | High and above, with the Speed FX setting |
 | Bloom (3 rings × 10 taps) | `bloom` | currently only loading-screen art |
 
-Things **not** present yet: depth-based screen-space ambient occlusion, depth
+Things **not** present yet (the first three exist now as the opt-in Depth effects, see the log): depth-based screen-space ambient occlusion, depth
 aerial perspective in the post pass (fog is the engine's), depth-of-field driven
 by depth rather than screen row, lens dirt/flare, a bloom pass for gameplay,
 wet-road reflection, cloud shadows on the ground, headlight volumes (the
@@ -99,6 +99,17 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 ## Log
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
+
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Depth effects (opt-in, off in every preset)**: Settings > Graphics >
+  "Depth effects (experimental)" (High and Ultra only): "Shading + haze" = screen-space ambient occlusion (8 taps) and aerial
+  haze toward the fog colour; "Shading, haze + focus" adds depth-of-field around the car (replaces the screen-row tilt-shift taps).
+  Files: `scripts/fx/depth_fx.gd` (`DepthFx`, a full-screen quad on the race camera, priority -127 so particles/glass stay crisp),
+  `shaders/depth_fx.gdshader`. **Safety**: the shader checks that the depth under the player's car matches the car's real
+  distance; if not (depth texture differs on a device) it draws nothing. Off in bonnet and cockpit. Cost lines added to the Cost
+  breakdown test. Desktop software-GL returns a depth texture that is not the documented one (about `near/z - 0.0047`), so the
+  desktop dev flag `--depthdesktop` selects that mapping for renders; without it the effect self-disables on desktop. Dev flag
+  `--nopost` hides the post pass (for reading raw values). Unverified on the phone: whether the self-check passes on the Adreno
+  (run Settings > Debug > Depth texture check, then try the setting), the look, and the cost.
 
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Per-weather colour identity**: `GRADE_PALETTES` in `scripts/main.gd`
   gives each stage weather id (dry_golden, dry_noon, rain_mist, rain_overcast, snow_bright, snow_ice; dry_day uses the

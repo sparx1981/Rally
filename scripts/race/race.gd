@@ -25,6 +25,7 @@ var cars: Array[Car] = []
 var drivers := {}          # Car -> AIDriver
 var player: Car
 var camera: ChaseCamera
+var depth_fx: DepthFx   # depth-texture effects (off unless Settings > Depth effects is on)
 var hud: Hud
 var touch: TouchControls
 var input := PlayerInput.new()
@@ -147,6 +148,11 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 	camera.current = true
 	if attract:
 		camera.force_view = 0
+	if not attract:
+		depth_fx = DepthFx.new()
+		add_child(depth_fx)
+		depth_fx.setup(camera, player, stage)
+		Settings.changed.connect(func(_k): if is_instance_valid(depth_fx): depth_fx.apply(int(Settings.g("depth_fx"))))
 	if mode == Game.Mode.TIME_TRIAL and not attract and _laps == 0:
 		ghost = Ghost.new()
 		add_child(ghost)
