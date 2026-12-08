@@ -24,6 +24,19 @@ var scenery: Scenery
 var paper_mat: ShaderMaterial
 var ground_mat: ShaderMaterial
 var road_mat: ShaderMaterial
+var _road_ssr_shader: Shader
+
+
+## Ultra on a rain stage (or one that can turn to rain) gets the road variant that mirrors the screen in wet patches; everyone
+## else keeps the plain opaque road. Needs the screen texture, so that road is drawn after the opaque scene.
+func _road_shader() -> Shader:
+	var rainy: bool = wx["kind"] == "rain" or bool(Settings.g("weather_turns"))
+	if str(Settings.g("preset")) != "ultra" or not rainy or OS.get_cmdline_user_args().has("--nossr"):
+		return ROAD_SHADER
+	if _road_ssr_shader == null:
+		_road_ssr_shader = Shader.new()
+		_road_ssr_shader.code = ROAD_SHADER.code.replace("//DEFINES", "#define SSR")
+	return _road_ssr_shader
 var key_light: DirectionalLight3D
 var fill_light: DirectionalLight3D
 var env: Environment
@@ -307,7 +320,7 @@ func _make_materials() -> void:
 	ground_mat.set_shader_parameter("g2", pal["ground3"])
 	ground_mat.set_shader_parameter("cloud_amount", 0.0 if wx["kind"] == "rain" else 0.16)
 	road_mat = ShaderMaterial.new()
-	road_mat.shader = ROAD_SHADER
+	road_mat.shader = _road_shader()
 	road_mat.set_shader_parameter("noise", noise_tex())
 	road_mat.set_shader_parameter("fibre", fibre_tex())
 	road_mat.set_shader_parameter("leak", leak)
@@ -531,9 +544,15 @@ func _apply_relief() -> void:
 		vm.set_shader_parameter("relief", on)
 		vm.set_shader_parameter("roof_lin", paper_mat.get_shader_parameter("roof_lin"))
 		vm.set_shader_parameter("wall_lin", paper_mat.get_shader_parameter("wall_lin"))
+	var paint := 0.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--carpaint="):
+			paint = float(str(a).substr(11))   # dev: clear-coat sheen on car paint, for mock-up renders
+	paper_mat.set_shader_parameter("car_paint", paint)
 	if _car_mat != null:
 		_car_mat.set_shader_parameter("relief", on)
 		_car_mat.set_shader_parameter("car_relief", on)
+		_car_mat.set_shader_parameter("car_paint", paint)
 
 
 ## The player's tail lamps for the wet-road reflection (only used on rain stages in low light).

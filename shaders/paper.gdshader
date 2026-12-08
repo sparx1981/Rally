@@ -16,6 +16,7 @@ uniform float building = 0.0;        // 1 on the material that houses, barns and
 uniform float relief = 0.0;          // surface relief: roof tiles, brick courses and plank edges catch the light
 uniform vec3 roof_lin : source_color = vec3(0.45, 0.09, 0.04);
 uniform vec3 wall_lin : source_color = vec3(0.86, 0.77, 0.58);
+uniform float car_paint = 0.0;       // cars only: a clear-coat sheen on the paint (sky reflected at grazing angles, a tight sun glint); 0 = flat paper
 uniform float dirt : hint_range(0.0, 1.0) = 0.0;   // mud and dust thrown up onto the cars (set on the car material only)
 uniform vec3 dirt_col : source_color = vec3(0.36, 0.26, 0.17);
 uniform float stone_relief = 0.0;  // dry-stone walls and bridge stones get a real relief of rounded blocks
@@ -40,6 +41,8 @@ const vec3 GLASS_KEY = vec3(0.102, 0.159, 0.216);
 const vec3 WOOD_A = vec3(0.4342, 0.1329, 0.0497);
 const vec3 WOOD_B = vec3(0.2423, 0.0802, 0.0395);
 const vec3 WOOD_C = vec3(0.2623, 0.1384, 0.0666);
+
+global uniform vec4 car_push;   // x, z of the player's car, z = how hard it pushes the plants (0 = not at all), w = reach in metres, set from Race
 
 varying vec3 obj_pos;
 varying vec3 obj_n;
@@ -67,6 +70,14 @@ void vertex() {
 		// Gusts roll across the land: a slow wave travelling downwind sweeps every plant in turn, on top of each one's own wobble.
 		float roll = smoothstep(0.2, 1.0, sin(dot(origin.xz, vec2(0.8, 0.6)) * 0.07 - TIME * 1.3));
 		gust += roll * 1.6;
+		// The car shoulders plants aside as it passes: they lean away from it, more the higher up the plant, and spring back.
+		vec2 pd = origin.xz - car_push.xy;   // (x, z); strength is in .z, reach in .w
+		float pl = length(pd);
+		float pk = car_push.z * (1.0 - smoothstep(0.6, max(car_push.w, 1.0), pl)) * smoothstep(0.0, 0.5, pl);
+		if (pk > 0.0) {
+			vec3 wd = vec3(pd.x, 0.0, pd.y) / max(pl, 0.01) * pk * smoothstep(0.05, 1.0, h) * min(h, 1.0) * 0.6;
+			VERTEX += inverse(mat3(MODEL_MATRIX)) * wd;
+		}
 		VERTEX.x += gust * 0.011 * h * h * sway;
 		VERTEX.z += sin(TIME * 1.2 + ph * 1.3) * 0.006 * h * h * sway;
 	}
@@ -262,6 +273,20 @@ void fragment() {
 		float fw = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
 		float streak = 0.5 + 0.5 * sin(obj_pos.x * 9.0 + obj_pos.z * 7.0 + obj_pos.y * 3.0);
 		EMISSION += mix(glass_horizon, glass_zenith, clamp(wv.y * 1.4, 0.0, 1.0)) * (stone_k * (0.05 + 0.40 * fw) * (0.7 + 0.3 * streak) + stone_j * 0.30 * (0.3 + fw));
+	}
+	if (car_paint > 0.0 && UV2.x > 0.5 && rim < 0.5 && COLOR.a > 0.5) {
+		// Clear-coated paint: the sky shows at grazing angles and a small bright glint rides the curve facing the sun. Dark
+		// parts (tyres, trim, grilles) and mud-covered paint shine less, glass has its own pass below.
+		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+		vec3 nw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		float fr_p = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+		float lum_p = dot(COLOR.rgb, vec3(0.3, 0.55, 0.15));
+		float glassy = 1.0 - smoothstep(0.012, 0.035, distance(COLOR.rgb, GLASS_KEY));
+		float paint = smoothstep(0.03, 0.14, lum_p) * (1.0 - glassy) * (1.0 - 0.6 * dirt);
+		vec3 sky_p = mix(glass_horizon, glass_zenith, clamp(rw.y * 1.5, 0.0, 1.0));
+		sky_p = mix(vec3(0.04, 0.04, 0.05), sky_p, smoothstep(-0.3, 0.12, rw.y));   // below the horizon it mirrors dark ground
+		float sunk = pow(max(dot(rw, normalize(sun_to)), 0.0), 36.0) * smoothstep(0.0, 0.25, dot(nw, normalize(sun_to)));
+		EMISSION += paint * car_paint * (sky_p * (0.04 + 0.50 * fr_p) + sun_tint * sunk * 0.85 * (1.0 - glass_night));
 	}
 	if (rim > 0.0) {
 		float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);

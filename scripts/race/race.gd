@@ -279,6 +279,7 @@ func _on_popped() -> void:
 
 
 func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("car_push", Vector4(0, 0, 0, 4.2))
 	if Sfx.popped.is_connected(_on_popped):
 		Sfx.popped.disconnect(_on_popped)
 	if not attract:
@@ -370,6 +371,9 @@ func _process(delta: float) -> void:
 	if not attract and state != State.DONE and not autopilot:
 		input.apply(player, dt)
 	_update_state(dt)
+	# Plants lean away from the player's car as it passes (read by paper.gdshader); not on Low, not in the attract loop.
+	if player != null and not attract and Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--nopush"):
+		RenderingServer.global_shader_parameter_set("car_push", Vector4(player.position.x, player.position.z, clampf(player.speed() / 7.0, 0.0, 1.0), 60.0 if OS.get_cmdline_user_args().has("--pushtest") else 4.2))
 	if not attract:
 		_log_tick(dt)
 	_acc += dt

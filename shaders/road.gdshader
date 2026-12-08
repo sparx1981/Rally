@@ -2,6 +2,10 @@
 // speckle. UV.x runs across the road (0..1), UV.y along it in road widths.
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
+//DEFINES
+#ifdef SSR
+uniform sampler2D scr : hint_screen_texture, filter_linear;
+#endif
 
 uniform vec3 leak : source_color = vec3(0.627, 0.376, 0.172);
 uniform float wrap = 0.3;
@@ -243,6 +247,34 @@ void fragment() {
 		}
 		EMISSION += mix(sp, sk * graze * 2.4 + sp * 0.35, streak) * refl * puddle * wet * 1.5;
 	}
+#ifdef SSR
+	// Screen-space reflection (Ultra, rain): where the road is wet, mirror the picture already drawn. With no depth to march, the
+	// reflected ray is cut off at two fixed distances and each end point is projected back onto the screen; the two samples are
+	// averaged, which also softens the mirror the way rough wet tarmac does. Strongest at grazing angles and in puddles.
+	if (wet > 0.05) {
+		vec3 camq = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+		vec3 vq = normalize(camq - wpos);
+		vec3 rq = reflect(-vq, vec3(0.0, 1.0, 0.0));
+		float fr = pow(1.0 - clamp(vq.y, 0.0, 1.0), 2.4);
+		float dcam = distance(camq, wpos);
+		vec3 acc = vec3(0.0);
+		float wsum = 0.0;
+		for (int q = 0; q < 2; q++) {
+			float D = (q == 0 ? 7.0 : 26.0) + dcam * 0.25;
+			vec4 cp = PROJECTION_MATRIX * VIEW_MATRIX * vec4(wpos + rq * D, 1.0);
+			vec2 ruv = cp.xy / cp.w * 0.5 + 0.5;
+			ruv.y = 1.0 - ruv.y;
+			float edge = smoothstep(0.0, 0.08, ruv.x) * smoothstep(1.0, 0.92, ruv.x) * smoothstep(0.0, 0.08, ruv.y) * smoothstep(1.0, 0.92, ruv.y);
+			if (cp.w > 0.0) {
+				acc += texture(scr, ruv).rgb * edge;
+				wsum += 1.0;
+			}
+		}
+		vec3 refl_c = wsum > 0.0 ? acc / wsum : vec3(0.0);
+		float gloss = (0.30 + 0.70 * puddle_m) * clamp(wet, 0.0, 1.0);
+		EMISSION += refl_c * fr * gloss * 0.75;
+	}
+#endif
 }
 
 void light() {
