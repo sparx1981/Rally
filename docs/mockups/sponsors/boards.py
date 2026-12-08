@@ -205,20 +205,17 @@ def hills(w, base, seed, amp, col, shade, n=7):
     d += f"L{w} {base+400} Z"
     return f'<path d="{d}" fill="{shade}" transform="translate(0,12)"/><path d="{d}" fill="{col}"/>'
 
-def paper_car(x, y, s, body="#c8553d"):
-    # Side-on cut-paper rally hatch, nose to the right: body card, roof card, window, number roundel, roof lamps, wheels.
-    return f"""<g transform="translate({x},{y}) scale({s}) rotate(-6)">
-<ellipse cx="0" cy="118" rx="210" ry="16" fill="#000" opacity=".25"/>
-<path d="M-205 90 L-205 30 Q-205 14 -186 12 L-110 6 L-70 -48 Q-62 -58 -48 -58 L68 -58 Q86 -58 96 -44 L132 8 L196 24 Q214 28 214 48 L214 90 Z" fill="{body}" stroke="#3a2a1c" stroke-width="5" stroke-linejoin="round"/>
-<path d="M-58 4 L-30 -40 L58 -40 L88 4 Z" fill="#9fd3e0" stroke="#3a2a1c" stroke-width="5" stroke-linejoin="round"/>
-<path d="M-4 -40 L-4 4" stroke="#3a2a1c" stroke-width="5"/>
-<path d="M-205 56 L214 56 L214 66 L-205 66 Z" fill="#efe3c8" opacity=".95"/>
-<circle cx="-92" cy="34" r="22" fill="#efe3c8" stroke="#3a2a1c" stroke-width="4"/><text x="-92" y="43" text-anchor="middle" font-family="Inter" font-weight="900" font-size="26" fill="#2b2b2b">7</text>
-<rect x="-30" y="-70" width="16" height="12" rx="3" fill="#e8b04a" stroke="#3a2a1c" stroke-width="3"/><rect x="2" y="-70" width="16" height="12" rx="3" fill="#e8b04a" stroke="#3a2a1c" stroke-width="3"/><rect x="34" y="-70" width="16" height="12" rx="3" fill="#e8b04a" stroke="#3a2a1c" stroke-width="3"/>
-<rect x="196" y="40" width="20" height="12" rx="4" fill="#ffe9a8" stroke="#3a2a1c" stroke-width="3"/>
-<g transform="translate(-122,96)"><circle r="40" fill="#2b2b2b" stroke="#3a2a1c" stroke-width="4"/><circle r="22" fill="#e8b04a"/><circle r="8" fill="#2b2b2b"/></g>
-<g transform="translate(132,96)"><circle r="40" fill="#2b2b2b" stroke="#3a2a1c" stroke-width="4"/><circle r="22" fill="#e8b04a"/><circle r="8" fill="#2b2b2b"/></g>
-</g>"""
+_CARS = {}
+def car_img(name, x, ground_y, width):
+    # A render of the actual in-game model (tools/car_render.gd), stood on the road at (x centre, ground_y) with a contact shadow.
+    if name not in _CARS:
+        from PIL import Image
+        im = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cars", name + ".png"))
+        _CARS[name] = (base64.b64encode(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cars", name + ".png"), "rb").read()).decode(), im.width, im.height)
+    b64, iw, ih = _CARS[name]
+    h = width * ih / iw
+    return (f'<ellipse cx="{x}" cy="{ground_y-4}" rx="{width*0.52}" ry="{width*0.05}" fill="#000" opacity=".38"/>'
+            f'<image x="{x-width/2}" y="{ground_y-h*0.93}" width="{width}" height="{h:.0f}" href="data:image/png;base64,{b64}"/>')
 
 def paperrally(w, h, tall):
     p = [f'<rect width="{w}" height="{h}" fill="url(#prs)"/>']
@@ -232,12 +229,13 @@ def paperrally(w, h, tall):
     top = h * (0.80 if tall else 0.84)
     p.append(f'<path d="M-20 {h} L-20 {top+40} Q{w*0.30} {top-30} {w*0.58} {top+14} T{w+20} {top-20} L{w+20} {h} Z" fill="#4a3f3a"/>')
     p.append(f'<path d="M-20 {top+44} Q{w*0.30} {top-26} {w*0.58} {top+18} T{w+20} {top-16}" fill="none" stroke="#efe3c8" stroke-width="5" stroke-dasharray="46 34"/>')
-    car_s = 1.0 if tall else 0.55
-    p.append(paper_car(w * (0.30 if tall else 0.50), (h * 0.74 if tall else h * 0.64), car_s))
-    # dust puffs behind the car
-    for i, (dx, dy, r) in enumerate([(-280, 8, 34), (-340, -10, 24), (-400, 14, 18)]):
-        cx = w * (0.30 if tall else 0.50) + dx * car_s; cy = (h * 0.74 if tall else h * 0.64) + 112 * car_s + dy
-        p.append(f'<circle cx="{cx:.0f}" cy="{cy:.0f}" r="{r*car_s:.0f}" fill="#efe3c8" opacity="{0.8-i*0.2:.1f}"/>')
+    if tall:
+        gy = h * 0.93
+        p.append(car_img("stiletto", w * 0.22, gy - 78, 400))
+        p.append(car_img("lince", w * 0.76, gy - 52, 470))
+        p.append(car_img("vortex", w * 0.48, gy - 12, 560))
+    else:
+        p.append(car_img("vortex", w * 0.66, h * 0.90, 520))
     # wordmark
     fs = 168 if tall else 112
     x = 90; y = h * (0.27 if tall else 0.40)
@@ -263,6 +261,96 @@ def iso_block(cx, cy, s, top, left, right, edge="#3a2a1c"):
     r = f"{cx+a},{cy} {cx},{cy+b} {cx},{cy+b+s*1.05} {cx+a},{cy+s*1.05}"
     return "".join(f'<polygon points="{pts}" fill="{c}" stroke="{edge}" stroke-width="4" stroke-linejoin="round"/>' for pts, c in [(l, left), (r, right), (t, top)])
 
+# ---------------- a modern house, drawn once as 3D faces and shown both as CAD lines and as a render ----------------
+def _proj(pt, yaw=33.0, pitch=25.0):
+    x, y, z = pt
+    ya, pa = math.radians(yaw), math.radians(pitch)
+    x1 = x * math.cos(ya) - z * math.sin(ya)
+    z1 = x * math.sin(ya) + z * math.cos(ya)          # z1 grows toward the camera
+    y1 = y * math.cos(pa) - z1 * math.sin(pa)
+    return (x1, -y1, z1 * math.cos(pa) + y * math.sin(pa))
+
+def _box(x0, x1, y0, y1, z0, z1, top="roof", front="wall", side="wall"):
+    # visible faces only (camera sits at +x, +z, above): top, +z face ("front"), +x face ("side")
+    return [
+        ([(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)], top, (0, 1, 0)),
+        ([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], front, (0, 0, 1)),
+        ([(x1, y0, z0), (x1, y0, z1), (x1, y1, z1), (x1, y1, z0)], side, (1, 0, 0)),
+    ]
+
+def house_faces():
+    F = []
+    F += _box(-2, 16.5, -0.5, 0, -2, 11.5, "deck", "concrete", "concrete")                # terrace slab
+    F += [([(1, 0.02, 7.2), (9.5, 0.02, 7.2), (9.5, 0.02, 10.4), (1, 0.02, 10.4)], "water", (0, 1, 0))]   # pool
+    F += _box(0, 12, 0, 3.6, 0, 6.5, "roof", "glass", "wall")                            # ground floor, glazed to the garden
+    F += _box(12, 17, 0, 3.6, 0, 5.5, "roof", "stone", "stone")                          # stone garage wing
+    F += _box(4, 16.2, 3.6, 7.2, -0.8, 5.8, "roof", "glass", "timber")                   # cantilevered upper floor
+    F += _box(3.4, 16.8, 7.2, 7.55, -1.4, 6.5, "roof", "roofedge", "roofedge")           # thin flat roof plate
+    for cx in (0.2, 4.4, 8.6):
+        F += _box(cx, cx + 0.22, 0, 3.6, 7.6, 7.82, "roof", "concrete", "concrete")      # slender columns
+    F += _box(-0.4, 12.4, 3.6, 3.85, 5.8, 8.0, "roof", "roofedge", "roofedge")           # canopy over the terrace
+    return F
+
+_MAT = {"roof": "#2c2a29", "roofedge": "#3a3633", "wall": "#f4efe4", "stone": "#8e8678", "concrete": "#bdb9af", "timber": "#a8744a",
+        "glass": "#2d5f86", "deck": "#cfc8b8", "water": "#3bb7c9"}
+
+def _shade(hexc, n, lit=1.0):
+    r, g, b = [int(hexc[i:i+2], 16) for i in (1, 3, 5)]
+    sun = (-0.45, 0.8, 0.55)
+    d = max(0.0, n[0] * sun[0] + n[1] * sun[1] + n[2] * sun[2]) / 1.06
+    k = (0.50 + 0.62 * d) * lit
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(c * k))) for c in (r, g, b))
+
+def house_layers(ox, oy, W, Hmax):
+    F = house_faces()
+    pts = [_proj(p) for f in F for p in f[0]]
+    minx, maxx = min(p[0] for p in pts), max(p[0] for p in pts)
+    miny, maxy = min(p[1] for p in pts), max(p[1] for p in pts)
+    k = min(W / (maxx - minx), Hmax / (maxy - miny))
+    ox += (W - (maxx - minx) * k)
+    T = lambda p: (ox + (_proj(p)[0] - minx) * k, oy + (_proj(p)[1] - miny) * k)
+    H = (maxy - miny) * k
+    wire, ren = [], []
+    for poly, mat, n in F:
+        q = [T(p) for p in poly]
+        ds = " ".join(f"{x:.1f},{y:.1f}" for x, y in q)
+        # --- CAD layer: hidden-line faces, cyan edges, glazing mullions
+        wire.append(f'<polygon points="{ds}" fill="#1d3a52" fill-opacity=".9" stroke="#8fd9ee" stroke-width="2.2" stroke-linejoin="round"/>')
+        # --- render layer
+        if mat == "glass":
+            ren.append(f'<polygon points="{ds}" fill="url(#gl)" stroke="#1a1c1e" stroke-width="2" stroke-linejoin="round"/>')
+            # warm lit interior glow in the lower part of the glass
+            if poly[0][1] != poly[2][1]:
+                ren.append(f'<polygon points="{ds}" fill="url(#gw)"/>')
+        elif mat == "water":
+            ren.append(f'<polygon points="{ds}" fill="url(#wt)" stroke="#e8e2d2" stroke-width="5" stroke-linejoin="round"/>')
+        else:
+            ren.append(f'<polygon points="{ds}" fill="{_shade(_MAT[mat], n)}" stroke="#1a1c1e" stroke-opacity=".55" stroke-width="1.6" stroke-linejoin="round"/>')
+        if mat in ("glass", "timber", "stone") and len(q) == 4:
+            # subdivide the face: glass gets mullions, timber gets vertical slats, stone gets courses
+            (x0, y0), (x1, y1), (x2, y2), (x3, y3) = q          # bottom-left, bottom-right, top-right, top-left for the vertical faces
+            if poly[0][1] != poly[2][1]:                          # vertical face
+                nsub = {"glass": 7, "timber": 12, "stone": 0}[mat]
+                for i in range(1, nsub):
+                    t = i / nsub
+                    xa, ya = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+                    xb, yb = x3 + (x2 - x3) * t, y3 + (y2 - y3) * t
+                    wire.append(f'<line x1="{xa:.1f}" y1="{ya:.1f}" x2="{xb:.1f}" y2="{yb:.1f}" stroke="#8fd9ee" stroke-width="1.2" opacity=".7"/>')
+                    ren.append(f'<line x1="{xa:.1f}" y1="{ya:.1f}" x2="{xb:.1f}" y2="{yb:.1f}" stroke="{"#15181b" if mat=="glass" else "#6c4426"}" stroke-width="{2.4 if mat=="glass" else 1.6}" opacity=".75"/>')
+                if mat == "stone":
+                    for i in range(1, 6):
+                        t = i / 6
+                        xa, ya = x0 + (x3 - x0) * t, y0 + (y3 - y0) * t
+                        xb, yb = x1 + (x2 - x1) * t, y1 + (y2 - y1) * t
+                        ren.append(f'<line x1="{xa:.1f}" y1="{ya:.1f}" x2="{xb:.1f}" y2="{yb:.1f}" stroke="#4d473e" stroke-width="1.4" opacity=".55"/>')
+                if mat == "glass":
+                    # a bright warm sliver at the base of the glass and a diagonal reflection streak
+                    wx = lambda t_: (x0 + (x1 - x0) * t_, y0 + (y1 - y0) * t_, x3 + (x2 - x3) * t_, y3 + (y2 - y3) * t_)
+                    a0 = wx(0.08); a1 = wx(0.30)
+                    ren.append(f'<polygon points="{a0[0]:.1f},{a0[1]:.1f} {a1[0]:.1f},{a1[1]:.1f} {a1[2]:.1f},{a1[3]:.1f} {a0[2]:.1f},{a0[3]:.1f}" fill="#ffe2a8" opacity=".28"/>')
+    # pool shimmer, garden lights and a tree or two (render only), simple CAD entourage (wire only)
+    return "".join(wire), "".join(ren), H
+
 def polyform(w, h, tall):
     p = [f'<rect width="{w}" height="{h}" fill="#1d3a52"/><rect width="{w}" height="{h}" fill="url(#pfg)"/>']
     # blueprint grid
@@ -270,21 +358,24 @@ def polyform(w, h, tall):
         p.append(f'<line x1="{i}" y1="0" x2="{i}" y2="{h}" stroke="#7fb4d6" stroke-opacity="{0.22 if i % 250 == 0 else 0.09}" stroke-width="2"/>')
     for j in range(0, h, 50):
         p.append(f'<line x1="0" y1="{j}" x2="{w}" y2="{j}" stroke="#7fb4d6" stroke-opacity="{0.22 if j % 250 == 0 else 0.09}" stroke-width="2"/>')
-    # a little house built out of paper blocks (right side), dimension lines around it
-    s = 92 if tall else 46
-    cx = w * (0.76 if tall else 0.82); cy = h * (0.30 if tall else 0.30)
-    p.append(f'<ellipse cx="{cx}" cy="{cy+s*2.35}" rx="{s*2.6}" ry="{s*0.9}" fill="#000" opacity=".25"/>')
-    p.append(iso_block(cx - s, cy + s * 0.9, s, "#efe3c8", "#d9c8a6", "#c4af8a"))
-    p.append(iso_block(cx + s, cy + s * 0.9, s, "#efe3c8", "#d9c8a6", "#c4af8a"))
-    p.append(iso_block(cx, cy + s * 1.5, s, "#f0a58f", "#c8553d", "#a8412b"))
-    # pitched roof on the top block
-    rx, ry = cx, cy + s * 0.2
-    p.append(f'<polygon points="{rx-s},{ry+s*0.58} {rx},{ry-s*0.95} {rx+s},{ry+s*0.58} {rx},{ry+s*1.16}" fill="#e8b04a" stroke="#3a2a1c" stroke-width="4" stroke-linejoin="round"/>')
-    p.append(f'<polygon points="{rx},{ry+s*1.16} {rx+s},{ry+s*0.58} {rx+s},{ry+s*0.92} {rx},{ry+s*1.5}" fill="#c4902f" stroke="#3a2a1c" stroke-width="4" stroke-linejoin="round"/>')
-    # dimension line
-    dy = cy + s * 3.55
-    p.append(f'<g stroke="#9fd3e0" stroke-width="3" fill="none"><line x1="{cx-s*1.9}" y1="{dy}" x2="{cx+s*1.9}" y2="{dy}"/><line x1="{cx-s*1.9}" y1="{dy-10}" x2="{cx-s*1.9}" y2="{dy+10}"/><line x1="{cx+s*1.9}" y1="{dy-10}" x2="{cx+s*1.9}" y2="{dy+10}"/></g>')
-    p.append(f'<text x="{cx}" y="{dy+34}" text-anchor="middle" font-family="Inter" font-weight="700" font-size="{26 if tall else 20}" fill="#9fd3e0">12.40 m</text>')
+    # the house: CAD wireframe on the left fading into the finished render on the right
+    hw = 760 if tall else 560
+    hx = w * 0.955 - hw; hy0 = h * (0.15 if tall else 0.10)
+    wire, ren, hh = house_layers(hx, hy0, hw, 560 if tall else 270)
+    fx0, fx1 = hx + hw * 0.30, hx + hw * 0.70
+    p.append(f"""<defs><linearGradient id="fadeR" gradientUnits="userSpaceOnUse" x1="{fx0}" y1="0" x2="{fx1}" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
+<linearGradient id="fadeW" gradientUnits="userSpaceOnUse" x1="{fx0}" y1="0" x2="{fx1}" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
+<mask id="mR" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect width="{w}" height="{h}" fill="url(#fadeR)"/></mask>
+<mask id="mW" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect width="{w}" height="{h}" fill="url(#fadeW)"/></mask>
+<linearGradient id="gl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b9def2"/><stop offset=".5" stop-color="#4f8db8"/><stop offset="1" stop-color="#27506f"/></linearGradient><linearGradient id="gw" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffd48a" stop-opacity=".85"/><stop offset=".55" stop-color="#ffd48a" stop-opacity=".25"/><stop offset="1" stop-color="#ffd48a" stop-opacity="0"/></linearGradient>
+<linearGradient id="wt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#69dbe6"/><stop offset="1" stop-color="#1f8fb0"/></linearGradient>
+<radialGradient id="gr"><stop offset="0" stop-color="#000" stop-opacity=".45"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>""")
+    p.append(f'<ellipse cx="{hx+hw*0.55}" cy="{hy0+hh*0.93}" rx="{hw*0.62}" ry="{hh*0.10}" fill="url(#gr)" mask="url(#mR)"/>')
+    p.append(f'<g mask="url(#mW)">{wire}</g><g mask="url(#mR)">{ren}</g>')
+    # CAD furniture: the dimension line, a selection handle or two and a small axis triad
+    if tall: p.append(f'<g stroke="#9fd3e0" stroke-width="2.4" fill="none" mask="url(#mW)"><line x1="{hx}" y1="{hy0+hh+34}" x2="{hx+hw*0.62}" y2="{hy0+hh+34}"/><line x1="{hx}" y1="{hy0+hh+22}" x2="{hx}" y2="{hy0+hh+46}"/><line x1="{hx+hw*0.62}" y1="{hy0+hh+22}" x2="{hx+hw*0.62}" y2="{hy0+hh+46}"/></g>')
+    if tall: p.append(f'<text x="{hx+hw*0.31}" y="{hy0+hh+30}" text-anchor="middle" font-family="Inter" font-weight="700" font-size="{26 if tall else 20}" fill="#9fd3e0" mask="url(#mW)">18.50 m</text>')
+    p.append(f'<g mask="url(#mW)">' + "".join(f'<rect x="{x-6}" y="{y-6}" width="12" height="12" fill="#1d3a52" stroke="#ffd45a" stroke-width="2.5"/>' for x, y in [(hx + 4, hy0 + hh * 0.50), (hx + hw * 0.30, hy0 + hh * 0.30)]) + '</g>')
     # brand
     fs = 140 if tall else 98
     x = 90; y = h * (0.36 if tall else 0.40)

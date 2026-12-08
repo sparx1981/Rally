@@ -1,0 +1,78 @@
+extends Node
+## Renders catalog cars with the game's own paper material onto a transparent background, for printed artwork (sponsor boards).
+##   OUT=/tmp/cars godot --rendering-driver opengl3 --path . res://tools/car_render.tscn -- --cars=lince,vortex --yaw=-35 --pitch=10
+## Writes <OUT>/<id>.png (1800x800, transparent). Needs a display (xvfb-run) because it renders.
+
+func _ready() -> void:
+	_run()
+
+
+func _run() -> void:
+	var ids := "lince,vortex,stiletto".split(",")
+	var yaw := -38.0
+	var pitch := 9.0
+	var out := OS.get_environment("OUT") if OS.get_environment("OUT") != "" else "/tmp/car-renders"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--cars="):
+			ids = a.substr(7).split(",")
+		elif a.begins_with("--yaw="):
+			yaw = float(a.substr(6))
+		elif a.begins_with("--pitch="):
+			pitch = float(a.substr(8))
+	DirAccess.make_dir_recursive_absolute(out)
+	var catalog := Catalog.cars()
+	for id in ids:
+		var idx := -1
+		for i in catalog.size():
+			if String(catalog[i]["id"]) == id:
+				idx = i
+		if idx < 0:
+			print("NO CAR ", id)
+			continue
+		var vp := SubViewport.new()
+		vp.size = Vector2i(1800, 800)
+		vp.own_world_3d = true
+		vp.transparent_bg = true
+		vp.msaa_3d = Viewport.MSAA_4X
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		add_child(vp)
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://shaders/paper.gdshader")
+		mat.set_shader_parameter("fibre", Stage.fibre_tex())
+		var env := Environment.new()
+		env.background_mode = Environment.BG_CLEAR_COLOR
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color("#f4eee4")
+		env.ambient_light_energy = 0.3
+		var we := WorldEnvironment.new()
+		we.environment = env
+		vp.add_child(we)
+		var key := DirectionalLight3D.new()
+		key.light_color = Color("#fbeedd")
+		key.light_energy = 0.6
+		key.rotation = Vector3(deg_to_rad(-48), deg_to_rad(-25), 0)
+		key.shadow_enabled = true
+		vp.add_child(key)
+		var fill := DirectionalLight3D.new()
+		fill.light_color = Color("#f2dcc2")
+		fill.light_energy = 0.3
+		fill.rotation = Vector3(deg_to_rad(-25), deg_to_rad(40), 0)
+		vp.add_child(fill)
+		var m := CarModel.build(catalog[idx], idx + 1, mat)
+		var root: Node3D = m["root"]
+		root.rotation.y = deg_to_rad(yaw)
+		vp.add_child(root)
+		var cam := Camera3D.new()
+		cam.fov = 24
+		vp.add_child(cam)
+		var d := 7.4
+		cam.position = Vector3(0, 0.8 + d * sin(deg_to_rad(pitch)), d * cos(deg_to_rad(pitch)))
+		cam.look_at(Vector3(0, 0.55, 0))
+		cam.current = true
+		for _f in 6:
+			await get_tree().process_frame
+		await get_tree().create_timer(0.3).timeout
+		vp.get_texture().get_image().save_png("%s/%s.png" % [out, id])
+		print("RENDER ", id)
+		vp.queue_free()
+	get_tree().quit()
