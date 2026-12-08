@@ -5,7 +5,7 @@ extends RefCounted
 ## simply leaves the original look in place.
 
 const DIR := "res://assets/props/"
-static var enabled := true
+static var enabled := not OS.has_feature("android")   # diagnostic: procedural props on Android while a driver crash is chased
 static var _cache := {}
 
 

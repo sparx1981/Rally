@@ -120,7 +120,7 @@ static func _seat_z(P: Dictionary) -> float:
 ## requested car matches the one it was baked from (same colours, paint and race number), build() uses it instead of
 ## generating the model procedurally. Anything else (other liveries, grid numbers, ghosts) falls back to the generator.
 const GLB_DIR := "res://assets/cars/"
-static var use_glb := true
+static var use_glb := not OS.has_feature("android")   # diagnostic: Android build runs the generator cars while a driver crash is chased
 ## Beyond this many metres the baked cars swap to their decimated Shell_LOD1 / Wheel_LOD1_n meshes.
 const LOD_DISTANCE := 40.0
 static var lod_enabled := true   # build distance meshes for generator cars too (tools/lab can switch it off to compare)
