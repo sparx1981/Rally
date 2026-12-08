@@ -99,6 +99,30 @@ func _scenic(def: Dictionary, out: String) -> void:
 		await get_tree().create_timer(0.4).timeout
 		vp.get_texture().get_image().save_png("%s/%s_%s.png" % [out, def.loc_id, kind])
 		print("SHOT ", kind)
+	var seen_bar := {}
+	for bar: Dictionary in stage.track.barriers:
+		var bk: String = bar["kind"]
+		if not bk in ["fence", "wall"]:
+			continue
+		var variant_key: String = bk + str(int(float(bar["s0"]) * 0.37 + float(bar["side"]) * 3.0) % 3 if bk == "fence" else int(float(bar["s0"]) / 40.0) % 2)
+		if seen_bar.has(variant_key) or seen_bar.size() >= 6:
+			continue
+		seen_bar[variant_key] = true
+		var sm: float = float(bar["s0"]) + 8.0
+		var ib := stage.track.index_at(sm)
+		var sd: float = bar["side"]
+		var wallp: Vector2 = stage.track.pts[ib] + stage.track.nrm[ib] * sd * stage.track.barrier_wall(bar, sm)
+		stage.scenery._stream(wallp, true)
+		var tgv: Vector2 = stage.track.tang[ib]
+		var camp: Vector2 = wallp - stage.track.nrm[ib] * sd * 2.6 - tgv * 5.0
+		var gy2: float = stage.track.elev[ib]
+		cam.global_position = Vector3(camp.x, gy2 + 1.5, camp.y)
+		cam.look_at(Vector3(wallp.x + tgv.x * 4.0, gy2 + 0.5, wallp.y + tgv.y * 4.0))
+		for _f in 10:
+			await get_tree().process_frame
+		await get_tree().create_timer(0.4).timeout
+		vp.get_texture().get_image().save_png("%s/%s_%s.png" % [out, def.loc_id, variant_key])
+		print("SHOT ", variant_key)
 	var bn := 0
 	for br: Dictionary in stage.track.bridges:
 		if bn >= 2:

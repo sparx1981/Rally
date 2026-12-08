@@ -1775,6 +1775,8 @@ func _make_barriers() -> void:
 			continue   # drawn with its bridge
 		var kind: String = bar["kind"]
 		var armco: bool = kind == "armco"
+		var fence_style := posmod(int(s0 * 0.37 + float(side) * 3.0), 3)   # 0 split rail, 1 weathered pickets, 2 woven wattle
+		var next_gate := s0 + 40.0 + fmod(s0 * 1.3, 50.0)
 		var s := s0
 		while s < s1:
 			var s_end := minf(s + 60.0, s1)
@@ -1792,7 +1794,10 @@ func _make_barriers() -> void:
 				var y0 := track.elev[i0] - 0.1 + track.bank_slope(i0) * side * track.barrier_wall(bar, k)
 				var y1 := track.elev[i1] - 0.1 + track.bank_slope(i1) * side * track.barrier_wall(bar, k2)
 				if kind == "wall":
-					_stone_wall(b, p0, p1, y0, y1, track.nrm[i0] * side, k)
+					var stoop_here := k >= next_gate and k - s0 > 10.0 and s1 - k > 10.0
+					if stoop_here:
+						next_gate = k + 110.0 + fmod(k * 2.3, 50.0)
+					_stone_wall(b, p0, p1, y0, y1, track.nrm[i0] * side, k, stoop_here)
 				elif kind in ["tyre", "jersey", "island", "hay"]:
 					_rx_wall(b, kind, p0, p1, y0, y1, track.nrm[i0] * side, int(k / step))
 					# Soft contact shadow on the road in front of the wall.
@@ -1824,8 +1829,10 @@ func _make_barriers() -> void:
 				elif armco:
 					RxProps.guardrail(b,p0,p1,y0,y1,-track.nrm[i0]*side,-track.nrm[i1]*side,k>=next_post)
 				else:
-					for rh in [0.45, 0.95]:
-						b.slab(Vector3(p0.x, y0 + rh + 0.09, p0.y), Vector3(p1.x, y1 + rh + 0.09, p1.y), Vector3(p1.x, y1 + rh - 0.04, p1.y), Vector3(p0.x, y0 + rh - 0.04, p0.y), 0.06, Color("#9a7552"))
+					var gate_here := k >= next_gate and k - s0 > 12.0 and s1 - k > 12.0
+					if gate_here:
+						next_gate = k + 150.0 + fmod(k * 1.7, 60.0)
+					_rail_fence(b, p0, p1, y0, y1, track.nrm[i0] * side, k, fence_style, k >= next_post, gate_here)
 				if kind in ["armco", "fence"] and k >= next_board and board_count < 70 and s1 - s0 > 80.0:
 					var ahead2 := track.index_at(minf(k + 12.0, s1))
 					var behind2 := track.index_at(maxf(k - 12.0, s0))
@@ -1838,10 +1845,10 @@ func _make_barriers() -> void:
 						board_count += 1
 						next_board = k + 36.0
 				if k >= next_post and (kind == "armco" or kind == "fence"):
-					var ph := 0.85 if armco else 1.15
-					var pc := Color("#6d7174") if armco else Color("#6e5038")
-					var pp := p0 + track.nrm[i0] * side * 0.08
-					b.box(Vector3(pp.x, y0 + ph * 0.5 - 0.2, pp.y), Vector3(0.14, ph + 0.4, 0.14), Transform3D(), pc)
+					if armco:   # fences draw their own posts
+						var ph := 0.85
+						var pp := p0 + track.nrm[i0] * side * 0.08
+						b.box(Vector3(pp.x, y0 + ph * 0.5 - 0.2, pp.y), Vector3(0.14, ph + 0.4, 0.14), Transform3D(), Color("#6d7174"))
 					next_post += post_every
 				k = k2
 			var mi := MeshInstance3D.new()
@@ -1944,10 +1951,12 @@ func _rx_wall(b: PaperKit.Builder, kind: String, p0: Vector2, p1: Vector2, y0: f
 
 ## Dry-stone wall: a rough grey core, irregular face stones in mixed tones on both faces, and a
 ## row of upright coping stones along the top (the classic British field wall).
-func _stone_wall(b: PaperKit.Builder, p0: Vector2, p1: Vector2, y0: float, y1: float, out: Vector2, seed_s: float) -> void:
+func _stone_wall(b: PaperKit.Builder, p0: Vector2, p1: Vector2, y0: float, y1: float, out: Vector2, seed_s: float, stoop := false) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(seed_s * 13.0) + 7
-	var tones := [Color("#a39b8c"), Color("#b7ae9c"), Color("#8f887b"), Color("#c3bba8"), Color("#9c9384")]
+	# Dry-stone: mixed greys and honey stone, the odd lichen-green block.
+	var tones := [Color("#a39b8c"), Color("#b7ae9c"), Color("#8f887b"), Color("#c3bba8"), Color("#9c9384"), Color("#7f8088"), Color("#b5a47c")]
+	var lichen := Color("#8f9a6a")
 	var dir := (p1 - p0)
 	var seg := dir.length()
 	if seg < 0.01:
@@ -1958,38 +1967,140 @@ func _stone_wall(b: PaperKit.Builder, p0: Vector2, p1: Vector2, y0: float, y1: f
 		face = -face
 	var start := Vector3(p0.x, y0, p0.y)
 	var frame := Transform3D(Basis(Vector3(dir.y, 0, -dir.x) / seg, Vector3.UP, along), start)
-	b.box(Vector3(0, 0.40, seg * 0.5), Vector3(0.50, 0.86, seg + 0.015), frame, Color("#786f64"))
-	# Three staggered courses. Clipped corners and a narrow lighter shoulder
-	# pick out each fieldstone against the continuous recessed core.
-	for row in 3:
+	b.box(Vector3(0, 0.40, seg * 0.5), Vector3(0.50, 0.86, seg + 0.015), frame, Color("#6f675c"))
+	# Five staggered courses of uneven stones; each stands proud of the core by a different amount and the big
+	# through-stones are taller, so the face reads as stacked rock rather than a regular brick pattern.
+	var y_row := 0.015
+	for row in 5:
+		var row_h := rng.randf_range(0.15, 0.19)
 		var u := 0.0
 		while u < seg - 0.04:
-			var w := minf(rng.randf_range(0.38, 0.76), seg - u)
+			var w := minf(rng.randf_range(0.30, 0.92), seg - u)
 			if u == 0.0 and row % 2 == 1:
-				w *= 0.55
-			var h := rng.randf_range(0.24, 0.27)
-			var chip := minf(w * 0.15, rng.randf_range(0.045, 0.10))
+				w *= 0.5
+			var h := row_h * rng.randf_range(0.9, 1.3)
+			var chip := minf(w * 0.18, rng.randf_range(0.04, 0.10))
 			var col: Color = tones[rng.randi_range(0, tones.size() - 1)]
+			if rng.randf() < 0.07:
+				col = col.lerp(lichen, 0.6)
 			for side: float in [-1.0, 1.0]:
 				var n := face * side
-				var base := start + along * u + Vector3.UP * (0.015 + row * 0.275) + n * 0.265
+				var proud := rng.randf_range(0.255, 0.30)
+				var base := start + along * u + Vector3.UP * (y_row + rng.randf_range(-0.012, 0.012)) + n * proud
 				var lo := base + along * 0.014
 				var hi := base + along * (w - 0.014)
 				var a := lo + Vector3.UP * (h - chip)
 				var d := hi + Vector3.UP * (h - chip * 0.65)
-				var crown_l := a + along * chip + Vector3.UP * chip - n * 0.012
-				var crown_r := d - along * chip + Vector3.UP * (chip * 0.65) - n * 0.012
+				var crown_l := a + along * chip + Vector3.UP * chip - n * 0.02
+				var crown_r := d - along * chip + Vector3.UP * (chip * 0.65) - n * 0.02
 				b.quad(lo + along * chip * 0.4, hi - along * chip * 0.3, d, a, n, PaperKit.lin(col))
 				b.quad(a, d, crown_r, crown_l, (n + Vector3.UP * 0.4).normalized(), PaperKit.lin(col.lightened(0.09)))
+				# Shadowed gap under every stone, the joint that makes dry-stone read.
+				b.quad(lo, hi, hi + Vector3.UP * 0.03, lo + Vector3.UP * 0.03, n, PaperKit.lin(col.darkened(0.42)))
 			u += w
+		y_row += row_h * 1.05
+	# Top: upright "cockscomb" stones on edge in some runs, flat capstones in others.
+	var upright := int(seed_s / 40.0) % 2 == 0
 	var t := 0.0
 	while t < seg - 0.04:
-		var w := minf(rng.randf_range(0.26, 0.44), seg - t)
-		var cap := frame.translated_local(Vector3(0, 0.91, t + w * 0.5))
-		cap.basis = cap.basis * Basis(Vector3.FORWARD, rng.randf_range(-0.10, 0.10))
+		var w := minf(rng.randf_range(0.18, 0.36) if upright else rng.randf_range(0.26, 0.46), seg - t)
+		var cap := frame.translated_local(Vector3(0, y_row + 0.06, t + w * 0.5))
 		var col: Color = tones[rng.randi_range(0, tones.size() - 1)]
-		b.box(Vector3.ZERO, Vector3(0.57, rng.randf_range(0.20, 0.29), w * 0.95), cap, col, col.lightened(0.09))
+		if upright:
+			cap.basis = cap.basis * Basis(Vector3.FORWARD, rng.randf_range(-0.18, 0.18)) * Basis(Vector3.RIGHT, rng.randf_range(-0.10, 0.10))
+			b.box(Vector3(0, rng.randf_range(0.0, 0.05), 0), Vector3(rng.randf_range(0.16, 0.24), rng.randf_range(0.26, 0.42), w * 0.9), cap, col, col.lightened(0.10))
+		else:
+			cap.basis = cap.basis * Basis(Vector3.FORWARD, rng.randf_range(-0.10, 0.10))
+			b.box(Vector3.ZERO, Vector3(0.57, rng.randf_range(0.16, 0.26), w * 0.95), cap, col, col.lightened(0.09))
 		t += w
+	if stoop:
+		# A tall gate stoop: one dressed stone standing proud of the wall end, with its drilled hinge hole.
+		var post := frame.translated_local(Vector3(0, 0.80, 0.05))
+		post.basis = post.basis * Basis(Vector3.FORWARD, 0.02)
+		var pc := Color("#9a9a96")
+		b.box(Vector3.ZERO, Vector3(0.34, 1.65, 0.24), post, pc, pc.lightened(0.12))
+		b.box(Vector3(0.0, 0.25, 0.0), Vector3(0.36, 0.05, 0.26), post, Color("#8f9a6a"))
+		for side: float in [-1.0, 1.0]:
+			b.box(Vector3(0, 0.4, 0), Vector3(0.36 if side > 0 else 0.35, 0.07, 0.07), post, Color("#3a3836"))
+
+
+## Post-and-rail fencing, in three styles: 0 hewn split rail on mortised posts, 1 weathered pickets, 2 woven
+## wattle on stakes. `post` puts a post at the start of this segment; `gate` swaps the segment for a five-bar gate.
+func _rail_fence(b: PaperKit.Builder, p0: Vector2, p1: Vector2, y0: float, y1: float, out: Vector2, seed_s: float, style: int, post: bool, gate: bool) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(seed_s * 17.0) + 3
+	var dir := p1 - p0
+	var seg := dir.length()
+	if seg < 0.01:
+		return
+	var along := Vector3(dir.x, y1 - y0, dir.y) / seg
+	var face := Vector3(-dir.y, 0, dir.x) / seg
+	if face.dot(Vector3(out.x, 0, out.y)) > 0.0:
+		face = -face   # face = toward the road
+	var frame := Transform3D(Basis(Vector3(dir.y, 0, -dir.x) / seg, Vector3.UP, along), Vector3(p0.x, y0, p0.y))
+	var woods := [Color("#b08a5c"), Color("#c09a68"), Color("#a07c52"), Color("#c8a674")]
+	var grey := [Color("#c4a878"), Color("#b89c70"), Color("#d0b888"), Color("#a88e66")]
+	var flip := face.dot(Vector3(frame.basis.x)) > 0.0
+	var to_road := 1.0 if flip else -1.0   # local +x points toward the road when to_road = +1
+	if gate:
+		var gcol := Color("#b09068")
+		for zz: float in [0.0, seg]:
+			b.box(Vector3(0, 0.74, zz), Vector3(0.26, 1.50, 0.26), frame, woods[1].darkened(0.05), woods[1].lightened(0.12))
+			b.box(Vector3(to_road * 0.12, 1.05, zz), Vector3(0.04, 0.1, 0.1), frame, Color("#3a3836"))   # hinge / latch iron
+			b.box(Vector3(to_road * 0.12, 0.45, zz), Vector3(0.04, 0.1, 0.1), frame, Color("#3a3836"))
+		for y: float in [0.28, 0.58, 0.88, 1.18]:
+			b.box(Vector3(to_road * 0.05, y, seg * 0.5), Vector3(0.06, 0.1, seg - 0.2), frame, gcol)
+		for k in 2:
+			b.box(Vector3(to_road * 0.05, 0.4 + k * 0.6, seg * (0.25 + k * 0.5)), Vector3(0.06, 0.1, 0.1), frame, gcol.darkened(0.2))
+		# diagonal brace and the two uprights at the free end
+		var diag := Basis(Vector3.RIGHT, atan2(0.9, seg - 0.3))
+		b.box(Vector3.ZERO, Vector3(0.06, 0.09, sqrt(pow(seg - 0.3, 2) + 0.81)), frame * Transform3D(diag, Vector3(to_road * 0.08, 0.73, seg * 0.5)), gcol.darkened(0.08))
+		return
+	if post:
+		var lean := Basis(Vector3.FORWARD, rng.randf_range(-0.03, 0.03))
+		var pt := frame * Transform3D(lean, Vector3(0, 0.55, 0))
+		var wcol: Color = woods[rng.randi_range(0, 3)] if style != 2 else Color("#8a7458")
+		var pw := 0.16 if style == 0 else (0.10 if style == 1 else 0.08)
+		var ph := 1.30 if style == 0 else (1.15 if style == 1 else 1.12)
+		b.box(Vector3.ZERO, Vector3(pw, ph, pw), pt, wcol, wcol.lightened(0.14))
+		b.box(Vector3(0, ph * 0.5 + 0.02, 0), Vector3(pw * 0.75, 0.05, pw * 0.75), pt, wcol.lightened(0.18))   # bevelled top
+		if style == 0:
+			for y: float in [0.32, 0.72, 1.12]:   # mortise slots the rail ends sit in
+				b.box(Vector3(to_road * pw * 0.5, y - 0.55, 0), Vector3(0.03, 0.12, 0.09), pt, wcol.darkened(0.55))
+	match style:
+		0:
+			# Rough hewn rails: each is two lengths with a kink and a slightly swollen middle, resting in the mortises.
+			for ri in 3:
+				var ry := 0.32 + ri * 0.40
+				var col: Color = woods[rng.randi_range(0, 3)]
+				var sway := rng.randf_range(-0.03, 0.03)
+				for half in 2:
+					var z0 := seg * 0.5 * half
+					var zc := z0 + seg * 0.25
+					var tilt := Basis(Vector3.RIGHT, (sway if half == 0 else -sway) * 0.5) * Basis(Vector3.FORWARD, rng.randf_range(-0.04, 0.04))
+					b.box(Vector3.ZERO, Vector3(0.10, 0.11 + rng.randf_range(0.0, 0.025), seg * 0.5 + 0.03), frame * Transform3D(tilt, Vector3(to_road * 0.09, ry + (sway if half == 0 else -sway * 0.3), zc)), col, col.lightened(0.10))
+		1:
+			# Weathered pickets: leaning, uneven heights, a few missing, over two sagging rails.
+			for ri in 2:
+				b.box(Vector3(-to_road * 0.05, 0.35 + ri * 0.50, seg * 0.5), Vector3(0.05, 0.08, seg + 0.02), frame, Color("#6a655a"))
+			var z := 0.1
+			while z < seg - 0.06:
+				if rng.randf() > 0.12:
+					var h := rng.randf_range(0.78, 1.08)
+					var col: Color = grey[rng.randi_range(0, 3)]
+					var tilt := Basis(Vector3.FORWARD, rng.randf_range(-0.09, 0.09))
+					b.box(Vector3.ZERO, Vector3(0.025, h, 0.095), frame * Transform3D(tilt, Vector3(to_road * 0.02, h * 0.5 - 0.04, z)), col, col.lightened(0.12))
+				z += 0.16
+		2:
+			# Woven wattle: stakes and seven courses of withies that swap sides between stakes.
+			for zz: float in [seg * 0.5]:
+				b.box(Vector3(0, 0.56, zz), Vector3(0.07, 1.1, 0.07), frame, Color("#6a5a45"), Color("#8a7458"))
+			for ri in 8:
+				var col2: Color = Color("#a87a50").lerp(Color("#c49a64"), rng.randf())
+				var ry2 := 0.10 + ri * 0.13
+				for sub in 3:
+					var off := (0.05 if (ri + sub) % 2 == 0 else -0.05)
+					b.box(Vector3(off, ry2, seg * (sub + 0.5) / 3.0), Vector3(0.05, 0.075, seg / 3.0 + 0.04), frame, col2)
 
 
 ## A cut-paper channel with pale shallows, a wandering deep seam and long facets.
