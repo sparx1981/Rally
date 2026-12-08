@@ -546,6 +546,41 @@ def terrace(cw):
     return p
 
 
+def truss_bay(variant):
+    """One 5.5 m panel of a riveted red steel Pratt truss, local -z = direction of travel, origin at the panel's start
+    on the road edge line. Bottom chord is a deep plate girder; the start post and diagonal alternate with variant."""
+    p = Prop("truss_bay_%d" % variant)
+    L, rise = 5.5, 3.4
+    red, dark = "#a4412f", "#7c2f22"
+    p.box((0, -0.42, -L / 2), (0.38, 0.85, L), red)                      # bottom chord / deck girder
+    p.box((0, -0.42, -L / 2), (0.46, 0.08, L), dark)                     # flange cap
+    p.box((0, rise, -L / 2), (0.16, 0.19, L), red)                       # top chord
+    p.box((0, rise + 0.12, -L / 2), (0.30, 0.05, L), dark)
+    p.box((0, rise / 2, 0), (0.15, rise, 0.16), red)                     # end post
+    a, b = ((0, 0, 0), (0, rise, -L)) if variant == 0 else ((0, rise, 0), (0, 0, -L))
+    p.beam(a, b, 0.14, red)
+    p.beam((0.0, rise * 0.5, -L / 2 - 0.0), (0.0, rise * 0.5, -L / 2 - 0.001), 0.05, red) if False else None
+    p.box((0, rise / 2, -L / 2), (0.12, rise, 0.12), red) if False else None
+    # gusset plates with rivets at each joint
+    for y in (0.0, rise):
+        p.box((0, y, 0), (0.21, 0.32, 0.5), dark)
+        for dz in (-0.16, 0.16):
+            for dy in (-0.09, 0.09):
+                p.box((0.115, y + dy, dz), (0.04, 0.05, 0.05), "#b8a48e")
+                p.box((-0.115, y + dy, dz), (0.04, 0.05, 0.05), "#b8a48e")
+    # rivet rows along the girder web
+    for k in range(11):
+        z = -0.25 - k * (L - 0.5) / 10
+        for y in (-0.7, -0.14):
+            p.box((0.2, y, z), (0.03, 0.05, 0.05), "#b8a48e")
+    # stiffeners
+    for k in range(1, 5):
+        p.box((0.2, -0.42, -k * L / 5), (0.03, 0.8, 0.12), dark)
+    # lateral sway brace stubs at the top (portal knee)
+    p.beam((0.0, rise, 0.0), (0.0, rise - 0.8, 0.0), 0.0001, red) if False else None
+    return p
+
+
 BUILDERS = {
     "floodlight": floodlight,
     "control_tower": control_tower,
@@ -553,6 +588,8 @@ BUILDERS = {
     "tyre_stack_red": lambda: tyre_stack("tyre_stack_red", "#c93a30"),
     "tyre_stack_white": lambda: tyre_stack("tyre_stack_white", "#eee8dc"),
 }
+BUILDERS["truss_bay_0"] = lambda: truss_bay(0)
+BUILDERS["truss_bay_1"] = lambda: truss_bay(1)
 for _fn in (farmhouse, windmill, church, chalet, cottage, adobe, silo, terrace):
     for _cw in (0, 1):
         BUILDERS["%s_%d" % (_fn.__name__, _cw)] = (lambda f, c: (lambda: f(c)))(_fn, _cw)

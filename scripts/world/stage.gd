@@ -3242,6 +3242,21 @@ func _long_bridge(b: PaperKit.Builder, br: Dictionary, hw: float) -> void:
 			var a := ends[0]
 			var z := ends[1]
 			var rise := Vector3.UP * (3.4 if br.kind == "truss" else 1.0)
+			if br.kind == "truss" and PropLib.mesh("truss_bay_0") != null:
+				# Blender-built riveted panel (chords, post, diagonal, gussets), stretched to this bay's length.
+				var dir := a.direction_to(z)
+				var basis := Basis.looking_at(dir, Vector3.UP) * Basis.from_scale(Vector3(1, 1, a.distance_to(z) / 5.5))
+				PropLib.place(self, "truss_bay_%d" % (bay % 2), Transform3D(basis, a), paper_mat)
+				if bay in [1, 7]:
+					var bearing := Transform3D(Basis(Vector3.UP, atan2(z.x - a.x, z.z - a.z)), a)
+					b.box(Vector3(0, -.84, 0), Vector3(.94, .18, 1.18), bearing, Color("#454449"))
+					b.box(Vector3(0, -.98, 0), Vector3(1.22, .13, 1.42), bearing, STONE_DARK)
+				if bay == 7:
+					_structural_member(b, z, z + rise, 0.15, 0.16, Color("#a4412f"))
+				if bay in [1, 7]:
+					var footing_t := track.terrain.height(Vector2(a.x, a.z)) - 1.6
+					_structural_member(b, Vector3(a.x, minf(footing_t, a.y - 1.0), a.z), a, 1.45, 1.6, STONE_DARK)
+				continue
 			_structural_member(b, a - Vector3.UP*0.42, z - Vector3.UP*0.42, 0.38, 0.85, paint)
 			_structural_member(b, a + rise, z + rise, 0.16, 0.19, paint)
 			_structural_member(b, a, a + rise, 0.15, 0.16, paint)

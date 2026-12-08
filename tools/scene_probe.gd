@@ -99,4 +99,24 @@ func _scenic(def: Dictionary, out: String) -> void:
 		await get_tree().create_timer(0.4).timeout
 		vp.get_texture().get_image().save_png("%s/%s_%s.png" % [out, def.loc_id, kind])
 		print("SHOT ", kind)
+	var bn := 0
+	for br: Dictionary in stage.track.bridges:
+		if bn >= 2:
+			break
+		var mid: Vector2 = ((br["a"] as Vector2) + (br["b"] as Vector2)) * 0.5
+		var ci: int = br["i"]
+		var nrm: Vector2 = stage.track.nrm[ci]
+		var tg: Vector2 = stage.track.tang[ci]
+		var cp: Vector2 = stage.track.pts[ci] - tg * (float(br["half"]) + 16.0) + nrm * 9.0
+		mid = stage.track.pts[ci]
+		stage.scenery._stream(mid, true)
+		var by: float = stage.track.road_h_i(ci)
+		cam.global_position = Vector3(cp.x, by + 7.0, cp.y)
+		cam.look_at(Vector3(mid.x, by + 2.0, mid.y))
+		for _f in 10:
+			await get_tree().process_frame
+		await get_tree().create_timer(0.4).timeout
+		vp.get_texture().get_image().save_png("%s/%s_bridge_%d.png" % [out, def.loc_id, bn])
+		print("SHOT bridge ", br["kind"])
+		bn += 1
 	get_tree().quit()
