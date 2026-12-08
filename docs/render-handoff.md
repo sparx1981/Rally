@@ -236,3 +236,27 @@ Newest first. Date, who, branch, what changed, tests run, what is unverified.
 
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · Created this note after merging
   `main`. No rendering changes yet.
+
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Catch-up log for ChatGPT (everything since the glow entry; all
+  desktop-render checked only, none verified on the phone yet).**
+  - *Depth effects* (`shaders/depth_fx.gdshader`, `scripts/fx/depth_fx.gd`): ambient occlusion (8 taps), aerial haze, depth of
+    field variant; opt-in (`depth_fx` setting is 0 in every preset) and self-checking: if the depth texture does not match the
+    car's real distance the pass draws nothing. Waiting on the phone's Settings > Debug > Depth texture check.
+  - *Lamp streaks, rain rings, wind gusts, shooting stars, jolt, disc light* (`road.gdshader`, `paper.gdshader`, `sky.gdshader`,
+    `race.gd`, `chase_camera.gd`, `car.gd`): lamp reflection streaks and raindrop rings on the road, rolling gust waves in the
+    foliage, brighter stars/moon halo/meteors, landing/impact FOV punch + vignette/chroma pulse, a soft red OmniLight under the
+    car when braking at night (Ultra, player only).
+  - *Wet-road screen reflection* (`road.gdshader` `//DEFINES` + `#ifdef SSR`, variant built in `stage.gd::_road_shader()`):
+    mirrored-projection screen-texture reflection, Ultra and rain only, masked by puddles and wetness.
+  - *Car-pushed foliage*: global shader uniform `car_push` (vec4 xz, strength, radius) declared in `project.godot`
+    `[shader_globals]`, set each frame in `race.gd`, bends grass/plants in `paper.gdshader` (Fx level 1+).
+  - *Car paint sheen* (dev flag `--carpaint=<0..3>`, `paper.gdshader` `car_paint`): stylised sky/horizon/sun reflection on car
+    bodies, off by default. Mock-ups in `docs/mockups/car-paint-sheen-*.png`.
+  - *Sponsor boards with real artwork* — **touches `scripts/paper/pieces.gd`, which you own; please keep this when you merge.**
+    `Pieces.banner()` and `Pieces.billboard()` now check `SPONSOR_ART` (REPOSHELF.CO.UK, PLASMORA, MARBLIX). Those sponsors get a
+    cream card with a printed texture quad (`out["decals"]`, drawn by `Scenery._make_decals`) instead of a colour card + text
+    labels; the other sponsors are unchanged. Artwork: `assets/sponsors/*_billboard.png` (1024x512) and `*_banner.png` (1024x256),
+    generated from `docs/mockups/sponsors/boards.py` (SVG, Inter font) with the **official Google Play badge**
+    (`docs/mockups/sponsors/google-play-badge.png`, unmodified) on Plasmora and Marblix. Textures are VRAM compressed with
+    mipmaps. Dev check: `--boardtest` (puts every variant beside the start line) and `res://tools/sponsor_preview.tscn`.
+    The small rallycross barrier boards (`_sponsor_board` in `stage.gd`) still print text only.

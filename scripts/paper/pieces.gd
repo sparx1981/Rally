@@ -714,6 +714,10 @@ static func text_width(text: String, size: int) -> float:
 	return _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.009
 
 
+## Sponsors that have printed artwork (res://assets/sponsors/<key>_billboard.png / _banner.png).
+const SPONSOR_ART := {"REPOSHELF.CO.UK": "reposhelf", "PLASMORA": "plasmora", "MARBLIX": "marblix"}
+
+
 ## Sponsor A-frame banner leaning back so its print faces the sky and the camera. Long names get
 ## a longer banner.
 static func banner(rng: RandomNumberGenerator) -> Dictionary:
@@ -721,16 +725,23 @@ static func banner(rng: RandomNumberGenerator) -> Dictionary:
 	var sp: Array = SPONSORS[rng.randi() % SPONSORS.size()]
 	var bg := Color(sp[1])
 	var fg := Color(sp[2])
-	var w := maxf(5.6, text_width(sp[0], 60) + 0.9)
+	var art: String = SPONSOR_ART.get(sp[0], "")
+	var printed := art != ""
+	var w := 5.24 if printed else maxf(5.6, text_width(sp[0], 60) + 0.9)
+	var ch := 1.49 if printed else 1.3
 	var pitch := -0.42
 	var T := Transform3D(Basis(Vector3.RIGHT, pitch), Vector3(0, 0.12, 0))
-	b.card(PaperKit.rect(w, 1.3, 0, 0), T, bg, {"thick": 0.05, "edge": 0.05, "lip": 0.05})
-	b.card(PaperKit.rect(w - 0.3, 0.07, 0, 0.18), T * Transform3D(Basis(), Vector3(0, 0, 0.03)), fg, {"thick": 0.005, "edge": 0.0, "lip": 0.0, "sides": false})
+	b.card(PaperKit.rect(w, ch, 0, 0), T, Color("#efe3c8") if printed else bg, {"thick": 0.05, "edge": 0.05, "lip": 0.05})
+	if not printed:
+		b.card(PaperKit.rect(w - 0.3, 0.07, 0, 0.18), T * Transform3D(Basis(), Vector3(0, 0, 0.03)), fg, {"thick": 0.005, "edge": 0.0, "lip": 0.0, "sides": false})
 	for x in [-w * 0.42, w * 0.42]:
-		var top := T * Vector3(x, 1.2, 0)
+		var top := T * Vector3(x, ch - 0.1, 0)
 		b.slab(Vector3(x - 0.08, 0.0, top.z - 0.9), Vector3(x + 0.08, 0.0, top.z - 0.9), Vector3(x + 0.08, top.y, top.z - 0.05), Vector3(x - 0.08, top.y, top.z - 0.05), 0.04, Color("#6a4a32"))
 	var out := _out(b, 0.5, false, 1.2, 0.4)
-	out["labels"] = [{"text": sp[0], "pos": T * Vector3(0, 0.72, 0.035), "yaw": 0.0, "pitch": pitch, "size": 60, "color": fg}]
+	if printed:
+		out["decals"] = [{"tex": "res://assets/sponsors/%s_banner.png" % art, "pos": T * Vector3(0, ch * 0.5, 0.036), "pitch": pitch, "size": Vector2(5.0, 1.25)}]
+	else:
+		out["labels"] = [{"text": sp[0], "pos": T * Vector3(0, 0.72, 0.035), "yaw": 0.0, "pitch": pitch, "size": 60, "color": fg}]
 	out["breakable"] = true
 	return out
 
@@ -752,17 +763,24 @@ static func billboard(rng: RandomNumberGenerator) -> Dictionary:
 	var sp: Array = SPONSORS[rng.randi() % SPONSORS.size()]
 	var bg := Color(sp[1])
 	var fg := Color(sp[2])
+	var art: String = SPONSOR_ART.get(sp[0], "")
+	var printed := art != ""
 	var pitch := -0.28
-	var bw := maxf(4.4, text_width(sp[0], 76) + 0.8)
+	var bw := 4.44 if printed else maxf(4.4, text_width(sp[0], 76) + 0.8)
+	var bh := 2.34 if printed else 2.2
 	var T := Transform3D(Basis(Vector3.RIGHT, pitch), Vector3(0, 0.3, 0))
-	b.card(PaperKit.rrect(bw, 2.2, 0.08, 0, 0), T, bg, {"thick": 0.06, "edge": 0.05, "lip": 0.06})
-	b.card(PaperKit.rrect(bw - 0.4, 0.12, 0.04, 0, 0.55), T * Transform3D(Basis(), Vector3(0, 0, 0.035)), fg, {"thick": 0.005, "edge": 0.0, "lip": 0.0, "sides": false})
+	b.card(PaperKit.rrect(bw, bh, 0.08, 0, 0), T, Color("#efe3c8") if printed else bg, {"thick": 0.06, "edge": 0.05, "lip": 0.06})
+	if not printed:
+		b.card(PaperKit.rrect(bw - 0.4, 0.12, 0.04, 0, 0.55), T * Transform3D(Basis(), Vector3(0, 0, 0.035)), fg, {"thick": 0.005, "edge": 0.0, "lip": 0.0, "sides": false})
 	for x in [-bw * 0.36, bw * 0.36]:
-		var top := T * Vector3(x, 2.1, 0)
+		var top := T * Vector3(x, bh - 0.1, 0)
 		b.box(Vector3(x, top.y * 0.5, top.z - 0.1), Vector3(0.16, top.y, 0.16), Transform3D(), Color("#6a4a32"))
 	var out := _out(b, bw * 0.23, true, 2.0, 0.55)
-	out["labels"] = [{"text": sp[0], "pos": T * Vector3(0, 1.4, 0.04), "yaw": 0.0, "pitch": pitch, "size": 76, "color": fg},
-		{"text": "RALLY PARTNER", "pos": T * Vector3(0, 0.85, 0.04), "yaw": 0.0, "pitch": pitch, "size": 36, "color": fg}]
+	if printed:
+		out["decals"] = [{"tex": "res://assets/sponsors/%s_billboard.png" % art, "pos": T * Vector3(0, bh * 0.5, 0.042), "pitch": pitch, "size": Vector2(4.2, 2.1)}]
+	else:
+		out["labels"] = [{"text": sp[0], "pos": T * Vector3(0, 1.4, 0.04), "yaw": 0.0, "pitch": pitch, "size": 76, "color": fg},
+			{"text": "RALLY PARTNER", "pos": T * Vector3(0, 0.85, 0.04), "yaw": 0.0, "pitch": pitch, "size": 36, "color": fg}]
 	out["breakable"] = true
 	return out
 

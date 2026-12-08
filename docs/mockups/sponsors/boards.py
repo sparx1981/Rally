@@ -5,7 +5,11 @@ PAPER = """
 <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 0.3  0 0 0 0 0.25  0 0 0 0 0.18  0 0 0 0.16 0"/></filter>
 """
 
+GAME = False
+
 def frame(w, h, inner, accent="#c8553d", tab="RALLY PARTNER"):
+    if GAME:
+        return frame_game(w, h, inner, accent, tab)
     # Paper-card board: cream border, dark cut edge, soft grain, a small partner tab hanging off the top-left.
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">
 <defs>{PAPER}
@@ -16,6 +20,23 @@ def frame(w, h, inner, accent="#c8553d", tab="RALLY PARTNER"):
 <g clip-path="url(#c{w}{h})">{inner}</g>
 <rect x="30" y="30" width="{w-60}" height="{h-60}" rx="26" fill="none" stroke="#3a2a1c" stroke-width="3" opacity=".7"/>
 <g transform="translate(70,{h-66})"><rect width="{len(tab)*15+34}" height="40" rx="10" fill="{accent}" stroke="#3a2a1c" stroke-width="3"/><text x="{(len(tab)*15+34)/2}" y="27" text-anchor="middle" font-family="Inter" font-weight="800" font-size="19" letter-spacing="3" fill="#efe3c8">{tab}</text></g>
+</svg>'''
+
+import base64, os
+_BADGE = base64.b64encode(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "google-play-badge.png"), "rb").read()).decode()
+
+def badge(x, y, width=400):
+    # Official Google Play badge artwork, unmodified (478x142 source), scaled uniformly.
+    h = width * 142 / 478
+    return f'<image x="{x}" y="{y}" width="{width}" height="{h:.1f}" href="data:image/png;base64,{_BADGE}"/>'
+
+def frame_game(w, h, inner, accent, tab):
+    # Full-bleed artwork for the in-game board face: rounded corners, thin dark rule, partner tab.
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">
+<defs><clipPath id="g{w}{h}"><rect width="{w}" height="{h}" rx="34"/></clipPath></defs>
+<g clip-path="url(#g{w}{h})">{inner}</g>
+<rect x="3" y="3" width="{w-6}" height="{h-6}" rx="32" fill="none" stroke="#3a2a1c" stroke-width="6" opacity=".8"/>
+<g transform="translate(60,{h-62})"><rect width="{len(tab)*15+34}" height="40" rx="10" fill="{accent}" stroke="#3a2a1c" stroke-width="3"/><text x="{(len(tab)*15+34)/2}" y="27" text-anchor="middle" font-family="Inter" font-weight="800" font-size="19" letter-spacing="3" fill="#efe3c8">{tab}</text></g>
 </svg>'''
 
 def gplay(x, y, s=1.0, dark=True):
@@ -98,9 +119,10 @@ def plasmora(w, h, tall):
     if tall:
         p.append(f'<text x="{lx-lr}" y="{ly+135}" font-family="Inter" font-weight="600" font-size="52" fill="#d0c8ff">3D music visualiser</text>')
         p.append(f'<text x="{lx-lr}" y="{ly+196}" font-family="Inter" font-weight="500" font-size="38" fill="#9a93c4">Turn any song into a live light show</text>')
-        p.append(gplay(lx - lr, h - 240, 1.0))
+        p.append(badge(lx - lr, h - 270, 400))
     else:
-        p.append(f'<text x="{lx+lr+38}" y="{ly+fs*0.34+56}" font-family="Inter" font-weight="600" font-size="36" fill="#d0c8ff">3D music visualiser  ·  Google Play</text>')
+        p.append(f'<text x="{lx+lr+38}" y="{ly+fs*0.34+56}" font-family="Inter" font-weight="600" font-size="36" fill="#d0c8ff">3D music visualiser</text>')
+        p.append(badge(640, 252, 300))
     defs = '<defs><radialGradient id="pl"><stop offset="0" stop-color="#6b2cff" stop-opacity=".55"/><stop offset=".55" stop-color="#00c8ff" stop-opacity=".12"/><stop offset="1" stop-color="#07050d" stop-opacity="0"/></radialGradient></defs>'
     return frame(w, h, defs + "".join(p), accent="#5b2fb0")
 
@@ -161,9 +183,10 @@ def marblix(w, h, tall):
     if tall:
         p.append(f'<text x="{x+4}" y="{y+62}" font-family="Inter" font-weight="700" font-size="42" fill="#ffd9fa">Roll your marble through</text>')
         p.append(f'<text x="{x+4}" y="{y+114}" font-family="Inter" font-weight="700" font-size="42" fill="#ffd9fa">3D maze worlds</text>')
-        p.append(gplay(x + 4, h - 250, 1.0))
+        p.append(badge(x + 4, h - 280, 400))
     else:
-        p.append(f'<text x="{x+4}" y="{y+52}" font-family="Inter" font-weight="700" font-size="34" fill="#ffd9fa">3D maze worlds  ·  Google Play</text>')
+        p.append(f'<text x="{x+4}" y="{y+52}" font-family="Inter" font-weight="700" font-size="34" fill="#ffd9fa">3D maze worlds</text>')
+        p.append(badge(400, 246, 300))
     defs = '''<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a1a7a"/><stop offset=".6" stop-color="#2a0f50"/><stop offset="1" stop-color="#150a30"/></linearGradient>
 <radialGradient id="mg"><stop offset="0" stop-color="#ff2fd0" stop-opacity=".5"/><stop offset="1" stop-color="#ff2fd0" stop-opacity="0"/></radialGradient>
 <radialGradient id="mb" cx=".35" cy=".3"><stop offset="0" stop-color="#ff9be8"/><stop offset=".6" stop-color="#ff1aa8"/><stop offset="1" stop-color="#a30070"/></radialGradient></defs>'''
@@ -176,4 +199,10 @@ BOARDS = {
 }
 for k, v in BOARDS.items():
     open(k + ".svg", "w").write(v)
+GAME = True
+os.makedirs("game", exist_ok=True)
+for k, f, a in [("reposhelf_billboard", reposhelf, (1600, 800, True)), ("reposhelf_banner", reposhelf, (1600, 400, False)),
+                ("plasmora_billboard", plasmora, (1600, 800, True)), ("plasmora_banner", plasmora, (1600, 400, False)),
+                ("marblix_billboard", marblix, (1600, 800, True)), ("marblix_banner", marblix, (1600, 400, False))]:
+    open("game/" + k + ".svg", "w").write(f(*a))
 print("ok")

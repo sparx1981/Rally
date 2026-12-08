@@ -446,6 +446,14 @@ func _place_gates(rng: RandomNumberGenerator) -> void:
 
 func _place_signage(rng: RandomNumberGenerator) -> void:
 	var w := track.width
+	if OS.get_cmdline_user_args().has("--boardtest"):
+		# Dev: a row of every banner and billboard variant right beside the start, to inspect sponsor art.
+		for v in 6:
+			var jb := track.index_at(track.start_s + 14.0 + v * 9.0)
+			var bp := track.pts[jb] + track.nrm[jb] * (w * 0.5 + 4.0)
+			_add("banner", v, bp, _sign_yaw(bp, track.start_s - 8.0), track.dist[jb], rng, false)
+			var bq := track.pts[jb] - track.nrm[jb] * (w * 0.5 + 9.0)
+			_add("board", v, bq, _sign_yaw(bq, track.start_s - 15.0), track.dist[jb], rng, true)
 	var s := 60.0
 	var side := 1.0
 	while s < track.length - 60.0:
@@ -491,8 +499,40 @@ func _sign_yaw(position_xz: Vector2, approach_s: float) -> float:
 	return atan2(face.x, face.y)
 
 
+static var _decal_mats := {}
+
+
+## Printed artwork on a piece's cards (sponsor boards): a textured quad just in front of the card face.
+func _make_decals(parent: Node3D, info: Dictionary) -> void:
+	for d in info.get("decals", []):
+		var path: String = d["tex"]
+		if not _decal_mats.has(path):
+			var m := StandardMaterial3D.new()
+			m.albedo_texture = load(path)
+			m.roughness = 1.0
+			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			m.alpha_scissor_threshold = 0.5
+			# A touch of self-light so the print stays readable at dusk and night.
+			m.emission_enabled = true
+			m.emission_texture = m.albedo_texture
+			m.emission_energy_multiplier = 0.18
+			_decal_mats[path] = m
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = d["size"]
+		q.mesh = qm
+		q.material_override = _decal_mats[path]
+		q.position = d["pos"]
+		q.rotation = Vector3(float(d.get("pitch", 0.0)), 0.0, 0.0)
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q.visibility_range_end = draw_distance * 0.7
+		parent.add_child(q)
+
+
 ## Labels printed on a piece's cards.
 func _make_labels(parent: Node3D, info: Dictionary, text: String) -> void:
+	_make_decals(parent, info)
 	if not info.has("labels"):
 		return
 	for lb in info["labels"]:
