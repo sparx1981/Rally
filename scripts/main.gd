@@ -570,6 +570,15 @@ func _burn_run(layer: CanvasLayer) -> void:
 
 
 const DRAWER_W := 640.0   # width of the Customise drawer
+const GRADE_DEFAULT := [Color(0.10, 0.30, 0.34), Color(1.08, 0.97, 0.80)]
+const GRADE_PALETTES := {
+	"dry_golden": [Color(0.12, 0.27, 0.38), Color(1.11, 0.95, 0.74)],     # long warm light, blue-teal shade
+	"dry_noon": [Color(0.10, 0.28, 0.36), Color(1.03, 0.99, 0.90)],       # hard overhead sun: nearly neutral highlights
+	"rain_mist": [Color(0.10, 0.27, 0.31), Color(0.97, 1.00, 1.02)],      # green-grey damp, cool highlights
+	"rain_overcast": [Color(0.09, 0.21, 0.31), Color(0.96, 0.98, 1.03)],  # slate
+	"snow_bright": [Color(0.17, 0.29, 0.50), Color(1.00, 0.99, 0.96)],    # blue shadows on bright snow
+	"snow_ice": [Color(0.13, 0.28, 0.52), Color(0.96, 0.99, 1.04)],       # icy blue throughout
+}
 var _base_exposure := 1.0   # the weather and light exposure, before the eye-adaptation factor
 var _eye := 1.0             # eye adaptation: rises slowly under cover, so leaving a tunnel is briefly bright and entering one briefly dark
 var _hero_art := false   # the loading-art scene sets its own bloom
@@ -624,6 +633,10 @@ func _apply_post() -> void:
 			soft *= 0.5
 			shadow_amt = 0.5
 			sky_amt = 0.95 * (0.5 if race.stage.tod == 2 else 1.0)
+		# Each kind of weather gets its own colour identity: where the shadows lean and what colour the highlights warm to.
+		var gp: Array = GRADE_PALETTES.get(str(race.stage.def.get("weather", "")), GRADE_DEFAULT)
+		m.set_shader_parameter("grade_shadow", gp[0])
+		m.set_shader_parameter("grade_high", gp[1])
 		m.set_shader_parameter("grade_shadow_amt", shadow_amt)
 		m.set_shader_parameter("grade_high_amt", 0.6 * soft)
 		m.set_shader_parameter("grade_sky_cool", sky_amt if sky_view else 0.0)

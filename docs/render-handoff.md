@@ -100,6 +100,12 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
 
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Per-weather colour identity**: `GRADE_PALETTES` in `scripts/main.gd`
+  gives each stage weather id (dry_golden, dry_noon, rain_mist, rain_overcast, snow_bright, snow_ice; dry_day uses the
+  default) its own shadow lean and highlight warmth in the storybook grade (`grade_shadow`, `grade_high`); amounts
+  unchanged. Seen on desktop for snow_ice and rain_mist only. Everything else small that is left needs the depth texture
+  (ambient occlusion, aerial perspective, depth of field): waiting on the Depth texture check result from the phone.
+
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · (1) **Sun glare** (`post.gdshader` `glare`, `glare_uv`; set in
   `Main._process`): a soft warm halo around the sun when it is on screen and below 38 degrees altitude, any camera
   (weaker in bonnet/cockpit), not in rain; only drawn where the picture at the sun's position is itself bright, so
