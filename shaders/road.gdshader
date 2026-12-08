@@ -23,6 +23,8 @@ uniform float tail_k = 0.0;
 uniform vec3 sky_tint : source_color = vec3(0.7, 0.78, 0.88);
 
 #include "res://shaders/track_depth.gdshaderinc"
+#include "res://shaders/variation.gdshaderinc"
+uniform float variation = 1.0;   // 0 = off (Low); breaks up repeating grain and flat tone
 uniform float winter = 0.0;
 
 varying vec3 wpos;
@@ -72,9 +74,10 @@ void fragment() {
 		c = mix(c, mix(road, vec3(1.0, 0.97, 0.9), 0.4), (1.0 - smoothstep(0.012, 0.03, e)) * 0.7);
 		c = mix(c, edge_col, 1.0 - smoothstep(0.004, 0.012, e));
 		if (fibre_amount > 0.0) {
-			float f = texture(fibre, wpos.xz * 0.5).r * 0.6 + texture(fibre, wpos.xz * 1.83 + vec2(0.37, 0.11)).r * 0.4;
+			float f = var_fibre(fibre, noise, wpos.xz, variation);
 			c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;
 		}
+		c = var_tone(c, noise, wpos.xz, variation * 0.8);
 	}
 	if (winter > 0.0 && COLOR.r >= 0.5) {
 		c = mix(c, vec3(0.68, 0.72, 0.82), winter * 0.55);   // packed snow with the ruts left darker

@@ -100,6 +100,15 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
 
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Noise-blended variation for ground and road**
+  (`shaders/variation.gdshaderinc`, used by `ground.gdshader` and `road.gdshader`; `variation`
+  uniform set in `Stage.apply_settings`, off on Low; dev flag `--novar`): the paper grain is shown
+  straight and rotated 41 degrees, mixed by a slow noise so no tile repeat shows, and large soft
+  patches shift tone and warmth (about 20 to 80 m across). No new art files. Effect is subtle by
+  design; desktop before/after looked right, not yet seen on the phone. Also fixed a script error in
+  `Race._apply_near_fade` (particle meshes that are `ArrayMesh` have no `material`), which logged an
+  error at race start on some stages.
+
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · Three small grade/light wins in `_apply_post`
   (`scripts/main.gd`) and `car.gd`: (1) rain gets an overcast grade (deeper teal shadows 0.5, warm
   highlights halved, cooler sky); the night check now reads the stage's real lighting mode instead of

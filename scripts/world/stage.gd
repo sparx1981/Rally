@@ -255,6 +255,9 @@ func apply_settings() -> void:
 	var detail := bool(Settings.g("paper_detail"))
 	for m in [paper_mat, ground_mat, road_mat]:
 		m.set_shader_parameter("fibre_amount", 0.09 if detail else 0.0)
+	# Noise-blended variation (rotated second grain, tone patches): off on Low.
+	for m in [ground_mat, road_mat]:
+		m.set_shader_parameter("variation", 1.0 if Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--novar") else 0.0)
 	var sh := int(Settings.g("shadows"))
 	_sync_key_shadow()
 	key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if sh <= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS

@@ -23,6 +23,8 @@ uniform float sea_y = -10000.0;
 uniform vec3 sand : source_color = vec3(0.9, 0.84, 0.68);
 
 #include "res://shaders/track_depth.gdshaderinc"
+#include "res://shaders/variation.gdshaderinc"
+uniform float variation = 1.0;   // 0 = off (Low); breaks up repeating grain and flat tone
 
 uniform float winter = 0.0;
 uniform float relief = 0.0;        // plough lines in fields and layered ledges on rock faces
@@ -50,9 +52,10 @@ void fragment() {
 	float edge = (smoothstep(0.5, 0.52, n1) - smoothstep(0.52, 0.56, n1)) + (smoothstep(0.56, 0.58, n2) - smoothstep(0.58, 0.62, n2));
 	c *= 1.0 - clamp(edge, 0.0, 1.0) * 0.08;
 	if (fibre_amount > 0.0) {
-		float f = texture(fibre, p * 0.5).r * 0.6 + texture(fibre, p * 1.83 + vec2(0.37, 0.11)).r * 0.4;
+		float f = var_fibre(fibre, noise, p, variation);
 		c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;
 	}
+	c = var_tone(c, noise, p, variation);
 	// Stacked card contours: every 2.5 m of altitude is a new sheet, a step lighter, with a thin cut edge.
 	float lay = wpos.y / 2.5;
 	float fl = fract(lay);

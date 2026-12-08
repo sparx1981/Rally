@@ -322,8 +322,10 @@ func _apply_near_fade(p: CPUParticles3D) -> void:
 	var mats: Array = []
 	if p.material_override != null:
 		mats.append(p.material_override)
-	if p.mesh != null and p.mesh.material != null:
-		mats.append(p.mesh.material)
+	if p.mesh is PrimitiveMesh and (p.mesh as PrimitiveMesh).material != null:
+		mats.append((p.mesh as PrimitiveMesh).material)
+	elif p.mesh != null and p.mesh.get_surface_count() > 0 and p.mesh.surface_get_material(0) != null:
+		mats.append(p.mesh.surface_get_material(0))
 	for m in mats:
 		if m is BaseMaterial3D:
 			var bm := m as BaseMaterial3D
