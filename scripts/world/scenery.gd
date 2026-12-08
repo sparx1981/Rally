@@ -350,6 +350,8 @@ func _try_add(kind: String, p: Vector2, rng: RandomNumberGenerator, s: float, bi
 		return   # keep the parc fermé lot clear
 	if track.terrain.is_sea(p) or track.terrain.height(p) < track.terrain.sea_y + 1.0:
 		return
+	if kind in LANDMARKS and _landmark_crowded(kind, p):
+		return
 	var vars: Array = lib[kind]
 	var vi := rng.randi() % vars.size()
 	var r: float = vars[vi]["r"]
@@ -363,6 +365,23 @@ func _try_add(kind: String, p: Vector2, rng: RandomNumberGenerator, s: float, bi
 	if _overlaps(p, r * 0.8):
 		return
 	_add(kind, vi, p, rng.randf() * TAU, s, rng, bool(vars[vi]["solid"]))
+
+
+## Landmark buildings are rare in real life: no two of one kind within 70 m, and at most two within 220 m.
+const LANDMARKS := ["windmill", "church", "silo"]
+
+
+func _landmark_crowded(kind: String, p: Vector2) -> bool:
+	var near := 0
+	for pl: Dictionary in placements:
+		if pl["kind"] != kind:
+			continue
+		var d := (pl["pos"] as Vector2).distance_to(p)
+		if d < 70.0:
+			return true
+		if d < 220.0:
+			near += 1
+	return near >= 2
 
 
 func _overlaps(p: Vector2, r: float) -> bool:

@@ -12,6 +12,8 @@ uniform float wrap = 0.3;
 uniform vec3 road : source_color = vec3(0.79, 0.67, 0.49);
 uniform vec3 rut : source_color = vec3(0.66, 0.54, 0.38);
 uniform vec3 edge_col : source_color = vec3(0.3, 0.2, 0.12);
+uniform vec3 verge_col : source_color = vec3(0.5, 0.45, 0.3);
+uniform float verge_mix = 0.0;      // 1 on rally stages: the road edge frays into the surrounding ground instead of a printed line
 uniform sampler2D noise : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float fibre_amount = 0.09;
@@ -58,7 +60,7 @@ void fragment() {
 	float puddle_m = 0.0;
 	if (COLOR.r < 0.5) {
 		// Side strip of the road card: darker print.
-		c = road * 0.52;
+		c = mix(road * 0.52, verge_col * 0.9, verge_mix);
 	} else {
 		float u = UV.x;
 		float wob = (texture(noise, vec2(UV.y * 0.05, 0.5)).r - 0.5) * 0.06;
@@ -81,8 +83,19 @@ void fragment() {
 		c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.0 + 0.14 * damp);
 		puddle_m = max(puddle_m, 0.0);
 		float e = min(u, 1.0 - u);
-		c = mix(c, mix(road, vec3(1.0, 0.97, 0.9), 0.4), (1.0 - smoothstep(0.012, 0.03, e)) * 0.7);
-		c = mix(c, edge_col, 1.0 - smoothstep(0.004, 0.012, e));
+		if (verge_mix > 0.0) {
+			// Ragged, wandering transition: loose grit first, then the verge colour creeping in with a noisy front.
+			float n1 = texture(noise, wpos.xz * 0.45).r;
+			float n2 = texture(noise, wpos.xz * 1.9 + vec2(3.1, 1.7)).r;
+			float eb = e + (n1 - 0.5) * 0.07 + (n2 - 0.5) * 0.03;
+			float grit = (1.0 - smoothstep(0.02, 0.12, eb)) * 0.5;
+			c = mix(c, mix(road, verge_col, 0.55), grit);
+			c = mix(c, verge_col, (1.0 - smoothstep(0.0, 0.05, eb)) * 0.95);
+			c *= 1.0 + (n2 - 0.5) * 0.12 * (1.0 - smoothstep(0.0, 0.2, e));
+		} else {
+			c = mix(c, mix(road, vec3(1.0, 0.97, 0.9), 0.4), (1.0 - smoothstep(0.012, 0.03, e)) * 0.7);
+			c = mix(c, edge_col, 1.0 - smoothstep(0.004, 0.012, e));
+		}
 		if (fibre_amount > 0.0) {
 			float f = var_fibre(fibre, noise, wpos.xz, variation);
 			c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;

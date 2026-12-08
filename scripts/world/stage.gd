@@ -326,6 +326,9 @@ func _make_materials() -> void:
 	road_mat.set_shader_parameter("leak", leak)
 	road_mat.set_shader_parameter("wrap", wrap_v)
 	road_mat.set_shader_parameter("road", pal["road"])
+	if not track.rx:
+		road_mat.set_shader_parameter("verge_col", Color(pal["ground"]).lerp(Color(pal["road"]), 0.25))
+		road_mat.set_shader_parameter("verge_mix", 1.0)
 	road_mat.set_shader_parameter("rut", pal["rut"])
 	road_mat.set_shader_parameter("edge_col", Color(pal["road"]).lerp(Color(0.24, 0.15, 0.09), 0.7))
 	road_mat.set_shader_parameter("wet", 1.0 if wx["kind"] == "rain" else 0.0)
@@ -1178,15 +1181,23 @@ func _make_verge_detail() -> void:
 				if not track.barriers_at(s, side).is_empty():
 					continue
 				var hw := track.road_half_width(s)
-				var base := track.pts[i] + track.nrm[i] * side * (hw + rng.randf_range(0.1, 0.55))
-				var y := (track.terrain.height(base) if track.terrain else track.elev[i]) + 0.02
-				var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(base.x, y, base.y))
-				var sz := rng.randf_range(0.1, 0.3)
-				b.box(Vector3(0, sz * 0.3, 0), Vector3(sz * 1.4, sz * 0.6, sz), xf, road.darkened(rng.randf_range(0.05, 0.3)))
-				if rng.randf() < 0.7:
-					var gx := Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(base.x + side * 0.3, y, base.y))
-					for blade in 3:
-						b.box(Vector3((blade - 1) * 0.06, 0.16, 0), Vector3(0.035, 0.32 + rng.randf() * 0.12, 0.035), gx * Transform3D(Basis(Vector3.BACK, (blade - 1) * 0.35), Vector3.ZERO), grass)
+				for piece in 3:
+					var off := rng.randf_range(0.0, 0.5) if piece == 0 else rng.randf_range(0.3, 2.6)
+					var base := track.pts[i] + track.nrm[i] * side * (hw + off) + track.nrm[i].orthogonal() * rng.randf_range(-2.0, 2.0)
+					var y := (track.terrain.height(base) if track.terrain else track.elev[i]) + 0.02
+					var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(base.x, y, base.y))
+					if rng.randf() < 0.45 or piece == 0:
+						var sz := rng.randf_range(0.08, 0.3) * (1.0 - off * 0.12)
+						b.box(Vector3(0, sz * 0.3, 0), Vector3(sz * 1.4, sz * 0.6, sz), xf, road.darkened(rng.randf_range(0.0, 0.3)).lerp(Color("#8d8a82"), rng.randf() * 0.5))
+					if rng.randf() < 0.45 + 0.2 * clampf(off, 0.0, 2.0) * 0.5:
+						# grass clump: more and taller blades the further it sits from the tarmac
+						var nb := 3 + int(off * 1.6)
+						for blade in nb:
+							var bh := 0.2 + rng.randf() * 0.14 + off * 0.07
+							var bx := Transform3D(Basis(Vector3.UP, blade * 1.1), Vector3.ZERO)
+							b.box(Vector3((blade - nb * 0.5) * 0.05, bh * 0.5, 0), Vector3(0.035, bh, 0.035), xf * bx * Transform3D(Basis(Vector3.BACK, (blade - nb * 0.5) * 0.3), Vector3.ZERO), grass.lerp(Color("#c9b878"), rng.randf() * 0.4))
+						if rng.randf() < 0.12:   # the odd wildflower
+							b.box(Vector3(0.04, 0.34 + off * 0.05, 0), Vector3(0.06, 0.06, 0.06), xf, [Color("#e8d04a"), Color("#d56fa0"), Color("#f2efe4")][rng.randi() % 3])
 				count += 1
 		s += rng.randf_range(4.0, 7.0)
 		if count % 40 == 39:
