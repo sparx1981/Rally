@@ -8,7 +8,7 @@ uniform float amount = 0.0055;
 
 void fragment() {
 	vec2 uv = UV;
-	float sky = smoothstep(0.47, 0.30, uv.y);
+	float sky = smoothstep(0.20, 0.09, uv.y);   // only the strip of sky above the dunes drifts
 	// Keep the title / car area still, with a soft edge.
 	vec2 pc = (uv - (protect.xy + protect.zw) * 0.5) / max((protect.zw - protect.xy) * 0.5, vec2(0.0001));
 	float inside = 1.0 - smoothstep(0.85, 1.25, max(abs(pc.x), abs(pc.y)));

@@ -77,7 +77,6 @@ func _clear_race() -> void:
 	if race:
 		race.queue_free()
 		race = null
-	Sfx.music_on(true)   # menus, loading screens and the live backgrounds have the test music (if the track is in this build)
 
 
 ## Results screen left open: after the finish camera has had its moment, stop simulating the world behind it
@@ -166,11 +165,52 @@ func _hero_life(sky: TextureRect, startup: bool) -> void:
 		sm.set_shader_parameter("protect", Vector4(0.07, 0.17, 0.72, 0.42))   # the title painted into boot.png
 	sky.material = sm
 	var fx := HeroFx.new()
+	fx.layout = 0 if startup else 1
 	sky.add_child(fx)
 	var fit := func():
 		HeroFx.fit_cover(fx, sky.size)
 	sky.resized.connect(fit)
 	fit.call()
+
+
+## The graphics the Ultra preset switches on, listed down the right edge of the boot screen; the tags land one by one.
+func _boot_features(parent: Control) -> void:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	col.anchor_left = 1.0
+	col.anchor_right = 1.0
+	col.anchor_top = 1.0
+	col.anchor_bottom = 1.0
+	col.offset_right = -40
+	col.offset_bottom = -14
+	col.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	col.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(col)
+	var head := Label.new()
+	head.text = "ULTRA GRAPHICS"
+	head.add_theme_font_override("font", PaperTheme.font())
+	head.add_theme_font_size_override("font_size", 19)
+	head.add_theme_color_override("font_color", Color("#ffe9c4"))
+	head.add_theme_color_override("font_outline_color", Color(0.18, 0.06, 0.1, 0.85))
+	head.add_theme_constant_override("outline_size", 6)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	col.add_child(head)
+	var flow := HFlowContainer.new()
+	flow.alignment = FlowContainer.ALIGNMENT_END
+	flow.custom_minimum_size.x = 880
+	flow.add_theme_constant_override("h_separation", 8)
+	flow.add_theme_constant_override("v_separation", 7)
+	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(flow)
+	var items := ["Depth of field + haze", "Ink outlines + layer shadows", "Film grade + bloom", "Paper relief + edge sheen",
+		"Clear-coat gloss", "Headlight beams in dust", "Heat haze + brake glow", "Live weather + time of day"]
+	var t := create_tween().set_parallel(true)
+	for i in items.size():
+		var tg := PaperTheme.tag(items[i], 17)
+		tg.modulate.a = 0.0
+		flow.add_child(tg)
+		t.tween_property(tg, "modulate:a", 1.0, 0.45).set_delay(0.5 + 0.22 * i)
 
 
 ## Keep a loading screen on show for a while so its motion is seen before the (blocking) stage build starts. Any
@@ -259,6 +299,7 @@ func _loading_stage(sdef: Dictionary, startup := false) -> void:
 		boot_wait.offset_top = -64
 		boot_wait.offset_bottom = -28
 		sky.add_child(boot_wait)
+		_boot_features(sky)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -397,7 +438,6 @@ func _start_race() -> void:
 	if _shot.has("path"):
 		race.sim_dt = 1.0 / 30.0
 	world.add_child(race)
-	Sfx.music_on(false)
 	race.setup(Game.stage_index, Game.mode, entrants, false, Game.race_tod(), Game.race_moves())
 	GameLog.begin_level("%s - %s" % [sdef.get("name", "?"), sdef.get("variant_name", "")], {
 		"stage_index": Game.stage_index, "stage_id": sdef.get("id", "?"), "seed": sdef.get("seed", 0), "mode": ["time trial", "championship", "race"][int(Game.mode)],
@@ -1065,6 +1105,8 @@ var _blur := 0.0
 
 ## Mild radial speed blur (High quality only): the screen edges smear a little as the car gets quick.
 func _process(delta: float) -> void:
+	# Music for menus, loading screens and the live backgrounds; silent while a real race (or its results page) is up.
+	Sfx.music_on(race == null or race.attract)
 	if post == null or post.material == null:
 		return
 	var want := 0.0
@@ -3351,6 +3393,7 @@ func _settings() -> void:
 			list.add_child(_slider("Exhaust pop volume", 0.0, 1.0, 0.05, float(Settings.g("pop_vol")), func(v): Settings.set_value("pop_vol", v), "%d%%", 100.0))
 			if RecordedEngine.has_trial_engines():
 				list.add_child(_choice("Engine sound (test banks)", ["Original", "Celica 1989", "Citroën DS3"], int(Settings.g("engine_set")), func(i): Settings.set_value("engine_set", i)))
+				list.add_child(_slider("Test engine depth", 0.0, 1.0, 0.05, float(Settings.g("engine_depth")), func(v): Settings.set_value("engine_depth", v), "%d%%", 100.0))
 			if Sfx.has_trial_pops():
 				list.add_child(_choice("Exhaust pop sound", ["Original", "Trial set (5 recorded)"], int(Settings.g("pop_set")), func(i):
 					Settings.set_value("pop_set", i)
@@ -4440,7 +4483,27 @@ func _hero_setup() -> void:
 	var right := Vector3.UP.cross((aim - cam.global_position).normalized()).normalized()
 	cam.look_at(aim + right * _arg_float("--heroshift=", 0.0))
 	cam.current = true
+	if _arg_float("--herofill=", 0.0) > 0.0:
+		# Soft light from the camera side so the car's shadowed flank (the sun is behind it) reads instead of going black.
+		var fill := DirectionalLight3D.new()
+		fill.light_energy = _arg_float("--herofill=", 0.0)
+		fill.light_color = Color(1.0, 0.86, 0.72)
+		fill.shadow_enabled = false
+		fill.light_cull_mask = 1
+		race.add_child(fill)
+		fill.look_at_from_position(cam.global_position + Vector3(0, 3, 0), aim)
 	race.set_overlay_visible(false)
+	if OS.get_cmdline_user_args().has("--heroanchors"):
+		# Where the car's lamps and wheels land in the picture (for HeroFx's pixel-space layout): the 1920x1080 frame.
+		await get_tree().process_frame
+		var vs := Vector2(get_viewport().get_visible_rect().size)
+		var k := Vector2(1920, 1080) / vs
+		for i in car._wheels.size():
+			var wp: Vector3 = (car._wheels[i] as Node3D).global_position
+			print("ANCHOR wheel", i, " ", cam.unproject_position(wp) * k)
+		for sx in [-1.0, 1.0]:
+			var lp: Vector3 = car.to_global(Vector3(sx * absf(car.lamp_pos.x), car.lamp_pos.y, car.lamp_pos.z))
+			print("ANCHOR lamp ", sx, " ", cam.unproject_position(lp) * k)
 	var m := post.material as ShaderMaterial
 	_apply_post()
 	m.set_shader_parameter("taps", 24)

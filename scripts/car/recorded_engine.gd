@@ -45,7 +45,7 @@ func _init(parent: Node, style: String, with_coast: bool, exhaust_position := Ve
 				exhaust.position = exhaust_position
 				voice = exhaust
 			voice.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
-			voice.bus = BUS
+			voice.bus = &"EngineTest" if trial != "" else BUS
 			voice.stream = loop_from_file("%s_%s_%d.wav" % [family, state, band])
 			voice.volume_db = -80.0
 			parent.add_child(voice)
@@ -64,7 +64,7 @@ func _init(parent: Node, style: String, with_coast: bool, exhaust_position := Ve
 				ex.position = exhaust_position
 				sub = ex
 			sub.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
-			sub.bus = BUS
+			sub.bus = &"EngineTest" if trial != "" else BUS
 			sub.stream = loop_from_file("%s_power_%d.wav" % [family, band])
 			sub.volume_db = -80.0
 			sub.set_meta("band", band)

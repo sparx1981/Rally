@@ -166,14 +166,14 @@ func exhaust_pop(gain_db := 0.0) -> void:
 		return
 	var use_trial := int(Settings.g("pop_set")) == 1 and _streams.has("pop_es_0")
 	var stream_name := ("pop_es_%d" % _rng.randi_range(0, 4)) if use_trial else ("pop_%d" % _rng.randi_range(0, 2))
-	play(stream_name, -4.5 - _interior_mix * 3.0 + gain_db + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
+	play(stream_name, -4.5 - _interior_mix * 3.0 + gain_db + (4.0 if use_trial else 0.0) + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
 
 
 ## Menu / loading-screen music (a private test track in audio/trial; absent in the public repo, then nothing plays).
 const MUSIC_PATH := "res://audio/trial/menu_music.mp3"
 var _music: AudioStreamPlayer
 var _music_wanted := false
-var _music_tween: Tween
+var _music_gain := 0.0   # 0..1, eased toward the wanted state every frame so a missed call can never leave it stuck off
 
 
 static func has_music() -> bool:
@@ -182,9 +182,14 @@ static func has_music() -> bool:
 
 func music_on(on: bool) -> void:
 	_music_wanted = on
-	if not has_music():
+
+
+func _music_tick(delta: float) -> void:
+	if not _music_wanted and _music_gain <= 0.0:
 		return
 	if _music == null:
+		if not has_music():
+			return
 		_music = AudioStreamPlayer.new()
 		_music.bus = "Music"
 		var st := load(MUSIC_PATH) as AudioStreamMP3
@@ -192,17 +197,28 @@ func music_on(on: bool) -> void:
 		_music.stream = st
 		_music.volume_db = -60.0
 		add_child(_music)
-	if _music_tween:
-		_music_tween.kill()
-	_music_tween = create_tween()
-	if on:
+	_music_gain = move_toward(_music_gain, 1.0 if _music_wanted else 0.0, delta / (1.5 if _music_wanted else 0.8))
+	if _music_gain > 0.0:
 		if not _music.playing:
-			_music.volume_db = -60.0
 			_music.play()
-		_music_tween.tween_property(_music, "volume_db", 0.0, 1.5)
-	else:
-		_music_tween.tween_property(_music, "volume_db", -60.0, 0.8)
-		_music_tween.tween_callback(_music.stop)
+		_music.volume_db = linear_to_db(maxf(_music_gain, 0.001))
+	elif _music.playing:
+		_music.stop()
+
+
+## Depth for the test engine banks: a low shelf up and a low-pass that follows the revs (bright harmonics roll off, the rumble stays).
+func _tune_trial_engine() -> void:
+	var bus := AudioServer.get_bus_index("EngineTest")
+	if bus < 0:
+		return
+	var depth := clampf(float(Settings.g("engine_depth")), 0.0, 1.0)
+	var shelf := AudioServer.get_bus_effect(bus, 0) as AudioEffectLowShelfFilter
+	var lp := AudioServer.get_bus_effect(bus, 1) as AudioEffectLowPassFilter
+	if shelf:
+		shelf.cutoff_hz = 130.0
+		shelf.gain = db_to_linear(depth * 7.0)
+	if lp:
+		lp.cutoff_hz = 19000.0 * pow((200.0 + _rpm * 0.3) / 19000.0, depth)   # geometric: 0 = open, 1 = rumble only
 
 
 static func has_trial_pops() -> bool:
@@ -417,8 +433,11 @@ func set_ambience(kind: String) -> void:
 
 
 func _process(delta: float) -> void:
+	_music_tick(delta)
 	if _engine_voice == null:
 		return
+	if int(Settings.g("engine_set")) > 0:
+		_tune_trial_engine()
 	_load = lerpf(_load, _thr, 1.0 - exp(-delta * (10.0 if _thr > _load else 8.0)))
 	_interior_mix = move_toward(_interior_mix, float(_in_cockpit), delta * 7.0)
 	_voice_duck = move_toward(_voice_duck, float(_co_driver_speaking), delta * (18.0 if _co_driver_speaking else 4.0))

@@ -308,3 +308,16 @@ Newest first. Date, who, branch, what changed, tests run, what is unverified.
     still switches it off by itself on a device whose depth texture is wrong. Saved settings carry `preset_rev`; anyone on a plain preset (not Custom)
     moves to that preset's new values once. New `popup_vol` setting (default 0) silences the scenery unfold "flap" sound (`Sfx.flap`); a slider is in
     Audio settings. Exhaust pop (`pop_vol`) stays at 0 until better sounds exist.
+
+## New loading art: Strega B on Ultra (2026-12-08)
+`ui/boot.png` (with the baked "Paper Rally" title) and `ui/loading_hero.png` (stage loading, car pushed right so the stage name has room) are
+1920x1080 renders of the current Strega B at the Ultra preset (depth effects, ink outlines, film grade, bloom, relief, clear coat). Recipe (desktop
+software GL, about 3 minutes each; `--camera=0` matters, the default camera is the cockpit view, which hides the car's body):
+
+    xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --resolution 1920x1080 --path . -- \
+      --shot=/tmp/out.png --view=race --mode=0 --preset=ultra --depthdesktop --stage=6 --time=1 --nohud --car=4 --at=330 --camera=0 \
+      --hero --heroyaw=-50 --carturn=-0.9 --herodist=8.0 --heroh=1.0 --heroaim=1.2 --herofov=34 --herobloom=0.3 --herocut=0.9 \
+      [--herotitle for boot.png]  [--heroshift=1.3 for loading_hero.png]  [--heroanchors prints wheel positions in art pixels]
+
+`HeroFx.LAYOUTS` holds the pixel positions (wheels, lamps, windscreen, dust, beam) for each of the two pictures; the boot screen also lists the
+Ultra graphics as tags (`Main._boot_features`). `hero_sky.gdshader` now drifts only the strip of sky above the dunes.

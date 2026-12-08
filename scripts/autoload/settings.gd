@@ -26,7 +26,7 @@ var data := {
 	"progressive_trigger": false, "controller_trigger_mode": 0, "cockpit_fov": 58.0,
 	"touch_mode": 0, "tilt_sens": 1.0, "tilt_invert": false, "touch_controls": 0,
 	"haptics": true, "haptic_strength": 1.0, "phone_vibration": true,
-	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.0, "pop_set": 0, "engine_set": 0, "music_vol": 0.5, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 4, "base_preset": "medium", "supersample": 1.0,
+	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.0, "pop_set": 0, "engine_set": 0, "engine_depth": 0.8, "music_vol": 0.5, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 4, "base_preset": "medium", "supersample": 1.0,
 	"codriver_on": true, "codriver_voice": "nick", "codriver_timing": 2, "codriver_volume": 0.66, "crossing_audio": true,
 }
 
@@ -125,6 +125,15 @@ func _setup_buses() -> void:
 			var i := AudioServer.bus_count - 1
 			AudioServer.set_bus_name(i, name)
 			AudioServer.set_bus_send(i, "Master")
+	# Test engine banks (audio/trial) play through their own bus so depth and level can be tuned live: it feeds the Engine bus.
+	if AudioServer.get_bus_index("EngineTest") == -1:
+		AudioServer.add_bus()
+		var ti := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(ti, "EngineTest")
+		AudioServer.set_bus_send(ti, "Engine")
+		AudioServer.add_bus_effect(ti, AudioEffectLowShelfFilter.new())
+		AudioServer.add_bus_effect(ti, AudioEffectLowPassFilter.new())
+		AudioServer.set_bus_volume_db(ti, -13.4)   # these banks are far louder than the originals at the same slider
 	# Pace notes: +3 dB make-up gain into a limiter, so calls stay loud over the engine without ever
 	# clipping, whatever the volume slider or the clip's own level.
 	var voice_bus := AudioServer.get_bus_index("Voice")

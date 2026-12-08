@@ -6,11 +6,21 @@ extends Control
 ## windscreen. The clouds are handled by a shader on the picture itself (shaders/hero_sky.gdshader).
 
 const ART := Vector2(1920, 1080)
-const REAR_WHEEL := Vector2(738, 712)
-const FRONT_WHEEL := Vector2(1085, 718)
-const LAMPS := [Vector2(1342, 696), Vector2(1542, 688)]
-const SCREEN := [Vector2(944, 494), Vector2(1170, 502), Vector2(1226, 612), Vector2(986, 608)]
+## Where things sit in each picture (the Strega B faces left; near-side wheels are at the bottom of the frame).
+## 0 = boot screen (car centred, title baked in), 1 = stage loading screen (car pushed right, the stage name goes on the left).
+const LAYOUTS := [
+	{"rear": Vector2(1289, 756), "front": Vector2(861, 738), "lamps": [Vector2(503, 660), Vector2(633, 662)],
+	 "screen": [Vector2(872, 552), Vector2(1030, 530), Vector2(1010, 592), Vector2(826, 592)],
+	 "dust": [[Vector2(1335, 812), Vector2(1.0, -0.28), 0.22, 26, 3.4], [Vector2(905, 806), Vector2(1.0, -0.2), 0.16, 16, 2.6], [Vector2(330, 800), Vector2(-1.0, -0.22), 0.14, 14, 3.8]],
+	 "beam": Vector2(470, 662)},
+	{"rear": Vector2(1610, 768), "front": Vector2(1152, 738), "lamps": [Vector2(803, 658), Vector2(918, 661)],
+	 "screen": [Vector2(1190, 552), Vector2(1332, 530), Vector2(1312, 596), Vector2(1132, 596)],
+	 "dust": [[Vector2(1665, 824), Vector2(1.0, -0.28), 0.22, 26, 3.4], [Vector2(1195, 816), Vector2(1.0, -0.2), 0.16, 16, 2.6], [Vector2(560, 810), Vector2(-1.0, -0.22), 0.14, 14, 3.8]],
+	 "beam": Vector2(770, 660)},
+]
 
+var layout := 0   # set before the node enters the tree
+var _lay: Dictionary
 var _glows: Array = []      # [sprite, base alpha, speed, phase]
 var _lamps: Array = []
 var _soft: Texture2D
@@ -22,15 +32,15 @@ func _ready() -> void:
 	pivot_offset = Vector2.ZERO
 	_soft = _make_soft(64)
 	var scale_n := 1.0 if Settings.fx_level() >= 1 else 0.5
-	_dust(Vector2(700, 788), Vector2(-1.0, -0.28), 0.22, int(26 * scale_n), 3.4)
-	_dust(Vector2(1118, 796), Vector2(-1.0, -0.2), 0.16, int(16 * scale_n), 2.6)
-	_dust(Vector2(1640, 790), Vector2(1.0, -0.22), 0.14, int(14 * scale_n), 3.8)
+	_lay = LAYOUTS[clampi(layout, 0, LAYOUTS.size() - 1)]
+	for d: Array in _lay["dust"]:
+		_dust(d[0], d[1], d[2], int(int(d[3]) * scale_n), d[4])
 	_beam_motes(int(46 * scale_n))
-	for lp: Vector2 in LAMPS:
+	for lp: Vector2 in _lay["lamps"]:
 		var f := _sprite(lp, 150.0, Color(1.0, 0.9, 0.7), true)
 		_lamps.append([f, randf() * TAU])
-	for w: Vector2 in [REAR_WHEEL, FRONT_WHEEL]:
-		var g := _sprite(w + Vector2(0, 4), 120.0 if w == FRONT_WHEEL else 108.0, Color(1.0, 0.42, 0.1), true)
+	for w: Vector2 in [_lay["rear"], _lay["front"]]:
+		var g := _sprite(w + Vector2(0, 4), 120.0 if w == _lay["front"] else 108.0, Color(1.0, 0.42, 0.1), true)
 		_glows.append([g, 0.42, 0.9 + randf() * 0.5, randf() * TAU])
 	_windscreen()
 
@@ -96,7 +106,7 @@ func _dust(at: Vector2, dir: Vector2, alpha: float, amount: int, life: float) ->
 	add_child(p)
 
 
-## Specks of dust hanging in the headlight beam: a cone opening to the right of the lamps.
+## Specks of dust hanging in the headlight beam: a cone opening to the left of the lamps.
 func _beam_motes(amount: int) -> void:
 	if amount <= 0:
 		return
@@ -106,7 +116,7 @@ func _beam_motes(amount: int) -> void:
 	for i in 300:
 		var d := rng.randf_range(30.0, 360.0)
 		var spread := d * 0.34
-		pts.append(Vector2(1568.0 + d, 690.0 + rng.randf_range(-spread, spread) - d * 0.05))
+		pts.append(Vector2(float(_lay["beam"].x) - d, float(_lay["beam"].y) + rng.randf_range(-spread, spread) - d * 0.05))
 	var p := CPUParticles2D.new()
 	p.texture = _soft
 	p.amount = amount
@@ -114,7 +124,7 @@ func _beam_motes(amount: int) -> void:
 	p.preprocess = 4.5
 	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_POINTS
 	p.emission_points = pts
-	p.direction = Vector2(1, -0.3)
+	p.direction = Vector2(-1, -0.3)
 	p.spread = 80.0
 	p.gravity = Vector2.ZERO
 	p.initial_velocity_min = 4.0
@@ -132,15 +142,16 @@ func _beam_motes(amount: int) -> void:
 
 
 func _windscreen() -> void:
+	var screen: Array = _lay["screen"]
 	var poly := Polygon2D.new()
-	poly.polygon = PackedVector2Array(SCREEN)
+	poly.polygon = PackedVector2Array(screen)
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
-	for v: Vector2 in SCREEN:
+	for v: Vector2 in screen:
 		lo = Vector2(minf(lo.x, v.x), minf(lo.y, v.y))
 		hi = Vector2(maxf(hi.x, v.x), maxf(hi.y, v.y))
 	var uvs := PackedVector2Array()
-	for v: Vector2 in SCREEN:
+	for v: Vector2 in screen:
 		uvs.append((v - lo) / (hi - lo))
 	poly.uv = uvs
 	var img := Image.create(2, 2, false, Image.FORMAT_RGBA8)
