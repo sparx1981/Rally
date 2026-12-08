@@ -939,6 +939,16 @@ func _make_edge_banks() -> void:
 
 ## Sponsor arches spanning the road (like the slot-car track arches): a black tyre-band arch with yellow side
 ## trim and the sponsor's name across the front. A few per stage, on straight clear stretches.
+## Solid footings for an arch or gantry: the legs stop the car like any other solid prop.
+func _arch_leg_solids(base: Vector2, nrm: Vector2, leg_offset: float, r: float, kind := "arch") -> void:
+	for sx: float in [-1.0, 1.0]:
+		var q := base + nrm * sx * leg_offset
+		var cell := Vector2i(floori(q.x / 8.0), floori(q.y / 8.0))
+		if not scenery.obstacles.has(cell):
+			scenery.obstacles[cell] = []
+		scenery.obstacles[cell].append([q.x, q.y, r, -1, false, kind])
+
+
 func _make_sponsor_arches() -> void:
 	var want := 3
 	var picked: Array = []
@@ -995,6 +1005,7 @@ func _make_sponsor_arches() -> void:
 		var fwd3 := Vector3(tan2.x, 0.0, tan2.y)
 		var side3 := Vector3(nrm2.x, 0.0, nrm2.y)
 		var base3 := Vector3(base.x, y0, base.y)
+		_arch_leg_solids(base, nrm2, hw - band * 0.5, 1.1)
 		for q in segs:
 			var a0 := PI * float(q) / segs
 			var a1 := PI * float(q + 1) / segs
@@ -1549,6 +1560,7 @@ func _make_gantries() -> void:
 		mi.position = Vector3(p.x, track.elev[i], p.y)
 		mi.rotation.y = track.heading_at(i)
 		add_child(mi)
+		_arch_leg_solids(p, track.nrm[i], track.road_half_width(s) + 0.7, 0.9, "gantry")
 		_marshal_post(s, "finish" if pair[1] else "start")
 		# Painted line across the road.
 		var line := MeshInstance3D.new()
