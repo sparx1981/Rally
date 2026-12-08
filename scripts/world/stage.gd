@@ -544,10 +544,10 @@ func _apply_relief() -> void:
 		vm.set_shader_parameter("relief", on)
 		vm.set_shader_parameter("roof_lin", paper_mat.get_shader_parameter("roof_lin"))
 		vm.set_shader_parameter("wall_lin", paper_mat.get_shader_parameter("wall_lin"))
-	var paint := 0.0
+	var paint := 1.0 if str(Settings.g("preset")) == "ultra" else 0.0   # clear-coat sheen on car paint: Ultra only for now
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--carpaint="):
-			paint = float(str(a).substr(11))   # dev: clear-coat sheen on car paint, for mock-up renders
+			paint = float(str(a).substr(11))   # dev: force the clear-coat strength (0 = flat paper, 1 = Ultra default)
 	paper_mat.set_shader_parameter("car_paint", paint)
 	if _car_mat != null:
 		_car_mat.set_shader_parameter("relief", on)

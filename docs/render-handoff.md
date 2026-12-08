@@ -260,3 +260,10 @@ Newest first. Date, who, branch, what changed, tests run, what is unverified.
     (`docs/mockups/sponsors/google-play-badge.png`, unmodified) on Plasmora and Marblix. Textures are VRAM compressed with
     mipmaps. Dev check: `--boardtest` (puts every variant beside the start line) and `res://tools/sponsor_preview.tscn`.
     The small rallycross barrier boards (`_sponsor_board` in `stage.gd`) still print text only.
+
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Car paint clear coat fixed and switched on for Ultra.** The sheen block in
+  `paper.gdshader` tested `rim < 0.5`, but the exterior car material is the one with `rim = 1`, so the sheen never applied to
+  any car (that is why the first mock-ups looked identical to flat paper). It now tests `rim > 0.5` (the cockpit copy, rim 0.3,
+  stays flat). Strength 1.0 on Ultra, 0 elsewhere, `--carpaint=<n>` overrides. Strength 3 washes bodies out to white; 0.4 to 1.0 is
+  the useful range. Sheet: `docs/mockups/car-paint-sheen-v3-strengths.png`. Only cars whose meshes carry the coachwork mask
+  (`Builder.mesh(true)`, UV2.x = 1) get it. Cost is a handful of ALU ops on car pixels only. Unverified on the phone.

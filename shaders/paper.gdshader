@@ -274,7 +274,7 @@ void fragment() {
 		float streak = 0.5 + 0.5 * sin(obj_pos.x * 9.0 + obj_pos.z * 7.0 + obj_pos.y * 3.0);
 		EMISSION += mix(glass_horizon, glass_zenith, clamp(wv.y * 1.4, 0.0, 1.0)) * (stone_k * (0.05 + 0.40 * fw) * (0.7 + 0.3 * streak) + stone_j * 0.30 * (0.3 + fw));
 	}
-	if (car_paint > 0.0 && UV2.x > 0.5 && rim < 0.5 && COLOR.a > 0.5) {
+	if (car_paint > 0.0 && UV2.x > 0.5 && rim > 0.5 && COLOR.a > 0.5) {   // rim > 0.5 = the exterior car material (the cockpit copy has 0.3)
 		// Clear-coated paint: the sky shows at grazing angles and a small bright glint rides the curve facing the sun. Dark
 		// parts (tyres, trim, grilles) and mud-covered paint shine less, glass has its own pass below.
 		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
