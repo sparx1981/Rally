@@ -733,6 +733,11 @@ for _fn in (farmhouse, windmill, church, chalet, cottage, adobe, silo, terrace):
         BUILDERS["%s_%d" % (_fn.__name__, _cw)] = (lambda f, c: (lambda: f(c)))(_fn, _cw)
 
 
+sys.path.insert(0, HERE)
+import make_flora   # plants, hedge and extra buildings
+BUILDERS.update(make_flora.register(Prop, lin))
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     out = os.path.join(ROOT, "assets", "props")

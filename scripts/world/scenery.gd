@@ -22,7 +22,8 @@ var sway_material: Material      # plants: wind sway
 var flutter_material: Material   # cloth flags: a travelling ripple
 var big_material: Material       # houses and large props: darkened edge
 const SWAY_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "tuft", "flowers", "fern", "heather", "bulrush"]
-const BIG_KINDS := ["house", "barn", "cabin", "mesa", "farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace"]
+const BIG_KINDS := ["house", "barn", "cabin", "mesa", "farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace",
+	"inn", "watchtower", "stone_barn", "dutch_barn", "water_tower", "lighthouse", "market_stall", "granary"]
 
 
 func _mat_for(kind: String) -> Material:
@@ -92,6 +93,7 @@ func _build_library() -> void:
 			nv = 4 if k == "house" else 3
 		if k in ["banner", "board", "flag"]:
 			nv = 6
+		nv = Pieces.variant_count(k, str(stage_def["loc_id"]), nv)
 		for i in nv:
 			var made: Dictionary = Pieces.make(k, pal, seed_base * 31 + hash(k) % 1000 + i * 101, i, stage_def["loc_id"])
 			var far_m: Mesh = Pieces.far_mesh(k, pal, made)
@@ -368,7 +370,7 @@ func _try_add(kind: String, p: Vector2, rng: RandomNumberGenerator, s: float, bi
 
 
 ## Landmark buildings are rare in real life: no two of one kind within 70 m, and at most two within 220 m.
-const LANDMARKS := ["windmill", "church", "silo"]
+const LANDMARKS := ["windmill", "church", "silo", "lighthouse", "water_tower", "watchtower"]
 
 
 func _landmark_crowded(kind: String, p: Vector2) -> bool:

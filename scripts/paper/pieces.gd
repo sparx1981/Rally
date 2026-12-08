@@ -11,9 +11,65 @@ const SPONSORS := [["Polyform Studio", "#c8553d", "#efe3c8"], ["Paper Rally", "#
 const CLOTHES := [Color("#c8553d"), Color("#3f6fa8"), Color("#e8b04a"), Color("#2f8a8a"), Color("#7a3b3b"), Color("#e2763a"), Color("#5f7f4a")]
 
 
+## Blender-built plants (assets/props/<name>.glb) that add variety to the procedural kinds. Each entry:
+## [glb name, collision radius, height, solid, locations (empty = everywhere)].
+const GLB_POOL := {
+	"tree": [["tree_oak", 0.55, 5.4, true, ["meadow", "autumn", "lakes", "moor"]], ["tree_willow", 0.5, 5.3, true, ["meadow", "autumn", "lakes"]],
+		["tree_poplar", 0.4, 8.6, true, ["meadow", "autumn", "harbour"]], ["tree_cypress", 0.4, 6.6, true, ["harbour", "cliffs", "canyon", "gorge"]],
+		["tree_olive", 0.5, 3.8, true, ["harbour", "cliffs", "canyon", "gorge"]], ["tree_palm", 0.35, 8.8, true, ["harbour", "cliffs", "canyon"]]],
+	"bush": [["bush_gorse", 0.7, 1.3, true, ["moor", "cliffs", "meadow", "pinewood"]]],
+	"flowers": [["flowers_lavender", 0.7, 1.0, false, ["meadow", "cliffs", "autumn"]], ["flowers_sunflower", 0.6, 2.0, false, ["meadow", "autumn", "cliffs"]]],
+	"bulrush": [["bulrush_reeds", 0.5, 2.3, false, ["moor", "harbour"]]],
+	"fern": [["fern_bracken", 0.8, 1.2, false, ["autumn", "pinewood", "taiga"]]],
+	"cactus": [["cactus_saguaro", 0.45, 4.0, true, ["canyon"]], ["cactus_barrel", 0.55, 0.9, true, ["canyon"]], ["cactus_agave", 0.6, 2.7, false, ["canyon"]],
+		["cactus_pear", 0.5, 1.9, true, ["canyon"]]],
+	"tuft": [["tuft_scrub", 0.45, 0.9, false, ["canyon", "gorge"]]],
+	"rock": [["rock_boulders_grey", 1.3, 1.5, true, ["moor", "alpine", "taiga", "lakes", "pinewood", "cliffs", "meadow", "autumn"]],
+		["rock_boulders_red", 1.3, 1.5, true, ["canyon", "gorge"]]],
+}
+## Kinds whose procedural look does not suit these locations: only the glb plants are used there.
+const GLB_ONLY := {"tree": ["harbour", "cliffs", "canyon", "gorge"]}
+
+
+static func glb_pool(kind: String, region: String) -> Array:
+	var out: Array = []
+	if not GLB_POOL.has(kind) or not PropLib.enabled:
+		return out
+	for e: Array in GLB_POOL[kind]:
+		if (e[4] as Array).is_empty() or region in (e[4] as Array):
+			if PropLib.mesh(e[0]) != null:
+				out.append(e)
+	return out
+
+
+## How many variants the library builds for a kind in a location: the procedural ones plus up to four glb plants.
+static func variant_count(kind: String, region: String, default_count: int) -> int:
+	var pool := glb_pool(kind, region)
+	if pool.is_empty():
+		return default_count
+	if GLB_ONLY.has(kind) and region in GLB_ONLY[kind]:
+		return mini(pool.size(), 4)
+	return default_count + mini(pool.size(), 4)
+
+
+static func _glb_variant(kind: String, variant: int, default_count: int, region: String) -> Dictionary:
+	var pool := glb_pool(kind, region)
+	if pool.is_empty():
+		return {}
+	var only: bool = GLB_ONLY.has(kind) and region in GLB_ONLY[kind]
+	var idx := variant if only else variant - default_count
+	if idx < 0:
+		return {}
+	var e: Array = pool[idx % pool.size()]
+	return {"mesh": PropLib.mesh(e[0]), "r": float(e[1]), "solid": bool(e[3]), "h": float(e[2]), "size": 0.45 if bool(e[3]) else 0.3}
+
+
 static func make(kind: String, pal: Dictionary, seed_v: int, variant := 0, region := "") -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v
+	var glb := _glb_variant(kind, variant, 3, region)
+	if not glb.is_empty():
+		return glb
 	match kind:
 		"pine": return pine(pal, rng, false)
 		"pine_snow": return pine(pal, rng, true)
@@ -49,19 +105,22 @@ static func make(kind: String, pal: Dictionary, seed_v: int, variant := 0, regio
 		"km": return km_board(rng)
 		"flag": return feather_flag(rng)
 		"tape": return tape(pal, rng)
-		"farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace":
+		"farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace", "inn", "watchtower", "stone_barn", "dutch_barn", "water_tower", "lighthouse", "market_stall", "granary":
 			return glb_building(kind, variant, pal, rng, region)
 	return bush(pal, rng)
 
 
 ## Building types built in Blender (assets/props/<kind>_<colourway>.glb), so locations get different skylines.
 ## Falls back to the paper-box house when the glb is missing.
-const BUILDINGS := ["farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace"]
+const BUILDINGS := ["farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace",
+	"inn", "watchtower", "stone_barn", "dutch_barn", "water_tower", "lighthouse", "market_stall", "granary"]
 # kind: [footprint radius, height, chimney position or null]
 const BUILDING_INFO := {
 	"farmhouse": [4.6, 7.0, Vector3(-2.4, 7.4, 0.0)], "windmill": [3.0, 10.0, null], "church": [4.6, 17.0, null],
 	"chalet": [4.4, 6.0, Vector3(2.4, 6.6, 0.8)], "cottage": [3.2, 5.0, Vector3(2.2, 5.0, 0.4)],
 	"adobe": [4.4, 5.0, null], "silo": [2.6, 10.5, null], "terrace": [7.2, 6.5, Vector3(0.9, 6.5, 0.8)],
+	"inn": [4.8, 7.5, Vector3(3.6, 8.7, 0.4)], "watchtower": [2.4, 11.0, null], "stone_barn": [4.2, 5.2, null], "dutch_barn": [4.2, 7.0, null],
+	"water_tower": [2.6, 11.5, null], "lighthouse": [3.0, 17.5, null], "market_stall": [1.8, 3.0, null], "granary": [2.6, 4.0, null],
 }
 
 

@@ -1855,7 +1855,12 @@ func _make_barriers() -> void:
 		while s < s1:
 			var s_end := minf(s + 60.0, s1)
 			var b := PaperKit.Builder.new(int(s))
-			var step := 2.0 if not (kind in ["tyre", "jersey", "island"]) else 3.0
+			var step := 2.0 if not (kind in ["tyre", "jersey", "island", "hedge"]) else 3.0
+			var hedge_st: SurfaceTool = null
+			var hedge_mesh: Mesh = PropLib.mesh("hedge_seg") if kind == "hedge" else null
+			if hedge_mesh != null:
+				hedge_st = SurfaceTool.new()
+				hedge_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 			var k := s
 			var post_every := 4.0 if armco else 3.0
 			var next_post := k
@@ -1867,7 +1872,18 @@ func _make_barriers() -> void:
 				var p1 := track.pts[i1] + track.nrm[i1] * side * track.barrier_wall(bar, k2)
 				var y0 := track.elev[i0] - 0.1 + track.bank_slope(i0) * side * track.barrier_wall(bar, k)
 				var y1 := track.elev[i1] - 0.1 + track.bank_slope(i1) * side * track.barrier_wall(bar, k2)
-				if kind == "wall":
+				if kind == "hedge":
+					var along3 := Vector3(p1.x - p0.x, 0.0, p1.y - p0.y)
+					var seg_len := along3.length()
+					if hedge_st != null and seg_len > 0.1:
+						along3 = along3 / seg_len
+						var out2 := track.nrm[i0] * side
+						var hc := (p0 + p1) * 0.5 + out2 * 0.45
+						var hb := Basis(along3 * (seg_len / 3.0), Vector3.UP, along3.cross(Vector3.UP).normalized())
+						hedge_st.append_from(hedge_mesh, 0, Transform3D(hb, Vector3(hc.x, (y0 + y1) * 0.5 + 0.08, hc.y)))
+					else:
+						_rail_fence(b, p0, p1, y0, y1, track.nrm[i0] * side, k, fence_style, k >= next_post, false)
+				elif kind == "wall":
 					var stoop_here := k >= next_gate and k - s0 > 10.0 and s1 - k > 10.0
 					if stoop_here:
 						next_gate = k + 110.0 + fmod(k * 2.3, 50.0)
@@ -1926,11 +1942,11 @@ func _make_barriers() -> void:
 					next_post += post_every
 				k = k2
 			var mi := MeshInstance3D.new()
-			mi.mesh = b.mesh()
+			mi.mesh = hedge_st.commit() if hedge_st != null else b.mesh()
 			mi.material_override = paper_mat
 			mi.position = Vector3.ZERO
 			# Far fence, rail and wall sections drop out of view: they are thin lines by then.
-			if kind in ["armco", "fence", "wall"]:
+			if kind in ["armco", "fence", "wall", "hedge"]:
 				mi.visibility_range_end = 240.0 + 120.0 * Settings.fx_level()
 				mi.visibility_range_end_margin = 20.0
 				mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED

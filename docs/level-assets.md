@@ -36,3 +36,12 @@ Preview: `LOC=meadow tools/scene_probe.tscn` (writes `<loc>_fence0..2.png`, `<lo
   3 = small pyramid. `Pieces.bale` picks one at random and falls back to the old box bale if the glb is missing.
 - Fences now have five styles (`Stage._rail_fence`): 0 split rail, 1 pickets, 2 woven wattle, 3 round-log rails (with an
   occasional loose diagonal log), 4 cartoon nailed planks (nail heads, one broken board now and then).
+
+## Plants, hedges and extra buildings (tools/blender/make_flora.py)
+
+Built by `make_props.py` (it imports `make_flora.py`). Plants are crossed cut-out cards like the procedural ones and are mixed in
+as extra variants of the existing kinds through `Pieces.GLB_POOL` (tree: oak, willow, poplar, cypress, olive, palm; bush: gorse;
+flowers: lavender, sunflower; bulrush: reeds; fern: bracken; cactus: saguaro, barrel, agave, prickly pear; tuft: scrub; rock:
+boulders). Harbour, cliffs, canyon and gorge use only the glb trees (`Pieces.GLB_ONLY`). `hedge_seg` is a 3 m hedge piece used by
+the `hedge` barrier kind (`Stage._make_barriers`). New buildings (inn, watchtower, stone_barn, dutch_barn, water_tower,
+lighthouse, market_stall, granary, two colourways each) are in `Pieces.BUILDINGS`; tall ones are limited like windmills.
