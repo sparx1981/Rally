@@ -1181,17 +1181,17 @@ func _make_verge_detail() -> void:
 				if not track.barriers_at(s, side).is_empty():
 					continue
 				var hw := track.road_half_width(s)
-				for piece in 3:
+				for piece in 2:
 					var off := rng.randf_range(0.0, 0.5) if piece == 0 else rng.randf_range(0.3, 2.6)
 					var base := track.pts[i] + track.nrm[i] * side * (hw + off) + track.nrm[i].orthogonal() * rng.randf_range(-2.0, 2.0)
 					var y := (track.terrain.height(base) if track.terrain else track.elev[i]) + 0.02
 					var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(base.x, y, base.y))
-					if rng.randf() < 0.45 or piece == 0:
+					if piece == 0 or rng.randf() < 0.2:
 						var sz := rng.randf_range(0.08, 0.3) * (1.0 - off * 0.12)
 						b.box(Vector3(0, sz * 0.3, 0), Vector3(sz * 1.4, sz * 0.6, sz), xf, road.darkened(rng.randf_range(0.0, 0.3)).lerp(Color("#8d8a82"), rng.randf() * 0.5))
-					if rng.randf() < 0.45 + 0.2 * clampf(off, 0.0, 2.0) * 0.5:
+					if piece == 1 and rng.randf() < 0.7:
 						# grass clump: more and taller blades the further it sits from the tarmac
-						var nb := 3 + int(off * 1.6)
+						var nb := 3 + int(off)
 						for blade in nb:
 							var bh := 0.2 + rng.randf() * 0.14 + off * 0.07
 							var bx := Transform3D(Basis(Vector3.UP, blade * 1.1), Vector3.ZERO)

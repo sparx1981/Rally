@@ -299,7 +299,6 @@ func _loading_stage(sdef: Dictionary, startup := false) -> void:
 		boot_wait.offset_top = -64
 		boot_wait.offset_bottom = -28
 		sky.add_child(boot_wait)
-		_boot_features(sky)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		await get_tree().process_frame
