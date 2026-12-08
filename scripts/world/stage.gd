@@ -1880,10 +1880,23 @@ func _sponsor_board(b: PaperKit.Builder, centre: Vector3, toward: Vector2, sp: A
 	if debug_board.is_empty():
 		debug_board = [centre, n3]
 	var right := Vector3.UP.cross(n3).normalized()
-	var width := clampf(Pieces.text_width(sp[0], 64) + 0.5, 2.2, 3.6)
+	var art: String = Pieces.SPONSOR_ART.get(sp[0], "")
+	var width := height * 4.0 if art != "" else clampf(Pieces.text_width(sp[0], 64) + 0.5, 2.2, 3.6)
 	var basis := Basis(right, Vector3.UP, n3)
 	var xf := Transform3D(basis, centre)
-	b.card(PaperKit.rrect(width, height, 0.04, 0, -height * 0.5), xf, Color(sp[1]), {"thick": 0.04, "edge": 0.03, "lip": 0.0, "glow": tod > 0})
+	b.card(PaperKit.rrect(width, height, 0.04, 0, -height * 0.5), xf, Color("#efe3c8") if art != "" else Color(sp[1]), {"thick": 0.04, "edge": 0.03, "lip": 0.0, "glow": tod > 0})
+	if art != "":
+		# The sponsor's printed banner artwork (the same print as the roadside A-frames), laid on the card.
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(width - 0.06, height - 0.04)
+		q.mesh = qm
+		q.material_override = Scenery.decal_material("res://assets/sponsors/%s_banner.png" % art)
+		q.transform = Transform3D(basis, centre + n3 * 0.047)
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q.visibility_range_end = 150.0
+		add_child(q)
+		return
 	var label := Label3D.new()
 	label.text = String(sp[0])
 	label.font_size = 64
@@ -2590,16 +2603,16 @@ func _make_ambient() -> void:
 	var p := CPUParticles3D.new()
 	p.local_coords = false
 	var q := QuadMesh.new()
-	q.size = Vector2(0.06, 0.06)
+	q.size = Vector2(0.018, 0.018)   # fine dust specks (they were flake-sized)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(1, 1, 1, 0.55) if snowy_loc else Color(1.0, 0.92, 0.7, 0.35)
+	m.albedo_color = Color(1, 1, 1, 0.45) if snowy_loc else Color(1.0, 0.92, 0.7, 0.35)
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	q.material = m
 	p.mesh = q
-	p.amount = roundi(lerpf(14.0, 46.0, float(Settings.g("particles"))))
+	p.amount = roundi(lerpf(10.0, 30.0, float(Settings.g("particles"))))   # occasional, not a flurry
 	p.lifetime = 7.0
 	p.preprocess = 7.0
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -2609,8 +2622,8 @@ func _make_ambient() -> void:
 	p.initial_velocity_min = 0.3
 	p.initial_velocity_max = 1.1
 	p.gravity = Vector3(0.2, -0.25 if snowy_loc else 0.04, 0.1)
-	p.scale_amount_min = 0.6
-	p.scale_amount_max = 1.5 if snowy_loc else 1.0
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.0 if snowy_loc else 0.8
 	p.position = Vector3(0, 2.0, 0)
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	weather_fx.add_child(p)

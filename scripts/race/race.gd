@@ -1388,7 +1388,27 @@ func _feedback(dt: float) -> void:
 	var locked := maxf(p.handbrake * 0.74, smoothstep(0.72, 1.0, p.service_brake) * 0.50)
 	var scrub := maxf(sideways, locked) * smoothstep(2.0, 13.0, grounded_speed)
 	Sfx.set_skid(scrub, surf)
-	Sfx.set_surface(surf, grounded_speed, loose_fraction, p.slip)
+	# Tyre-on-surface layers: each wheel adds its share to the sound of what it is rolling on.
+	var mix := {}
+	if supported > 0.001:
+		for i in p.wheel_surface.size():
+			var layer := ""
+			match String(p.wheel_surface[i]):
+				"road": layer = "wet" if surf == "rain" else ("snow" if surf == "snow" else ("cobble" if surf == "cobble" else ("tarmac" if stage.track.rx else "")))
+				"tarmac": layer = "tarmac"
+				"mud", "forest_dirt", "clay", "industrial": layer = "dirt"
+				"sand": layer = "sand"
+				"ice": layer = "ice"
+				"deep snow": layer = "snow"
+				"ford": layer = "wet"
+				"verge": layer = "snow" if surf == "snow" else "grass"
+			if layer != "":
+				mix[layer] = float(mix.get(layer, 0.0)) + float(p.wheel_load[i]) / supported
+		for br in stage.track.bridges:
+			if absf(p.s - float(br["s"])) < float(br["half"]):
+				mix = {"bridge": 1.0}
+				break
+	Sfx.set_surface(surf, grounded_speed, loose_fraction, p.slip, mix)
 	# The crowd cheers as you fly past them at jumps and splashes.
 	for f in stage.track.features:
 		if f["type"] in ["jump", "splash"] and absf(p.s - float(f["s"]) - 6.0) < 1.5 and sp > 8.0 and not _cheered.has(f["s"]):

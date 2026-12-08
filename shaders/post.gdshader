@@ -21,6 +21,7 @@ uniform vec3 vig_color : source_color = vec3(0.23, 0.13, 0.05);
 uniform float grain = 0.01;
 uniform float shimmer = 0.0;       // 0..1: heat haze behind the exhaust
 uniform vec2 shimmer_pos = vec2(0.5, 0.7);
+uniform float disc_r = 0.033;          // radius of the wobble over a wheel (fraction of screen height)
 uniform float disc_heat = 0.0;       // 0..1: hot brake discs after hard braking
 uniform vec2 disc_a = vec2(-1.0);    // screen positions of the four wheels (negative = off)
 uniform vec2 disc_b = vec2(-1.0);
@@ -91,9 +92,9 @@ void fragment() {
 		for (int i = 0; i < 4; i++) {
 			if (ds[i].x < 0.0) { continue; }
 			vec2 dd = (uv - ds[i] - vec2(0.0, -0.02)) * vec2(1.0, 1.7);
-			float cm = exp(-dot(dd, dd) * 900.0) * disc_heat;
-			suv.x += sin(uv.y * 190.0 + TIME * 12.0 + float(i)) * 0.0032 * cm;
-			suv.y += sin(uv.x * 140.0 + TIME * 8.0) * 0.0018 * cm;
+			float cm = exp(-dot(dd, dd) / (disc_r * disc_r)) * disc_heat;
+			suv.x += sin(uv.y * 190.0 + TIME * 12.0 + float(i)) * 0.0022 * cm;
+			suv.y += sin(uv.x * 140.0 + TIME * 8.0) * 0.0012 * cm;
 		}
 	}
 	vec3 col = texture(screen, suv).rgb;

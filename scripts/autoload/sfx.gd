@@ -5,6 +5,8 @@ signal popped
 ## Short effects combine recorded samples and synthesis.
 
 const RATE := 22050
+## Loudness of each tyre-on-surface loop at full speed (1.0 = the gravel loop's level).
+const LAYER_LEVEL := {"wet": 0.8, "snow": 0.30, "cobble": 0.8, "tarmac": 0.65, "dirt": 0.6, "grass": 0.4, "sand": 0.45, "ice": 0.3, "bridge": 0.75}
 const SKID_OGG := preload("res://audio/kenney/skid.ogg")
 const IMPACT_OGG := preload("res://audio/kenney/impact.ogg")
 const LAND_OGG := preload("res://audio/kenney/land.ogg")
@@ -39,6 +41,9 @@ var _co_driver_speaking := false
 var _antilag := false
 var _last_flap := 0.0
 var _roll_kind := ""
+var _surf_mix := {}                  # surface layer -> share of the wheels on it (0..1), set by the race each frame
+var _layers := {}                    # surface layer -> looping player
+var _layer_gain := {}                # surface layer -> smoothed share
 var _gravel_mix := 0.0
 var _rolling_speed := 0.0
 var _rolling_kind := ""
@@ -118,6 +123,12 @@ func _synth_all() -> void:
 	out["wind"] = _wav(_make_wind(), true)
 	out["roll_snow"] = _wav(_make_roll_snow(), true)
 	out["roll_cobble"] = _wav(_make_roll_cobble(), true)
+	out["roll_tarmac"] = _wav(_make_roll_tarmac(), true)
+	out["roll_dirt"] = _wav(_make_roll_dirt(), true)
+	out["roll_grass"] = _wav(_make_roll_grass(), true)
+	out["roll_sand"] = _wav(_make_roll_sand(), true)
+	out["roll_ice"] = _wav(_make_roll_ice(), true)
+	out["roll_bridge"] = _wav(_make_roll_bridge(), true)
 	call_deferred("_synth_done", out)
 
 
@@ -245,7 +256,9 @@ func engine_stop() -> void:
 	_skid.stop()
 	_gravel_scrub.stop()
 	_gravel_roll.stop()
-	_roll.stop()
+	for pl: AudioStreamPlayer in _layers.values():
+		pl.stop()
+	_layer_gain.clear()
 	_roll_kind = ""
 
 
@@ -269,7 +282,8 @@ func set_skid(amount: float, kind := "dry") -> void:
 
 
 ## Ground contact drives a separate recorded gravel layer underneath the base surface.
-func set_surface(kind: String, speed: float, gravel_contact: float, slip: float) -> void:
+func set_surface(kind: String, speed: float, gravel_contact: float, slip: float, mix := {}) -> void:
+	_surf_mix = mix
 	_rolling_kind = kind
 	_rolling_speed = speed
 	_gravel_contact = gravel_contact
@@ -277,25 +291,36 @@ func set_surface(kind: String, speed: float, gravel_contact: float, slip: float)
 
 
 func _mix_surface(delta: float) -> void:
-	var name := ""
-	match _rolling_kind:
-		"rain", "wet", "mud": name = "roll_wet"
-		"snow", "ice", "deep snow": name = "roll_snow"
-		"cobble": name = "roll_cobble"
-	if name != _roll_kind and (name.is_empty() or _streams.has(name)):
-		_roll_kind = name
-		_roll.stream = _streams.get(name)
-		if _roll.stream:
-			_roll.play()
+	var road_vol := float(Settings.g("road_vol"))   # tyre-on-road noise volume (Audio settings)
 	var k := clampf(_rolling_speed / 28.0, 0.0, 1.0)
-	var roll_gain := pow(k, 0.58)
+	var roll_gain := pow(k, 0.58) * road_vol
 	var tyre_duck := 3.0 * _voice_duck
 	_gravel_mix = move_toward(_gravel_mix, _gravel_contact, delta * 6.0)
 	_gravel_roll.volume_db = linear_to_db(maxf(0.0001, roll_gain * _gravel_mix * (0.82 + minf(_gravel_slip, 0.5) * 0.20))) - tyre_duck
 	_gravel_roll.pitch_scale = 0.76 + k * 0.48
-	var roll_level := 0.30 if _roll_kind == "roll_snow" else 0.80   # snow hiss was far too loud
-	_roll.volume_db = linear_to_db(maxf(0.0001, roll_gain * roll_level * (1.0 - _gravel_mix))) - tyre_duck
-	_roll.pitch_scale = 0.8 + k * 0.4
+	# One looping layer per surface, faded by how many of the wheels are on it, so crossing from tarmac to dirt to a bridge blends.
+	for name: String in LAYER_LEVEL.keys():
+		if not _streams.has("roll_" + name):
+			continue
+		var share: float = move_toward(float(_layer_gain.get(name, 0.0)), float(_surf_mix.get(name, 0.0)) * (1.0 - _gravel_mix * 0.6), delta * 5.0)
+		_layer_gain[name] = share
+		var pl: AudioStreamPlayer = _layers.get(name)
+		if pl == null:
+			if share <= 0.001:
+				continue
+			pl = AudioStreamPlayer.new()
+			pl.bus = "SFX"
+			pl.stream = _streams["roll_" + name]
+			pl.volume_db = -80.0
+			add_child(pl)
+			_layers[name] = pl
+		if share <= 0.001 and pl.playing:
+			pl.stop()
+			continue
+		if share > 0.001 and not pl.playing:
+			pl.play()
+		pl.volume_db = linear_to_db(maxf(0.0001, roll_gain * float(LAYER_LEVEL[name]) * share)) - tyre_duck
+		pl.pitch_scale = 0.8 + k * 0.4
 	_scrub = move_toward(_scrub, _scrub_target, delta * (14.0 if _scrub_target > _scrub else 6.0))
 	var winter := _scrub_kind == "snow"
 	var tyre_gain := _scrub * (1.0 - _gravel_mix) * (0.26 if winter else 0.95)
@@ -350,7 +375,9 @@ func _process(delta: float) -> void:
 		_recent_load = 0.0
 		_pop_cd = 0.44
 		popped.emit()
-		play("pop_%d" % _rng.randi_range(0, 2), -4.5 - _interior_mix * 3.0, _rng.randf_range(0.93, 1.06))
+		var pop_vol := float(Settings.g("pop_vol"))   # exhaust pop volume (Audio settings); 0 = silent
+		if pop_vol > 0.001:
+			play("pop_%d" % _rng.randi_range(0, 2), -4.5 - _interior_mix * 3.0 + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
 
 
 # --- synthesis helpers -------------------------------------------------------------------------------
@@ -537,6 +564,70 @@ func _make_roll_snow() -> PackedFloat32Array:
 	var out := _noise_band(n, 120.0, 1000.0, func(t): return 0.25 + 0.25 * absf(sin(TAU * t * 7.0)))
 	for k in 260:
 		_add_click(out, _srng.randi_range(0, n - 200), _srng.randi_range(80, 200), _srng.randf_range(0.1, 0.3), 0.12)
+	_seam(out, 800)
+	return _norm(out, 0.6)
+
+
+func _make_roll_tarmac() -> PackedFloat32Array:
+	# Smooth road: a steady mid-band hiss with a faint tyre hum (whole cycles, so the loop is seamless).
+	var n := RATE * 2
+	var out := _noise_band(n, 220.0, 2600.0, func(t): return 0.34 + 0.08 * sin(TAU * t * 3.0))
+	for i in n:
+		var t := float(i) / RATE
+		out[i] += sin(TAU * 190.0 * t) * 0.035 + sin(TAU * 380.0 * t) * 0.018
+	_seam(out, 800)
+	return _norm(out, 0.55)
+
+
+func _make_roll_dirt() -> PackedFloat32Array:
+	# Packed earth: a low rumble with soft crumbling.
+	var n := RATE * 2
+	var out := _noise_band(n, 60.0, 650.0, func(t): return 0.5 + 0.3 * absf(sin(TAU * t * 5.0)))
+	for k in 160:
+		_add_click(out, _srng.randi_range(0, n - 300), _srng.randi_range(120, 300), _srng.randf_range(0.05, 0.16), 0.07)
+	_seam(out, 800)
+	return _norm(out, 0.6)
+
+
+func _make_roll_grass() -> PackedFloat32Array:
+	# Verge and grass: a soft swish.
+	var n := RATE * 2
+	var out := _noise_band(n, 400.0, 3200.0, func(t): return 0.22 + 0.2 * pow(sin(TAU * t * 2.0), 2.0))
+	_seam(out, 800)
+	return _norm(out, 0.5)
+
+
+func _make_roll_sand() -> PackedFloat32Array:
+	# Sand: a bright, gritty hiss.
+	var n := RATE * 2
+	var out := _noise_band(n, 900.0, 5200.0, func(_t): return 0.3)
+	for k in 420:
+		_add_click(out, _srng.randi_range(0, n - 100), _srng.randi_range(40, 100), _srng.randf_range(0.04, 0.1), 0.4)
+	_seam(out, 800)
+	return _norm(out, 0.5)
+
+
+func _make_roll_ice() -> PackedFloat32Array:
+	# Ice: thin high-frequency hiss with a faint ring.
+	var n := RATE * 2
+	var out := _noise_band(n, 2200.0, 7500.0, func(_t): return 0.25)
+	for i in n:
+		out[i] += sin(TAU * 1400.0 * float(i) / RATE) * 0.012
+	_seam(out, 800)
+	return _norm(out, 0.45)
+
+
+func _make_roll_bridge() -> PackedFloat32Array:
+	# Planks: a deep hollow thump as each board passes (ten per loop, so it repeats evenly).
+	var n := RATE * 2
+	var out := _noise_band(n, 40.0, 300.0, func(_t): return 0.18)
+	for j in 10:
+		var at := int(j * 0.2 * RATE)
+		for i in 1800:
+			if at + i < n:
+				var tt := float(i) / RATE
+				out[at + i] += sin(TAU * 78.0 * tt) * exp(-tt * 26.0) * 0.8 + sin(TAU * 150.0 * tt) * exp(-tt * 40.0) * 0.25
+		_add_click(out, at, 160, 0.2, 0.2)
 	_seam(out, 800)
 	return _norm(out, 0.6)
 

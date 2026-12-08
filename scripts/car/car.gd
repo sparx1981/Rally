@@ -319,7 +319,7 @@ var _debris_color := Color(0, 0, 0, 0)
 func _make_wheel_debris() -> void:
 	var split := drive_split()
 	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.075, 0.05, 0.075)
+	mesh.size = Vector3(0.032, 0.022, 0.032)   # grit and dirt clods, not stones
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 1.0
@@ -343,8 +343,8 @@ func _make_wheel_debris() -> void:
 		p.gravity = Vector3(0, -14.0, 0)
 		p.damping_min = 0.4
 		p.damping_max = 1.2
-		p.scale_amount_min = 0.5
-		p.scale_amount_max = 1.5
+		p.scale_amount_min = 0.4
+		p.scale_amount_max = 1.2
 		p.angular_velocity_min = -300.0
 		p.angular_velocity_max = 300.0
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -459,6 +459,7 @@ var _spark_t := 0.0
 var dirt := 0.0
 var dust_film := 0.0
 var _disc_heat := 0.0
+var _wheel_vis := 0.0   # smoothed steering shown on the cockpit wheel
 var _disc_bloom: Array = []
 var _disc_glow: Array = []
 var _dirt_nodes: Array = []
@@ -577,25 +578,25 @@ func disc_heat() -> float:
 func _update_brake_glow(delta: float) -> void:
 	if _disc_glow.is_empty():
 		return
-	_disc_heat = clampf(_disc_heat + service_brake * clampf(speed() / 22.0, 0.0, 1.6) * delta * 1.7 - delta * 0.085, 0.0, 1.0)
+	_disc_heat = clampf(_disc_heat + service_brake * clampf(speed() / 22.0, 0.0, 1.6) * delta * 1.1 - delta * 0.34, 0.0, 1.0)   # heats quicker than it cools: gone ~3 s after you lift
 	if OS.get_cmdline_user_args().has("--heat"):
 		_disc_heat = 1.0
 	var night := stage.tod > 0 or stage.changing_light()
-	var level := _disc_heat * (1.0 if night else 0.85)
+	var level := pow(_disc_heat, 1.4) * (0.8 if night else 0.6)
 	for d: MeshInstance3D in _disc_glow:
 		d.visible = level > 0.05
 		if d.visible:
-			(d.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.45, 0.12) * (level * 2.0)
+			(d.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.45, 0.12) * (level * 1.1)
 	if _disc_light == null:
 		_make_disc_light()
 	if _disc_light != null:
 		var spill := clampf((level - 0.25) * 1.4, 0.0, 1.0) * (1.0 if night else 0.35)
 		_disc_light.visible = spill > 0.02
-		_disc_light.light_energy = spill * 1.5
+		_disc_light.light_energy = spill * 0.7
 	for bsp: Sprite3D in _disc_bloom:
 		bsp.visible = level > 0.12
 		if bsp.visible:
-			var a := clampf((level - 0.12) * 1.3, 0.0, 1.0) * (0.95 if night else 0.7)
+			var a := clampf((level - 0.12) * 1.3, 0.0, 1.0) * (0.55 if night else 0.35)
 			bsp.modulate = Color(1, 1, 1, a)
 			bsp.modulate.a = a
 
@@ -2094,7 +2095,9 @@ func _sync_visual(delta: float) -> void:
 	_body.transform = Transform3D(bb, pivot - bb * pivot + Vector3(0, pose.x, 0))
 	_spin += v_long * delta / wheel_r
 	if not _cockpit.is_empty() and _cockpit["root"].visible:
-		(_cockpit["wheel"] as Node3D).rotation.z = steer * 1.6
+		# The wheel eases toward the steering input (a hand turning it) instead of snapping with every input change.
+		_wheel_vis = lerpf(_wheel_vis, steer, 1.0 - exp(-delta * 7.5))
+		(_cockpit["wheel"] as Node3D).rotation.z = _wheel_vis * 1.6
 		(_cockpit["needle"] as Node3D).rotation.z = lerpf(-2.2, 1.8, clampf(acoustic_rpm / 7500.0, 0.0, 1.0))
 		var leds: MultiMesh = _cockpit["shift_leds"]
 		# Dial and map lights come up as the light fades (not in daylight, so they never wash out the dials).

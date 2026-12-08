@@ -715,7 +715,7 @@ static func text_width(text: String, size: int) -> float:
 
 
 ## Sponsors that have printed artwork (res://assets/sponsors/<key>_billboard.png / _banner.png).
-const SPONSOR_ART := {"REPOSHELF.CO.UK": "reposhelf", "PLASMORA": "plasmora", "MARBLIX": "marblix"}
+const SPONSOR_ART := {"REPOSHELF.CO.UK": "reposhelf", "PLASMORA": "plasmora", "MARBLIX": "marblix", "Paper Rally": "paperrally", "Polyform Studio": "polyform"}
 
 
 ## Sponsor A-frame banner leaning back so its print faces the sky and the camera. Long names get

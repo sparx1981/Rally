@@ -26,7 +26,7 @@ var data := {
 	"progressive_trigger": false, "controller_trigger_mode": 0, "cockpit_fov": 58.0,
 	"touch_mode": 0, "tilt_sens": 1.0, "tilt_invert": false, "touch_controls": 0,
 	"haptics": true, "haptic_strength": 1.0, "phone_vibration": true,
-	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7,
+	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.0, "road_vol": 1.0, "supersample": 1.0,
 	"codriver_voice": "nick", "codriver_timing": 2, "codriver_volume": 0.66, "crossing_audio": true,
 }
 
@@ -89,7 +89,7 @@ func _matching_preset() -> String:
 func apply() -> void:
 	var vp := get_viewport()
 	if vp:
-		vp.scaling_3d_scale = scale_override   # render resolution is locked at 100%: any lower value made the game crash or go black on the test phone
+		vp.scaling_3d_scale = scale_override if scale_override < 1.0 else supersample_factor()   # render resolution is locked at 100%: any lower value made the game crash or go black on the test phone
 		var m: int = int(data["msaa"])
 		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][clampi(m, 0, 2)]
 	Engine.max_fps = int(data["fps"])
@@ -139,6 +139,27 @@ func _setup_buses() -> void:
 var hold_saves := false
 ## Only the automatic resolution test sets this below 1.0; everything else renders at 100%.
 var scale_override := 1.0
+
+
+## True on a PC-class graphics card (a PC, or an Android emulator running on one). Phone GPUs are left alone: changing the render size
+## made the game go black on the test phone, so supersampling is only offered where it cannot do that.
+func desktop_class_gpu() -> bool:
+	var n := RenderingServer.get_video_adapter_name().to_lower()
+	if n == "":
+		return false
+	for phone in ["adreno", "mali", "powervr", "immortalis", "xclipse", "videocore", "tegra"]:
+		if n.contains(phone):
+			return false
+	for pc in ["nvidia", "geforce", "radeon", "amd", "intel", "apple", "rtx", "arc"]:
+		if n.contains(pc):
+			return true
+	return false
+
+
+## Render at more than the window's pixel size and scale it down (a sharper, smoother picture). 1.0 = off; only on PC-class GPUs.
+func supersample_factor() -> float:
+	var f := clampf(float(data.get("supersample", 1.0)), 1.0, 2.0)
+	return f if (f > 1.0 and desktop_class_gpu()) else 1.0
 
 
 func save_settings() -> void:

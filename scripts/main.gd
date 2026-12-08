@@ -1095,6 +1095,14 @@ func _process(delta: float) -> void:
 		var vp := get_viewport()
 		var cam3 := vp.get_camera_3d()
 		heat = clampf((pc.disc_heat() - 0.45) * 2.0, 0.0, 1.0)
+		# The wobble belongs over the wheel itself: size it from how big the wheel looks on screen, and drop it once the wheels are small
+		# (the chase cameras), where the four patches merged into a shimmer over the whole car.
+		var wheel_px := 0.0
+		if cam3 != null:
+			var view_h := 2.0 * pc.global_position.distance_to(cam3.global_position) * tan(deg_to_rad(cam3.fov) * 0.5)
+			wheel_px = pc.wheel_r / maxf(view_h, 0.1)   # wheel radius as a fraction of screen height
+		heat *= smoothstep(0.02, 0.045, wheel_px)
+		pm.set_shader_parameter("disc_r", clampf(wheel_px * 1.1, 0.015, 0.04))
 		if heat > 0.0 and cam3 != null:
 			var names := ["disc_a", "disc_b", "disc_c", "disc_d"]
 			var size := vp.get_visible_rect().size
@@ -3266,7 +3274,11 @@ func _settings() -> void:
 			list.add_child(_choice("Pop-up scenery animation", ["Off (static, batched)", "On (unfolds as you drive)"], 1 if Settings.g("popups") else 0,
 				func(i): Settings.set_value("popups", i == 1)))
 			list.add_child(_note("Turn off to keep the paper look but stop scenery unfolding. Off also batches scenery into fewer draw calls."))
-			list.add_child(_note("Render resolution is fixed at 100%. Lower values made the game crash or go black on some phones."))
+			list.add_child(_note("Render resolution is fixed at 100% on phones (lower values made the game crash or go black on some)."))
+			if Settings.desktop_class_gpu():
+				list.add_child(_choice("Supersampling (PC graphics card)", ["Off", "1.25x", "1.5x", "2x"], [1.0, 1.25, 1.5, 2.0].find(float(Settings.g("supersample"))) if [1.0, 1.25, 1.5, 2.0].has(float(Settings.g("supersample"))) else 0,
+					func(i): Settings.set_value("supersample", [1.0, 1.25, 1.5, 2.0][i])))
+				list.add_child(_note("Draws the picture bigger than the window and shrinks it down for a sharper, smoother image. Heavy on the GPU: 1.5x is a good start on a PC, 2x for a fast card."))
 			list.add_child(_choice("Shadows", ["Off", "Low", "High"], int(Settings.g("shadows")), func(i): Settings.set_value("shadows", i)))
 			list.add_child(_choice("Tilt-shift lens blur", ["Off", "Low", "High"], int(Settings.g("tilt_shift")), func(i): Settings.set_value("tilt_shift", i)))
 			list.add_child(_choice("Anti-aliasing (MSAA)", ["Off", "2x", "4x"], int(Settings.g("msaa")), func(i): Settings.set_value("msaa", i)))
@@ -3330,6 +3342,8 @@ func _settings() -> void:
 			list.add_child(_slider("Master volume", 0.0, 1.0, 0.05, float(Settings.g("master_vol")), func(v): Settings.set_value("master_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Effects volume", 0.0, 1.0, 0.05, float(Settings.g("sfx_vol")), func(v): Settings.set_value("sfx_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Engine volume", 0.0, 1.0, 0.05, float(Settings.g("engine_vol")), func(v): Settings.set_value("engine_vol", v), "%d%%", 100.0))
+			list.add_child(_slider("Road noise volume", 0.0, 1.0, 0.05, float(Settings.g("road_vol")), func(v): Settings.set_value("road_vol", v), "%d%%", 100.0))
+			list.add_child(_slider("Exhaust pop volume", 0.0, 1.0, 0.05, float(Settings.g("pop_vol")), func(v): Settings.set_value("pop_vol", v), "%d%%", 100.0))
 			if ResourceLoader.exists(Race.CO_DRIVER_SCRIPT):
 				var voice_script := load(Race.CO_DRIVER_SCRIPT)
 				var voices: Array[String] = voice_script.available_voices()
@@ -3616,6 +3630,8 @@ func _parse_args() -> void:
 		if a.begins_with("--shot="):
 			Game.no_save = true
 			_shot["path"] = a.substr(7)
+		elif a.begins_with("--tab="):
+			_settings_tab = int(a.substr(6))   # dev: which settings tab a --view=settings shot opens on
 		elif a.begins_with("--stage="):
 			_shot["stage"] = int(a.substr(8))
 		elif a.begins_with("--time="):

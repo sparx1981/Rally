@@ -502,27 +502,32 @@ func _sign_yaw(position_xz: Vector2, approach_s: float) -> float:
 static var _decal_mats := {}
 
 
+## The printed-artwork material for a texture (shared, so every board with the same print draws with one material).
+static func decal_material(path: String) -> StandardMaterial3D:
+	if not _decal_mats.has(path):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load(path)
+		m.roughness = 1.0
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.5
+		# A touch of self-light so the print stays readable at dusk and night.
+		m.emission_enabled = true
+		m.emission_texture = m.albedo_texture
+		m.emission_energy_multiplier = 0.18
+		_decal_mats[path] = m
+	return _decal_mats[path]
+
+
 ## Printed artwork on a piece's cards (sponsor boards): a textured quad just in front of the card face.
 func _make_decals(parent: Node3D, info: Dictionary) -> void:
 	for d in info.get("decals", []):
 		var path: String = d["tex"]
-		if not _decal_mats.has(path):
-			var m := StandardMaterial3D.new()
-			m.albedo_texture = load(path)
-			m.roughness = 1.0
-			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-			m.alpha_scissor_threshold = 0.5
-			# A touch of self-light so the print stays readable at dusk and night.
-			m.emission_enabled = true
-			m.emission_texture = m.albedo_texture
-			m.emission_energy_multiplier = 0.18
-			_decal_mats[path] = m
 		var q := MeshInstance3D.new()
 		var qm := QuadMesh.new()
 		qm.size = d["size"]
 		q.mesh = qm
-		q.material_override = _decal_mats[path]
+		q.material_override = decal_material(path)
 		q.position = d["pos"]
 		q.rotation = Vector3(float(d.get("pitch", 0.0)), 0.0, 0.0)
 		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

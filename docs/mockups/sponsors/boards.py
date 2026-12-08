@@ -382,8 +382,8 @@ def polyform(w, h, tall):
     mk = fs * 0.78
     p.append(f'<g transform="translate({x},{y-mk*0.92})"><polygon points="{mk*0.5},0 {mk},{mk*0.28} {mk},{mk*0.78} {mk*0.5},{mk*1.06} 0,{mk*0.78} 0,{mk*0.28}" fill="#c8553d" stroke="#3a2a1c" stroke-width="4" stroke-linejoin="round"/><polygon points="{mk*0.5},{mk*0.3} {mk*0.82},{mk*0.46} {mk*0.5},{mk*0.62} {mk*0.18},{mk*0.46}" fill="#efe3c8"/><polygon points="{mk*0.5},{mk*0.62} {mk*0.82},{mk*0.46} {mk*0.82},{mk*0.74} {mk*0.5},{mk*0.9}" fill="#e8b04a"/></g>')
     tx = x + mk + 34
-    p.append(f'<text x="{tx+5}" y="{y+6}" font-family="Inter" font-weight="800" font-size="{fs}" letter-spacing="-5" fill="#0c1b28" opacity=".7">PolyForm</text>')
-    p.append(f'<text x="{tx}" y="{y}" font-family="Inter" font-weight="800" font-size="{fs}" letter-spacing="-5" fill="#fff3dc">PolyForm</text>')
+    p.append(f'<text x="{tx+5}" y="{y+6}" font-family="Inter" font-weight="800" font-size="{fs}" letter-spacing="-5" fill="#0c1b28" opacity=".7">Polyform</text>')
+    p.append(f'<text x="{tx}" y="{y}" font-family="Inter" font-weight="800" font-size="{fs}" letter-spacing="-5" fill="#fff3dc">Polyform</text>')
     p.append(f'<text x="{tx+4}" y="{y+(82 if tall else 58)}" font-family="Inter" font-weight="700" font-size="{44 if tall else 30}" letter-spacing="8" fill="#e8b04a">STUDIO</text>')
     if tall:
         p.append(f'<text x="{x}" y="{y+190}" font-family="Inter" font-weight="600" font-size="48" fill="#cfe6f3">3D modelling for buildings,</text>')
@@ -391,7 +391,7 @@ def polyform(w, h, tall):
     else:
         p.append(f'<text x="{x}" y="{y+112}" font-family="Inter" font-weight="600" font-size="30" fill="#cfe6f3">3D modelling for buildings &amp; landscapes</text>')
     defs = '<defs><radialGradient id="pfg" cx=".75" cy=".45" r=".8"><stop offset="0" stop-color="#3d7aa6" stop-opacity=".55"/><stop offset="1" stop-color="#1d3a52" stop-opacity="0"/></radialGradient></defs>'
-    return frame(w, h, defs + "".join(p), accent="#c8553d", tab="BUILT WITH POLYFORM")
+    return frame(w, h, defs + "".join(p), accent="#c8553d", tab="BUILT WITH POLYFORM STUDIO")
 
 BOARDS = {
   "reposhelf_billboard": reposhelf(1600, 800, True), "reposhelf_banner": reposhelf(1600, 400, False),

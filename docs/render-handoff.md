@@ -291,3 +291,16 @@ Newest first. Date, who, branch, what changed, tests run, what is unverified.
     `Car.push_beam_globals()` each frame (Fx 2+). `rain.gdshader` is updated and snow is now `shaders/snow.gdshader` (was a
     StandardMaterial3D billboard); drops and flakes inside a wide soft cone in front of the lamps glow warm, and rain and snow are dimmed
     at dusk and night (`Stage._air_dim()`) so the lit ones stand out. The dimming applies on every preset.
+  - *Phone feedback round (2026-12-08)*:
+    - Sponsor boards: `Paper Rally` and `Polyform Studio` now have printed billboard + banner art (`assets/sponsors/paperrally_*`, `polyform_*`; the
+      Paper Rally art uses renders of the real cars made with `tools/car_render.gd`, the Polyform art is a house drawn as CAD lines fading to a render).
+      Tyre-wall, armco and fence sponsor plates (`Stage._sponsor_board`) now lay the sponsor's banner art on the card (`Scenery.decal_material`) instead
+      of Label3D text. Mock-up source: `docs/mockups/sponsors/boards.py` (+ `cars/*.png`).
+    - Brake-disc heat haze: sized from the wheel's apparent size on screen (`post.gdshader` `disc_r`) and faded out when the wheels are small (chase
+      cameras), so it no longer shimmers over the whole car. Disc glow: cools in about 3 s (was about 12 s) and is roughly half as bright.
+    - Environmental dust (`Motes`, `Stage._make_ambient`): quads shrunk from 16 cm to 4.5 cm (and fewer), wheel debris cubes from 7.5 cm to 3 cm.
+    - Cockpit steering wheel eases toward the steering input (`_wheel_vis`) instead of snapping.
+    - Audio settings: `pop_vol` (exhaust pop, default 0) and `road_vol`. Tyre-on-surface noise is now layered per surface (`Sfx.LAYER_LEVEL`: wet, snow,
+      cobble, tarmac, dirt, grass, sand, ice, bridge planks) from each wheel's surface in `Race._feedback`; the recorded gravel loop is unchanged.
+      The new loops are synthesised (not recorded): first-pass sounds that need an ear test on the phone.
+    - `supersample` setting (Graphics tab, only shown when the GPU is a PC-class one, so never on phone GPUs) renders at 1.25x to 2x and scales down.
