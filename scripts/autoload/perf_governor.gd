@@ -81,6 +81,8 @@ func _process(delta: float) -> void:
 func run_self_check() -> void:
 	if bool(Settings.g("benchmarked")) or DisplayServer.get_name() == "headless":
 		return
+	if OS.has_feature("android"):
+		return   # the first-launch test steps through High, which crashes the Adreno shader compiler on a test phone
 	_bench_running = true
 	var old_fps := Engine.max_fps
 	var chosen := "low"
