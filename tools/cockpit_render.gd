@@ -15,6 +15,10 @@ func _run() -> void:
 			ids = a.substr(7).split(",")
 	DirAccess.make_dir_recursive_absolute(out)
 	var catalog := Catalog.cars()
+	var modes := ["drive", "dash", "seat"]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--modes="):
+			modes = a.substr(8).split(",")
 	for id in ids:
 		var idx := -1
 		for i in catalog.size():
@@ -23,7 +27,7 @@ func _run() -> void:
 		if idx < 0:
 			print("NO CAR ", id)
 			continue
-		for mode in ["drive", "dash", "seat"]:
+		for mode in modes:
 			var vp := SubViewport.new()
 			vp.size = Vector2i(1400, 800)
 			vp.own_world_3d = true
@@ -55,19 +59,66 @@ func _run() -> void:
 			var cam := Camera3D.new()
 			vp.add_child(cam)
 			if mode == "drive":
+				# Exactly the in-game eye (Car.eye_transform): a touch up and 0.16 m back from the model's head point.
 				cam.fov = 75
-				cam.position = head
-				cam.rotation.y = PI   # the car faces +z in its own frame; the camera looks down -z by default
-				cam.rotation.x = -0.05
+				cam.transform = Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.095), head + Vector3(0.0, 0.018, -0.16))
 			elif mode == "dash":
 				# Over the driver's shoulder for a wide look at the wheel, binnacle and fascia.
 				cam.fov = 95
 				cam.look_at_from_position(head + Vector3(-0.04, 0.14, -0.18), head + Vector3(0.0, -0.3, 0.6))
+			elif mode == "top":
+				# Plan view with the body shell hidden; a red marker sits at the in-game eye.
+				for ch in (m["body"] as Node3D).get_children():
+					if ch is MeshInstance3D and ch != ck["root"]:
+						(ch as MeshInstance3D).visible = false
+				var mk := MeshInstance3D.new()
+				var sph := SphereMesh.new()
+				sph.radius = 0.05
+				sph.height = 0.1
+				mk.mesh = sph
+				mk.position = head + Vector3(0.0, 0.018, -0.16)
+				var mm := StandardMaterial3D.new()
+				mm.albedo_color = Color.RED
+				mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				mk.material_override = mm
+				(m["body"] as Node3D).add_child(mk)
+				cam.fov = 45
+				cam.look_at_from_position(Vector3(0.0, head.y + 4.0, head.z + 0.01), Vector3(0.0, head.y, head.z))
 			else:
 				# From the dash back at the driver's seat, cover and door card.
 				cam.fov = 70
 				cam.look_at_from_position(Vector3(-head.x * 0.3, head.y - 0.02, head.z + 0.5), Vector3(head.x, head.y - 0.3, head.z - 0.25))
 			cam.current = true
+			# Same as Car.cockpit(): the exterior shell and wheels are hidden in the cockpit view (open buggies keep them).
+			if mode != "top" and String(catalog[idx]["style"]) != "buggy":
+				(m["body"] as Node3D).get_child(0).visible = false
+				for w in m["wheels"]:
+					(w as Node3D).visible = false
+			if OS.get_environment("HIDEBODY") != "":
+				var k2 := 0
+				for n in (m["root"] as Node).find_children("*", "MeshInstance3D", true, false):
+					if n.get_parent() == ck["root"] or ck["root"].is_ancestor_of(n):
+						continue
+					print("BODYMESH ", k2, " ", n.get_path(), " ", (n as MeshInstance3D).get_aabb())
+					if str(k2) in OS.get_environment("HIDEBODY").split(","):
+						(n as MeshInstance3D).visible = false
+					k2 += 1
+			var hide_i := OS.get_environment("HIDE")
+			if hide_i != "":
+				var k := 0
+				for n in (ck["root"] as Node).find_children("*", "MeshInstance3D", true, false):
+					if str(k) in hide_i.split(","):
+						(n as MeshInstance3D).visible = false
+					k += 1
+				print("COUNT ", k)
+			if mode == "drive":
+				var eye := cam.global_position
+				var probe := AABB(eye + Vector3(-0.25, -0.25, 0.0), Vector3(0.5, 0.5, 0.6))
+				for n in vp.find_children("*", "MeshInstance3D", true, false):
+					var mi := n as MeshInstance3D
+					var bb := mi.global_transform * mi.get_aabb()
+					if bb.intersects(probe):
+						print("NEAR ", mi.get_parent().name, "/", mi.name, " ", bb, " eye=", eye, " head=", head)
 			for _f in 8:
 				await get_tree().process_frame
 			await get_tree().create_timer(0.3).timeout

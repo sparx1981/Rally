@@ -106,6 +106,15 @@ const GRILLES := {
 const RACKS := {"patrol": "full", "suv": "full", "estate": "rails", "beetle": "light"}
 const BULLS := {"patrol": "hoop", "suv": "hoop", "truck": "hoop"}
 
+## The driver's eye, fore-aft: just behind the windscreen base, but never behind the cabin's own rear end. Short, raked
+## cabins (scarab, gazelle, verbena, mirage) used to put the eye outside the car, looking at the back of the seat.
+const SEAT_BACK_CLEARANCE := 0.5
+
+
+static func _seat_z(P: Dictionary) -> float:
+	return maxf(float(P["cab_f"]) - float(P["rake"]) - 0.45, float(P["cab_r"]) + SEAT_BACK_CLEARANCE)
+
+
 ## Style table with the derived values other code uses (cab_h, cab_l, cab_z).
 ## Optimised, Blender-processed cars (tools/blender/optimize_cars.py). When res://assets/cars/<id>.glb exists AND the
 ## requested car matches the one it was baked from (same colours, paint and race number), build() uses it instead of
@@ -317,7 +326,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dicti
 	var l: Array = meta["lamp"]
 	var e: Array = meta["exhaust"]
 	return {"root": root, "body": body, "wheels": wheels, "length": float(meta["length"]), "width": float(meta["width"]), "wheel_r": float(meta["wheel_r"]),
-		"head": Vector3(h[0], h[1], h[2]), "lamp": Vector3(l[0], l[1], l[2]), "exhaust": Vector3(e[0], e[1], e[2]), "style": String(meta["style"]),
+		"head": Vector3(h[0], h[1], maxf(float(h[2]), float(shape(String(meta["style"]))["cab_r"]) + SEAT_BACK_CLEARANCE)), "lamp": Vector3(l[0], l[1], l[2]), "exhaust": Vector3(e[0], e[1], e[2]), "style": String(meta["style"]),
 		"beam_mounts": beams, "rear_lenses": rear_lenses, "detach": detach, "glazing": panes, "flaps": flaps}
 
 
@@ -768,7 +777,7 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 		root.add_child(steer)
 		wheels.append(steer)
 	# Driver's eyes: left seat, just behind the windscreen base, below the roof line.
-	var head := Vector3(0.36, top_y + cab_h * 0.55, cab_f - float(P["rake"]) - 0.45)
+	var head := Vector3(0.36, top_y + cab_h * 0.55, _seat_z(P))
 	if style == "buggy":
 		head = Vector3(0.0, y0 + 1.0, 0.0)
 	return {"root": root, "body": body, "wheels": wheels, "length": L, "width": W, "wheel_r": wr, "head": head,
@@ -1675,7 +1684,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		root.add_child(gmi)
 	# Steering wheel (its own node so it turns).
 	var wheel := Node3D.new()
-	wheel.position = Vector3(head.x, head.y - 0.3, head.z + 0.47)
+	wheel.position = Vector3(head.x, head.y - 0.3, head.z + clampf(dash_z - head.z - 0.1, 0.36, 0.47))
 	wheel.rotation.x = -0.5
 	var wb := PaperKit.Builder.new(22)
 	var face := Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
