@@ -3218,6 +3218,16 @@ func _settings() -> void:
 			list.add_child(_note("Tools for finding and reporting problems."))
 			list.add_child(_button("Automatic test (benchmark and crash hunt)", func(): _autotest_view(func(): _settings()), 520))
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
+			var depth_note := _note("")
+			depth_note.visible = false
+			list.add_child(_button("Depth texture check (developer)", func():
+				depth_note.visible = true
+				depth_note.text = "Checking..."
+				var res: Dictionary = await DepthCheck.run(self)
+				depth_note.text = str(res["text"])
+				GameLog.note("DEPTH", str(res["text"])), 460))
+			list.add_child(depth_note)
+			list.add_child(_note("Checks whether the phone lets shaders read scene depth. Needed before fog, ambient occlusion or depth-of-field effects can be built. Result goes into the debug log."))
 			list.add_child(_choice("Debug panel (for bug reports)", ["Off", "On"], 1 if Settings.g("debug_hud") else 0, func(i): Settings.set_value("debug_hud", i == 1)))
 			list.add_child(_note("The debug panel shows car, track, sector, surface and speed in the corner of the race screen. Include it in screenshots when reporting a problem."))
 	var rows: Array = [tab_btns]

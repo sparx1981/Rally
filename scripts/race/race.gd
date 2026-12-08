@@ -441,7 +441,7 @@ func _process(delta: float) -> void:
 	if _rain_lens:
 		# The windscreen sheet draws its own drops in the cockpit view; the screen-space lens covers the other mounted views.
 		var glass_drops := want_cockpit and player.has_glass_weather()
-		_rain_lens.visible = stage.kind() == "rain" and ChaseCamera.is_mounted(vi) and _intro_t < 0.0 and not finish_orbit and not glass_drops
+		_rain_lens.visible = stage.kind() == "rain" and ChaseCamera.is_mounted(vi) and vi != ChaseCamera.BONNET and _intro_t < 0.0 and not finish_orbit and not glass_drops
 	if vi != _last_view or want_cockpit != _cockpit_on:
 		_last_view = vi
 		_cockpit_on = want_cockpit

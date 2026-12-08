@@ -100,6 +100,15 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
 
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · Dev-only **Depth texture check** button in
+  Settings > Debug (`scripts/fx/depth_check.gd`, `shaders/depth_check.gdshader`): renders two walls at 10 m
+  and 40 m in a sub-viewport and reports the raw depth values the shader sees. Run it on the phone and
+  paste the result; nothing depth-based (fog, ambient occlusion, depth of field) should be built until it
+  says PASS. On the desktop software renderer it reports FAIL with near-identical values, so the desktop
+  result is not trustworthy either way; the phone result is the one that counts. Also: sponsor-arch LED
+  strip now has a real light so cars under it are lit (unverified: arch not captured in a render);
+  bonnet view no longer shows the screen-space rain lens.
+
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Glow (gameplay bloom), Ultra only.** New
   `glow` setting (on in the Ultra preset, Off elsewhere, own toggle under Surface relief) drives
   `bloom` in `post.gdshader` (`bloom_peak`, `bloom_rings`, `bloom_n`: 2 rings x 8 taps, only light

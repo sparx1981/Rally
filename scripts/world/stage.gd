@@ -1030,6 +1030,15 @@ func _make_sponsor_arches() -> void:
 				var pool := LightHalo.street(Color("#ffd9a0"), height - band, hw * 0.75, 0.55)
 				add_child(pool)
 				pool.global_position = base3 + Vector3(0, height - band, 0)
+				# A real light as well, so the cars passing underneath are lit by the strip and not only the road.
+				var under := OmniLight3D.new()
+				under.light_color = Color("#ffd9a0")
+				under.light_energy = 1.6
+				under.omni_range = height * 1.7 + 3.0
+				under.omni_attenuation = 1.3
+				under.shadow_enabled = false
+				add_child(under)
+				under.global_position = base3 + Vector3(0, height - band - 0.6, 0)
 			else:
 				# Floodlit from the feet: a lamp each side throwing warm light up the arch.
 				for sx: float in [-1.0, 1.0]:
