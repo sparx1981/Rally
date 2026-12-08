@@ -1041,7 +1041,8 @@ func update_chimneys(center: Vector2, radius: float) -> void:
 				(c[0] as CPUParticles3D).emitting = dd < radius + 50.0 and up
 			else:
 				var lamp := c[0] as OmniLight3D
-				lamp.visible = dd < radius + 30.0 and lamp_level > 0.01
+				# Lamps are always on while their chunk exists (the chunk edge is past the draw distance): no lights switching on as you approach.
+				lamp.visible = dd < draw_distance + 60.0 and lamp_level > 0.01
 				var tt := float(Time.get_ticks_msec()) * 0.001
 				var hum := 1.0 + 0.03 * sin(tt * 100.0 + float(lamp.get_meta("phase", 0.0)))
 				if lamp.get_meta("faulty", false):
