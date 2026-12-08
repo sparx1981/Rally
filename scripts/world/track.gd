@@ -1258,6 +1258,14 @@ func add_bridge_barriers() -> void:
 	for b in bridges:
 		for side: float in [-1.0, 1.0]:
 			barriers.append({"s0": float(b["s"]) - float(b["half"]) - 1.5, "s1": float(b["s"]) + float(b["half"]) + 1.5, "side": side, "kind": "parapet", "wall": road_half_width(b.s) + (0.0 if b.kind == "stone" else Stage.BARRIER_LAT)})
+		# The approaches keep a wall at the road edge for a way past each end of the deck, so a car cannot
+		# slip off the embankment beside the bridge and down the riverbank.
+		var run := float(b["half"]) + 1.5
+		for side2: float in [-1.0, 1.0]:
+			for end_sign: float in [-1.0, 1.0]:
+				var e0 := float(b["s"]) + end_sign * run
+				var e1 := e0 + end_sign * 18.0
+				barriers.append({"s0": minf(e0, e1), "s1": maxf(e0, e1), "side": side2, "kind": "wall", "ref": "road", "offset": 0.75})
 
 
 ## Coast: Armco wherever the land drops away into the sea beside the road.

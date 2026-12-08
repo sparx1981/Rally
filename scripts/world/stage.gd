@@ -2309,38 +2309,6 @@ func _riverbanks(sheet: MeshInstance3D, length: float, width: float, seed_v: int
 
 
 ## Bridges and their rivers.
-## Low stone walls along both banks either side of a bridge, running away from the deck, so a car cannot slip off
-## the approach and into the river. The walls are solid for the car; the visible part is a plain dry-stone coping.
-func _bridge_bank_walls(sheet: MeshInstance3D, length: float, width: float, seed_v: int, road_hw: float) -> void:
-	var b := PaperKit.Builder.new(seed_v + 7)
-	var stone := Color(def["pal"]["stone"]).darkened(0.12)
-	var step := 1.6
-	var reach := minf(length * 0.5 - 1.0, road_hw + 20.0)
-	for bank: float in [-1.0, 1.0]:
-		for dir: float in [-1.0, 1.0]:
-			var z := road_hw + 0.4
-			while z < reach:
-				var zz := dir * z
-				var edge := Track.channel_x(zz, bank, width, seed_v) + bank * 1.9
-				var edge2 := Track.channel_x(zz + dir * step, bank, width, seed_v) + bank * 1.9
-				var local := Vector3(edge, 0.0, zz)
-				var world := sheet.transform * local
-				# the bank crest stands about a metre over the water even where the land is carved low
-				var gy := maxf(track.terrain.height(Vector2(world.x, world.z)) - sheet.position.y, 1.05)
-				var yaw := atan2(edge2 - edge, dir * step)
-				var xf := Transform3D(Basis(Vector3.UP, yaw), Vector3(edge, gy + 0.42, zz))
-				b.box(Vector3.ZERO, Vector3(0.55, 0.95, step * 1.08), xf, stone.lightened(0.05 * sin(z * 3.1)))
-				var cell := Vector2i(floori(world.x / 8.0), floori(world.z / 8.0))
-				if not scenery.obstacles.has(cell):
-					scenery.obstacles[cell] = []
-				scenery.obstacles[cell].append([world.x, world.z, 0.95, -1, false, "bankwall"])
-				z += step
-	var walls := MeshInstance3D.new()
-	walls.mesh = b.mesh()
-	walls.material_override = paper_mat
-	sheet.add_child(walls)
-
-
 func _make_bridges() -> void:
 	for br in track.bridges:
 		var hw := track.road_half_width(br.s) + (0.0 if br.kind == "stone" else BARRIER_LAT)
@@ -2363,7 +2331,6 @@ func _make_bridges() -> void:
 			river.rotation.y = atan2(along.x, along.y)
 			add_child(river)
 			_riverbanks(river, along.length(), br.channel, int(sc))
-			_bridge_bank_walls(river, along.length(), br.channel, int(sc), track.road_half_width(sc) + 1.0)
 		# Local frame at the centre of the deck: x along the road, z across it, y up.
 		var ybase := track.road_h_i(ci) - 0.85 if br["kind"] == "stone" else track.road_h_i(ci)
 		var org := Vector3(c2.x, 0.0, c2.y)
