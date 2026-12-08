@@ -35,6 +35,13 @@ uniform float speed_blur = 0.0;   // 0..1: mild radial blur toward the screen ed
 uniform float bloom = 0.0;          // glow around bright areas (used for the loading art)
 uniform float bloom_px = 14.0;
 uniform float bloom_cut = 0.72;
+// Split-tone grade ("storybook" look): teal-leaning shadows, warm highlights and a cooler sky. All off at 0.
+uniform vec3 grade_shadow = vec3(0.10, 0.30, 0.34);
+uniform float grade_shadow_amt = 0.0;
+uniform vec3 grade_high = vec3(1.08, 0.97, 0.80);
+uniform float grade_high_amt = 0.0;
+uniform float grade_sky_cool = 0.0;     // cools the top of the screen (only for views that look at the sky)
+uniform float grade_sky_height = 0.42;  // fraction of the screen height the cooling fades out over
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -139,6 +146,15 @@ void fragment() {
 	float gm = smoothstep(0.1, 0.3, col.g - col.b) * smoothstep(-0.2, -0.05, col.g - col.r) * green_pull;
 	col = mix(col, mix(vec3(l), col, 0.45) * vec3(0.97, 1.0, 1.03), gm);
 	col += shadow_tint * 0.03 * (1.0 - smoothstep(0.0, 0.45, l));
+	if (grade_shadow_amt > 0.0 || grade_high_amt > 0.0 || grade_sky_cool > 0.0) {
+		float lg = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		float sw = clamp(1.0 - lg * 2.2, 0.0, 1.0) * grade_shadow_amt;
+		float hw = clamp((lg - 0.55) * 2.2, 0.0, 1.0) * grade_high_amt;
+		col = col * (1.0 - sw) + grade_shadow * sw * (0.4 + lg);
+		col = mix(col, col * grade_high, hw);
+		float sk = clamp(1.0 - uv.y / grade_sky_height, 0.0, 1.0) * grade_sky_cool;
+		col = mix(col, col * vec3(0.82, 0.95, 1.12), sk);
+	}
 	vec2 d = uv - 0.5;
 	float v = smoothstep(0.35, 0.95, length(d * vec2(1.25, 1.0)));
 	col = mix(col, vig_color, v * vignette);

@@ -582,12 +582,21 @@ func _apply_post() -> void:
 	m.set_shader_parameter("highlight_roll", 1.0 if bonnet else 0.45)
 	if race and race.stage:
 		var wx: Dictionary = race.stage.wx
-		m.set_shader_parameter("exposure", wx["exposure"])
-		m.set_shader_parameter("contrast", wx["contrast"])
-		m.set_shader_parameter("saturation", wx["sat"])
+		m.set_shader_parameter("exposure", float(wx["exposure"]) * 0.94)   # the stronger contrast pivots up, so pull exposure back a little
+		# Storybook grade: a touch more contrast and saturation, teal shadows, warm highlights, a cooler sky.
+		m.set_shader_parameter("contrast", float(wx["contrast"]) * 1.12)
+		m.set_shader_parameter("saturation", float(wx["sat"]) * 1.22)
 		m.set_shader_parameter("tint", wx["tint"])
 		m.set_shader_parameter("green_pull", wx["green_pull"])
-		m.set_shader_parameter("vignette", wx["vig"])
+		m.set_shader_parameter("vignette", float(wx["vig"]) + 0.06)
+		var soft := 1.0   # snow and night: less warm-up and sky cooling, so snow does not turn yellow
+		if race.stage.kind() == "snow" or Game.time_of_day == 2:
+			soft = 0.4
+		var view := race.camera.view_index() if race.camera != null else int(Settings.g("camera"))
+		var sky_view := view in [ChaseCamera.LOW, ChaseCamera.BONNET, ChaseCamera.COCKPIT]
+		m.set_shader_parameter("grade_shadow_amt", 0.35)
+		m.set_shader_parameter("grade_high_amt", 0.6 * soft)
+		m.set_shader_parameter("grade_sky_cool", (0.7 * soft) if sky_view else 0.0)
 		m.set_shader_parameter("vig_color", wx["vig_col"])
 		m.set_shader_parameter("shadow_tint", Color(wx["leak"]).darkened(0.6))
 

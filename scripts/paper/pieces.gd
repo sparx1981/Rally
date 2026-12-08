@@ -125,6 +125,7 @@ static func _xy(a: float, z: float) -> Transform3D:
 
 static func pine(pal: Dictionary, rng: RandomNumberGenerator, snow: bool) -> Dictionary:
 	var b := PaperKit.Builder.new(rng.randi())
+	b.fluted = true
 	var h := rng.randf_range(4.4, 7.0)
 	var w := h * rng.randf_range(0.44, 0.54)
 	var lean := rng.randf_range(-0.04, 0.04)
@@ -133,32 +134,33 @@ static func pine(pal: Dictionary, rng: RandomNumberGenerator, snow: bool) -> Dic
 	for k in 2:
 		var a := k * PI * 0.5
 		var xf := _y(a) * Transform3D(Basis(Vector3(0, 0, 1), lean), Vector3.ZERO)
-		b.card(trunk, xf, pal["trunk"], {"thick": 0.08})
+		b.card(trunk, xf, pal["trunk"], {"thick": 0.12})
 		for t in 3:
 			var y0 := h * (0.2 + t * 0.24)
 			var tw := w * (1.0 - t * 0.24)
 			var th := h * (0.4 - t * 0.04)
 			var tierp := PaperKit.wobble(PaperKit.tier(tw, th, y0, 4 - (t / 2), rng.randi()), tw * 0.01, rng.randi())
-			b.card(tierp, xf, pal["f_dark"], {"thick": 0.07})
+			b.card(tierp, xf, pal["f_dark"], {"thick": 0.14})
 			# Lit-side layer: smaller, shifted up-left, one value step lighter.
 			var lay := PaperKit.shift(PaperKit.scaled(tierp, 0.68, Vector2(0, y0 + th * 0.35)), Vector2(-tw * 0.06, th * 0.05))
 			for side in [1.0, -1.0]:
-				b.card(lay, xf * Transform3D(Basis(), Vector3(0, 0, 0.065 * side)), pal["f_mid"], {"thick": 0.03, "edge": 0.035, "lip": 0.04})
+				b.card(lay, xf * Transform3D(Basis(), Vector3(0, 0, 0.105 * side)), pal["f_mid"], {"thick": 0.03, "edge": 0.035, "lip": 0.04})
 			if snow:
 				var cap := PaperKit.tier(tw * 0.5, th * 0.42, y0 + th * 0.58, 3, rng.randi())
 				for side in [1.0, -1.0]:
-					b.card(cap, xf * Transform3D(Basis(), Vector3(0, 0, 0.1 * side)), snow_c, {"thick": 0.03, "edge": 0.03, "lip": 0.0})
+					b.card(cap, xf * Transform3D(Basis(), Vector3(0, 0, 0.14 * side)), snow_c, {"thick": 0.03, "edge": 0.03, "lip": 0.0})
 			elif t == 0:
 				# Ornament: a few chunky light dots (cones).
 				for d in 3:
 					var dot := PaperKit.circle(w * 0.045, rng.randf_range(-tw * 0.25, tw * 0.25), y0 + th * rng.randf_range(0.15, 0.4), 9)
-					b.card(dot, xf * Transform3D(Basis(), Vector3(0, 0, 0.1)), pal["f_light"], {"thick": 0.02, "edge": 0.02, "lip": 0.0})
+					b.card(dot, xf * Transform3D(Basis(), Vector3(0, 0, 0.14)), pal["f_light"], {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 	_crown(b, w * 0.3, h * 0.62, pal["f_dark"], Color("#f3f4f7") if snow else pal["f_mid"], rng.randi())
 	return _out(b, w * 0.18 + 0.3, true, h, 0.5)
 
 
 static func tree(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var b := PaperKit.Builder.new(rng.randi())
+	b.fluted = true
 	var h := rng.randf_range(3.6, 5.6)
 	var r := h * rng.randf_range(0.27, 0.33)
 	var cy := h - r
@@ -174,10 +176,10 @@ static func tree(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var c_hi: Color = Color(pal["blossom"]).lightened(0.45) if blossom else pal["f_light"]
 	for k in 2:
 		var xf := _y(k * PI * 0.5 + 0.3)
-		b.card(trunk, xf, pal["trunk"], {"thick": 0.08})
-		b.card(canopy, xf, c_can, {"thick": 0.07})
+		b.card(trunk, xf, pal["trunk"], {"thick": 0.12})
+		b.card(canopy, xf, c_can, {"thick": 0.15})
 		for side in [1.0, -1.0]:
-			var lx := xf * Transform3D(Basis(), Vector3(0, 0, 0.065 * side))
+			var lx := xf * Transform3D(Basis(), Vector3(0, 0, 0.105 * side))
 			b.card(lay, lx, c_lay, {"thick": 0.03, "edge": 0.035})
 			var hi := PaperKit.blob(r * 0.3, -r * 0.32, cy + r * 0.42, 4, 0.12, rng.randi())
 			b.card(hi, lx * Transform3D(Basis(), Vector3(0, 0, 0.03 * side)), c_hi, {"thick": 0.02, "edge": 0.03, "lip": 0.0})
@@ -185,13 +187,14 @@ static func tree(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 				var a := rng.randf() * TAU
 				var rr := rng.randf_range(0.3, 0.75) * r
 				var dot := PaperKit.circle(r * 0.08, cos(a) * rr, cy + sin(a) * rr, 9)
-				b.card(dot, lx * Transform3D(Basis(), Vector3(0, 0, 0.045 * side)), dot_c, {"thick": 0.02, "edge": 0.02, "lip": 0.0})
+				b.card(dot, lx * Transform3D(Basis(), Vector3(0, 0, 0.05 * side)), dot_c, {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 	_crown(b, r * 0.8, cy + r * 0.15, pal["f_dark"], pal["f_mid"], rng.randi())
 	return _out(b, r * 0.25 + 0.3, true, h, 0.5)
 
 
 static func birch(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var b := PaperKit.Builder.new(rng.randi())
+	b.fluted = true
 	var h := rng.randf_range(4.2, 6.0)
 	var r := h * 0.22
 	var cy := h - r * 1.1
@@ -199,21 +202,22 @@ static func birch(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var canopy := PaperKit.blob(r, 0.0, cy, 6, 0.12, rng.randi(), 24, 1.35)
 	for k in 2:
 		var xf := _y(k * PI * 0.5 + 0.2)
-		b.card(trunk, xf, pal["trunk"], {"thick": 0.08})
+		b.card(trunk, xf, pal["trunk"], {"thick": 0.12})
 		for m in 4:
 			var mark := PaperKit.rrect(r * 0.18, r * 0.07, 0.02, rng.randf_range(-0.04, 0.04), rng.randf_range(0.2, cy))
 			for side in [1.0, -1.0]:
-				b.card(mark, xf * Transform3D(Basis(), Vector3(0, 0, 0.05 * side)), Color("#3a3430"), {"thick": 0.01, "edge": 0.0, "lip": 0.0})
-		b.card(canopy, xf, pal["f_mid"], {"thick": 0.07})
+				b.card(mark, xf * Transform3D(Basis(), Vector3(0, 0, 0.07 * side)), Color("#3a3430"), {"thick": 0.01, "edge": 0.0, "lip": 0.0})
+		b.card(canopy, xf, pal["f_mid"], {"thick": 0.14})
 		var lay := PaperKit.blob(r * 0.6, -r * 0.2, cy + r * 0.3, 5, 0.12, rng.randi(), 20, 1.3)
 		for side in [1.0, -1.0]:
-			b.card(lay, xf * Transform3D(Basis(), Vector3(0, 0, 0.065 * side)), pal["f_light"], {"thick": 0.03})
+			b.card(lay, xf * Transform3D(Basis(), Vector3(0, 0, 0.105 * side)), pal["f_light"], {"thick": 0.03})
 	_crown(b, r * 0.75, cy + r * 0.2, pal["f_mid"], pal["f_light"], rng.randi())
 	return _out(b, 0.45, true, h, 0.5)
 
 
 static func bush(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var b := PaperKit.Builder.new(rng.randi())
+	b.fluted = true
 	var r := rng.randf_range(0.8, 1.3)
 	var base := PaperKit.blob(r, 0.0, r * 0.55, 5, 0.14, rng.randi(), 22, 0.75)
 	# Flatten everything below the fold so the bush sits on the ground.
@@ -222,12 +226,12 @@ static func bush(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var lay := PaperKit.blob(r * 0.6, -r * 0.15, r * 0.7, 4, 0.14, rng.randi(), 18, 0.75)
 	for k in 2:
 		var xf := _y(k * PI * 0.5 + rng.randf())
-		b.card(base, xf, pal["f_dark"], {"thick": 0.06})
+		b.card(base, xf, pal["f_dark"], {"thick": 0.12})
 		for side in [1.0, -1.0]:
-			b.card(lay, xf * Transform3D(Basis(), Vector3(0, 0, 0.055 * side)), pal["f_mid"], {"thick": 0.03})
+			b.card(lay, xf * Transform3D(Basis(), Vector3(0, 0, 0.09 * side)), pal["f_mid"], {"thick": 0.03})
 			for d in 3:
 				var dot := PaperKit.circle(r * 0.09, rng.randf_range(-r * 0.6, r * 0.6), rng.randf_range(r * 0.3, r * 0.9), 8)
-				b.card(dot, xf * Transform3D(Basis(), Vector3(0, 0, 0.085 * side)), pal["flower"], {"thick": 0.02, "edge": 0.02, "lip": 0.0})
+				b.card(dot, xf * Transform3D(Basis(), Vector3(0, 0, 0.12 * side)), pal["flower"], {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 	_crown(b, r * 0.7, r * 0.75, pal["f_dark"], pal["f_mid"], rng.randi())
 	return _out(b, r * 0.6, false, r * 1.1, 0.3)
 
@@ -374,6 +378,7 @@ static func mesa(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 
 static func cactus(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var b := PaperKit.Builder.new(rng.randi())
+	b.fluted = true
 	var h := rng.randf_range(2.0, 3.4)
 	var tw := h * 0.2
 	var body := PaperKit.rrect(tw, h, tw * 0.5, 0, 0, 4)
@@ -385,12 +390,12 @@ static func cactus(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	for k in 2:
 		var xf := _y(k * PI * 0.5 + 0.5)
 		for part in [arm1b, arm2b, arm1, arm2, body]:
-			b.card(part, xf, pal["f_dark"], {"thick": 0.07})
+			b.card(part, xf, pal["f_dark"], {"thick": 0.12})
 		var stripe := PaperKit.rrect(tw * 0.35, h * 0.8, tw * 0.17, -tw * 0.12, h * 0.1)
 		for side in [1.0, -1.0]:
-			b.card(stripe, xf * Transform3D(Basis(), Vector3(0, 0, 0.06 * side)), pal["f_light"], {"thick": 0.02, "edge": 0.02, "lip": 0.0})
+			b.card(stripe, xf * Transform3D(Basis(), Vector3(0, 0, 0.085 * side)), pal["f_light"], {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 			var fl := PaperKit.blob(tw * 0.28, 0, h + tw * 0.05, 5, 0.25, rng.randi(), 12)
-			b.card(fl, xf * Transform3D(Basis(), Vector3(0, 0, 0.07 * side)), pal["flower"], {"thick": 0.02, "edge": 0.02, "lip": 0.0})
+			b.card(fl, xf * Transform3D(Basis(), Vector3(0, 0, 0.095 * side)), pal["flower"], {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 	return _out(b, tw * 0.8, true, h, 0.45)
 
 

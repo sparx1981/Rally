@@ -1,6 +1,6 @@
 # Co-driver recordings
 
-Blake, Darren, James, Nick and Stephane were supplied (Nick was re-recorded and updated on 27 Nov 2026) to Paper Rally with permission to distribute the recordings. The shipped clips are mono Ogg files prepared from the supplied WAVs with speech loudness matching.
+Blake, Darren, James, Nick and Stephane were supplied (Nick was re-recorded and updated on 27 Nov 2026; Blake, Darren, James and Stephane were updated on 7 Dec 2026) to Paper Rally with permission to distribute the recordings. The shipped clips are mono Ogg files prepared from the supplied 48 kHz 24-bit WAVs with speech loudness matching.
 
 ## Original fallback voice
 
