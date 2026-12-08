@@ -73,6 +73,11 @@ static func glb_building(kind: String, variant: int, pal: Dictionary, rng: Rando
 	var out := {"mesh": m, "r": float(info[0]), "solid": true, "h": float(info[1]), "size": 0.7}
 	if info[2] != null:
 		out["chimney"] = info[2]
+	if kind == "windmill":
+		var sails := PropLib.mesh("windmill_sails_%d" % (variant % 2))
+		if sails != null:
+			out["sails"] = sails
+			out["sails_pos"] = Vector3(0.0, 7.0, -2.05)
 	return out
 
 

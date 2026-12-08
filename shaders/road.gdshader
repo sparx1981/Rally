@@ -83,22 +83,24 @@ void fragment() {
 		c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.0 + 0.14 * damp);
 		puddle_m = max(puddle_m, 0.0);
 		float e = min(u, 1.0 - u);
+		vec3 c_in = c;
+		vec3 crisp = mix(c, mix(road, vec3(1.0, 0.97, 0.9), 0.4), (1.0 - smoothstep(0.012, 0.03, e)) * 0.7);
+		crisp = mix(crisp, edge_col, 1.0 - smoothstep(0.004, 0.012, e));
+		c = crisp;
 #ifdef VERGE_BLEND
 		if (verge_mix > 0.0) {
 			// Ragged, wandering transition: loose grit first, then the verge colour creeping in with a noisy front.
+			// COLOR.g is 1 in open country and 0 where buildings crowd the road (crisp edge there).
 			float n1 = texture(noise, wpos.xz * 0.45).r;
 			float n2 = texture(noise, wpos.xz * 1.9 + vec2(3.1, 1.7)).r;
 			float eb = e + (n1 - 0.5) * 0.07 + (n2 - 0.5) * 0.03;
 			float grit = (1.0 - smoothstep(0.02, 0.12, eb)) * 0.5;
-			c = mix(c, mix(road, verge_col, 0.55), grit);
-			c = mix(c, verge_col, (1.0 - smoothstep(0.0, 0.05, eb)) * 0.95);
-			c *= 1.0 + (n2 - 0.5) * 0.12 * (1.0 - smoothstep(0.0, 0.2, e));
-		} else
-#endif
-		{
-			c = mix(c, mix(road, vec3(1.0, 0.97, 0.9), 0.4), (1.0 - smoothstep(0.012, 0.03, e)) * 0.7);
-			c = mix(c, edge_col, 1.0 - smoothstep(0.004, 0.012, e));
+			vec3 soft = mix(c_in, mix(road, verge_col, 0.55), grit);
+			soft = mix(soft, verge_col, (1.0 - smoothstep(0.0, 0.05, eb)) * 0.95);
+			soft *= 1.0 + (n2 - 0.5) * 0.12 * (1.0 - smoothstep(0.0, 0.2, e));
+			c = mix(crisp, soft, COLOR.g);
 		}
+#endif
 		if (fibre_amount > 0.0) {
 			float f = var_fibre(fibre, noise, wpos.xz, variation);
 			c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;

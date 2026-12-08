@@ -377,7 +377,7 @@ def farmhouse(cw):
         p.box((x, 1.6, -3.7), (0.12, 2.5, 0.12), "#e8e2d4")
     p.rot((0, 3.05, -3.3), (3.0, 0.1, 1.8), roof, "X", 0.12)
     # chimneys and dormer
-    p.box((-2.4, 6.3, 0), (0.7, 1.8, 0.7), "#8d4a3a"); p.box((-2.4, 7.25, 0), (0.85, 0.12, 0.85), "#6a6a6a")
+    p.box((-2.4, 5.2, 0), (0.7, 4.0, 0.7), "#8d4a3a"); p.box((-2.4, 7.25, 0), (0.85, 0.12, 0.85), "#6a6a6a")
     p.gable(1.4, 1.4, 1.0, 0.6, wall, roof, 0.12, cx=0, cz=-1.3, y0=3.6)
     p.win(0, 4.1, -2.0, 0.6, 0.6)
     return p
@@ -399,14 +399,22 @@ def windmill(cw):
     # hub and four sails at ~25 degrees
     hub_y, hub_z = 7.0, -1.45
     p.box((0, hub_y, hub_z - 0.25), (0.5, 0.5, 0.7), "#3a2a20")
+    return p
+
+
+SAIL_PIVOT = (0.0, 7.0, -2.05)   # where the sails turn, in windmill space (the game spins them)
+
+
+def windmill_sails(cw):
+    """The four sails on their own, centred on the hub, so the game can turn them."""
+    wall, cap, blade = [("#efe9dc", "#6a4a36", "#e8e2d4"), ("#b56a4a", "#4a4e54", "#d8d2c4")][cw]
+    p = Prop("windmill_sails_%d" % cw)
     for k in range(4):
         ang = k * math.pi / 2 + 0.45
         m = Matrix.Rotation(ang, 3, "Z")
-        p.box((0, hub_y, hub_z - 0.6), (0.22, 9.2, 0.16), "#5a4636", xf=m)
-        for sgn in (1,):
-            off = Vector((0.0, 0, 0))
-            c = m @ Vector((0.7, 2.9, 0))   # sail cloth beside the spar
-            p.box((c.x, hub_y + c.y, hub_z - 0.64), (1.0, 3.8, 0.05), blade, xf=m)
+        p.box((0, 0, 0), (0.22, 9.2, 0.16), "#5a4636", xf=m)
+        c = m @ Vector((0.7, 2.9, 0))
+        p.box((c.x, c.y, -0.04), (1.0, 3.8, 0.05), blade, xf=m)
     return p
 
 
@@ -456,7 +464,7 @@ def chalet(cw):
         p.win(x, 1.9, -2.55, 0.9, 1.1, "#cfe3ea", "#4a3a2e")
         p.win(x, 3.9, -2.55, 0.8, 0.9, "#cfe3ea", "#4a3a2e") if False else None
     p.door(0, -2.55, 2.0, 1.0, "#5a3a2a", y0=1.0)
-    p.box((2.4, 5.4, 0.8), (0.7, 2.2, 0.7), "#8d8a80")                      # chimney
+    p.box((2.4, 5.1, 0.8), (0.7, 2.8, 0.7), "#8d8a80")                      # chimney
     p.box((-3.3, 1.8, 0), (0.7, 1.6, 4.4), "#9a6a3a")                       # log pile on the side
     for k in range(5):
         p.box((-3.3, 1.25 + (k % 2) * 0.5, -1.9 + k * 0.9), (0.6, 0.45, 0.4), "#c8955a")
@@ -472,7 +480,7 @@ def cottage(cw):
     p.win(1.3, 1.3, -1.9, 0.8, 0.8, "#cfe3ea", trim)
     p.win(0, 1.3, 1.9, 0.8, 0.8, "#cfe3ea", trim, side=1)
     p.win(0, 1.2, 2.7, 0.8, 0.8, "#cfe3ea", trim, side=1, axis="x") if False else None
-    p.box((2.2, 3.6, 0.4), (0.9, 2.2, 0.9), "#8f8c82"); p.box((2.2, 4.75, 0.4), (1.05, 0.14, 1.05), "#6e6b62")
+    p.box((2.2, 3.35, 0.4), (0.9, 2.7, 0.9), "#8f8c82"); p.box((2.2, 4.75, 0.4), (1.05, 0.14, 1.05), "#6e6b62")
     for k in range(5):   # mossy ridge / slate courses
         p.box((0, 3.42 + 0.05, -1.4 + k * 0.7), (0.22, 0.14, 0.5), "#6a8a4a")
     p.box((-2.9, 0.5, -1.0), (0.1, 1.0, 1.4), "#8a6a40")                    # garden fence
@@ -540,7 +548,7 @@ def terrace(cw):
         p.win(x + 0.7, 1.3, -2.2, 0.8, 1.0, "#cfe3ea", "#f2ece0")
         p.win(x, 3.1, -2.2, 0.9, 1.0, "#cfe3ea", "#f2ece0")
         p.box((x, 0.2, -2.35), (0.8, 0.12, 0.4), "#8f8c82")
-        p.box((x + 0.9, h + 1.4, 0.8), (0.5, 0.9, 0.5), "#8d4a3a")           # chimney
+        p.box((x + 0.9, h + 1.0, 0.8), (0.5, 1.8, 0.5), "#8d4a3a")           # chimney
     p.box((0, 0.1, -2.7), (13.4, 0.2, 1.0), "#a8a396")                       # quayside pavement
     p.box((-5.6, 1.0, -3.2), (0.14, 2.0, 0.14), "#3a3a3e"); p.box((-5.6, 2.0, -3.4), (0.8, 0.5, 0.06), "#f2ece0")  # inn sign
     return p
@@ -716,6 +724,8 @@ BUILDERS = {
 }
 for _v in range(4):
     BUILDERS["hay_bale_%d" % _v] = (lambda v: (lambda: hay_bale(v)))(_v)
+for _cw in (0, 1):
+    BUILDERS["windmill_sails_%d" % _cw] = (lambda c: (lambda: windmill_sails(c)))(_cw)
 BUILDERS["truss_bay_0"] = lambda: truss_bay(0)
 BUILDERS["truss_bay_1"] = lambda: truss_bay(1)
 for _fn in (farmhouse, windmill, church, chalet, cottage, adobe, silo, terrace):

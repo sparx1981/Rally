@@ -1019,6 +1019,26 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 				else:
 					node.add_child(halo)
 					halo.position = wxf * wlocal
+		if info.has("sails"):
+			var sp: Vector2 = pl["pos"]
+			var smi := MeshInstance3D.new()
+			smi.mesh = info["sails"]
+			smi.material_override = material
+			smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			smi.visibility_range_end = draw_distance + CHUNK * 0.5
+			smi.set_meta("yaw", float(pl["yaw"]))
+			smi.set_meta("phase", fmod(sp.x * 0.37 + sp.y * 0.21, 6.28))
+			var slocal: Vector3 = info["sails_pos"]
+			var sworld := Transform3D(Basis(Vector3.UP, float(pl["yaw"])), Vector3(sp.x, _ground(sp), sp.y)) * slocal
+			if popups and _pivots[i] != null:
+				(_pivots[i] as Node3D).get_child(0).add_child(smi)
+				smi.position = slocal
+				smi.set_meta("local", true)
+				out.append([smi, sworld, i])
+			else:
+				node.add_child(smi)
+				smi.position = sworld
+				out.append([smi, sworld, -1])
 		if not info.has("chimney"):
 			continue
 		var p: Vector2 = pl["pos"]
@@ -1045,7 +1065,14 @@ func update_chimneys(center: Vector2, radius: float) -> void:
 				continue
 			var wp: Vector3 = c[1]
 			var dd := Vector2(wp.x, wp.z).distance_to(center)
-			if c[0] is CPUParticles3D:
+			if c[0] is MeshInstance3D:
+				# Windmill sails turn slowly while the mill is near enough to see.
+				var sm := c[0] as MeshInstance3D
+				if dd < draw_distance + 40.0:
+					var ang := float(Time.get_ticks_msec()) * 0.001 * 0.7 + float(sm.get_meta("phase", 0.0))
+					var spin := Basis(Vector3.BACK, ang)
+					sm.basis = spin if sm.get_meta("local", false) else Basis(Vector3.UP, float(sm.get_meta("yaw", 0.0))) * spin
+			elif c[0] is CPUParticles3D:
 				var up: bool = c[2] < 0 or (_springs[c[2]] != null and (_springs[c[2]] as FlapSpring).p > 0.9)
 				(c[0] as CPUParticles3D).emitting = dd < radius + 50.0 and up
 			else:

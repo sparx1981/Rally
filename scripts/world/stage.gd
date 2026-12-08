@@ -47,7 +47,7 @@ func _road_shader() -> Shader:
 	var rainy: bool = wx["kind"] == "rain" or bool(Settings.g("weather_turns"))
 	var ssr: bool = str(Settings.g("preset")) == "ultra" and rainy and not OS.get_cmdline_user_args().has("--nossr")
 	# The frayed road edge is left out on Android: its Adreno shader compiler crashes on the larger road program.
-	var defs := ("#define SSR\n" if ssr else "") + ("" if OS.has_feature("android") else "#define VERGE_BLEND\n")
+	var defs := ("#define SSR\n" if ssr else "") + "#define VERGE_BLEND\n"
 	if defs == "":
 		return ROAD_SHADER
 	if _road_ssr_shader == null or _road_ssr_defs != defs:
@@ -66,6 +66,7 @@ var birds: Birds
 var _tunnel_roof: MeshInstance3D
 var _stacked_deck: MeshInstance3D
 var _stacked_road: MeshInstance3D
+var _road_chunks: Array = []   # {mi, arr, i0, i1}: kept so the verge blend can be switched off where buildings crowd the road
 var _time := 0.0
 
 
@@ -214,6 +215,8 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 	scenery.shadow_min_h = _shadow_min_h()
 	scenery.setup(track, def, paper_mat, float(Settings.g("density")), float(Settings.g("draw_distance")), bool(Settings.g("popups")))
 	_make_puddles()
+	if not track.rx:
+		_apply_verge_openness()
 	if str(def.get("loc_id", "")) == "harbour":
 		road_mat.set_shader_parameter("cobble", 1.0)
 	if str(def.get("loc_id", "")) in ["canyon", "arena"] or str(def.get("id", "")).begins_with("sandstone"):
@@ -344,7 +347,7 @@ func _make_materials() -> void:
 	road_mat.set_shader_parameter("leak", leak)
 	road_mat.set_shader_parameter("wrap", wrap_v)
 	road_mat.set_shader_parameter("road", pal["road"])
-	if not track.rx and not OS.has_feature("android"):
+	if not track.rx:
 		road_mat.set_shader_parameter("verge_col", Color(pal["ground"]).lerp(Color(pal["road"]), 0.25))
 		road_mat.set_shader_parameter("verge_mix", 1.0)
 	road_mat.set_shader_parameter("rut", pal["rut"])
@@ -822,12 +825,42 @@ func _make_road() -> void:
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		var mi := MeshInstance3D.new()
 		mi.mesh = m
+		_road_chunks.append({"mi": mi, "arr": arr, "i0": i0, "i1": i1})
 		mi.material_override = road_mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		if i0 == stack_start:
 			_stacked_road = mi
 		i0 = i1
+
+
+## The soft road edge (grit and verge colour creeping in) only belongs in open country: where houses, barns and
+## other buildings crowd the road the edge stays crisp. Written into the green channel of the road's top vertices.
+func _apply_verge_openness() -> void:
+	var n := track.pts.size()
+	var crowd := PackedFloat32Array()
+	crowd.resize(n)
+	var reach := int(70.0 / Track.STEP)
+	for pl in scenery.placements:
+		var k := str(pl["kind"])
+		if not (k in ["house", "barn", "cabin"] or k in Pieces.BUILDINGS):
+			continue
+		var ic := track.index_at(float(pl["s"]))
+		for j in range(maxi(0, ic - reach), mini(n, ic + reach + 1)):
+			crowd[j] += 1.0 - float(absi(j - ic)) / float(reach + 1)
+	for ch in _road_chunks:
+		var arr: Array = ch["arr"]
+		var col: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		for i in range(int(ch["i0"]), int(ch["i1"]) + 1):
+			var base := (i - int(ch["i0"])) * 6
+			var open := 1.0 - smoothstep(0.6, 2.0, crowd[i])
+			col[base] = Color(1, open, 1, 1)
+			col[base + 1] = Color(1, open, 1, 1)
+		arr[Mesh.ARRAY_COLOR] = col
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		(ch["mi"] as MeshInstance3D).mesh = m
+	_road_chunks.clear()
 
 
 func _quad_idx(idx: PackedInt32Array, v: PackedVector3Array, a: int, b: int, c: int, d: int, want: Vector3) -> void:
@@ -2276,6 +2309,38 @@ func _riverbanks(sheet: MeshInstance3D, length: float, width: float, seed_v: int
 
 
 ## Bridges and their rivers.
+## Low stone walls along both banks either side of a bridge, running away from the deck, so a car cannot slip off
+## the approach and into the river. The walls are solid for the car; the visible part is a plain dry-stone coping.
+func _bridge_bank_walls(sheet: MeshInstance3D, length: float, width: float, seed_v: int, road_hw: float) -> void:
+	var b := PaperKit.Builder.new(seed_v + 7)
+	var stone := Color(def["pal"]["stone"]).darkened(0.12)
+	var step := 1.6
+	var reach := minf(length * 0.5 - 1.0, road_hw + 20.0)
+	for bank: float in [-1.0, 1.0]:
+		for dir: float in [-1.0, 1.0]:
+			var z := road_hw + 0.4
+			while z < reach:
+				var zz := dir * z
+				var edge := Track.channel_x(zz, bank, width, seed_v) + bank * 1.9
+				var edge2 := Track.channel_x(zz + dir * step, bank, width, seed_v) + bank * 1.9
+				var local := Vector3(edge, 0.0, zz)
+				var world := sheet.transform * local
+				# the bank crest stands about a metre over the water even where the land is carved low
+				var gy := maxf(track.terrain.height(Vector2(world.x, world.z)) - sheet.position.y, 1.05)
+				var yaw := atan2(edge2 - edge, dir * step)
+				var xf := Transform3D(Basis(Vector3.UP, yaw), Vector3(edge, gy + 0.42, zz))
+				b.box(Vector3.ZERO, Vector3(0.55, 0.95, step * 1.08), xf, stone.lightened(0.05 * sin(z * 3.1)))
+				var cell := Vector2i(floori(world.x / 8.0), floori(world.z / 8.0))
+				if not scenery.obstacles.has(cell):
+					scenery.obstacles[cell] = []
+				scenery.obstacles[cell].append([world.x, world.z, 0.95, -1, false, "bankwall"])
+				z += step
+	var walls := MeshInstance3D.new()
+	walls.mesh = b.mesh()
+	walls.material_override = paper_mat
+	sheet.add_child(walls)
+
+
 func _make_bridges() -> void:
 	for br in track.bridges:
 		var hw := track.road_half_width(br.s) + (0.0 if br.kind == "stone" else BARRIER_LAT)
@@ -2298,6 +2363,7 @@ func _make_bridges() -> void:
 			river.rotation.y = atan2(along.x, along.y)
 			add_child(river)
 			_riverbanks(river, along.length(), br.channel, int(sc))
+			_bridge_bank_walls(river, along.length(), br.channel, int(sc), track.road_half_width(sc) + 1.0)
 		# Local frame at the centre of the deck: x along the road, z across it, y up.
 		var ybase := track.road_h_i(ci) - 0.85 if br["kind"] == "stone" else track.road_h_i(ci)
 		var org := Vector3(c2.x, 0.0, c2.y)

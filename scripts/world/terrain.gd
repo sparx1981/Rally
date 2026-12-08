@@ -363,7 +363,7 @@ func conform_to_road(track: Track) -> void:
 		base_i[i] = track.road_h(si)
 		var gr := absf(track.road_h(si + 4.0) - track.road_h(si - 4.0)) / 8.0
 		# The grid is coarse: sink the ground by the road's tilt across a quarter cell so it never pokes through.
-		sink_i[i] = 0.12 + cell * 0.25 * (absf(track.bank_slope(i)) + gr)
+		sink_i[i] = 0.22 + cell * 0.3 * (absf(track.bank_slope(i)) + gr)
 	var inner := cell * 0.95   # a cell of shoulder, so the road edge never overhangs a drop
 	# Two tiers: a cell inside some road's corridor takes the lowest such road; only cells inside no corridor
 	# fall back on a road's shoulder. A lower road's shoulder must never overrule a higher road's own edge,
