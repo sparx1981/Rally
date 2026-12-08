@@ -249,6 +249,7 @@ static func cost() -> Array:
 		["no shadows", {"shadows": 0}],
 		["no windscreen rain and dust", {"glass_fx": false}],
 		["no light glows (halos)", {"light_halos": false}],
+		["no screen glow (bloom)", {"glow": false}],
 		["half the scenery", {"density": 0.5}],
 		["no particles", {"particles": 0.0}],
 		["no anti-aliasing", {"msaa": 0}],

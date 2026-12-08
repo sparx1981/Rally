@@ -35,6 +35,9 @@ uniform float speed_blur = 0.0;   // 0..1: mild radial blur toward the screen ed
 uniform float bloom = 0.0;          // glow around bright areas (used for the loading art)
 uniform float bloom_px = 14.0;
 uniform float bloom_cut = 0.72;
+uniform int bloom_rings = 3;
+uniform int bloom_n = 10;
+uniform float bloom_peak = 0.0;   // >0: gameplay glow. Averages the taps and favours the brightest points so broad bright ground does not wash out
 // Split-tone grade ("storybook" look): teal-leaning shadows, warm highlights and a cooler sky. All off at 0.
 uniform vec3 grade_shadow = vec3(0.10, 0.30, 0.34);
 uniform float grade_shadow_amt = 0.0;
@@ -121,15 +124,28 @@ void fragment() {
 	}
 	if (bloom > 0.0) {
 		vec3 glow = vec3(0.0);
-		for (int ring = 1; ring <= 3; ring++) {
+		float step_a = 6.2832 / float(bloom_n);
+		float ec = clamp((max(col.r, max(col.g, col.b)) - bloom_cut) / (1.0 - bloom_cut), 0.0, 1.0);
+		for (int ring = 1; ring <= bloom_rings; ring++) {
 			float rr = bloom_px * float(ring) * 0.6;
-			for (int k = 0; k < 10; k++) {
-				float a = float(k) * 0.6283 + float(ring) * 0.4;
+			for (int k = 0; k < bloom_n; k++) {
+				float a = float(k) * step_a + float(ring) * 0.4;
 				vec3 sm = texture(screen, uv + vec2(cos(a), sin(a)) * rr * SCREEN_PIXEL_SIZE).rgb;
-				glow += max(sm - vec3(bloom_cut), vec3(0.0)) / float(ring);
+				if (bloom_peak > 0.0) {
+					float m = max(sm.r, max(sm.g, sm.b));
+					float e = clamp((m - bloom_cut) / (1.0 - bloom_cut), 0.0, 1.0);
+					// Only light that is brighter than this pixel spills onto it, so broad bright areas add nothing.
+					glow += sm * max(e * e - ec * ec, 0.0) / float(ring);
+				} else {
+					glow += max(sm - vec3(bloom_cut), vec3(0.0)) / float(ring);
+				}
 			}
 		}
-		col += glow * bloom * 0.28;
+		if (bloom_peak > 0.0) {
+			col += glow / (float(bloom_n) * 1.5) * bloom * bloom_peak;
+		} else {
+			col += glow * bloom * 0.28;
+		}
 	}
 	col *= exposure * tint;
 	if (highlight_roll > 0.0) {

@@ -569,6 +569,9 @@ func _burn_run(layer: CanvasLayer) -> void:
 		layer.queue_free()
 
 
+var _hero_art := false   # the loading-art scene sets its own bloom
+
+
 func _apply_post() -> void:
 	var m := post.material as ShaderMaterial
 	var ts := int(Settings.g("tilt_shift"))
@@ -580,6 +583,18 @@ func _apply_post() -> void:
 	m.set_shader_parameter("max_blur_px", (10.0 if ts == 1 else 15.0) * h / 1080.0)
 	m.set_shader_parameter("grain", 0.01 if bool(Settings.g("paper_detail")) else 0.0)
 	m.set_shader_parameter("highlight_roll", 1.0 if bonnet else 0.45)
+	# Glow (Ultra): a cheap two-ring bloom on the brightest parts of the picture. Not used for the loading art, which sets its own.
+	if _hero_art:
+		pass
+	elif bool(Settings.g("glow")) and Settings.fx_level() >= 2:
+		m.set_shader_parameter("bloom", 1.0)
+		m.set_shader_parameter("bloom_peak", 0.7)
+		m.set_shader_parameter("bloom_px", 12.0 * h / 1080.0)
+		m.set_shader_parameter("bloom_cut", 0.86)
+		m.set_shader_parameter("bloom_rings", 2)
+		m.set_shader_parameter("bloom_n", 8)
+	else:
+		m.set_shader_parameter("bloom", 0.0)
 	if race and race.stage:
 		var wx: Dictionary = race.stage.wx
 		m.set_shader_parameter("exposure", float(wx["exposure"]) * 0.94)   # the stronger contrast pivots up, so pull exposure back a little
@@ -1255,7 +1270,7 @@ func _autotest_hazard(stage_i: int) -> String:
 
 
 func _gfx_snapshot() -> Dictionary:
-	var d := {"preset": Settings.g("preset"), "relief": Settings.g("relief"), "dirt_depth": Settings.g("dirt_depth"), "light_halos": Settings.g("light_halos"), "popups": Settings.g("popups")}
+	var d := {"preset": Settings.g("preset"), "relief": Settings.g("relief"), "glow": Settings.g("glow"), "dirt_depth": Settings.g("dirt_depth"), "light_halos": Settings.g("light_halos"), "popups": Settings.g("popups")}
 	for k in Settings.GRAPHICS_KEYS:
 		d[k] = Settings.g(k)
 	return d
@@ -3145,6 +3160,8 @@ func _settings() -> void:
 			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
 			list.add_child(_choice("Surface relief", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
 			list.add_child(_note("Surface relief adds depth to roof tiles, brick, gravel, ploughed fields, rock beds and the cars' tyres and seats. It is on in the Ultra preset."))
+			list.add_child(_choice("Glow around bright lights", ["Off", "On"], 1 if Settings.g("glow") else 0, func(i): Settings.set_value("glow", i == 1)))
+			list.add_child(_note("Glow softly blooms headlights, brake lights, the low sun and bright sky. It is on in the Ultra preset."))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
 			list.add_child(_choice("Windscreen rain & dust (cockpit views)", ["Off", "On"], 1 if Settings.g("glass_fx") else 0, func(i): Settings.set_value("glass_fx", i == 1)))
@@ -3479,6 +3496,8 @@ func _parse_args() -> void:
 			Settings.data["debug_hud"] = true
 		elif a.begins_with("--relief="):
 			Settings.data["relief"] = a.substr(9) == "1"
+		elif a.begins_with("--glow="):
+			Settings.data["glow"] = a.substr(7) == "1"
 		elif a.begins_with("--popups="):
 			Settings.data["popups"] = a.substr(9) == "1"
 		elif a.begins_with("--camera="):
@@ -4248,6 +4267,10 @@ func _hero_setup() -> void:
 	m.set_shader_parameter("ramp", 0.30)
 	m.set_shader_parameter("max_blur_px", 26.0 * float(DisplayServer.window_get_size().y) / 1080.0)
 	m.set_shader_parameter("near_gain", 1.4)
+	_hero_art = true
+	m.set_shader_parameter("bloom_peak", 0.0)
+	m.set_shader_parameter("bloom_rings", 3)
+	m.set_shader_parameter("bloom_n", 10)
 	m.set_shader_parameter("bloom", _arg_float("--herobloom=", 0.5))
 	m.set_shader_parameter("bloom_px", 22.0 * float(DisplayServer.window_get_size().y) / 1080.0)
 	m.set_shader_parameter("bloom_cut", _arg_float("--herocut=", 0.85))
