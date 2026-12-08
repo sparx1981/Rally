@@ -286,7 +286,11 @@ void fragment() {
 		vec3 sky_p = mix(glass_horizon, glass_zenith, clamp(rw.y * 1.5, 0.0, 1.0));
 		sky_p = mix(vec3(0.04, 0.04, 0.05), sky_p, smoothstep(-0.3, 0.12, rw.y));   // below the horizon it mirrors dark ground
 		float sunk = pow(max(dot(rw, normalize(sun_to)), 0.0), 36.0) * smoothstep(0.0, 0.25, dot(nw, normalize(sun_to)));
-		EMISSION += paint * car_paint * (sky_p * (0.04 + 0.50 * fr_p) + sun_tint * sunk * 0.85 * (1.0 - glass_night));
+		// A stylised environment mirror: a soft sky above the horizon line and darker ground below it, with a bright thin band at
+		// the horizon itself that slides along the bodywork as the camera or the car turns.
+		float band = exp(-pow(rw.y / 0.11, 2.0)) * 0.55;
+		float env_k = 0.13 + 0.55 * fr_p;
+		EMISSION += paint * car_paint * (sky_p * env_k + glass_horizon * band * 0.5 + sun_tint * sunk * 0.85 * (1.0 - glass_night));
 	}
 	if (rim > 0.0) {
 		float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
