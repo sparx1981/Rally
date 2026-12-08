@@ -3394,6 +3394,12 @@ func _settings() -> void:
 			if RecordedEngine.has_trial_engines():
 				list.add_child(_choice("Engine sound (test banks)", ["Original", "Celica 1989", "Citroën DS3"], int(Settings.g("engine_set")), func(i): Settings.set_value("engine_set", i)))
 				list.add_child(_slider("Test engine depth", 0.0, 1.0, 0.05, float(Settings.g("engine_depth")), func(v): Settings.set_value("engine_depth", v), "%d%%", 100.0))
+				list.add_child(_slider("Test engine pitch (lower = deeper)", 0.7, 1.1, 0.02, float(Settings.g("engine_pitch")), func(v): Settings.set_value("engine_pitch", v), "%d%%", 100.0))
+				list.add_child(_slider("Test engine throttle bark",0.0, 1.0, 0.05, float(Settings.g("engine_bark")), func(v): Settings.set_value("engine_bark", v), "%d%%", 100.0))
+			list.add_child(_slider("Turbo flutter on lift-off", 0.0, 1.0, 0.05, float(Settings.g("lift_flutter")), func(v): Settings.set_value("lift_flutter", v), "%d%%", 100.0))
+			_audio_test_label = _note("Engine test: plays idle, a full-throttle pull and lift-offs for about 38 s and saves a WAV, so the sound can be judged without a recording rig.")
+			list.add_child(_button("Record engine test (saves a WAV)", func(): _record_audio_test()))
+			list.add_child(_audio_test_label)
 			if Sfx.has_trial_pops():
 				list.add_child(_choice("Exhaust pop sound", ["Original", "Trial set (5 recorded)"], int(Settings.g("pop_set")), func(i):
 					Settings.set_value("pop_set", i)
@@ -3445,6 +3451,34 @@ func _label(t: String, w := 420.0) -> Label:
 	l.custom_minimum_size.x = w
 	l.add_theme_font_size_override("font_size", 23)
 	return l
+
+
+var _audio_test_label: Label
+
+
+## Dev/test: record the current engine set through the real audio path and save it as a WAV (Downloads if the OS allows, else app storage).
+func _record_audio_test() -> void:
+	if get_node_or_null("AudioTest") != null:
+		return
+	var scene: Node = load("res://tools/audio_scene.gd").new()
+	scene.name = "AudioTest"
+	scene.quit_when_done = false
+	scene.record = true
+	scene.scenes = ["idle", "pull", "lift"]
+	scene.style = "gt4"
+	scene.label = ["original", "celica", "ds3"][clampi(int(Settings.g("engine_set")), 0, 2)]
+	scene.finished.connect(func(path: String) -> void:
+		var shown := path
+		if path != "":
+			var dl := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+			if dl != "" and DirAccess.copy_absolute(path, dl.path_join(path.get_file())) == OK:
+				shown = dl.path_join(path.get_file())
+		if is_instance_valid(_audio_test_label):
+			_audio_test_label.text = ("Saved: " + shown) if shown != "" else "Recording failed (no audio captured)."
+		)
+	add_child(scene)
+	if is_instance_valid(_audio_test_label):
+		_audio_test_label.text = "Recording... keep this screen open (about 38 s)."
 
 
 func _note(t: String) -> Label:

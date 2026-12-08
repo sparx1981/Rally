@@ -31,6 +31,9 @@ var _amb2: AudioStreamPlayer
 
 var _cabin_filter := AudioEffectLowPassFilter.new()
 var _rpm := 900.0
+var _prev_thr := 0.0
+var _flutter_cd := 0.0
+var _turbo_style := false
 var _thr := 0.0
 var _load := 0.0
 var _interior_mix := 0.0
@@ -114,6 +117,7 @@ func _synth_all() -> void:
 	var out := {}
 	out["flap"] = _wav(_make_flap(), false)
 	out["flutter"] = _wav(_make_flutter(), false)
+	out["turbo_flutter"] = _wav(_make_turbo_flutter(), false)
 	out["crunch"] = _wav(_make_crunch(), false)
 	out["splash"] = _wav(_make_splash(0.4, 1.0), false)
 	out["splash_big"] = _wav(_make_splash(1.1, 1.6), false)
@@ -173,6 +177,7 @@ func exhaust_pop(gain_db := 0.0) -> void:
 const MUSIC_PATH := "res://audio/trial/menu_music.mp3"
 var _music: AudioStreamPlayer
 var _music_wanted := false
+var audio_test := false   # an engine test is recording: keep the music out of it
 var _music_gain := 0.0   # 0..1, eased toward the wanted state every frame so a missed call can never leave it stuck off
 
 
@@ -185,7 +190,8 @@ func music_on(on: bool) -> void:
 
 
 func _music_tick(delta: float) -> void:
-	if not _music_wanted and _music_gain <= 0.0:
+	var want := _music_wanted and not audio_test
+	if not want and _music_gain <= 0.0:
 		return
 	if _music == null:
 		if not has_music():
@@ -197,7 +203,7 @@ func _music_tick(delta: float) -> void:
 		_music.stream = st
 		_music.volume_db = -60.0
 		add_child(_music)
-	_music_gain = move_toward(_music_gain, 1.0 if _music_wanted else 0.0, delta / (1.5 if _music_wanted else 0.8))
+	_music_gain = move_toward(_music_gain, 1.0 if want else 0.0, delta / (1.5 if want else 0.8))
 	if _music_gain > 0.0:
 		if not _music.playing:
 			_music.play()
@@ -213,12 +219,20 @@ func _tune_trial_engine() -> void:
 		return
 	var depth := clampf(float(Settings.g("engine_depth")), 0.0, 1.0)
 	var shelf := AudioServer.get_bus_effect(bus, 0) as AudioEffectLowShelfFilter
-	var lp := AudioServer.get_bus_effect(bus, 1) as AudioEffectLowPassFilter
+	var bark := AudioServer.get_bus_effect(bus, 1) as AudioEffectDistortion
+	var lp := AudioServer.get_bus_effect(bus, 2) as AudioEffectLowPassFilter
 	if shelf:
-		shelf.cutoff_hz = 130.0
-		shelf.gain = db_to_linear(depth * 7.0)
+		shelf.cutoff_hz = 200.0   # phone speakers barely reproduce the octave below this, so the weight has to live up here
+		shelf.gain = db_to_linear(depth * 4.5)
+	if bark:
+		# Opening the throttle drives the saturation harder (midrange bark, plus harmonics of the bass that read as depth on small speakers).
+		bark.drive = clampf(float(Settings.g("engine_bark")) * (0.10 + 0.55 * _load), 0.0, 0.9)
+		bark.post_gain = -2.5 * bark.drive
 	if lp:
-		lp.cutoff_hz = 19000.0 * pow((200.0 + _rpm * 0.3) / 19000.0, depth)   # geometric: 0 = open, 1 = rumble only
+		# Depth darkens idle and low revs (where the weight is) but lets the top end back in as the revs climb, so a pull still sizzles.
+		var base := 19000.0 * pow((200.0 + _rpm * 0.3) / 19000.0, depth)
+		var open_top := 19000.0 * pow(0.4, depth)
+		lp.cutoff_hz = lerpf(base, maxf(base, open_top), smoothstep(1800.0, 5000.0, _rpm))
 
 
 static func has_trial_pops() -> bool:
@@ -300,6 +314,9 @@ func engine_start(style: String) -> void:
 		_engine_voice.stop()
 	_engine_voice = RecordedEngine.new(self, style, true)
 	_antilag = style in ANTILAG_STYLES
+	_turbo_style = RecordedEngine.FAMILIES.get(style, "turbo") == "turbo" or _antilag
+	_prev_thr = 0.0
+	_flutter_cd = 0.0
 	_rpm = 900.0
 	_thr = 0.0
 	_load = 0.0
@@ -451,6 +468,13 @@ func _process(delta: float) -> void:
 	# Allow a short high-load window for gradual releases on an analog trigger.
 	_pop_cd -= delta
 	_recent_load = 0.65 if _thr >= 0.60 and _rpm > 3600.0 else maxf(0.0, _recent_load - delta)
+	# Lifting off from hard throttle: a turbo flutter chirp (pops, when the car has anti-lag, follow it).
+	_flutter_cd -= delta
+	var flutter_vol := float(Settings.g("lift_flutter"))
+	if flutter_vol > 0.001 and _prev_thr >= 0.7 and _thr < 0.25 and _rpm > 3200.0 and _flutter_cd <= 0.0 and (_turbo_style or int(Settings.g("engine_set")) > 0):
+		_flutter_cd = 1.2
+		play("turbo_flutter", -21.0 - _interior_mix * 3.0 + linear_to_db(flutter_vol), _rng.randf_range(0.92, 1.08))
+	_prev_thr = _thr
 	if _antilag and _recent_load > 0.0 and _thr < 0.24 and _rpm > 3000.0 and _pop_cd <= 0.0:
 		_recent_load = 0.0
 		_pop_cd = 0.44
@@ -541,6 +565,20 @@ func _make_flutter() -> PackedFloat32Array:
 		_add_click(out, int(t * RATE), 220, 0.8 * (1.0 - t * 1.2), 0.18)
 		t += _srng.randf_range(0.055, 0.075)
 	return _norm(out, 0.7)
+
+
+## Compressor surge / blow-off flutter on a lift: gated puffs of air that slow down, with a falling whistle underneath.
+func _make_turbo_flutter() -> PackedFloat32Array:
+	var n := int(RATE * 0.7)
+	var out := _noise_band(n, 1600.0, 6500.0, func(t: float) -> float:
+		var gate := pow(maxf(0.0, sin(TAU * (19.0 * t - 7.5 * t * t))), 1.4)
+		return 0.9 * exp(-t * 3.4) * gate * minf(1.0, t * 300.0))
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		phase += TAU * lerpf(3000.0, 1500.0, minf(t / 0.6, 1.0)) / RATE
+		out[i] += 0.16 * sin(phase) * exp(-t * 5.5) * minf(1.0, t * 200.0)
+	return _norm(out, 0.8)
 
 
 func _make_crunch() -> PackedFloat32Array:

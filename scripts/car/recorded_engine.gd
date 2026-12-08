@@ -20,6 +20,7 @@ var _levels := PackedFloat32Array()
 var _with_coast: bool
 var _gain_mul := 1.0
 var _pitch_mul := 1.0
+var _trial := false
 var _sub: Array[Node] = []
 
 
@@ -31,6 +32,7 @@ func _init(parent: Node, style: String, with_coast: bool, exhaust_position := Ve
 		family = trial   # a private test bank replaces every car's engine
 	_gain_mul = float(GAIN_MUL.get(style, 1.0))
 	_pitch_mul = float(PITCH_MUL.get(style, 1.0))
+	_trial = trial != ""
 	var states := ["power", "coast"] if with_coast else ["power"]
 	for state: String in states:
 		for band in RPM_BANDS.size():
@@ -121,6 +123,8 @@ func mix(rpm: float, load_amount: float, gain: float) -> void:
 	# Keep the loaded recording present on overrun. The separate coast
 	# layer changes the character without swapping the whole engine voice.
 	gain *= _gain_mul
+	# Test banks: a lower pitch multiplier makes the same recording sound bigger and deeper at every rev.
+	var pitch_mul := _pitch_mul * (clampf(float(Settings.g("engine_pitch")), 0.6, 1.2) if _trial else 1.0)
 	var power := sqrt(lerpf(0.11, 1.0, load_amount)) if _with_coast else 1.0
 	_levels.fill(0.0)
 	_levels[low] = gain * power * sqrt(1.0 - blend)
@@ -139,7 +143,7 @@ func mix(rpm: float, load_amount: float, gain: float) -> void:
 			if voice.playing:
 				voice.stop()
 			continue
-		voice.pitch_scale = clampf(rpm / RPM_BANDS[i % RPM_BANDS.size()] * _pitch_mul, 0.5, 1.95)
+		voice.pitch_scale = clampf(rpm / RPM_BANDS[i % RPM_BANDS.size()] * pitch_mul, 0.5, 1.95)
 		voice.volume_db = linear_to_db(maxf(0.0001, amplitude))
 		if not _with_coast:
 			(voice as AudioStreamPlayer3D).max_db = voice.volume_db - 9.0
@@ -158,7 +162,7 @@ func mix(rpm: float, load_amount: float, gain: float) -> void:
 			if sv.playing:
 				sv.stop()
 			continue
-		sv.pitch_scale = clampf(rpm / RPM_BANDS[band] * _pitch_mul * 0.5, 0.3, 1.2)
+		sv.pitch_scale = clampf(rpm / RPM_BANDS[band] * pitch_mul * 0.5, 0.3, 1.2)
 		sv.volume_db = linear_to_db(maxf(0.0001, amp))
 		if not _with_coast:
 			(sv as AudioStreamPlayer3D).max_db = sv.volume_db - 9.0
