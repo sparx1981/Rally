@@ -1223,8 +1223,8 @@ static func _build_rig(root: Node3D, head: Vector3, wheel: Node3D, rim_r: float,
 	if hand_a == null or hand_b == null or up_m == null or fo_m == null:
 		return {}
 	var rig := {"hands": [], "grip": [], "upper": [], "fore": [], "shoulder": []}
-	var hx := 0.105 * rim_r / 0.17
-	var hy := 0.134 * rim_r / 0.17
+	var hx := rim_r * cos(0.2)
+	var hy := rim_r * sin(0.2)
 	for i in 2:
 		var hs := 1.0 if i == 0 else -1.0
 		var hm := MeshInstance3D.new()
