@@ -69,6 +69,10 @@ void fragment() {
 		float hollow = smoothstep(0.38, 0.66, texture(noise, wpos.xz * 0.11 + vec2(0.4, 0.1)).r);
 		puddle_m = clamp(rutmask * (0.35 + 0.65 * hollow) + hollow * 0.35 * (1.0 - rutmask), 0.0, 1.0) * clamp(wet, 0.0, 1.0);
 		c *= 1.0 - puddle_m * 0.30;
+		// A damp road is darker overall and richer in colour, building up with the rain (the standing water comes on top).
+		float damp = smoothstep(0.0, 0.8, clamp(wet, 0.0, 1.0));
+		c *= 1.0 - 0.13 * damp;
+		c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.0 + 0.14 * damp);
 		puddle_m = max(puddle_m, 0.0);
 		float e = min(u, 1.0 - u);
 		c = mix(c, mix(road, vec3(1.0, 0.97, 0.9), 0.4), (1.0 - smoothstep(0.012, 0.03, e)) * 0.7);

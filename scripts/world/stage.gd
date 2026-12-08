@@ -3458,6 +3458,21 @@ func _avalanche_gallery() -> void:
 	add_child(mi)
 
 ## Keep the bore open to the driving and photo cameras when viewed from above.
+## 0..1: how much the road is covered at this station (tunnel, covered bridge, sponsor arch), for the camera's eye adaptation.
+func cover_at(station: float) -> float:
+	var c := 0.0
+	if track.tunnel_at(station, 0.0):
+		c = 1.0
+	for br in track.bridges:
+		if str(br.get("kind", "")) == "covered" and absf(station - float(br.s)) <= float(br.get("half", 8.0)):
+			c = 1.0
+	for a in arch_stations:
+		var d := absf(station - float(a))
+		if d < 5.0:
+			c = maxf(c, 0.4 * (1.0 - d / 5.0))
+	return c
+
+
 func update_tunnel_roof(cam: Camera3D, station: float) -> void:
 	if _stacked_deck:
 		var lower: float = track.stacked_crossing.lower

@@ -570,6 +570,8 @@ func _burn_run(layer: CanvasLayer) -> void:
 
 
 const DRAWER_W := 640.0   # width of the Customise drawer
+var _base_exposure := 1.0   # the weather and light exposure, before the eye-adaptation factor
+var _eye := 1.0             # eye adaptation: rises slowly under cover, so leaving a tunnel is briefly bright and entering one briefly dark
 var _hero_art := false   # the loading-art scene sets its own bloom
 
 
@@ -600,7 +602,8 @@ func _apply_post() -> void:
 		m.set_shader_parameter("bloom", 0.0)
 	if race and race.stage:
 		var wx: Dictionary = race.stage.wx
-		m.set_shader_parameter("exposure", float(wx["exposure"]) * 0.94)   # the stronger contrast pivots up, so pull exposure back a little
+		_base_exposure = float(wx["exposure"]) * 0.94   # the stronger contrast pivots up, so pull exposure back a little
+		m.set_shader_parameter("exposure", _base_exposure * _eye)
 		# Storybook grade: a touch more contrast and saturation, teal shadows, warm highlights, a cooler sky.
 		m.set_shader_parameter("contrast", float(wx["contrast"]) * 1.12)
 		m.set_shader_parameter("saturation", float(wx["sat"]) * 1.22)
@@ -995,6 +998,13 @@ func _process(delta: float) -> void:
 			and race._intro_t < 0.0 and race.state == Race.State.RACING:
 		want = clampf((race.player.speed() - 18.0) / 30.0, 0.0, 1.0)
 	_blur = lerpf(_blur, want, clampf(delta * 3.0, 0.0, 1.0))
+	# Eye adaptation: under a tunnel, covered bridge or arch the eye opens up slowly (and is dazzled for a moment on leaving).
+	var cover := 0.0
+	if Settings.fx_level() >= 1 and race != null and not race.attract and race.stage != null and race.player != null and race.state == Race.State.RACING:
+		cover = race.stage.cover_at(race.player.s)
+	_eye = move_toward(_eye, 1.0 + 0.16 * cover, delta * 0.7)
+	if race != null and race.stage != null and not _hero_art:
+		(post.material as ShaderMaterial).set_shader_parameter("exposure", _base_exposure * _eye)
 	(post.material as ShaderMaterial).set_shader_parameter("speed_blur", _blur)
 	(post.material as ShaderMaterial).set_shader_parameter("chroma", _blur if Settings.fx_level() >= 2 else 0.0)
 	var pm := post.material as ShaderMaterial

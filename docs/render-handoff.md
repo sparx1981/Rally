@@ -100,6 +100,14 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
 
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · (1) **Eye adaptation**: `Stage.cover_at(station)` (tunnel 1.0,
+  covered bridge 1.0, sponsor arch up to 0.4) drives `_eye` in `Main._process`, which multiplies the post
+  `exposure` (`_base_exposure` x `_eye`; up to +16 % under cover, easing at 0.7/s, Medium and above), so entering
+  cover is briefly dark and leaving it briefly bright. (2) **Dawn glow**: rendered dawn with glow on and off, no
+  outlines, glow subtle. (3) **Damp road**: `road.gdshader` darkens 13 % and enriches colour 14 % as `wet`
+  rises (smoothstep 0 to 0.8), under the existing puddles and sheen, so rain building up reads gradually.
+  Desktop only: the eye adaptation was not seen in a render (needs a tunnel or covered bridge); check on the phone.
+
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · Two post-shader touches, High and Ultra only: `sharpen`
   (4-tap unsharp mask, only inside the in-focus band, so the tilt-shift blur is untouched) and `chroma`
   (faint colour fringing toward the screen edges, scaled by the speed-blur amount, so only at speed).
