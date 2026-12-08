@@ -49,6 +49,8 @@ var on_road := true
 var slip := 0.0
 var v_long := 0.0
 var gear := 1
+var _arm_gear := 1
+var _lever_t := 0.0   # seconds left of the hand-to-gear-lever reach
 var _transmission_ratio := 1.0
 var rpm := 900.0
 var acoustic_rpm := 900.0
@@ -2098,6 +2100,11 @@ func _sync_visual(delta: float) -> void:
 		# The wheel eases toward the steering input (a hand turning it) instead of snapping with every input change.
 		_wheel_vis = lerpf(_wheel_vis, steer, 1.0 - exp(-delta * 7.5))
 		(_cockpit["wheel"] as Node3D).rotation.z = _wheel_vis * 1.6
+		if gear != _arm_gear:
+			_arm_gear = gear
+			_lever_t = 0.5
+		_lever_t = maxf(_lever_t - delta, 0.0)
+		CarModel.update_rig(_cockpit["rig"], _cockpit["wheel"], sin(PI * clampf(1.0 - _lever_t / 0.5, 0.0, 1.0)) if _lever_t > 0.0 else 0.0)
 		(_cockpit["needle"] as Node3D).rotation.z = lerpf(-2.2, 1.8, clampf(acoustic_rpm / 7500.0, 0.0, 1.0))
 		var leds: MultiMesh = _cockpit["shift_leds"]
 		# Dial and map lights come up as the light fades (not in daylight, so they never wash out the dials).

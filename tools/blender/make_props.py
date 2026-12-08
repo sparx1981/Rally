@@ -738,6 +738,8 @@ import make_flora   # plants, hedge and extra buildings
 BUILDERS.update(make_flora.register(Prop, lin))
 import make_vehicles   # tractors, lorry and vans
 BUILDERS.update(make_vehicles.register(Prop, lin))
+import make_people   # cockpit hands and people
+BUILDERS.update(make_people.register(Prop, lin))
 
 
 def main():

@@ -29,6 +29,24 @@ static func mesh(prop: String) -> ArrayMesh:
 	return out
 
 
+## The prop's mesh with the magenta marker colour (#ff00ff) repainted, e.g. a sleeve in the car's suit colour.
+static func tinted(prop: String, marker_to: Color) -> ArrayMesh:
+	var src := mesh(prop)
+	if src == null:
+		return null
+	var arr := src.surface_get_arrays(0)
+	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	var repl := marker_to.srgb_to_linear()
+	for i in cols.size():
+		var c := cols[i]
+		if c.r > 0.9 and c.g < 0.1 and c.b > 0.9:
+			cols[i] = Color(repl.r, repl.g, repl.b, c.a)
+	arr[Mesh.ARRAY_COLOR] = cols
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+
 ## Add the prop under `parent` at `xf` (in parent space). Returns the node, or null when unavailable.
 static func place(parent: Node3D, prop: String, xf: Transform3D, mat: Material) -> MeshInstance3D:
 	var m := mesh(prop)

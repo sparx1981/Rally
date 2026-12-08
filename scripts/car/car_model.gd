@@ -1212,6 +1212,87 @@ static func cockpit_nose(shell: Mesh, scuttle: float) -> ArrayMesh:
 	return result.mesh(true)
 
 
+## The driver's arms: gloved hands that stay on the wheel rim as it turns, sleeves with an elbow that follows, and a gear
+## lever the right hand reaches for on a gear change. Meshes are Blender parts (assets/props); without them the rig is empty.
+static func _build_rig(root: Node3D, head: Vector3, wheel: Node3D, rim_r: float, car: Dictionary, mat: Material) -> Dictionary:
+	var suit := Color(car["accent"]).darkened(0.35)
+	var hand_a := PropLib.tinted("cockpit_hand_a", suit)
+	var hand_b := PropLib.tinted("cockpit_hand_b", suit)
+	var up_m := PropLib.tinted("sleeve_upper", suit)
+	var fo_m := PropLib.tinted("sleeve_fore", suit)
+	if hand_a == null or hand_b == null or up_m == null or fo_m == null:
+		return {}
+	var rig := {"hands": [], "grip": [], "upper": [], "fore": [], "shoulder": []}
+	var hx := 0.105 * rim_r / 0.17
+	var hy := 0.134 * rim_r / 0.17
+	for i in 2:
+		var hs := 1.0 if i == 0 else -1.0
+		var hm := MeshInstance3D.new()
+		hm.mesh = hand_a if i == 0 else hand_b
+		hm.material_override = mat
+		hm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(hm)
+		rig["hands"].append(hm)
+		rig["grip"].append(Transform3D(Basis(Vector3.BACK, atan2(hy, hs * hx)), Vector3(hs * hx, hy, 0.0)))
+		for key in ["upper", "fore"]:
+			var sm := MeshInstance3D.new()
+			sm.mesh = up_m if key == "upper" else fo_m
+			sm.material_override = mat
+			sm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(sm)
+			rig[key].append(sm)
+		rig["shoulder"].append(Vector3(head.x + hs * 0.2, head.y - 0.3, head.z - 0.14))
+	var lever_pos := Vector3(head.x - 0.34, head.y - 0.62, head.z + 0.3)
+	var lm := MeshInstance3D.new()
+	lm.mesh = PropLib.mesh("gear_lever")
+	lm.material_override = mat
+	lm.position = lever_pos
+	lm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if lm.mesh != null:
+		root.add_child(lm)
+	rig["lever_pos"] = lever_pos
+	return rig
+
+
+static func _place_segment(mi: MeshInstance3D, from: Vector3, to: Vector3) -> void:
+	var d := to - from
+	var len := d.length()
+	if len < 0.001:
+		return
+	var dir := d / len
+	var up := Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT
+	mi.transform = Transform3D(Basis.looking_at(-dir, up) * Basis.from_scale(Vector3(1, 1, len)), from)
+
+
+## Pose the hands on the wheel (or on the gear lever for lever_k > 0) and bend both arms to meet them.
+static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float) -> void:
+	if rig.is_empty():
+		return
+	for i in 2:
+		var hand: MeshInstance3D = rig["hands"][i]
+		var xf: Transform3D = wheel.transform * (rig["grip"][i] as Transform3D)
+		if i == 1 and lever_k > 0.001:
+			var lp: Vector3 = rig["lever_pos"]
+			var at_lever := Transform3D(Basis(Vector3.UP, -0.6), lp + Vector3(0.0, 0.175, 0.0))
+			xf = xf.interpolate_with(at_lever, lever_k)
+		hand.transform = xf
+		var wrist: Vector3 = xf * Vector3(-0.048, 0.0, -0.09)
+		var sh: Vector3 = rig["shoulder"][i]
+		var d := wrist - sh
+		var upper := 0.3
+		var fore := 0.29
+		var dist := clampf(d.length(), 0.12, upper + fore - 0.01)
+		var dirn := d.normalized()
+		var x := (upper * upper - fore * fore + dist * dist) / (2.0 * dist)
+		var h := sqrt(maxf(upper * upper - x * x, 0.0))
+		var out := 1.0 if i == 0 else -1.0
+		var hint := Vector3(out * 0.7, -1.0, -0.2)
+		var perp := (hint - dirn * hint.dot(dirn)).normalized()
+		var elbow := sh + dirn * x + perp * h
+		_place_segment(rig["upper"][i], sh, elbow)
+		_place_segment(rig["fore"][i], elbow, wrist)
+
+
 static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> Dictionary:
 	var style: String = car.get("style", "saloon")
 	var P := shape(style)
@@ -1716,21 +1797,12 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		for ps: float in [-1.0, 1.0]:
 			wb.box(Vector3(ps * 0.11, 0.07, 0.03), Vector3(0.022, 0.075, 0.008), I, Color("#8d9094"))
 	wb.box(Vector3(0, rim_r - 0.002, 0.018), Vector3(0.029, 0.036, 0.024), face, car["accent"])   # top-centre marker
-	# Gloved hands at nine and three o'clock, turning with the wheel: a fist over the rim, a thumb and a sleeve cuff trailing back.
-	var glove := Color("#2d2f36")
-	var skin := Color("#e0b48f")
-	for hs: float in [-1.0, 1.0]:
-		var hx := hs * 0.105 * rim_r / 0.17
-		var hy := 0.134 * rim_r / 0.17
-		wb.box(Vector3(hx, hy, -0.01), Vector3(0.062, 0.085, 0.07), I, glove)
-		wb.box(Vector3(hx - hs * 0.012, hy + 0.052, -0.02), Vector3(0.03, 0.045, 0.04), I, glove)
-		wb.box(Vector3(hx + hs * 0.002, hy - 0.07, -0.085), Vector3(0.05, 0.05, 0.12), I, Color(car["accent"]).darkened(0.35))
-		wb.box(Vector3(hx + hs * 0.002, hy - 0.085, -0.15), Vector3(0.045, 0.045, 0.045), I, skin)
 	var wmi := MeshInstance3D.new()
 	wmi.mesh = wb.mesh()
 	wmi.material_override = mat
 	wheel.add_child(wmi)
 	root.add_child(wheel)
+	var rig := _build_rig(root, head, wheel, rim_r, car, mat)
 	var needle := Node3D.new()
 	needle.position = dial_pos + Vector3(0, 0, -0.012)
 	needle.rotation.x = -0.5
@@ -1754,4 +1826,4 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var st: Vector2 = _cabin_outline(P, top_y)[2]
 		var hxs: float = (W * 0.84) * 0.5 - 0.015
 		screen = {"o": Vector3(-hxs, sb.y, sb.x), "ex": Vector3(2.0 * hxs, 0, 0), "ey": Vector3(0, st.y - sb.y, st.x - sb.x), "head": head}
-	return {"screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}
+	return {"screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}

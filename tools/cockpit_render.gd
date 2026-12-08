@@ -55,6 +55,8 @@ func _run() -> void:
 			vp.add_child(root)
 			var ck := CarModel.build_cockpit(catalog[idx], m, mat)
 			(m["body"] as Node3D).add_child(ck["root"])
+			var lk := float(OS.get_environment("LEVER")) if OS.get_environment("LEVER") != "" else 0.0
+			CarModel.update_rig(ck["rig"], ck["wheel"], lk)
 			var head: Vector3 = m["head"]
 			var cam := Camera3D.new()
 			vp.add_child(cam)
