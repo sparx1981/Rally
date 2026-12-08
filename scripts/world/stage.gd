@@ -258,6 +258,7 @@ func apply_settings() -> void:
 	# Noise-blended variation (rotated second grain, tone patches): off on Low.
 	for m in [ground_mat, road_mat]:
 		m.set_shader_parameter("variation", 1.0 if Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--novar") else 0.0)
+	road_mat.set_shader_parameter("rings", 1.0 if str(Settings.g("preset")) == "ultra" else 0.0)   # raindrop rings on puddles
 	var sh := int(Settings.g("shadows"))
 	_sync_key_shadow()
 	key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if sh <= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS

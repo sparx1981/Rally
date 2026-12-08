@@ -136,6 +136,15 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
 
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · Three small world touches. (1) **Night sky** (`sky.gdshader`, all presets, night only):
+  stars a little brighter, a soft halo round the paper moon, and a shooting star in about half of every 11-second cycle (0.8 s
+  streak, placed 10 to 35 degrees above the horizon so low, bonnet and cockpit views can see it; the high chase views look down at
+  the ground and never see it). Seen in a forced desktop render; the real timing is unverified. (2) **Raindrop rings on puddles,
+  Ultra only** (`rings` uniform in `road.gdshader`, set in `Stage.apply_settings`): expanding rings in puddle patches within about
+  38 m of the camera, two grid layers, no texture reads. (3) **Wind gusts roll across the land** (`sway` block in `paper.gdshader`,
+  a file marked ask-first; small edit): a slow wave travelling downwind adds to each plant's own wobble, so gusts sweep through
+  trees, bushes and tufts in turn. Plant sway and wheel spray already existed. Unverified on the phone.
+
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Wet-road lamp streaks, Ultra only.** In `road.gdshader` (`streak` uniform, set in
   `Stage._update_wet_reflections` when the preset is `ultra`) the lamp reflections on a wet night road stretch into long narrow
   streaks toward the viewer instead of round blobs, strongest at low camera angles (so the low chase, bonnet and cockpit views;

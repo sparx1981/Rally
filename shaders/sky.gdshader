@@ -85,7 +85,29 @@ void sky() {
 		float twinkle = 0.72 + 0.28 * sin(t * 2.2 + h * 60.0);
 		float star = step(0.984, h) * (1.0 - smoothstep(0.05, 0.28, length(fract(suv) - 0.5)));
 		vec3 tint = mix(vec3(0.85, 0.90, 1.0), vec3(1.0, 0.92, 0.78), fract(h * 37.0));
-		base += tint * star * twinkle * height * 0.75 * night;
+		base += tint * star * twinkle * height * 0.95 * night;
+		// A soft halo round the paper moon, so it glows into the haze.
+		base += moon_ink.rgb * (pow(max(md, 0.0), 90.0) * 0.20 + pow(max(md, 0.0), 14.0) * 0.045) * night;
+		// Now and then a shooting star draws a short bright line across the upper sky.
+		float cyc = t / 11.0;
+		float ci = floor(cyc);
+		float on = step(0.45, fract(sin(ci * 12.9898) * 43758.5453));   // about half the cycles have one
+		float u = clamp((fract(cyc) - 0.15) / 0.07, 0.0, 1.0);          // runs for 0.8 s
+		if (on > 0.5 && u > 0.0 && u < 1.0 && height > 0.08) {
+			float h1 = fract(sin(ci * 78.233) * 12345.678);
+			float h2 = fract(sin(ci * 39.346) * 54321.987);
+			float az = h1 * 6.2832;
+			vec3 p0 = normalize(vec3(cos(az), 0.16 + 0.34 * h2, sin(az)));
+			vec3 dd = normalize(cross(p0, vec3(0.0, 1.0, 0.0)));
+			dd = normalize(dd * (h2 - 0.5) * 2.0 + cross(dd, p0) * 0.6);
+			vec3 hd = normalize(p0 + dd * 0.30 * u);
+			vec3 tl = normalize(p0 + dd * 0.30 * max(u - 0.30, 0.0));
+			vec3 seg = hd - tl;
+			float k = clamp(dot(dir - tl, seg) / max(dot(seg, seg), 0.000001), 0.0, 1.0);
+			float dist = length(dir - (tl + seg * k));
+			float fade = sin(u * 3.1416);
+			base += vec3(0.92, 0.95, 1.0) * (1.0 - smoothstep(0.0, 0.006, dist)) * (0.35 + 0.65 * k) * fade * 1.4 * night;
+		}
 		// A faint band of far stars.
 		float lane = exp(-pow(dot(dir, normalize(vec3(0.35, 0.75, 0.55))) * 3.4, 2.0));
 		float dust = texture(paper_noise, dir.xz * 1.6 + 0.3).r;

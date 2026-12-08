@@ -64,6 +64,9 @@ void vertex() {
 		float h = max(VERTEX.y, 0.0);
 		float ph = origin.x * 0.7 + origin.z * 0.9;
 		float gust = sin(TIME * 1.5 + ph) + 0.5 * sin(TIME * 3.1 + ph * 1.7);
+		// Gusts roll across the land: a slow wave travelling downwind sweeps every plant in turn, on top of each one's own wobble.
+		float roll = smoothstep(0.2, 1.0, sin(dot(origin.xz, vec2(0.8, 0.6)) * 0.07 - TIME * 1.3));
+		gust += roll * 1.6;
 		VERTEX.x += gust * 0.011 * h * h * sway;
 		VERTEX.z += sin(TIME * 1.2 + ph * 1.3) * 0.006 * h * h * sway;
 	}

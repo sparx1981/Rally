@@ -18,6 +18,7 @@ uniform float cobble = 0.0;        // 1 on cobbled streets: a relief of rounded 
 uniform vec3 lamp_pts[8];
 uniform int lamp_n = 0;
 uniform float refl = 0.0;
+uniform float rings = 0.0;           // 1 on Ultra: raindrops draw expanding rings on the puddles
 uniform float streak = 0.0;          // 1 on Ultra: lamp reflections stretch into long streaks toward the camera
 uniform vec3 tail_pts[2];            // the player's tail lamps, mirrored in the wet road
 uniform float tail_k = 0.0;
@@ -169,6 +170,26 @@ void fragment() {
 		EMISSION += sky_tint * fres2 * wet * 0.3 * (0.5 + 0.5 * smoothstep(0.35, 0.6, texture(noise, wpos.xz * 0.05 + vec2(0.7, 0.3)).r));
 	}
 	puddle_m = max(puddle_m, joint_w * 0.8);
+	if (rings > 0.0 && puddle_m > 0.25 && wet > 0.4) {
+		// Raindrop rings: each grid cell drops one drop every second or so at a random spot, and the ring grows and fades.
+		vec3 camr = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+		float near_r = 1.0 - smoothstep(14.0, 38.0, distance(camr, wpos));
+		if (near_r > 0.0) {
+			float rg = 0.0;
+			for (int L = 0; L < 2; L++) {
+				vec2 gp = wpos.xz * (1.7 + 0.9 * float(L)) + vec2(float(L) * 17.3, float(L) * 5.1);
+				vec2 cid = floor(gp);
+				vec2 f = fract(gp);
+				float hh = fract(sin(dot(cid, vec2(127.1, 311.7))) * 43758.5453);
+				float h2 = fract(sin(dot(cid, vec2(269.5, 183.3))) * 43758.5453);
+				float ph = fract(TIME * (0.55 + 0.5 * hh) + h2);
+				float rad = ph * 0.46;
+				float dd = length(f - vec2(0.25 + 0.5 * hh, 0.25 + 0.5 * h2));
+				rg += smoothstep(0.045, 0.0, abs(dd - rad)) * (1.0 - ph) * (1.0 - ph) * step(0.35, hh);
+			}
+			EMISSION += sky_tint * rg * puddle_m * clamp(wet, 0.0, 1.0) * near_r * rings * 1.5;
+		}
+	}
 	if (puddle_m > 0.0) {
 		vec3 camp = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 		vec3 vp = normalize(camp - wpos);
