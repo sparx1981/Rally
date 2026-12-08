@@ -34,3 +34,14 @@ vec3 var_tone(vec3 c, sampler2D n, vec2 p, float amount) {
 	c = mix(c, c * vec3(0.95, 0.99, 1.04), (1.0 - warm) * 0.35 * amount);
 	return c;
 }
+
+// Snow glitter: tiny sparkles that catch the light and twinkle, only on snow, only near the camera.
+float snow_glint(vec2 p, float dist, float t) {
+	vec2 cell = floor(p * 14.0);
+	float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+	float on = step(0.975, h);
+	vec2 f = fract(p * 14.0) - 0.5;
+	float spot = 1.0 - smoothstep(0.0, 0.22, length(f));
+	float tw = pow(max(sin(t * (2.0 + h * 5.0) + h * 40.0), 0.0), 6.0);
+	return on * spot * tw * (1.0 - smoothstep(18.0, 55.0, dist));
+}

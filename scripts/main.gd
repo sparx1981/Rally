@@ -1042,6 +1042,22 @@ func _process(delta: float) -> void:
 			if not race.camera.is_position_behind(wpos):
 				sun_uv = race.camera.unproject_position(wpos) / Vector2(get_viewport().get_visible_rect().size)
 				god = 0.85 * clampf(1.0 - absf(altitude - 10.0) / 40.0, 0.0, 1.0) * (1.0 if sun_uv.x > -0.2 and sun_uv.x < 1.2 else 0.0)
+	# Sun glare (Ultra with Glow on): a soft glow round the low sun whenever it is in view, in any camera.
+	var glare := 0.0
+	var glare_uv := Vector2(0.5, 0.3)
+	if bool(Settings.g("glow")) and Settings.fx_level() >= 2 and race != null and race.stage != null and race.camera != null and not race.attract \
+			and race.stage.kind() != "rain":
+		var sd: Vector3 = race.stage.key_light.global_basis.z
+		var alt := rad_to_deg(asin(clampf(sd.y, -1.0, 1.0)))
+		if alt > 0.5 and alt < 38.0:
+			var sw: Vector3 = race.camera.global_position + sd * 800.0
+			if not race.camera.is_position_behind(sw):
+				glare_uv = race.camera.unproject_position(sw) / Vector2(get_viewport().get_visible_rect().size)
+				var on_screen := clampf(1.0 - maxf(absf(glare_uv.x - 0.5) - 0.5, absf(glare_uv.y - 0.5) - 0.5) / 0.25, 0.0, 1.0)
+				var low := clampf(1.0 - (alt - 4.0) / 34.0, 0.25, 1.0)
+				glare = on_screen * low * (0.55 if ChaseCamera.is_ground_level(int(Settings.g("camera"))) else 1.0)
+	(post.material as ShaderMaterial).set_shader_parameter("glare", glare)
+	(post.material as ShaderMaterial).set_shader_parameter("glare_uv", glare_uv)
 	var hz := 0.0
 	var hy := 0.45
 	if race != null and race.stage != null and race.camera != null and not race.attract and race.stage.kind() == "dry" and (OS.get_cmdline_user_args().has("--haze")):

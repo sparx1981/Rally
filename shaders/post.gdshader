@@ -31,6 +31,8 @@ uniform float haze_y = 0.45;       // screen height of the horizon
 uniform float highlight_roll = 0.0;   // 0..1: rolls everything above ~75% brightness off towards a ceiling, so no sun or haze can blow out
 uniform float god = 0.0;           // sunset light shafts through gaps (High)
 uniform vec2 sun_uv = vec2(0.5, 0.3);
+uniform float glare = 0.0;        // 0..1: soft glow round the low sun when it is in view (Ultra)
+uniform vec2 glare_uv = vec2(0.5, 0.3);
 uniform float sharpen = 0.0;      // 0..1: light unsharp mask, only in the in-focus band (High and above)
 uniform float chroma = 0.0;        // 0..1: faint colour fringing toward the screen edges at speed (High and above)
 uniform float speed_blur = 0.0;   // 0..1: mild radial blur toward the screen edges (High only)
@@ -164,6 +166,15 @@ void fragment() {
 		} else {
 			col += glow * bloom * 0.28;
 		}
+	}
+	if (glare > 0.0) {
+		// Only where the sun is really visible: the picture at the sun's position must itself be bright (not behind a tree or hill).
+		vec3 at_sun = texture(screen, clamp(glare_uv, vec2(0.0), vec2(1.0))).rgb;
+		float seen = smoothstep(0.62, 0.9, max(at_sun.r, max(at_sun.g, at_sun.b)));
+		vec2 gd = (uv - glare_uv) * vec2(SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x, 1.0);
+		float gr = length(gd);
+		float halo = exp(-gr * gr * 14.0) * 0.55 + exp(-gr * 3.2) * 0.16;
+		col += vec3(1.0, 0.84, 0.58) * halo * glare * seen;
 	}
 	col *= exposure * tint;
 	if (highlight_roll > 0.0) {

@@ -141,6 +141,10 @@ void fragment() {
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
+	if (winter > 0.5 && variation > 0.0) {
+		vec3 cam_g = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+		EMISSION += vec3(1.0, 0.97, 0.92) * snow_glint(p, length(wpos - cam_g), TIME) * 0.55 * smoothstep(0.5, 0.9, wnrm.y);
+	}
 }
 
 void light() {

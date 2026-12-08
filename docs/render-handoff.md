@@ -100,6 +100,14 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
 
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · (1) **Sun glare** (`post.gdshader` `glare`, `glare_uv`; set in
+  `Main._process`): a soft warm halo around the sun when it is on screen and below 38 degrees altitude, any camera
+  (weaker in bonnet/cockpit), not in rain; only drawn where the picture at the sun's position is itself bright, so
+  trees and hills cut it off. Needs Ultra with Glow on. (2) **Snow glints** (`snow_glint` in `variation.gdshaderinc`,
+  used by `ground.gdshader` when `winter` > 0.5, Medium and above): tiny twinkling sparkles on up-facing snow within about 55 m.
+  Landing dust and the wet headlight streak were already covered (`Race._shockwave`, the lamp wash), so not redone.
+  Desktop: glare is faint in my renders (sun at the frame corner behind the HUD); glints are subtle. Unverified on the phone.
+
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · (1) **Eye adaptation**: `Stage.cover_at(station)` (tunnel 1.0,
   covered bridge 1.0, sponsor arch up to 0.4) drives `_eye` in `Main._process`, which multiplies the post
   `exposure` (`_base_exposure` x `_eye`; up to +16 % under cover, easing at 0.7/s, Medium and above), so entering
