@@ -49,7 +49,31 @@ static func make(kind: String, pal: Dictionary, seed_v: int, variant := 0, regio
 		"km": return km_board(rng)
 		"flag": return feather_flag(rng)
 		"tape": return tape(pal, rng)
+		"farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace":
+			return glb_building(kind, variant, pal, rng, region)
 	return bush(pal, rng)
+
+
+## Building types built in Blender (assets/props/<kind>_<colourway>.glb), so locations get different skylines.
+## Falls back to the paper-box house when the glb is missing.
+const BUILDINGS := ["farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace"]
+# kind: [footprint radius, height, chimney position or null]
+const BUILDING_INFO := {
+	"farmhouse": [4.6, 7.0, Vector3(-2.4, 7.4, 0.0)], "windmill": [3.0, 10.0, null], "church": [4.6, 17.0, null],
+	"chalet": [4.4, 6.0, Vector3(2.4, 6.6, 0.8)], "cottage": [3.2, 5.0, Vector3(2.2, 5.0, 0.4)],
+	"adobe": [4.4, 5.0, null], "silo": [2.6, 10.5, null], "terrace": [7.2, 6.5, Vector3(0.9, 6.5, 0.8)],
+}
+
+
+static func glb_building(kind: String, variant: int, pal: Dictionary, rng: RandomNumberGenerator, region: String) -> Dictionary:
+	var m := PropLib.mesh("%s_%d" % [kind, variant % 2])
+	if m == null:
+		return house(pal, rng, false, variant, region)
+	var info: Array = BUILDING_INFO[kind]
+	var out := {"mesh": m, "r": float(info[0]), "solid": true, "h": float(info[1]), "size": 0.7}
+	if info[2] != null:
+		out["chimney"] = info[2]
+	return out
 
 
 ## A flat lobed crown lying across the top of a slotted tree, so overhead views read as foliage

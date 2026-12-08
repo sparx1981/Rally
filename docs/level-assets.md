@@ -13,6 +13,11 @@ material. It is optional: each caller keeps its paper-box builder as a fallback.
 | floodlight | `RxProps._floodlights` (X-braced lattice, 21-lens lamp bank with visors, footing) | wired |
 | grandstand | `RxProps._bleachers` (6 tiers, seats, spectators, aisles, roof, bunting) | wired |
 | tyre_stack_red / _white | exported, not yet wired (knockable tyres are still generated) | pending |
-| guardrail, truss bridge, building types | | pending |
+| farmhouse, windmill, church, chalet, cottage, adobe, silo, terrace (2 colourways each) | `Pieces.glb_building`, scenery kinds in `catalog.gd` | wired |
+| guardrail, truss bridge | | pending |
+
+Building types by location: meadow farmhouse + windmill; moor cottage + church; cliffs cottage + windmill; autumn farmhouse + church;
+pinewood chalet; alpine chalet; lakes chalet + cottage; harbour terrace; canyon and gorge adobe. New kinds default to weight 0.3 in
+chapters that don't name them (`Scenery._weighted_kinds`). Preview in situ: `LOC=harbour tools/scene_probe.tscn`.
 
 Previews: `tools/prop_render.tscn -- --props=grandstand`; in situ: `tools/scene_probe.tscn`.

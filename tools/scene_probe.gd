@@ -11,10 +11,17 @@ func _run() -> void:
 	var out := OS.get_environment("OUT") if OS.get_environment("OUT") != "" else "/tmp/scene-probe"
 	DirAccess.make_dir_recursive_absolute(out)
 	var def := {}
+	var want := OS.get_environment("LOC")
 	for s: Dictionary in Catalog.stages():
-		if s.has("rx"):
+		if want != "" and str(s.get("loc_id", "")) == want:
 			def = s
 			break
+		if want == "" and s.has("rx"):
+			def = s
+			break
+	if want != "":
+		await _scenic(def, out)
+		return
 	var vp := SubViewport.new()
 	vp.size = Vector2i(1400, 900)
 	vp.msaa_3d = Viewport.MSAA_4X
@@ -49,4 +56,47 @@ func _run() -> void:
 		await get_tree().create_timer(0.3).timeout
 		vp.get_texture().get_image().save_png("%s/%s.png" % [out, k])
 		print("SHOT ", k)
+	get_tree().quit()
+
+
+## LOC=harbour: print which building types the location's library holds and photograph the roadside at a few stations.
+func _scenic(def: Dictionary, out: String) -> void:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(1400, 800)
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	Settings.set_value("popups", false)
+	var stage := Stage.new()
+	vp.add_child(stage)
+	stage.build(def, 0)
+	var found := []
+	for k in stage.scenery.lib.keys():
+		if k in Pieces.BUILDINGS:
+			found.append(k)
+	print("BUILDINGS ", def.loc_id, " ", found)
+	var cam := Camera3D.new()
+	cam.fov = 55
+	cam.far = 600
+	vp.add_child(cam)
+	cam.current = true
+	var shots := 0
+	var done := {}
+	for pl: Dictionary in stage.scenery.placements:
+		var kind: String = pl.kind
+		if not kind in Pieces.BUILDINGS or done.has(kind):
+			continue
+		done[kind] = true
+		var pos: Vector2 = pl.pos
+		var away := Vector2(sin(float(pl.out_yaw)), cos(float(pl.out_yaw)))
+		var cp := pos - away * 20.0
+		stage.scenery._stream(pos, true)
+		var gy: float = stage.track.terrain.height(pos)
+		cam.global_position = Vector3(cp.x, maxf(stage.track.terrain.height(cp), gy) + 9.0, cp.y)
+		cam.look_at(Vector3(pos.x, gy + 2.5, pos.y))
+		for _f in 10:
+			await get_tree().process_frame
+		await get_tree().create_timer(0.4).timeout
+		vp.get_texture().get_image().save_png("%s/%s_%s.png" % [out, def.loc_id, kind])
+		print("SHOT ", kind)
 	get_tree().quit()

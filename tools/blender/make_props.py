@@ -69,8 +69,13 @@ class Prop:
             ([(-1, -1, 1), (-1, 1, 1), (1, 1, 1), (1, -1, 1)], cs),
             ([(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1)], cs),
         ]
-        for pts, c in faces:
-            self._face([P(*p) for p in pts], c)
+        normals = [(0, 1, 0), (0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)]
+        rot = xf.to_3x3() if xf is not None else None
+        for (pts, c), n in zip(faces, normals):
+            nv = Vector(n)
+            if rot is not None:
+                nv = rot @ nv
+            self._face([P(*p) for p in pts], c, tuple(nv))
 
     def beam(self, a, z, w, col):
         a, z = Vector(a), Vector(z)
@@ -86,6 +91,66 @@ class Prop:
         yax = zax.cross(xax).normalized()
         m = Matrix(((xax.x, yax.x, zax.x), (xax.y, yax.y, zax.y), (xax.z, yax.z, zax.z)))
         self.box(tuple((a + z) * 0.5), (w, w, L), col, xf=m)
+
+
+    def tri(self, a, b, c, col, normal):
+        self._face([a, b, c], lin(col), normal)
+
+    def rot(self, centre, size, col, axis, angle):
+        self.box(centre, size, col, xf=Matrix.Rotation(angle, 3, axis))
+
+    def frustum(self, centre, r_bot, r_top, h, n, col, top=None, phase=0.0):
+        """n-sided upright frustum with proper normals; r_top = 0 makes a cone/pyramid."""
+        cx, cy, cz = centre
+        c1 = lin(col)
+        c2 = lin(top or col)
+        for j in range(n):
+            a0, a1 = phase + j * math.tau / n, phase + (j + 1) * math.tau / n
+            P = lambda r, a, y: (cx + math.cos(a) * r, cy + y, cz + math.sin(a) * r)
+            am = (a0 + a1) / 2
+            slope = (r_bot - r_top) / h if h else 0
+            nrm = (math.cos(am), slope, math.sin(am))
+            if r_top > 1e-6:
+                self._face([P(r_bot, a0, 0), P(r_bot, a1, 0), P(r_top, a1, h), P(r_top, a0, h)], c1, nrm)
+                self._face([P(r_top, a0, h), P(r_top, a1, h), (cx, cy + h, cz)], c2, (0, 1, 0))
+            else:
+                self._face([P(r_bot, a0, 0), P(r_bot, a1, 0), (cx, cy + h, cz)], c1, nrm)
+
+    def gable(self, w, d, wall_h, rise, wall, roof, ov=0.3, cx=0.0, cz=0.0, y0=0.0, trim=None):
+        """Box walls with a gable roof, ridge along z, gable ends at +-z."""
+        self.box((cx, y0 + wall_h / 2, cz), (w, wall_h, d), wall)
+        self.roof(w, d, wall_h, rise, wall, roof, ov, cx, cz, y0)
+
+    def roof(self, w, d, wall_h, rise, wall, roof, ov=0.3, cx=0.0, cz=0.0, y0=0.0):
+        hw = w / 2 + ov
+        tan = rise / (w / 2)
+        eave = y0 + wall_h + rise - tan * hw
+        ridge = y0 + wall_h + rise
+        L = math.hypot(hw, ridge - eave)
+        a = math.atan2(ridge - eave, hw)
+        for sx in (1, -1):
+            self.rot((cx + sx * hw / 2, (ridge + eave) / 2 + 0.05, cz), (L, 0.1, d + 2 * ov), roof, "Z", -a * sx)
+        for sz in (1, -1):
+            z = cz + sz * d / 2
+            self.tri((cx - w / 2, y0 + wall_h, z), (cx + w / 2, y0 + wall_h, z), (cx, ridge, z), wall, (0, 0, sz))
+            if sz == 1:
+                pass
+
+    def win(self, x, y, face_z, w, h, col="#cfe3ea", frame="#f2ece0", side=-1, axis="z"):
+        """Window on a +-z face (axis z) or a +-x face (axis x); side = which way the face looks."""
+        if axis == "z":
+            self.box((x, y, face_z + side * 0.02), (w + 0.16, h + 0.16, 0.05), frame)
+            self.box((x, y, face_z + side * 0.05), (w, h, 0.04), col)
+            self.box((x, y, face_z + side * 0.07), (0.05, h, 0.03), frame)
+        else:
+            self.box((face_z + side * 0.02, y, x), (0.05, h + 0.16, w + 0.16), frame)
+            self.box((face_z + side * 0.05, y, x), (0.04, h, w), col)
+            self.box((face_z + side * 0.07, y, x), (0.03, h, 0.05), frame)
+
+    def door(self, x, face_z, h, w, col, side=-1, y0=0.0):
+        self.box((x, y0 + h / 2, face_z + side * 0.04), (w + 0.2, h + 0.1, 0.06), "#e8e2d4")
+        self.box((x, y0 + h / 2, face_z + side * 0.07), (w, h, 0.05), col)
+        self.box((x + w * 0.3, y0 + h * 0.5, face_z + side * 0.11), (0.06, 0.06, 0.04), "#c9a24a")
 
     def prism_y(self, centre, r_bot, r_top, h, n, col, top=None):
         """Upright n-sided frustum (tyre walls, drums)."""
@@ -290,6 +355,197 @@ def grandstand():
     return p
 
 
+# ----------------------------------------------------------------------------------------------------------------
+# Building types. Origin = centre of the footprint on the ground, doors face -z. Two colourways each (suffix _0/_1).
+
+def farmhouse(cw):
+    wall, roof, door_c = [("#ece1c8", "#9a4f3a", "#4d7a8a"), ("#f4f1ea", "#4f5560", "#8a3a30")][cw]
+    p = Prop("farmhouse_%d" % cw)
+    p.box((0, 0.15, 0), (7.4, 0.3, 5.4), "#a8a396")
+    p.gable(7.0, 5.0, 3.0, 1.9, wall, roof, 0.45, y0=0.3)
+    p.gable(4.0, 4.4, 2.4, 1.4, wall, roof, 0.35, cx=3.6, cz=3.2, y0=0.3)   # rear wing
+    for x in (-2.2, 2.2):
+        p.win(x, 2.0, -2.5, 1.0, 1.2)
+    p.win(0.0, 3.5, -2.5, 0.9, 0.8)
+    p.door(0, -2.5, 2.1, 1.1, door_c, y0=0.3)
+    for x in (-2.2, 2.2):   # shutters
+        for sx in (-0.75, 0.75):
+            p.box((x + sx, 2.0, -2.56), (0.3, 1.3, 0.04), door_c)
+    # porch
+    p.box((0, 0.35, -3.2), (2.8, 0.1, 1.5), "#b9b4a4")
+    for x in (-1.2, 1.2):
+        p.box((x, 1.6, -3.7), (0.12, 2.5, 0.12), "#e8e2d4")
+    p.rot((0, 3.05, -3.3), (3.0, 0.1, 1.8), roof, "X", 0.12)
+    # chimneys and dormer
+    p.box((-2.4, 6.3, 0), (0.7, 1.8, 0.7), "#8d4a3a"); p.box((-2.4, 7.25, 0), (0.85, 0.12, 0.85), "#6a6a6a")
+    p.gable(1.4, 1.4, 1.0, 0.6, wall, roof, 0.12, cx=0, cz=-1.3, y0=3.6)
+    p.win(0, 4.1, -2.0, 0.6, 0.6)
+    return p
+
+
+def windmill(cw):
+    wall, cap, blade = [("#efe9dc", "#6a4a36", "#e8e2d4"), ("#b56a4a", "#4a4e54", "#d8d2c4")][cw]
+    p = Prop("windmill_%d" % cw)
+    p.box((0, 0.3, 0), (4.6, 0.6, 4.6), "#8f8c82")
+    p.frustum((0, 0.6, 0), 2.1, 1.35, 7.0, 8, wall, wall, phase=math.pi / 8)
+    p.frustum((0, 7.6, 0), 1.55, 1.55, 0.25, 8, "#4a3a2e", phase=math.pi / 8)
+    p.frustum((0, 7.85, 0), 1.5, 0.0, 1.9, 8, cap, phase=math.pi / 8)
+    p.door(0, -1.95, 1.9, 1.0, "#5a3a2a", y0=0.6)
+    for y in (3.0, 5.2):
+        p.win(0, y, -1.62, 0.5, 0.7)
+    p.box((0, 6.8, 0.9), (0.6, 0.6, 0.3), "#3a2a20")
+    # gallery
+    p.box((0, 3.4, 0), (3.6, 0.12, 3.6), "#5a4636")
+    # hub and four sails at ~25 degrees
+    hub_y, hub_z = 7.0, -1.45
+    p.box((0, hub_y, hub_z - 0.25), (0.5, 0.5, 0.7), "#3a2a20")
+    for k in range(4):
+        ang = k * math.pi / 2 + 0.45
+        m = Matrix.Rotation(ang, 3, "Z")
+        p.box((0, hub_y, hub_z - 0.6), (0.22, 9.2, 0.16), "#5a4636", xf=m)
+        for sgn in (1,):
+            off = Vector((0.0, 0, 0))
+            c = m @ Vector((0.7, 2.9, 0))   # sail cloth beside the spar
+            p.box((c.x, hub_y + c.y, hub_z - 0.64), (1.0, 3.8, 0.05), blade, xf=m)
+    return p
+
+
+def church(cw):
+    wall, roof, spire = [("#b7b2a4", "#5a5f68", "#4a4e56"), ("#efe9dc", "#8a4a3a", "#5a5f68")][cw]
+    p = Prop("church_%d" % cw)
+    p.box((0, 0.2, 0.5), (5.6, 0.4, 11.2), "#9c978a")
+    p.gable(5.0, 9.0, 4.0, 2.6, wall, roof, 0.4, cz=1.0, y0=0.4)
+    for z in (-1.8, 0.8, 3.4):
+        for sx in (-1, 1):
+            p.win(z, 3.0, sx * 2.5, 0.8, 1.9, "#4a6a8a", "#e8e2d4", side=sx, axis="x")
+            p.box((sx * 2.52, 4.0, z), (0.05, 0.3, 0.6), "#4a6a8a")   # arch head hint
+            p.box((sx * 2.4, 2.2, z + 1.3), (0.4, 3.6, 0.35), wall)    # buttress
+    # tower at the entrance end
+    p.box((0, 4.5, -3.8), (3.2, 8.2, 3.2), wall)
+    p.box((0, 8.7, -3.8), (3.5, 0.3, 3.5), "#8d8a80")
+    p.box((0, 10.2, -3.8), (2.4, 3.0, 2.4), wall)
+    for sx, sz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        p.box((sx * 1.22, 10.4, -3.8 + sz * 1.22), (0.05 + abs(sz) * 0.9, 1.4, 0.05 + abs(sx) * 0.9), "#2f2f33")  # louvres
+    p.frustum((0, 11.7, -3.8), 1.8, 0.0, 4.6, 4, spire, phase=math.pi / 4)
+    p.box((0, 16.7, -3.8), (0.08, 1.0, 0.08), "#c9a24a"); p.box((0, 16.9, -3.8), (0.5, 0.08, 0.08), "#c9a24a")
+    p.door(0, -5.42, 2.6, 1.5, "#5a3a2a", y0=0.4)
+    p.win(0, 6.0, -5.42, 0.8, 1.6, "#4a6a8a", "#e8e2d4")
+    p.box((0, 9.5, -5.52), (1.2, 1.2, 0.08), "#f2ece0"); p.box((0, 9.5, -5.58), (0.08, 0.9, 0.04), "#2f2f33"); p.box((0, 9.5, -5.58), (0.7, 0.08, 0.04), "#2f2f33")
+    # porch
+    p.gable(2.4, 1.2, 2.6, 1.0, wall, roof, 0.15, cz=-5.5, y0=0.4)
+    return p
+
+
+def chalet(cw):
+    base, wood, roof = [("#e8e0d0", "#8a5a38", "#5a4a3a"), ("#d9cdb6", "#a8703f", "#3f4a58")][cw]
+    p = Prop("chalet_%d" % cw)
+    p.box((0, 0.5, 0), (6.4, 1.0, 5.4), "#8f8a80")                       # stone base
+    p.gable(6.0, 5.0, 3.0, 1.4, base, roof, 1.1, y0=1.0)
+    p.box((0, 3.0, -2.55), (6.0, 0.18, 0.1), wood)
+    for k in range(14):  # vertical boarding on the upper gable
+        p.box((-2.8 + k * 0.43, 3.4, -2.53), (0.07, 2.0, 0.04), wood)
+    p.box((0, 1.9, -2.52), (6.05, 1.9, 0.04), wood)
+    # balcony with rail
+    p.box((0, 2.95, -3.3), (6.0, 0.14, 1.6), wood)
+    for k in range(13):
+        p.box((-2.9 + k * 0.48, 3.5, -4.07), (0.07, 1.0, 0.07), wood)
+    p.box((0, 4.02, -4.07), (6.0, 0.08, 0.1), wood)
+    for sx in (-2.9, 2.9):
+        p.box((sx, 2.0, -4.05), (0.16, 3.9, 0.16), wood)
+    for x in (-2.0, 2.0):
+        p.win(x, 1.9, -2.55, 0.9, 1.1, "#cfe3ea", "#4a3a2e")
+        p.win(x, 3.9, -2.55, 0.8, 0.9, "#cfe3ea", "#4a3a2e") if False else None
+    p.door(0, -2.55, 2.0, 1.0, "#5a3a2a", y0=1.0)
+    p.box((2.4, 5.4, 0.8), (0.7, 2.2, 0.7), "#8d8a80")                      # chimney
+    p.box((-3.3, 1.8, 0), (0.7, 1.6, 4.4), "#9a6a3a")                       # log pile on the side
+    for k in range(5):
+        p.box((-3.3, 1.25 + (k % 2) * 0.5, -1.9 + k * 0.9), (0.6, 0.45, 0.4), "#c8955a")
+    return p
+
+
+def cottage(cw):
+    wall, roof, trim = [("#a49f90", "#5a5f68", "#e8e2d4"), ("#c9b48a", "#b8a46a", "#f2ece0")][cw]
+    p = Prop("cottage_%d" % cw)
+    p.gable(5.4, 3.8, 2.2, 1.6, wall, roof, 0.3)
+    p.box((0, 0.06, 0), (5.6, 0.12, 4.0), "#8f8c82")
+    p.door(-1.0, -1.9, 1.7, 0.9, "#4d6a5a")
+    p.win(1.3, 1.3, -1.9, 0.8, 0.8, "#cfe3ea", trim)
+    p.win(0, 1.3, 1.9, 0.8, 0.8, "#cfe3ea", trim, side=1)
+    p.win(0, 1.2, 2.7, 0.8, 0.8, "#cfe3ea", trim, side=1, axis="x") if False else None
+    p.box((2.2, 3.6, 0.4), (0.9, 2.2, 0.9), "#8f8c82"); p.box((2.2, 4.75, 0.4), (1.05, 0.14, 1.05), "#6e6b62")
+    for k in range(5):   # mossy ridge / slate courses
+        p.box((0, 3.42 + 0.05, -1.4 + k * 0.7), (0.22, 0.14, 0.5), "#6a8a4a")
+    p.box((-2.9, 0.5, -1.0), (0.1, 1.0, 1.4), "#8a6a40")                    # garden fence
+    for k in range(4):
+        p.box((-2.9, 0.5, -1.7 + k * 0.5), (0.08, 0.8, 0.08), "#c9b48a")
+    return p
+
+
+def adobe(cw):
+    wall, trim = [("#d9b38a", "#4a8a8a"), ("#c9936a", "#3f6fa8")][cw]
+    p = Prop("adobe_%d" % cw)
+    p.box((0, 1.4, 0), (6.4, 2.8, 5.0), wall)
+    p.box((-1.2, 3.5, 0.3), (3.8, 2.4, 3.6), wall)                          # upper step
+    p.box((0, 2.9, 0), (6.6, 0.18, 5.2), "#c4a074"); p.box((-1.2, 4.8, 0.3), (4.0, 0.18, 3.8), "#c4a074")
+    for k in range(6):   # vigas
+        p.box((-3.3, 2.5, -2.0 + k * 0.8), (0.2, 0.2, 0.34), "#6a4a30") if False else None
+        p.box((-3.55, 2.55, -2.0 + k * 0.8), (0.7, 0.2, 0.2), "#6a4a30")
+        p.box((-1.2 + (-1.9 + k * 0.76), 4.4, -1.65), (0.2, 0.2, 0.6), "#6a4a30")
+    p.win(1.8, 1.6, -2.5, 0.8, 0.9, "#2a3a4a", trim)
+    p.door(-0.9, -2.5, 2.0, 1.0, trim)
+    p.win(-1.2, 3.7, -1.5, 0.7, 0.7, "#2a3a4a", trim)
+    p.frustum((2.7, 0, 3.0), 0.9, 0.6, 1.1, 10, "#c9936a", "#c9936a")        # horno oven
+    p.box((3.4, 3.9, -0.8), (0.12, 2.0, 0.5), "#6a4a30")                    # ladder
+    for k in range(6):
+        p.box((3.4, 3.0 + k * 0.3, -0.8), (0.4, 0.05, 0.05), "#6a4a30") if False else None
+    for k in range(7):
+        p.box((3.4, 2.95 + k * 0.32, -0.8), (0.25, 0.05, 0.5), "#6a4a30")
+    p.box((0.9, 3.15, -2.0), (0.6, 0.4, 0.6), "#e8b04a")                    # chilli ristra strings
+    return p
+
+
+def silo(cw):
+    wall, dome = [("#c9ccd0", "#8a8f96"), ("#b0553a", "#6a6e74")][cw]
+    p = Prop("silo_%d" % cw)
+    p.frustum((0, 0, 0), 1.7, 1.7, 8.5, 12, wall)
+    for k in range(7):
+        p.frustum((0, 0.8 + k * 1.15, 0), 1.76, 1.76, 0.1, 12, "#8a8f96")
+    p.frustum((0, 8.5, 0), 1.75, 0.5, 1.4, 12, dome, dome)
+    p.box((0, 10.0, 0), (0.2, 0.5, 0.2), "#6a6e74")
+    p.box((1.95, 4.5, 0), (0.12, 9.0, 0.5), "#6a6e74")                      # ladder cage
+    for k in range(24):
+        p.box((1.95, 0.5 + k * 0.36, 0), (0.1, 0.05, 0.4), "#5a5e64")
+    p.door(0, -1.66, 1.8, 1.0, "#4a4e54")
+    p.box((3.4, 1.2, 1.0), (3.0, 2.4, 3.2), "#d9d4c6")                      # feed shed
+    p.rot((3.4, 2.7, 1.0), (3.6, 0.1, 3.5), "#8a8f96", "Z", 0.15)
+    return p
+
+
+def terrace(cw):
+    cols = [["#e8896a", "#6fa8c0", "#e8c25a", "#9cc08a"], ["#d9645a", "#f0e2c0", "#5a8aa8", "#e8a45a"]][cw]
+    p = Prop("terrace_%d" % cw)
+    w = 3.2
+    for k, c in enumerate(cols):
+        x = (k - 1.5) * w
+        h = 4.2 + (k % 2) * 0.6
+        p.box((x, h / 2, 0), (w - 0.04, h, 4.4), c)
+        # stepped gable front
+        p.tri((x - w / 2 + 0.02, h, -2.2), (x + w / 2 - 0.02, h, -2.2), (x, h + 1.3, -2.2), c, (0, 0, -1))
+        p.tri((x - w / 2 + 0.02, h, 2.2), (x + w / 2 - 0.02, h, 2.2), (x, h + 1.3, 2.2), c, (0, 0, 1))
+        a = math.atan2(1.3, w / 2)
+        L = math.hypot(w / 2 + 0.1, 1.3)
+        for sx in (1, -1):
+            p.rot((x + sx * (w / 4 + 0.03), h + 0.68, 0), (L, 0.1, 4.8), "#4a4e56", "Z", -a * sx)
+        p.door(x - 0.7, -2.2, 2.0, 0.9, "#3a4a5a")
+        p.win(x + 0.7, 1.3, -2.2, 0.8, 1.0, "#cfe3ea", "#f2ece0")
+        p.win(x, 3.1, -2.2, 0.9, 1.0, "#cfe3ea", "#f2ece0")
+        p.box((x, 0.2, -2.35), (0.8, 0.12, 0.4), "#8f8c82")
+        p.box((x + 0.9, h + 1.4, 0.8), (0.5, 0.9, 0.5), "#8d4a3a")           # chimney
+    p.box((0, 0.1, -2.7), (13.4, 0.2, 1.0), "#a8a396")                       # quayside pavement
+    p.box((-5.6, 1.0, -3.2), (0.14, 2.0, 0.14), "#3a3a3e"); p.box((-5.6, 2.0, -3.4), (0.8, 0.5, 0.06), "#f2ece0")  # inn sign
+    return p
+
+
 BUILDERS = {
     "floodlight": floodlight,
     "control_tower": control_tower,
@@ -297,6 +553,9 @@ BUILDERS = {
     "tyre_stack_red": lambda: tyre_stack("tyre_stack_red", "#c93a30"),
     "tyre_stack_white": lambda: tyre_stack("tyre_stack_white", "#eee8dc"),
 }
+for _fn in (farmhouse, windmill, church, chalet, cottage, adobe, silo, terrace):
+    for _cw in (0, 1):
+        BUILDERS["%s_%d" % (_fn.__name__, _cw)] = (lambda f, c: (lambda: f(c)))(_fn, _cw)
 
 
 def main():

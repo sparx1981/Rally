@@ -22,7 +22,7 @@ var sway_material: Material      # plants: wind sway
 var flutter_material: Material   # cloth flags: a travelling ripple
 var big_material: Material       # houses and large props: darkened edge
 const SWAY_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "tuft", "flowers", "fern", "heather", "bulrush"]
-const BIG_KINDS := ["house", "barn", "cabin", "mesa"]
+const BIG_KINDS := ["house", "barn", "cabin", "mesa", "farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace"]
 
 
 func _mat_for(kind: String) -> Material:
@@ -87,7 +87,7 @@ func _build_library() -> void:
 			all_kinds.append(extra)
 	for k in all_kinds:
 		var vars: Array = []
-		var nv := 2 if k in ["house", "barn", "cabin", "mesa", "spectators"] else 3
+		var nv := 2 if k in ["house", "barn", "cabin", "mesa", "spectators"] or k in Pieces.BUILDINGS else 3
 		if k in ["house", "barn", "cabin"]:
 			nv = 4 if k == "house" else 3
 		if k in ["banner", "board", "flag"]:
@@ -116,7 +116,7 @@ func _weighted_kinds(weights := {}) -> Array:
 	var out: Array = []
 	var kinds: Dictionary = stage_def["kinds"]
 	for k in kinds.keys():
-		var copies := int(kinds[k]) if weights.is_empty() else roundi(float(kinds[k]) * float(weights.get(k, 1.0)) * 4.0)
+		var copies := int(kinds[k]) if weights.is_empty() else roundi(float(kinds[k]) * float(weights.get(k, 0.3 if k in Pieces.BUILDINGS else 1.0)) * 4.0)
 		for i in copies:
 			out.append(k)
 	return out
@@ -141,7 +141,7 @@ func _place(density: float) -> void:
 		for chapter: Dictionary in track.chapters:
 			chapter_pools.append(_weighted_kinds(chapter.weights))
 	var w := track.width
-	var big := ["house", "barn", "cabin", "mesa", "tent", "net_shed", "wood_store", "vine_row"]
+	var big := ["house", "barn", "cabin", "mesa", "tent", "net_shed", "wood_store", "vine_row"] + Pieces.BUILDINGS
 	var spacing := 5.5 / clampf(density, 0.2, 1.0)
 	var s := 4.0
 	while s < track.length - 4.0:
@@ -380,7 +380,7 @@ func _overlaps(p: Vector2, r: float) -> bool:
 func _add(kind: String, vi: int, p: Vector2, yaw: float, s: float, rng: RandomNumberGenerator, solid: bool, text := "", force := false) -> void:
 	if _in_joker(p, s) and not force:
 		return
-	if track.rx and not force and track.near_road(p, float(lib[kind][vi]["r"]) + (2.5 if kind in ["house", "cabin", "barn", "tent", "mesa", "lamp"] else 0.0)):
+	if track.rx and not force and track.near_road(p, float(lib[kind][vi]["r"]) + (2.5 if kind in ["house", "cabin", "barn", "tent", "mesa", "lamp"] or kind in Pieces.BUILDINGS else 0.0)):
 		return   # nothing stands on a road or Joker lane; buildings keep an extra gap
 	if not track.terrain.supports_prop(p,lib[kind][vi]["shore_radius"]):
 		return
