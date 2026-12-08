@@ -4187,6 +4187,24 @@ func _run_shot() -> void:
 		img.resize(tw, int(tw * 9.0 / 16.0), Image.INTERPOLATE_LANCZOS)
 	img.save_png(_shot["path"])
 	print("SHOT saved ", _shot["path"])
+	if OS.get_cmdline_user_args().has("--depthpass") and race:
+		# Dev: a second capture of the same frame with linear depth, for offline rendering mock-ups.
+		Engine.time_scale = 0.0
+		post.visible = false
+		var dq := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(1, 1)
+		dq.mesh = qm
+		var dm := ShaderMaterial.new()
+		dm.shader = load("res://tools/lab/depth_view.gdshader")
+		dq.material_override = dm
+		dq.extra_cull_margin = 16384.0
+		get_viewport().get_camera_3d().add_child(dq)
+		dq.position = Vector3(0, 0, -1)
+		for _f in 3:
+			await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(str(_shot["path"]).replace(".png", "_depth.png"))
+		print("SHOT depth saved")
 	get_tree().quit()
 
 
