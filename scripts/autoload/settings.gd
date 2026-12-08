@@ -43,7 +43,13 @@ func _ready() -> void:
 	apply()
 
 
+## Real-time shadows crash the shader compiler of the Adreno 840 test phone, so Android draws none until the cause is found.
+const ANDROID_SHADOWS_OFF := true
+
+
 func g(key: String) -> Variant:
+	if key == "shadows" and ANDROID_SHADOWS_OFF and OS.has_feature("android"):
+		return 0
 	return data.get(key)
 
 
