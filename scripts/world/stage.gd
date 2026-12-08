@@ -3679,22 +3679,27 @@ func _marshal_post(s: float, role: String) -> void:
 	for k in 3:
 		b.box(Vector3(0.85,0.37,0.55+k*0.14),Vector3(0.68,0.09,0.12),frame,PaperKit.CREAM if k%2 else Color("#bf6b49"))
 	var person := Vector3(0,0,0.32)
-	for leg: float in [-0.12,0.12]:
-		b.box(person+Vector3(leg,0.39,0),Vector3(0.15,0.76,0.21),frame,steel)
-	b.box(person+Vector3.UP*1.06,Vector3(0.49,0.64,0.28),frame,Color("#d58344"))
-	b.box(person+Vector3.UP*1.03,Vector3(0.51,0.08,0.29),frame,PaperKit.CREAM)
-	b.box(person+Vector3.UP*1.54,Vector3(0.27,0.32,0.24),frame,Color("#ae8369"))
-	b.box(person+Vector3.UP*1.71,Vector3(0.31,0.10,0.31),frame,steel)
-	var hand := person+Vector3(-0.39,1.6 if role=="start" else 1.08,0.21)
-	_structural_member(b,person+Vector3(-0.22,1.30,0),hand,0.14,0.14,Color("#b47244"))
-	_structural_member(b,person+Vector3(0.22,1.30,0),person+Vector3(0.16,1.04,0.23),0.13,0.13,Color("#b47244"))
-	if role == "start":
-		b.box(hand+Vector3.UP*0.2,Vector3(0.038,0.48,0.038),frame,steel)
-		b.box(hand+Vector3(0.13,0.4,0),Vector3(0.26,0.21,0.035),frame,Color("#72935a"))
-	elif role == "finish":
-		b.box(hand,Vector3(0.32,0.08,0.38),frame,PaperKit.CREAM)
+	var skin: Color = Pieces.SKIN[i % Pieces.SKIN.size()]
+	var fig := PropLib.tint_map("marshal_" + ("start" if role == "start" else ("finish" if role == "finish" else "stand")), {Color("#ff8000"): skin})
+	if fig != null:
+		b.add_mesh(fig, Transform3D(Basis(), person))
 	else:
-		b.box(hand,Vector3(0.09,0.23,0.1),frame,steel)
+		for leg: float in [-0.12,0.12]:
+			b.box(person+Vector3(leg,0.39,0),Vector3(0.15,0.76,0.21),frame,steel)
+		b.box(person+Vector3.UP*1.06,Vector3(0.49,0.64,0.28),frame,Color("#d58344"))
+		b.box(person+Vector3.UP*1.03,Vector3(0.51,0.08,0.29),frame,PaperKit.CREAM)
+		b.box(person+Vector3.UP*1.54,Vector3(0.27,0.32,0.24),frame,Color("#ae8369"))
+		b.box(person+Vector3.UP*1.71,Vector3(0.31,0.10,0.31),frame,steel)
+		var hand := person+Vector3(-0.39,1.6 if role=="start" else 1.08,0.21)
+		_structural_member(b,person+Vector3(-0.22,1.30,0),hand,0.14,0.14,Color("#b47244"))
+		_structural_member(b,person+Vector3(0.22,1.30,0),person+Vector3(0.16,1.04,0.23),0.13,0.13,Color("#b47244"))
+		if role == "start":
+			b.box(hand+Vector3.UP*0.2,Vector3(0.038,0.48,0.038),frame,steel)
+			b.box(hand+Vector3(0.13,0.4,0),Vector3(0.26,0.21,0.035),frame,Color("#72935a"))
+		elif role == "finish":
+			b.box(hand,Vector3(0.32,0.08,0.38),frame,PaperKit.CREAM)
+		else:
+			b.box(hand,Vector3(0.09,0.23,0.1),frame,steel)
 	var mi := MeshInstance3D.new()
 	mi.name = "Marshal_"+role
 	mi.mesh = b.mesh()

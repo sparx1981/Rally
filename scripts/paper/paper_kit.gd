@@ -22,6 +22,19 @@ class Builder:
 	func _init(seed_v: int = 1) -> void:
 		tone_rng.seed = seed_v
 
+	## Append a flat (unindexed) mesh such as a PropLib figure, transformed by xf; vertex colours are kept as authored.
+	func add_mesh(m: ArrayMesh, xf: Transform3D) -> void:
+		if m == null or m.get_surface_count() == 0:
+			return
+		var arr := m.surface_get_arrays(0)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		for i in vs.size():
+			v.append(xf * vs[i])
+			n.append((xf.basis * ns[i]).normalized())
+			c.append(cs[i] if i < cs.size() else Color.WHITE)
+
 	func tri3(a: Vector3, b: Vector3, d: Vector3, nn: Vector3, ca: Color, cb: Color, cd: Color) -> void:
 		# Godot front faces are clockwise: make the winding agree with the wanted normal.
 		if (b - a).cross(d - a).dot(nn) > 0.0:

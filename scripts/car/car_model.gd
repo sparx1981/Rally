@@ -1275,22 +1275,37 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float) -> void:
 			var lp: Vector3 = rig["lever_pos"]
 			var at_lever := Transform3D(Basis(Vector3.UP, -0.6), lp + Vector3(0.0, 0.175, 0.0))
 			xf = xf.interpolate_with(at_lever, lever_k)
-		hand.transform = xf
-		var wrist: Vector3 = xf * Vector3(-0.048, 0.0, -0.09)
 		var sh: Vector3 = rig["shoulder"][i]
-		var d := wrist - sh
+		var out := 1.0 if i == 0 else -1.0
 		var upper := 0.3
 		var fore := 0.29
-		var dist := clampf(d.length(), 0.12, upper + fore - 0.01)
-		var dirn := d.normalized()
-		var x := (upper * upper - fore * fore + dist * dist) / (2.0 * dist)
-		var h := sqrt(maxf(upper * upper - x * x, 0.0))
-		var out := 1.0 if i == 0 else -1.0
-		var hint := Vector3(out * 0.7, -1.0, -0.2)
-		var perp := (hint - dirn * hint.dot(dirn)).normalized()
-		var elbow := sh + dirn * x + perp * h
+		var elbow := sh
+		# Swing the hand so the back of the hand continues the forearm (a straight wrist, as a real grip has);
+		# the fingers stay wrapped on the rim because the swing is limited and pivots about the grip point.
+		for it in 3:
+			var wrist: Vector3 = xf * Vector3(-0.048, 0.0, -0.09)
+			var d := wrist - sh
+			var dist := clampf(d.length(), 0.12, upper + fore - 0.01)
+			var dirn := d.normalized()
+			var x := (upper * upper - fore * fore + dist * dist) / (2.0 * dist)
+			var h := sqrt(maxf(upper * upper - x * x, 0.0))
+			var hint := Vector3(out * 0.8, -1.0, -0.1)
+			var perp := (hint - dirn * hint.dot(dirn)).normalized()
+			elbow = sh + dirn * x + perp * h
+			if i == 1 and lever_k > 0.001:
+				break
+			var fd := (wrist - elbow).normalized()
+			var zax := xf.basis.z.normalized()
+			var ang := minf(acos(clampf(zax.dot(fd), -1.0, 1.0)), 0.7)
+			var axis := zax.cross(fd)
+			if axis.length() > 0.001 and ang > 0.001:
+				var piv := xf.origin
+				var rot := Basis(axis.normalized(), ang * 0.85)
+				xf = Transform3D(rot * xf.basis, piv)
+		hand.transform = xf
+		var wrist_f: Vector3 = xf * Vector3(-0.048, 0.0, -0.09)
 		_place_segment(rig["upper"][i], sh, elbow)
-		_place_segment(rig["fore"][i], elbow, wrist)
+		_place_segment(rig["fore"][i], elbow, wrist_f)
 
 
 static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> Dictionary:

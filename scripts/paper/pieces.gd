@@ -815,7 +815,39 @@ static func snowbank(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	return _out(b, w * 0.3, false, w * 0.25, 0.3)
 
 
+## Blender people (tools/blender/make_people.py) recoloured per person: shirt #ff00ff, trousers #00ffff, hat #ffff00, skin #ff8000.
+const PEOPLE_POSES := ["person_stand", "person_wave", "person_cheer", "person_photo", "person_flag", "person_arms_folded", "person_kid"]
+const TROUSERS := [Color("#49444a"), Color("#415363"), Color("#6b5a48"), Color("#2f3a4a"), Color("#7a7468")]
+
+
+## One recoloured Blender figure.
+static func person_mesh(pose: String, rng: RandomNumberGenerator) -> ArrayMesh:
+	var cloth: Color = CLOTHES[rng.randi() % CLOTHES.size()]
+	var skin: Color = SKIN[rng.randi() % SKIN.size()]
+	return PropLib.tint_map(pose, {Color("#ff00ff"): cloth.darkened(0.1), Color("#00ffff"): TROUSERS[rng.randi() % TROUSERS.size()],
+		Color("#ffff00"): cloth.lightened(0.25) if rng.randf() < 0.5 else Color("#54463d"), Color("#ff8000"): skin})
+
+
+static func crowd_group(pal: Dictionary, rng: RandomNumberGenerator, n: int) -> Dictionary:
+	var b := PaperKit.Builder.new(rng.randi())
+	var flag_col: Color = pal["accent"]
+	for i in n:
+		var pose: String = PEOPLE_POSES[rng.randi() % PEOPLE_POSES.size()]
+		var m := person_mesh(pose, rng)
+		if m == null:
+			return {}
+		var sc := rng.randf_range(0.9, 1.0) * (0.72 if pose == "person_kid" else 1.0)
+		var x := (i - (n - 1) * 0.5) * 0.8 + rng.randf_range(-0.12, 0.12)
+		var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)).scaled(Vector3.ONE * sc), Vector3(x, 0, rng.randf_range(-0.3, 0.3)))
+		b.add_mesh(m, xf)
+	return _out(b, n * 0.38, true, 2.0, 0.35)
+
+
 static func spectators(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	if PropLib.mesh("person_stand") != null:
+		var g := crowd_group(pal, rng, 3 + rng.randi() % 3)
+		if not g.is_empty():
+			return g
 	var b := PaperKit.Builder.new(rng.randi())
 	var n := 3 + rng.randi() % 3
 	for i in n:

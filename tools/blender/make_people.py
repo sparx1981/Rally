@@ -21,7 +21,7 @@ def register(Prop, lin):
             P = lambda a, r, z: (math.cos(a) * r, math.sin(a) * r, z)
             p._face([P(a0, r0, z0), P(a1, r0, z0), P(a1, r1, z1), P(a0, r1, z1)], c, (math.cos(am), math.sin(am), 0))
 
-    def tube(p, a, b, r0, r1, col, n=7, sy=1.0):
+    def tube(p, a, b, r0, r1, col, n=7, sy=1.0, e=(1.0, 1.0)):
         """Tapered n-sided tube between two points with flat end caps (a limb segment)."""
         a = Vector((a[0], a[1] * sy, a[2])); b = Vector((b[0], b[1] * sy, b[2]))
         d = (b - a)
@@ -31,7 +31,7 @@ def register(Prop, lin):
         ref = Vector((0, 1, 0)) if abs(d.y) < 0.9 else Vector((1, 0, 0))
         u = d.cross(ref).normalized(); v = d.cross(u).normalized()
         c = lin(col)
-        ring = lambda cen, r, j: tuple(cen + (u * math.cos(math.tau * j / n) + v * math.sin(math.tau * j / n)) * r)
+        ring = lambda cen, r, j: tuple(cen + (u * math.cos(math.tau * j / n) * e[0] + v * math.sin(math.tau * j / n) * e[1]) * r)
         for j in range(n):
             am = math.tau * (j + 0.5) / n
             nrm = tuple(u * math.cos(am) + v * math.sin(am))
@@ -83,5 +83,142 @@ def register(Prop, lin):
         p.frustum((0, 0.2, 0), 0.026, 0.02, 0.05, 8, "#1c1c20", top="#2a2a2e")   # knob
         return p
     B["gear_lever"] = lever
+
+    # ---------------------------------------------------------------- figures (face +z, feet on y=0, ~1.75 m)
+    # Markers the game recolours per person: shirt #ff00ff, trousers #00ffff, hat #ffff00, skin #ff8000.
+    SHIRT, PANTS, HAT, SKIN = "#ff00ff", "#00ffff", "#ffff00", "#ff8000"
+    SHOE = "#33302e"
+    HIVIS = "#ff7a1a"
+    V = lambda *a: Vector(a)
+
+    def limb(p, pts, r0, r1, col, n=7):
+        """Chain of tubes through pts, radius easing r0 -> r1."""
+        for k in range(len(pts) - 1):
+            t0, t1 = k / (len(pts) - 1), (k + 1) / (len(pts) - 1)
+            tube(p, pts[k], pts[k + 1], r0 + (r1 - r0) * t0, r0 + (r1 - r0) * t1, col, n)
+
+    def person(name, arm_l, arm_r, hat="cap", shirt=SHIRT, pants=PANTS, skin=SKIN, vest=False, stance=0.0,
+               prop=None, hair="#4b3a2e", helmet=None):
+        """arm_* = (elbow, wrist) points for the person's left/right arm (x>0 = person's left)."""
+        p = Prop(name)
+        for sd in (-1, 1):
+            hip = V(sd * 0.095, 0.92, 0)
+            knee = V(sd * (0.10 + stance * 0.5), 0.50, 0.03)
+            ankle = V(sd * (0.105 + stance), 0.07, 0.0)
+            limb(p, [hip, knee, ankle], 0.082, 0.052, pants, 7)
+            p.box((sd * (0.105 + stance), 0.035, 0.055), (0.115, 0.07, 0.25), SHOE)
+        # pelvis, torso (waist -> chest, wider than deep), shoulders
+        tube(p, V(0, 0.88, 0), V(0, 1.02, 0), 0.165, 0.16, pants, 8, e=(0.68, 1.0))
+        tube(p, V(0, 1.0, 0), V(0, 1.46, 0), 0.16, 0.2, shirt, 8, e=(0.66, 1.05))
+        tube(p, V(0, 1.44, 0), V(0, 1.5, 0), 0.2, 0.1, shirt, 8, e=(0.66, 1.05))
+        if vest:
+            tube(p, V(0, 1.02, 0), V(0, 1.45, 0), 0.172, 0.208, HIVIS, 8, e=(0.7, 1.06))
+            tube(p, V(0, 1.2, 0), V(0, 1.24, 0), 0.176, 0.178, "#e9e6dc", 8, e=(0.7, 1.06))
+        tube(p, V(0, 1.5, 0), V(0, 1.58, 0), 0.052, 0.05, skin, 7)    # neck
+        # head: rounded block with a nose, hair and a hat or helmet
+        tube(p, V(0, 1.585, 0), V(0, 1.78, 0), 0.098, 0.1, skin, 8, e=(1.1, 0.95))
+        p.box((0, 1.665, 0.112), (0.034, 0.05, 0.04), skin)
+        for ex in (-0.04, 0.04):
+            p.box((ex, 1.7, 0.1), (0.022, 0.022, 0.02), "#2b2523")
+        p.box((0, 1.78, -0.01), (0.2, 0.03, 0.2), hair)
+        if hat == "cap":
+            tube(p, V(0, 1.76, -0.005), V(0, 1.84, -0.005), 0.112, 0.1, HAT, 8, e=(1.08, 0.96))
+            p.box((0, 1.77, 0.125), (0.19, 0.022, 0.1), HAT)
+        elif hat == "wide":
+            tube(p, V(0, 1.775, 0), V(0, 1.83, 0), 0.11, 0.08, HAT, 8)
+            tube(p, V(0, 1.765, 0), V(0, 1.775, 0), 0.2, 0.2, HAT, 10)
+        elif hat == "hardhat":
+            tube(p, V(0, 1.76, 0), V(0, 1.85, 0), 0.12, 0.1, "#f2f0e6", 8, e=(1.1, 0.98))
+            p.box((0, 1.765, 0.12), (0.2, 0.022, 0.09), "#f2f0e6")
+        elif hat == "bobble":
+            tube(p, V(0, 1.77, 0), V(0, 1.85, 0), 0.108, 0.098, HAT, 8, e=(1.05, 0.98))
+            p.box((0, 1.88, 0), (0.06, 0.06, 0.06), HAT)
+        if helmet:
+            tube(p, V(0, 1.6, 0), V(0, 1.86, 0), 0.138, 0.13, helmet, 10, e=(1.1, 0.98))
+            tube(p, V(0, 1.84, 0), V(0, 1.9, 0), 0.13, 0.07, helmet, 10, e=(1.1, 0.98))
+            p.box((0, 1.715, 0.128), (0.2, 0.065, 0.05), "#1d2733")
+        # arms
+        for sd, arm in ((1, arm_l), (-1, arm_r)):
+            el, wr = arm
+            sh = V(sd * 0.215, 1.42, 0)
+            el = V(el[0] * sd, el[1], el[2]); wr = V(wr[0] * sd, wr[1], wr[2])
+            limb(p, [sh, el], 0.058, 0.05, shirt, 7)
+            limb(p, [el, wr], 0.05, 0.04, shirt, 7)
+            hd = wr + (wr - el).normalized() * 0.075
+            tube(p, wr, hd, 0.04, 0.034, skin, 6)
+            p.box(tuple(hd + (hd - wr).normalized() * 0.01), (0.07, 0.08, 0.05), skin)
+        if prop:
+            prop(p)
+        return p
+
+    DOWN = ((0.255, 1.15, 0.0), (0.26, 0.9, 0.03))
+    DOWN2 = ((0.25, 1.15, 0.02), (0.22, 0.92, 0.1))
+    WAVE = ((0.33, 1.58, 0.02), (0.36, 1.86, 0.04))
+    CHEER = ((0.31, 1.64, 0.02), (0.30, 1.9, 0.04))
+    FOLD = ((0.27, 1.14, 0.08), (0.08, 1.2, 0.2))
+    CAM_L = ((0.25, 1.2, 0.2), (0.09, 1.55, 0.26))
+    CAM_R = ((-0.25, 1.2, 0.2), (-0.09, 1.55, 0.26))
+
+    def camera(p):
+        p.box((0, 1.575, 0.3), (0.2, 0.12, 0.1), "#383639")
+        p.box((0, 1.575, 0.375), (0.09, 0.09, 0.07), "#687477")
+
+    def pole_flag(col, pole_x=0.4, up=2.15):
+        def f(p):
+            p.box((pole_x, up * 0.5 + 0.12, 0.12), (0.024, up, 0.024), "#8a6a48")
+            tri = [(pole_x, up + 0.08, 0.12), (pole_x + 0.5, up - 0.08, 0.12), (pole_x, up - 0.2, 0.12)]
+            p._face(tri, lin(col), (0, 0, 1))
+            p._face(list(reversed(tri)), lin(col), (0, 0, -1))
+        return f
+
+    B["person_stand"] = lambda: person("person_stand", DOWN, DOWN2, "cap")
+    B["person_wave"] = lambda: person("person_wave", WAVE, DOWN, "bobble", stance=0.03)
+    B["person_cheer"] = lambda: person("person_cheer", CHEER, CHEER, "wide", stance=0.05)
+    B["person_photo"] = lambda: person("person_photo", CAM_L, CAM_R, "cap", prop=camera)
+    B["person_flag"] = lambda: person("person_flag", ((0.4, 1.4, 0.08), (0.4, 1.3, 0.12)), DOWN, "cap",
+                                     prop=pole_flag("#c8553d"))
+    B["person_arms_folded"] = lambda: person("person_arms_folded", FOLD, ((-0.27, 1.14, 0.08), (-0.08, 1.2, 0.2)), "wide")
+
+    def kid():
+        return person("person_kid", WAVE, DOWN, "bobble", stance=0.02)
+    B["person_kid"] = kid
+
+    # marshals: hi-vis vest and hard hat; start (flag up), finish (chequered), warning (stationary), radio
+    def green_flag(p):
+        p.box((0.36, 2.0, 0.22), (0.02, 0.62, 0.02), "#8a6a48")
+        p._face([(0.36, 2.28, 0.22), (0.9, 2.14, 0.22), (0.9, 1.9, 0.22), (0.36, 1.99, 0.22)], lin("#72935a"), (0, 0, 1))
+        p._face([(0.36, 1.99, 0.22), (0.9, 1.9, 0.22), (0.9, 2.14, 0.22), (0.36, 2.28, 0.22)], lin("#72935a"), (0, 0, -1))
+
+    def chequered(p):
+        p.box((0.28, 1.72, 0.34), (0.02, 0.5, 0.02), "#8a6a48")
+        for i in range(4):
+            for j in range(3):
+                c = "#1c1c20" if (i + j) % 2 == 0 else "#f2f0e6"
+                p.box((0.28 + 0.06 + i * 0.075, 1.9 - j * 0.075, 0.34), (0.075, 0.075, 0.012), c)
+
+    def radio(p):
+        p.box((0.2, 1.1, 0.12), (0.07, 0.16, 0.05), "#26262a")
+
+    B["marshal_start"] = lambda: person("marshal_start", ((0.35, 1.7, 0.1), (0.36, 1.95, 0.2)), DOWN, "hardhat", shirt="#f2f0e6",
+                                       pants="#3a4650", vest=True, prop=green_flag)
+    B["marshal_finish"] = lambda: person("marshal_finish", ((0.3, 1.3, 0.2), (0.28, 1.5, 0.34)), DOWN, "hardhat", shirt="#f2f0e6",
+                                        pants="#3a4650", vest=True, prop=chequered)
+    B["marshal_stand"] = lambda: person("marshal_stand", DOWN, ((0.2, 1.2, 0.12), (0.12, 1.3, 0.2)), "hardhat", shirt="#f2f0e6",
+                                       pants="#3a4650", vest=True, prop=radio)
+    B["mechanic"] = lambda: person("mechanic", DOWN2, FOLD if False else DOWN, "cap", shirt=SHIRT, pants=SHIRT)
+    B["mechanic_kneel"] = lambda: person("mechanic_kneel", ((0.26, 1.1, 0.12), (0.18, 0.9, 0.3)), ((-0.26, 1.1, 0.12), (-0.18, 0.9, 0.3)),
+                                        "cap", shirt=SHIRT, pants=SHIRT, stance=0.0)
+
+    def driver_bust(name, helmet):
+        p = Prop(name)
+        tube(p, V(0, 0.0, 0), V(0, 0.1, 0), 0.19, 0.19, SHIRT, 8, e=(0.75, 1.0))     # shoulders block
+        tube(p, V(0, 0.08, 0), V(0, 0.34, 0), 0.19, 0.2, SHIRT, 8, e=(0.7, 1.05))
+        tube(p, V(0, 0.34, 0), V(0, 0.42, 0), 0.06, 0.055, "#2a2a2e", 8)
+        tube(p, V(0, 0.4, 0), V(0, 0.66, 0), 0.138, 0.13, helmet, 10, e=(1.1, 0.98))
+        tube(p, V(0, 0.64, 0), V(0, 0.71, 0), 0.13, 0.07, helmet, 10, e=(1.1, 0.98))
+        p.box((0, 0.515, 0.128), (0.2, 0.07, 0.05), "#1d2733")
+        p.box((0, 0.46, 0.13), (0.12, 0.05, 0.04), "#2a2a2e")
+        return p
+    B["driver_bust"] = lambda: driver_bust("driver_bust", HAT)
 
     return B

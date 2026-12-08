@@ -28,6 +28,10 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(out)
 	for n in names:
 		var m := PropLib.mesh(n)
+		if n == "crowd":
+			var rg := RandomNumberGenerator.new()
+			rg.seed = 7
+			m = Pieces.spectators({"accent": Color("#c8553d"), "wood": Color("#8a6a48")}, rg)["mesh"]
 		if m == null:
 			print("NO PROP ", n)
 			continue

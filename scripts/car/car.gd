@@ -120,6 +120,7 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 	model_root = m["root"]
 	_model = m
 	_mat = mat
+	_make_crew_busts(stats)
 	_make_contact()
 	_make_dust()
 	_make_tyre_smoke()
@@ -1581,7 +1582,31 @@ func has_glass_weather() -> bool:
 	return _screen_weather != null
 
 
+var _crew: Array = []
+
+
+## Helmeted driver and co-driver seen through the windows from outside; hidden in the cockpit view.
+func _make_crew_busts(car: Dictionary) -> void:
+	var suit := Color(car["accent"]).darkened(0.35)
+	var hp: Vector3 = _model["head"]
+	for k in 2:
+		var helm := Color("#efe9dc") if k == 0 else Color(car["accent"]).lightened(0.35)
+		var mesh := PropLib.tint_map("driver_bust", {Color("#ff00ff"): suit, Color("#ffff00"): helm})
+		if mesh == null:
+			return
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = _mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(hp.x * (1.0 if k == 0 else -1.0), hp.y - 0.54, hp.z - 0.06)
+		mi.scale = Vector3.ONE * 0.9
+		_body.add_child(mi)
+		_crew.append(mi)
+
+
 func cockpit(show: bool) -> void:
+	for c in _crew:
+		(c as Node3D).visible = not show
 	if show and _cockpit.is_empty():
 		_cockpit = CarModel.build_cockpit(stats, _model, stage.cockpit_material() if stage != null else _mat)
 		_body.add_child(_cockpit["root"])
