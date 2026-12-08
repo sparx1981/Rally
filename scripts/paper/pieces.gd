@@ -13,6 +13,15 @@ const CLOTHES := [Color("#c8553d"), Color("#3f6fa8"), Color("#e8b04a"), Color("#
 
 ## Blender-built plants (assets/props/<name>.glb) that add variety to the procedural kinds. Each entry:
 ## [glb name, collision radius, height, solid, locations (empty = everywhere)].
+## Parked vehicles (Blender): kind -> [[glb name, collision radius, height], ...]. Placed only where a location lists the kind.
+const VEHICLES := {
+	"tractor": [["tractor_vintage_0", 1.9, 3.0], ["tractor_vintage_1", 1.9, 3.0], ["tractor_modern_0", 2.2, 3.9], ["tractor_modern_1", 2.2, 3.9]],
+	"trailer_rig": [["trailer_rig_0", 4.2, 3.9], ["trailer_rig_1", 4.2, 3.9]],
+	"lorry": [["lorry_0", 3.2, 3.0], ["lorry_1", 3.2, 3.0]],
+	"van": [["van_yellow_0", 2.6, 2.9], ["van_yellow_1", 2.6, 2.9], ["van_white_0", 3.1, 2.9], ["van_white_1", 3.1, 2.9]],
+	"van_wreck": [["van_rusty_0", 2.5, 2.8], ["van_rusty_1", 2.5, 2.8]],
+}
+
 const GLB_POOL := {
 	"tree": [["tree_oak", 0.55, 5.4, true, ["meadow", "autumn", "lakes", "moor"]], ["tree_willow", 0.5, 5.3, true, ["meadow", "autumn", "lakes"]],
 		["tree_poplar", 0.4, 8.6, true, ["meadow", "autumn", "harbour"]], ["tree_cypress", 0.4, 6.6, true, ["harbour", "cliffs", "canyon", "gorge"]],
@@ -29,6 +38,15 @@ const GLB_POOL := {
 }
 ## Kinds whose procedural look does not suit these locations: only the glb plants are used there.
 const GLB_ONLY := {"tree": ["harbour", "cliffs", "canyon", "gorge"]}
+
+
+static func vehicle(kind: String, variant: int) -> Dictionary:
+	var list: Array = VEHICLES[kind]
+	var e: Array = list[variant % list.size()]
+	var m := PropLib.mesh(e[0])
+	if m == null:
+		return {}
+	return {"mesh": m, "r": float(e[1]), "solid": true, "h": float(e[2]), "size": 0.6}
 
 
 static func glb_pool(kind: String, region: String) -> Array:
@@ -67,6 +85,11 @@ static func _glb_variant(kind: String, variant: int, default_count: int, region:
 static func make(kind: String, pal: Dictionary, seed_v: int, variant := 0, region := "") -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v
+	if VEHICLES.has(kind):
+		var vh := vehicle(kind, variant)
+		if not vh.is_empty():
+			return vh
+		return crates(pal, rng)
 	var glb := _glb_variant(kind, variant, 3, region)
 	if not glb.is_empty():
 		return glb

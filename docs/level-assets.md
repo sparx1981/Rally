@@ -45,3 +45,11 @@ flowers: lavender, sunflower; bulrush: reeds; fern: bracken; cactus: saguaro, ba
 boulders). Harbour, cliffs, canyon and gorge use only the glb trees (`Pieces.GLB_ONLY`). `hedge_seg` is a 3 m hedge piece used by
 the `hedge` barrier kind (`Stage._make_barriers`). New buildings (inn, watchtower, stone_barn, dutch_barn, water_tower,
 lighthouse, market_stall, granary, two colourways each) are in `Pieces.BUILDINGS`; tall ones are limited like windmills.
+
+## Parked vehicles (tools/blender/make_vehicles.py)
+
+Tractors (vintage and modern), a tractor with tipping trailer, a vintage flatbed lorry and three vans (yellow high-roof, white panel,
+rusty wreck), two colourways each, no real badges. They are scenery kinds (`tractor`, `trailer_rig`, `lorry`, `van`, `van_wreck`,
+see `Pieces.VEHICLES`) listed only in the location catalogue entries where they belong: farm stages get tractors and lorries,
+harbour gets vans and a lorry, canyon/gorge/cliffs get wrecks, rallycross circuits get none in the scenery (two team vans stand in
+the paddock instead). Placement keeps them rare (none within 300 m of another) and parked along the road.

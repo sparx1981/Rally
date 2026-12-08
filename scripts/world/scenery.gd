@@ -22,7 +22,7 @@ var sway_material: Material      # plants: wind sway
 var flutter_material: Material   # cloth flags: a travelling ripple
 var big_material: Material       # houses and large props: darkened edge
 const SWAY_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "tuft", "flowers", "fern", "heather", "bulrush"]
-const BIG_KINDS := ["house", "barn", "cabin", "mesa", "farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace",
+const BIG_KINDS := ["tractor", "trailer_rig", "lorry", "van", "van_wreck", "house", "barn", "cabin", "mesa", "farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace",
 	"inn", "watchtower", "stone_barn", "dutch_barn", "water_tower", "lighthouse", "market_stall", "granary"]
 
 
@@ -94,6 +94,8 @@ func _build_library() -> void:
 		if k in ["banner", "board", "flag"]:
 			nv = 6
 		nv = Pieces.variant_count(k, str(stage_def["loc_id"]), nv)
+		if Pieces.VEHICLES.has(k):
+			nv = (Pieces.VEHICLES[k] as Array).size()
 		for i in nv:
 			var made: Dictionary = Pieces.make(k, pal, seed_base * 31 + hash(k) % 1000 + i * 101, i, stage_def["loc_id"])
 			var far_m: Mesh = Pieces.far_mesh(k, pal, made)
@@ -354,6 +356,8 @@ func _try_add(kind: String, p: Vector2, rng: RandomNumberGenerator, s: float, bi
 		return
 	if kind in LANDMARKS and _landmark_crowded(kind, p):
 		return
+	if Pieces.VEHICLES.has(kind) and _vehicle_crowded(kind, p):
+		return
 	var vars: Array = lib[kind]
 	var vi := rng.randi() % vars.size()
 	var r: float = vars[vi]["r"]
@@ -369,7 +373,7 @@ func _try_add(kind: String, p: Vector2, rng: RandomNumberGenerator, s: float, bi
 	_add(kind, vi, p, rng.randf() * TAU, s, rng, bool(vars[vi]["solid"]))
 
 
-## Landmark buildings are rare in real life: no two of one kind within 70 m, and at most two within 220 m.
+## Landmark buildings are rare in real life: no two of one kind within 70 m, and at most two within 300 m.
 const LANDMARKS := ["windmill", "church", "silo", "lighthouse", "water_tower", "watchtower"]
 
 
@@ -384,6 +388,14 @@ func _landmark_crowded(kind: String, p: Vector2) -> bool:
 		if d < 220.0:
 			near += 1
 	return near >= 2
+
+
+## Parked vehicles are rare: no other vehicle of any kind within 300 m.
+func _vehicle_crowded(_kind: String, p: Vector2) -> bool:
+	for pl: Dictionary in placements:
+		if Pieces.VEHICLES.has(pl["kind"]) and (pl["pos"] as Vector2).distance_to(p) < 300.0:
+			return true
+	return false
 
 
 func _overlaps(p: Vector2, r: float) -> bool:
@@ -427,6 +439,9 @@ func _add(kind: String, vi: int, p: Vector2, yaw: float, s: float, rng: RandomNu
 	var out_yaw := atan2(away.x, away.y)
 	if kind == "spectators":
 		yaw = _sign_yaw(p, s - 4.0)
+	elif Pieces.VEHICLES.has(kind):
+		# Parked roughly along the road, nose either way.
+		yaw = atan2(tg.x, tg.y) + (PI if int(absf(p.x * 7.0 + p.y * 3.0)) % 2 == 0 else 0.0) + sin(p.x * 1.7 + p.y) * 0.3
 	placements.append({"kind": kind, "var": vi, "pos": p, "yaw": yaw, "out_yaw": out_yaw, "s": s,
 		"delay": rng.randf_range(0.0, 14.0), "text": text})
 	# Every piece registers for overlap tests; solid ones collide, small ones break.

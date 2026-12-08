@@ -736,6 +736,8 @@ for _fn in (farmhouse, windmill, church, chalet, cottage, adobe, silo, terrace):
 sys.path.insert(0, HERE)
 import make_flora   # plants, hedge and extra buildings
 BUILDERS.update(make_flora.register(Prop, lin))
+import make_vehicles   # tractors, lorry and vans
+BUILDERS.update(make_vehicles.register(Prop, lin))
 
 
 def main():

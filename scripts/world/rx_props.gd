@@ -772,6 +772,14 @@ func _paddock(b: PaperKit.Builder) -> void:
 		b.box(Vector3(corner.x, 1.3, corner.z), Vector3(0.18, 2.6, 0.18), xf, Color("#5a5f66"))
 	for k in 4:
 		b.box(Vector3(-4.0, 0.5 + (k % 2) * 0.9, -4.0 + k * 2.4), Vector3(1.4, 0.8, 1.6), xf, Color("#2b2b2f"))
+	# Team vans parked beside the hauler.
+	var vans := [["van_white_0", Vector3(-7.0, 0.0, -3.0), 0.15], ["van_yellow_1", Vector3(-7.5, 0.0, 4.5), -0.1]]
+	for v: Array in vans:
+		var vp: Vector3 = v[1]
+		var vxf := xf * Transform3D(Basis(Vector3.UP, PI * 0.5 + float(v[2])), vp)
+		if PropLib.place(self, str(v[0]), vxf, material) != null:
+			var wp := xf * vp
+			solids.append([Vector2(wp.x, wp.z), 2.6, "rx"])
 
 
 # --- corners ---------------------------------------------------------------------------------------
