@@ -107,6 +107,125 @@ const RACKS := {"patrol": "full", "suv": "full", "estate": "rails", "beetle": "l
 const BULLS := {"patrol": "hoop", "suv": "hoop", "truck": "hoop"}
 
 ## Style table with the derived values other code uses (cab_h, cab_l, cab_z).
+## Optimised, Blender-processed cars (tools/blender/optimize_cars.py). When res://assets/cars/<id>.glb exists AND the
+## requested car matches the one it was baked from (same colours, paint and race number), build() uses it instead of
+## generating the model procedurally. Anything else (other liveries, grid numbers, ghosts) falls back to the generator.
+const GLB_DIR := "res://assets/cars/"
+static var use_glb := true
+
+
+static func _baked_matches(car: Dictionary, number: int, meta: Dictionary) -> bool:
+	return number == int(meta["number"]) and String(car.get("paint", "sweep")) == String(meta["paint"]) \
+		and Color(car["body"]).to_html(false) == meta["body"] and Color(car["accent"]).to_html(false) == meta["accent"] \
+		and Color(car["stripe"]).to_html(false) == meta["stripe"] and bool(car.get("gold_wheels", false)) == bool(meta["gold_wheels"])
+
+
+## The game edits body meshes in place (dents, torn parts), so it needs ONE surface of plain, unindexed triangles
+## with the vertex/normal/colour layout the generator produces. This flattens a glb mesh to exactly that.
+static func _flat_mesh(source: Mesh, coachwork: bool) -> ArrayMesh:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
+	for s in source.get_surface_count():
+		var a := source.surface_get_arrays(s)
+		var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var pn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		var pc: PackedColorArray = a[Mesh.ARRAY_COLOR] if a[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var order := idx if not idx.is_empty() else PackedInt32Array(range(pv.size()))
+		for i in order:
+			v.append(pv[i])
+			n.append(pn[i])
+			c.append(pc[i] if not pc.is_empty() else Color.WHITE)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = n
+	arr[Mesh.ARRAY_COLOR] = c
+	if coachwork:
+		var mask := PackedVector2Array()
+		mask.resize(v.size())
+		mask.fill(Vector2.RIGHT)
+		arr[Mesh.ARRAY_TEX_UV2] = mask
+	var m := ArrayMesh.new()
+	if v.size() > 0:
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+
+## Same dictionary as the procedural build(), assembled from <id>.glb + <id>.json. Empty when not usable.
+static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dictionary:
+	var id := String(car.get("id", ""))
+	var glb := GLB_DIR + id + ".glb"
+	var meta_path := GLB_DIR + id + ".json"
+	if id == "" or not ResourceLoader.exists(glb) or not FileAccess.file_exists(meta_path):
+		return {}
+	var meta = JSON.parse_string(FileAccess.get_file_as_string(meta_path))
+	if not (meta is Dictionary) or not _baked_matches(car, number, meta):
+		return {}
+	var scene := load(glb) as PackedScene
+	if scene == null:
+		return {}
+	var src := scene.instantiate()
+	var shell_src := src.find_child("Shell", true, false) as MeshInstance3D
+	if shell_src == null:
+		src.free()
+		return {}
+	var root := Node3D.new()
+	var body := Node3D.new()
+	root.add_child(body)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _flat_mesh(shell_src.mesh, true)
+	mi.material_override = mat
+	body.add_child(mi)
+	var panes: MeshInstance3D
+	var glass_src := src.find_child("Glazing", true, false) as MeshInstance3D
+	if glass_src != null:
+		panes = MeshInstance3D.new()
+		panes.mesh = _flat_mesh(glass_src.mesh, false)
+		panes.material_override = mat if number == 0 and mat is StandardMaterial3D else _glass_material()
+		panes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.add_child(panes)
+	var detach := {}
+	for key in meta["detach"]:
+		var part := src.find_child("Det_" + String(key), true, false) as MeshInstance3D
+		if part == null:
+			continue
+		var dn := MeshInstance3D.new()
+		dn.mesh = _flat_mesh(part.mesh, true)
+		dn.material_override = mat
+		body.add_child(dn)
+		detach[String(key)] = dn
+	var wheel_mesh := _flat_mesh((src.find_child("Wheel_0", true, false) as MeshInstance3D).mesh, true)
+	var wheels: Array = []
+	for i in 4:
+		var steer := Node3D.new()
+		steer.position = (src.find_child("Steer_%d" % i, true, false) as Node3D).position
+		var spin := Node3D.new()
+		steer.add_child(spin)
+		var wmi := MeshInstance3D.new()
+		wmi.mesh = wheel_mesh
+		wmi.material_override = mat
+		if meta["wheel_flip"][i]:
+			wmi.rotation.y = PI
+		spin.add_child(wmi)
+		root.add_child(steer)
+		wheels.append(steer)
+	src.free()
+	var beams := PackedVector3Array()
+	for p in meta["beam_mounts"]:
+		beams.append(Vector3(p[0], p[1], p[2]))
+	var rear_lenses: Array[Rect2] = []
+	for r in meta["rear_lenses"]:
+		rear_lenses.append(Rect2(r[0], r[1], r[2], r[3]))
+	var h: Array = meta["head"]
+	var l: Array = meta["lamp"]
+	var e: Array = meta["exhaust"]
+	return {"root": root, "body": body, "wheels": wheels, "length": float(meta["length"]), "width": float(meta["width"]), "wheel_r": float(meta["wheel_r"]),
+		"head": Vector3(h[0], h[1], h[2]), "lamp": Vector3(l[0], l[1], l[2]), "exhaust": Vector3(e[0], e[1], e[2]), "style": String(meta["style"]),
+		"beam_mounts": beams, "rear_lenses": rear_lenses, "detach": detach, "glazing": panes}
+
+
 static func shape(style: String) -> Dictionary:
 	var P: Dictionary = STYLES.get(style, STYLES["evo"]).duplicate()
 	P["cab_h"] = P["cab"]
@@ -118,6 +237,10 @@ static func shape(style: String) -> Dictionary:
 ## Returns {"root", "body", "wheels" [fl, fr, rl, rr], "length", "width", "wheel_r", "head" (driver eye),
 ## "lamp" (headlight position, local)}
 static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
+	if use_glb:
+		var baked := build_from_glb(car, number, mat)
+		if not baked.is_empty():
+			return baked
 	var style: String = car.get("style", "evo")
 	var P := shape(style)
 	var body_c: Color = car["body"]

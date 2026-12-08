@@ -17,6 +17,8 @@ func _run() -> void:
 			ids = a.substr(7).split(",")
 		elif a.begins_with("--yaw="):
 			yaw = float(a.substr(6))
+		elif a == "--procedural":
+			CarModel.use_glb = false   # skip res://assets/cars/*.glb and render the generator's own model
 		elif a.begins_with("--pitch="):
 			pitch = float(a.substr(8))
 	DirAccess.make_dir_recursive_absolute(out)
