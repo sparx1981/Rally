@@ -18,6 +18,7 @@ uniform float cobble = 0.0;        // 1 on cobbled streets: a relief of rounded 
 uniform vec3 lamp_pts[8];
 uniform int lamp_n = 0;
 uniform float refl = 0.0;
+uniform float streak = 0.0;          // 1 on Ultra: lamp reflections stretch into long streaks toward the camera
 uniform vec3 tail_pts[2];            // the player's tail lamps, mirrored in the wet road
 uniform float tail_k = 0.0;
 uniform vec3 sky_tint : source_color = vec3(0.7, 0.78, 0.88);
@@ -198,13 +199,28 @@ void fragment() {
 		rv.xz += (texture(noise, wpos.xz * 1.3 + vec2(TIME * 0.06, 0.0)).r - 0.5) * 0.10 * puddle_m;   // the water shivers
 		rv = normalize(rv);
 		vec3 sp = vec3(0.0);
+		vec3 sk = vec3(0.0);
+		vec2 vg = wpos.xz - cam.xz;
+		float vgl = max(length(vg), 0.001);
+		vg /= vgl;
+		float graze = pow(1.0 - clamp(v.y, 0.0, 1.0), 1.6);
 		for (int i = 0; i < 8; i++) {
 			if (i >= lamp_n) break;
 			vec3 d = lamp_pts[i] - wpos;
 			float dist = length(d);
 			sp += vec3(1.0, 0.82, 0.55) * pow(max(dot(rv, d / dist), 0.0), 38.0) / (1.0 + dist * 0.02);
+			if (streak > 0.0) {
+				// A lamp's image on wet tarmac is stretched along the line of sight: narrow across, long toward the viewer.
+				vec2 g = lamp_pts[i].xz - wpos.xz;
+				float along = dot(g, vg);                         // > 0: the fragment lies between the viewer and the lamp
+				float across = abs(g.x * vg.y - g.y * vg.x);
+				float wd = 0.35 + 0.012 * vgl;
+				float reach = 2.5 + max(lamp_pts[i].y, 0.0) * 2.6 + 0.05 * vgl;
+				float sh = exp(-(across * across) / (wd * wd)) * smoothstep(-0.4, 0.5, along) * exp(-max(along, 0.0) * 1.8 / reach);
+				sk += vec3(1.0, 0.82, 0.55) * sh / (1.0 + dist * 0.015);
+			}
 		}
-		EMISSION += sp * refl * puddle * wet * 1.5;
+		EMISSION += mix(sp, sk * graze * 2.4 + sp * 0.35, streak) * refl * puddle * wet * 1.5;
 	}
 }
 

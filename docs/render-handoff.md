@@ -51,7 +51,7 @@ for `ground.gdshader` and `road.gdshader`, `variation` uniform, off on Low, dev 
 - `scripts/world/stage.gd`: the sponsor arch LED strip now has a real `OmniLight3D` so cars under it are lit.
 - `scripts/autotest.gd`: Cost breakdown has new lines "no screen glow (bloom)" and the two DEPTH EFFECTS lines.
 
-**Dev tools added:** Settings > Debug > "Depth texture check (developer)"; flags `--glow=`, `--depthfx=`, `--depthdesktop` (desktop
+**Dev tools added:** Settings > Debug > "Depth texture check (developer)"; flags `--lamptest`, `--glow=`, `--depthfx=`, `--depthdesktop` (desktop
 software GL has a different depth mapping), `--nopost` (hide the post pass), `--novar`.
 
 **Open items (needs the phone):** the Depth texture check result; whether the depth self-check passes on the Adreno; cost of glow and
@@ -135,6 +135,13 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 ## Log
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
+
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Wet-road lamp streaks, Ultra only.** In `road.gdshader` (`streak` uniform, set in
+  `Stage._update_wet_reflections` when the preset is `ultra`) the lamp reflections on a wet night road stretch into long narrow
+  streaks toward the viewer instead of round blobs, strongest at low camera angles (so the low chase, bonnet and cockpit views;
+  barely visible from the high chase). Same 8-lamp loop, no new taps of textures. Dev flag `--lamptest` invents eight lamps around
+  the car so the effect can be seen on stages without street lamps. Headlight beam cones (`beam_cone.gdshader`) and tail-lamp
+  streaks already existed, so were not redone. Seen on desktop only; unverified on the phone, and the look needs a stage with real lamps.
 
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Depth effects (opt-in, off in every preset)**: Settings > Graphics >
   "Depth effects (experimental)" (High and Ultra only): "Shading + haze" = screen-space ambient occlusion (8 taps) and aerial

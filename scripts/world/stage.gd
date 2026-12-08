@@ -397,12 +397,18 @@ func _update_wet_reflections(focus: Vector3) -> void:
 	var pts := PackedVector3Array()
 	for k in mini(8, near.size()):
 		pts.append(near[k][1])
+	if OS.get_cmdline_user_args().has("--lamptest"):   # dev: eight invented lamps around the car, to see the wet-road streaks
+		pts.clear()
+		for k in 8:
+			var ang := float(k) * 0.785 + 0.3
+			pts.append(focus + Vector3(cos(ang), 0.0, sin(ang)) * (22.0 + 14.0 * float(k % 2)) + Vector3(0, 5.0, 0))
 	var n := pts.size()
 	while pts.size() < 8:
 		pts.append(Vector3.ZERO)
 	road_mat.set_shader_parameter("lamp_pts", pts)
 	road_mat.set_shader_parameter("lamp_n", n)
 	road_mat.set_shader_parameter("refl", _lamp_level if n > 0 else 0.0)
+	road_mat.set_shader_parameter("streak", 1.0 if str(Settings.g("preset")) == "ultra" else 0.0)
 
 
 ## --- Weather that turns mid-stage: a dry stage clouds over and rain moves in ------------------------------------------
