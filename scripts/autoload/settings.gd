@@ -12,8 +12,8 @@ const PRESETS := {
 	"low": {"render_scale": 1.0, "shadows": 0, "tilt_shift": 0, "density": 0.45, "draw_distance": 80.0, "msaa": 0, "particles": 0.4, "paper_detail": false, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false},
 	"medium": {"render_scale": 1.0, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1, "particles": 0.7, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false},
 	"high": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": true, "ink_lines": false, "edge_sheen": false},
-	# Ultra: everything High has plus surface relief (roof tiles, brick, gravel, ploughed fields, rock beds, car tread and weave) and glow around bright lights.
-	"ultra": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": true, "glow": true, "depth_fx": 0, "car_gloss": 1.0, "film_look": true, "ink_lines": false, "edge_sheen": true},
+	# Ultra: everything High has plus the depth effects (contact shading and haze), surface relief (roof tiles, brick, gravel, ploughed fields, rock beds, car tread and weave) and glow around bright lights.
+	"ultra": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": true, "glow": true, "depth_fx": 1, "car_gloss": 1.0, "film_look": true, "ink_lines": false, "edge_sheen": true},
 }
 
 var data := {
@@ -26,7 +26,7 @@ var data := {
 	"progressive_trigger": false, "controller_trigger_mode": 0, "cockpit_fov": 58.0,
 	"touch_mode": 0, "tilt_sens": 1.0, "tilt_invert": false, "touch_controls": 0,
 	"haptics": true, "haptic_strength": 1.0, "phone_vibration": true,
-	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.0, "road_vol": 1.0, "supersample": 1.0,
+	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.0, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 3, "supersample": 1.0,
 	"codriver_voice": "nick", "codriver_timing": 2, "codriver_volume": 0.66, "crossing_audio": true,
 }
 
@@ -178,9 +178,18 @@ func load_settings() -> void:
 		return
 	if cf.has_section_key("settings", "benchmarked") == false:
 		data["benchmarked"] = true   # existing players keep their chosen preset
+	var saved_rev := int(cf.get_value("settings", "preset_rev", 0))
+	var saved_preset := str(cf.get_value("settings", "preset", "custom"))
 	for k in data.keys():
 		if cf.has_section_key("settings", k):
 			data[k] = cf.get_value("settings", k)
+	if saved_rev < 3:
+		# A preset gained settings (Ultra now has the depth effects on): players on a plain preset move to its new values;
+		# anyone on Custom keeps their own choices.
+		if PRESETS.has(saved_preset):
+			for k in PRESETS[saved_preset].keys():
+				data[k] = PRESETS[saved_preset][k]
+		data["preset_rev"] = 3
 	data["render_scale"] = 1.0   # saved lower values from older versions are put back to 100%
 	data["preset"] = _matching_preset()
 

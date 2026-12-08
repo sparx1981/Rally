@@ -186,7 +186,10 @@ func flap(volume_db := -14.0) -> void:
 	if now - _last_flap < 0.5:
 		return
 	_last_flap = now
-	play("flap", volume_db, _rng.randf_range(0.85, 1.15))
+	var vol := float(Settings.g("popup_vol"))   # the scenery pop-up (unfold) sound; silent by default, slider in Audio settings
+	if vol <= 0.001:
+		return
+	play("flap", volume_db + linear_to_db(vol), _rng.randf_range(0.85, 1.15))
 
 
 func flutter(volume_db := -12.0) -> void:

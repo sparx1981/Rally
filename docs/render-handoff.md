@@ -304,3 +304,7 @@ Newest first. Date, who, branch, what changed, tests run, what is unverified.
       cobble, tarmac, dirt, grass, sand, ice, bridge planks) from each wheel's surface in `Race._feedback`; the recorded gravel loop is unchanged.
       The new loops are synthesised (not recorded): first-pass sounds that need an ear test on the phone.
     - `supersample` setting (Graphics tab, only shown when the GPU is a PC-class one, so never on phone GPUs) renders at 1.25x to 2x and scales down.
+  - *Depth effects on Ultra* (`Settings.PRESETS.ultra.depth_fx = 1`: contact shading + haze; focus blur stays a manual option). The depth self-check
+    still switches it off by itself on a device whose depth texture is wrong. Saved settings carry `preset_rev`; anyone on a plain preset (not Custom)
+    moves to that preset's new values once. New `popup_vol` setting (default 0) silences the scenery unfold "flap" sound (`Sfx.flap`); a slider is in
+    Audio settings. Exhaust pop (`pop_vol`) stays at 0 until better sounds exist.
