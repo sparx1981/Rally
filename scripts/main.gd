@@ -569,6 +569,7 @@ func _burn_run(layer: CanvasLayer) -> void:
 		layer.queue_free()
 
 
+const DRAWER_W := 640.0   # width of the Customise drawer
 var _hero_art := false   # the loading-art scene sets its own bloom
 
 
@@ -583,6 +584,7 @@ func _apply_post() -> void:
 	m.set_shader_parameter("max_blur_px", (10.0 if ts == 1 else 15.0) * h / 1080.0)
 	m.set_shader_parameter("grain", 0.01 if bool(Settings.g("paper_detail")) else 0.0)
 	m.set_shader_parameter("highlight_roll", 1.0 if bonnet else 0.45)
+	m.set_shader_parameter("sharpen", 0.6 if Settings.fx_level() >= 2 else 0.0)
 	# Glow (Ultra): a cheap two-ring bloom on the brightest parts of the picture. Not used for the loading art, which sets its own.
 	if _hero_art:
 		pass
@@ -994,6 +996,7 @@ func _process(delta: float) -> void:
 		want = clampf((race.player.speed() - 18.0) / 30.0, 0.0, 1.0)
 	_blur = lerpf(_blur, want, clampf(delta * 3.0, 0.0, 1.0))
 	(post.material as ShaderMaterial).set_shader_parameter("speed_blur", _blur)
+	(post.material as ShaderMaterial).set_shader_parameter("chroma", _blur if Settings.fx_level() >= 2 else 0.0)
 	var pm := post.material as ShaderMaterial
 	pm.set_shader_parameter("shimmer", 0.0)   # exhaust heat shimmer removed
 	# Brake-disc heat: only after hard braking, only over the player's wheels.
@@ -2151,7 +2154,8 @@ func _stage_details(location: int, reverse := false) -> void:
 	drawer.add_theme_stylebox_override("panel", PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 4, 0, 10))
 	drawer.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	drawer.offset_left = 0
-	drawer.offset_right = 580
+	drawer.offset_right = DRAWER_W
+	drawer.grow_horizontal = Control.GROW_DIRECTION_BEGIN   # if the content is ever wider than the slot, grow back onto the screen, not off it
 	root.add_child(drawer)
 	var dv := VBoxContainer.new()
 	dv.add_theme_constant_override("separation", 10)
@@ -2413,8 +2417,8 @@ func _stage_details(location: int, reverse := false) -> void:
 		ui.open = open
 		scrim.visible = true
 		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tw.tween_property(drawer, "offset_left", -580.0 if open else 0.0, 0.26)
-		tw.tween_property(drawer, "offset_right", 0.0 if open else 580.0, 0.26)
+		tw.tween_property(drawer, "offset_left", -DRAWER_W if open else 0.0, 0.26)
+		tw.tween_property(drawer, "offset_right", 0.0 if open else DRAWER_W, 0.26)
 		tw.tween_property(scrim, "modulate:a", 1.0 if open else 0.0, 0.26)
 		if not open:
 			tw.chain().tween_callback(func(): scrim.visible = false)
@@ -2686,7 +2690,8 @@ func _champ_intro() -> void:
 	drawer.add_theme_stylebox_override("panel", PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 4, 0, 10))
 	drawer.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	drawer.offset_left = 0
-	drawer.offset_right = 580
+	drawer.offset_right = DRAWER_W
+	drawer.grow_horizontal = Control.GROW_DIRECTION_BEGIN   # if the content is ever wider than the slot, grow back onto the screen, not off it
 	root.add_child(drawer)
 	var dv := VBoxContainer.new()
 	dv.add_theme_constant_override("separation", 10)
@@ -2830,8 +2835,8 @@ func _champ_intro() -> void:
 		ui.open = open
 		scrim.visible = true
 		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tw.tween_property(drawer, "offset_left", -580.0 if open else 0.0, 0.26)
-		tw.tween_property(drawer, "offset_right", 0.0 if open else 580.0, 0.26)
+		tw.tween_property(drawer, "offset_left", -DRAWER_W if open else 0.0, 0.26)
+		tw.tween_property(drawer, "offset_right", 0.0 if open else DRAWER_W, 0.26)
 		tw.tween_property(scrim, "modulate:a", 1.0 if open else 0.0, 0.26)
 		if not open:
 			tw.chain().tween_callback(func(): scrim.visible = false)

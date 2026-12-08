@@ -100,6 +100,12 @@ screenshot using `tools/lab/depth_view.gdshader` (red = coarse, green = fine of
 
 Newest first. Date, who, branch, what changed, tests run, what is unverified.
 
+- 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · Two post-shader touches, High and Ultra only: `sharpen`
+  (4-tap unsharp mask, only inside the in-focus band, so the tilt-shift blur is untouched) and `chroma`
+  (faint colour fringing toward the screen edges, scaled by the speed-blur amount, so only at speed).
+  Plus a UI fix: the Customise drawer (`DRAWER_W` 640, grows back onto the screen) no longer runs off the
+  right edge on the Conditions tab. Desktop checked for shader errors only; the look is unverified on the phone.
+
 - 2026-12-08 · Claude · `ccr-5fc0d721-ai4rui` · **Noise-blended variation for ground and road**
   (`shaders/variation.gdshaderinc`, used by `ground.gdshader` and `road.gdshader`; `variation`
   uniform set in `Stage.apply_settings`, off on Low; dev flag `--novar`): the paper grain is shown

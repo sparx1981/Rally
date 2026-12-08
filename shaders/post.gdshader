@@ -31,6 +31,8 @@ uniform float haze_y = 0.45;       // screen height of the horizon
 uniform float highlight_roll = 0.0;   // 0..1: rolls everything above ~75% brightness off towards a ceiling, so no sun or haze can blow out
 uniform float god = 0.0;           // sunset light shafts through gaps (High)
 uniform vec2 sun_uv = vec2(0.5, 0.3);
+uniform float sharpen = 0.0;      // 0..1: light unsharp mask, only in the in-focus band (High and above)
+uniform float chroma = 0.0;        // 0..1: faint colour fringing toward the screen edges at speed (High and above)
 uniform float speed_blur = 0.0;   // 0..1: mild radial blur toward the screen edges (High only)
 uniform float bloom = 0.0;          // glow around bright areas (used for the loading art)
 uniform float bloom_px = 14.0;
@@ -77,11 +79,13 @@ void fragment() {
 		}
 	}
 	vec3 col = texture(screen, suv).rgb;
+	float focus_w = 1.0;
 	if (taps > 0) {
 		float sy = uv.y - focus_y;
 		float a = clamp((abs(sy) - band * 0.5) / ramp, 0.0, 1.0);
 		a = a * a * (3.0 - 2.0 * a) * 0.35 + a * 0.65;
 		float coc = min(a * (sy > 0.0 ? near_gain : 1.0), 1.0) * max_blur_px;
+		focus_w = 1.0 - clamp(coc / (max_blur_px * 0.35), 0.0, 1.0);
 		if (coc > 0.5) {
 			vec3 acc = col;
 			float wsum = 1.0;
@@ -98,6 +102,20 @@ void fragment() {
 			}
 			col = acc / wsum;
 		}
+	}
+	if (sharpen > 0.0 && focus_w > 0.0) {
+		vec2 px = SCREEN_PIXEL_SIZE;
+		vec3 nb = texture(screen, suv + vec2(px.x, 0.0)).rgb + texture(screen, suv - vec2(px.x, 0.0)).rgb
+			+ texture(screen, suv + vec2(0.0, px.y)).rgb + texture(screen, suv - vec2(0.0, px.y)).rgb;
+		vec3 detail = col - nb * 0.25;
+		col += clamp(detail, vec3(-0.08), vec3(0.08)) * sharpen * focus_w * 1.4;
+	}
+	if (chroma > 0.0) {
+		vec2 cd = uv - vec2(0.5);
+		float ce = smoothstep(0.25, 0.8, length(cd * vec2(1.0, 1.15)));
+		vec2 co = cd * 0.0045 * chroma * ce;
+		col.r = mix(col.r, texture(screen, uv + co).r, 0.8);
+		col.b = mix(col.b, texture(screen, uv - co).b, 0.8);
 	}
 	if (speed_blur > 0.01) {
 		vec2 dv = uv - vec2(0.5);
