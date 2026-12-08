@@ -30,3 +30,9 @@ These follow the road's curve and banking, so they stay generator code rather th
 - `_rail_fence`: three styles picked per run: hewn split rail on mortised posts, weathered leaning pickets, woven wattle; a
   five-bar gate with diagonal brace every ~150 m.
 Preview: `LOC=meadow tools/scene_probe.tscn` (writes `<loc>_fence0..2.png`, `<loc>_wall0..1.png`).
+
+## Hay bales and fence styles (update)
+- `hay_bale_0..3` (`make_props.py`): rounded bales with ~1,300 hair-like straw blades, strap or wire ties; 2 = stacked pair,
+  3 = small pyramid. `Pieces.bale` picks one at random and falls back to the old box bale if the glb is missing.
+- Fences now have five styles (`Stage._rail_fence`): 0 split rail, 1 pickets, 2 woven wattle, 3 round-log rails (with an
+  occasional loose diagonal log), 4 cartoon nailed planks (nail heads, one broken board now and then).

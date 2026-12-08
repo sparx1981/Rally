@@ -1775,7 +1775,7 @@ func _make_barriers() -> void:
 			continue   # drawn with its bridge
 		var kind: String = bar["kind"]
 		var armco: bool = kind == "armco"
-		var fence_style := posmod(int(s0 * 0.37 + float(side) * 3.0), 3)   # 0 split rail, 1 weathered pickets, 2 woven wattle
+		var fence_style := posmod(int(s0 * 0.37 + float(side) * 3.0), 5)   # 0 split rail, 1 pickets, 2 woven wattle, 3 round-log rails, 4 nailed planks
 		var next_gate := s0 + 40.0 + fmod(s0 * 1.3, 50.0)
 		var s := s0
 		while s < s1:
@@ -2024,8 +2024,8 @@ func _stone_wall(b: PaperKit.Builder, p0: Vector2, p1: Vector2, y0: float, y1: f
 			b.box(Vector3(0, 0.4, 0), Vector3(0.36 if side > 0 else 0.35, 0.07, 0.07), post, Color("#3a3836"))
 
 
-## Post-and-rail fencing, in three styles: 0 hewn split rail on mortised posts, 1 weathered pickets, 2 woven
-## wattle on stakes. `post` puts a post at the start of this segment; `gate` swaps the segment for a five-bar gate.
+## Post-and-rail fencing, in five styles: 0 hewn split rail on mortised posts, 1 weathered pickets, 2 woven
+## wattle on stakes, 3 round-log rails with a loose diagonal, 4 cartoon nailed planks with a broken section. `post` puts a post at the start of this segment; `gate` swaps the segment for a five-bar gate.
 func _rail_fence(b: PaperKit.Builder, p0: Vector2, p1: Vector2, y0: float, y1: float, out: Vector2, seed_s: float, style: int, post: bool, gate: bool) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(seed_s * 17.0) + 3
@@ -2060,9 +2060,14 @@ func _rail_fence(b: PaperKit.Builder, p0: Vector2, p1: Vector2, y0: float, y1: f
 		var lean := Basis(Vector3.FORWARD, rng.randf_range(-0.03, 0.03))
 		var pt := frame * Transform3D(lean, Vector3(0, 0.55, 0))
 		var wcol: Color = woods[rng.randi_range(0, 3)] if style != 2 else Color("#8a7458")
-		var pw := 0.16 if style == 0 else (0.10 if style == 1 else 0.08)
-		var ph := 1.30 if style == 0 else (1.15 if style == 1 else 1.12)
+		var pw: float = [0.16, 0.10, 0.08, 0.17, 0.13][style]
+		var ph: float = [1.30, 1.15, 1.12, 1.35, 1.2][style]
+		if style == 4:
+			pt = frame * Transform3D(Basis(Vector3.FORWARD, rng.randf_range(-0.10, 0.10)) * Basis(Vector3.UP, rng.randf_range(-0.2, 0.2)), Vector3(0, 0.55, 0))
+			ph += rng.randf_range(-0.12, 0.1)
 		b.box(Vector3.ZERO, Vector3(pw, ph, pw), pt, wcol, wcol.lightened(0.14))
+		if style == 3:   # a second box turned 45 degrees makes the round log read as an octagon
+			b.box(Vector3.ZERO, Vector3(pw, ph, pw), pt * Transform3D(Basis(Vector3.UP, PI * 0.25), Vector3.ZERO), wcol, wcol.lightened(0.14))
 		b.box(Vector3(0, ph * 0.5 + 0.02, 0), Vector3(pw * 0.75, 0.05, pw * 0.75), pt, wcol.lightened(0.18))   # bevelled top
 		if style == 0:
 			for y: float in [0.32, 0.72, 1.12]:   # mortise slots the rail ends sit in
@@ -2091,6 +2096,39 @@ func _rail_fence(b: PaperKit.Builder, p0: Vector2, p1: Vector2, y0: float, y1: f
 					var tilt := Basis(Vector3.FORWARD, rng.randf_range(-0.09, 0.09))
 					b.box(Vector3.ZERO, Vector3(0.025, h, 0.095), frame * Transform3D(tilt, Vector3(to_road * 0.02, h * 0.5 - 0.04, z)), col, col.lightened(0.12))
 				z += 0.16
+		3:
+			# Round logs: two octagonal rails between the posts, one bay with a loose rail leaning diagonally.
+			var loose := rng.randf() < 0.15
+			for ri in 2:
+				var ry3 := 0.52 + ri * 0.46
+				var col3: Color = woods[rng.randi_range(0, 3)]
+				for oct in 2:
+					var rb := Basis(Vector3.BACK, PI * 0.25 * oct)
+					if loose and ri == 1:
+						continue
+					b.box(Vector3.ZERO, Vector3(0.12, 0.12, seg + 0.05), frame * Transform3D(rb, Vector3(to_road * 0.11, ry3 + rng.randf_range(-0.02, 0.02), seg * 0.5)), col3, col3.lightened(0.1))
+			if loose:
+				var rise := 0.9
+				var tilt3 := Basis(Vector3.RIGHT, -atan2(rise, seg))
+				var dl := sqrt(seg * seg + rise * rise)
+				for oct in 2:
+					b.box(Vector3.ZERO, Vector3(0.11, 0.11, dl), frame * Transform3D(tilt3 * Basis(Vector3.BACK, PI * 0.25 * oct), Vector3(to_road * 0.12, 0.56 + rise * 0.5, seg * 0.5)), woods[2], woods[2].lightened(0.1))
+		4:
+			# Cartoon nailed planks: two wide boards per bay, wonky, with nail heads at the posts and the odd broken board.
+			var broken := rng.randf() < 0.3
+			for ri in 2:
+				var ry4 := 0.45 + ri * 0.40
+				var col4: Color = woods[rng.randi_range(0, 3)].lightened(0.05)
+				if broken and ri == 1:
+					# one end torn off its nail and hanging down
+					var hang := Basis(Vector3.RIGHT, 0.45)
+					b.box(Vector3.ZERO, Vector3(0.04, 0.2, seg * 0.55), frame * Transform3D(hang, Vector3(to_road * 0.08, ry4 - 0.12, seg * 0.28)), col4.darkened(0.08), col4.lightened(0.08))
+					b.box(Vector3(to_road * 0.08, ry4, seg * 0.88), Vector3(0.04, 0.2, seg * 0.24), frame, col4, col4.lightened(0.1))
+					continue
+				var sway4 := rng.randf_range(-0.025, 0.025)
+				b.box(Vector3.ZERO, Vector3(0.04, 0.2 + rng.randf_range(0.0, 0.04), seg + 0.05), frame * Transform3D(Basis(Vector3.RIGHT, sway4), Vector3(to_road * 0.08, ry4, seg * 0.5)), col4, col4.lightened(0.1))
+				for zz2: float in [0.0, seg]:
+					b.box(Vector3(to_road * 0.105, ry4 + 0.02, zz2), Vector3(0.02, 0.04, 0.04), frame, Color("#2a2826"))   # nail head
 		2:
 			# Woven wattle: stakes and seven courses of withies that swap sides between stakes.
 			for zz: float in [seg * 0.5]:

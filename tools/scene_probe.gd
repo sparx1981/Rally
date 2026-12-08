@@ -104,7 +104,7 @@ func _scenic(def: Dictionary, out: String) -> void:
 		var bk: String = bar["kind"]
 		if not bk in ["fence", "wall"]:
 			continue
-		var variant_key: String = bk + str(int(float(bar["s0"]) * 0.37 + float(bar["side"]) * 3.0) % 3 if bk == "fence" else int(float(bar["s0"]) / 40.0) % 2)
+		var variant_key: String = bk + str(int(float(bar["s0"]) * 0.37 + float(bar["side"]) * 3.0) % 5 if bk == "fence" else int(float(bar["s0"]) / 40.0) % 2)
 		if seen_bar.has(variant_key) or seen_bar.size() >= 6:
 			continue
 		seen_bar[variant_key] = true
