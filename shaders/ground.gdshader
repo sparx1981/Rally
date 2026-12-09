@@ -11,6 +11,8 @@ uniform vec3 g2 : source_color = vec3(0.9, 0.86, 0.72);
 uniform sampler2D noise : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float fibre_amount = 0.09;
+uniform sampler2D surf_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked detail atlas (tools/blender/make_textures.py): R dirt, G sand, B rock, A bark
+uniform float surf_amount = 0.0;   // 0 = off (Low)
 uniform float cloud_amount = 0.18;
 uniform int chapter_style = 0;
 uniform vec3 chapter_first = vec3(1.0);
@@ -56,6 +58,15 @@ void fragment() {
 		c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;
 	}
 	c = var_tone(c, noise, p, variation);
+	if (surf_amount > 0.0) {
+		// Baked print: soil clumps and pebbles, or sand grain and ripple on the dune stages, faded out with distance.
+		float sd = length(wpos - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+		vec4 g1t = texture(surf_tex, p * 0.21);
+		vec4 g2t = texture(surf_tex, p * 0.057 + vec2(0.41, 0.23));
+		float sand_k = step(0.5, ripples);
+		float d = (mix(g1t.r, g1t.g, sand_k) - 0.5) * 0.8 + (mix(g2t.r, g2t.g, sand_k) - 0.5) * 0.3;
+		c *= 1.0 + d * 0.42 * surf_amount * (1.0 - smoothstep(90.0, 260.0, sd));
+	}
 	// Stacked card contours: every 2.5 m of altitude is a new sheet, a step lighter, with a thin cut edge.
 	float lay = wpos.y / 2.5;
 	float fl = fract(lay);

@@ -560,6 +560,15 @@ func _apply_relief() -> void:
 	if def.has("pal") and def["pal"].has("wall"):
 		var wl := PaperKit.lin(Color(def["pal"]["wall"]))
 		paper_mat.set_shader_parameter("wall_lin", Vector3(wl.r, wl.g, wl.b))
+	# Baked surface prints (tools/blender/make_textures.py), on from Medium effects up.
+	var surf_on := 1.0 if Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--nosurf") else 0.0
+	if surf_on > 0.0 and ResourceLoader.exists("res://assets/textures/surf_road.png"):
+		road_mat.set_shader_parameter("surf_tex", load("res://assets/textures/surf_road.png"))
+		ground_mat.set_shader_parameter("surf_tex", load("res://assets/textures/surf_ground.png"))
+	else:
+		surf_on = 0.0
+	road_mat.set_shader_parameter("surf_amount", surf_on)
+	ground_mat.set_shader_parameter("surf_amount", surf_on)
 	road_mat.set_shader_parameter("relief", on)
 	road_mat.set_shader_parameter("tarmac", 1.0 if str(def.get("loc_id", "")) in ["harbour", "alpine", "cliffs"] or track.rx and str(def.get("rx", {}).get("surface", "")) == "tarmac" else 0.0)
 	ground_mat.set_shader_parameter("relief", on)

@@ -12,6 +12,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(out)
 	var def := {}
 	var want := OS.get_environment("LOC")
+	Settings.data["preset"] = OS.get_environment("PRESET") if OS.get_environment("PRESET") != "" else "high"
 	for s: Dictionary in Catalog.stages():
 		if want != "" and str(s.get("loc_id", "")) == want:
 			def = s
