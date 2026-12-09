@@ -908,28 +908,30 @@ func _floodlights(b: PaperKit.Builder) -> void:
 			# A real light from the lamp bank, and a pool of light on the ground toward the road.
 			var fl := OmniLight3D.new()
 			fl.light_color = Color("#fff0c8")
-			fl.light_energy = 2.4
-			fl.omni_range = 36.0
+			fl.light_energy = 3.2
+			fl.omni_range = 24.0   # reaches the track but not the ground behind the tower
 			fl.omni_attenuation = 1.1
 			fl.shadow_enabled = false
 			add_child(fl)
-			fl.global_position = xf * Vector3(0, 15.5, -2.0)
+			fl.global_position = xf * Vector3(0, 13.0, -9.0)   # out over the track, where the lamp bank is aimed
 			_lit_nodes.append(fl)
 			var fpool := MeshInstance3D.new()
 			var fq := PlaneMesh.new()
-			fq.size = Vector2(34.0, 34.0)
+			fq.size = Vector2(46.0, 46.0)
 			fpool.mesh = fq
 			var fpm := StandardMaterial3D.new()
 			fpm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			fpm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 			fpm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			fpm.albedo_texture = _pool_texture()
-			fpm.albedo_color = Color(0.7, 0.66, 0.55, 1.0)
+			fpm.albedo_color = Color(1.1, 1.0, 0.8, 1.0)
+			fpm.render_priority = 4
 			fpm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 			fpool.material_override = fpm
 			fpool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(fpool)
-			fpool.global_position = xf * Vector3(0, 0.0, -13.0) + Vector3(0, 0.12, 0)
+			var pool_c: Vector2 = track.pts[pt.i] + (pt.p - track.pts[pt.i]).normalized() * 2.0   # on the track, a little toward the tower
+			fpool.global_position = Vector3(pool_c.x, Stage.ROAD_Y + track.road_h_i(pt.i) + 0.14, pool_c.y)
 			_lit_nodes.append(fpool)
 
 

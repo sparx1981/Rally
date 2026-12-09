@@ -15,7 +15,7 @@ func _ready() -> void:
 	add_child(vp)
 	var stage := Stage.new()
 	vp.add_child(stage)
-	stage.build(def, 0)
+	stage.build(def, int(OS.get_environment("TOD")) if OS.get_environment("TOD") != "" else 0)
 	var t: Track = stage.track
 	var cam := Camera3D.new()
 	cam.far = 600

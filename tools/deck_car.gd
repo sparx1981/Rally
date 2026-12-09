@@ -13,11 +13,13 @@ func _ready() -> void:
 	add_child(vp)
 	var stage := Stage.new()
 	vp.add_child(stage)
-	stage.build(def, 0)
+	stage.build(def, int(OS.get_environment("TOD")) if OS.get_environment("TOD") != "" else 0)
+	stage.advance_lighting(0.0)
 	var t: Track = stage.track
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/paper.gdshader")
-	mat.set_shader_parameter("fibre", Stage.fibre_tex())
+	var mat: ShaderMaterial = stage.car_material() if stage.has_method("car_material") else ShaderMaterial.new()
+	if mat.shader == null:
+		mat.shader = preload("res://shaders/paper.gdshader")
+		mat.set_shader_parameter("fibre", Stage.fibre_tex())
 	var cars := Catalog.cars()
 	var m := CarModel.build(cars[0], 1, mat)
 	var root: Node3D = m["root"]
@@ -27,7 +29,7 @@ func _ready() -> void:
 	cam.far = 420
 	vp.add_child(cam)
 	cam.current = true
-	var st: float = t.stacked_crossing.upper
+	var st: float = t.stacked_crossing.upper if not t.stacked_crossing.is_empty() else 300.0
 	for pass_i in 3:
 		var s: float = st + [-12.0, 0.0, 14.0][pass_i]
 		var i := t.index_at(s)
@@ -38,7 +40,7 @@ func _ready() -> void:
 		cam.global_position = p - fwd * 13.0 + Vector3(0, float(OS.get_environment("CAMH")) if OS.get_environment("CAMH") != "" else 6.0, 0)
 		cam.look_at(p + fwd * 3.0)
 		for k in 30:
-			stage.update_tunnel_roof(cam, float(t.stacked_crossing.lower) if OS.get_environment("AMBIG") != "" else s)
+			stage.update(0.016, p, 100.0, s, cam, p.y)
 			await get_tree().process_frame
 		await get_tree().create_timer(0.4).timeout
 		vp.get_texture().get_image().save_png("%s/dc%d.png" % [out, pass_i])

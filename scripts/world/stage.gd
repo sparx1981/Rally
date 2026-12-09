@@ -3804,6 +3804,8 @@ func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Came
 			cn.scale.y = 1.0 + 0.012 * cheer * boost
 		else:
 			cn.position.y = float(c[1]) + 0.07 * cheer * boost
+	if _car_mat != null:
+		_car_mat.set_shader_parameter("night_lift", clampf(headlight_level, 0.0, 1.0) * 0.32)
 	_reflect_t -= dt
 	if _reflect_t <= 0.0:
 		_reflect_t = 0.25
