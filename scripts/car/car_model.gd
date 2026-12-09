@@ -188,11 +188,15 @@ static func _lod_node(source: ArrayMesh, mat: Material) -> MeshInstance3D:
 
 ## The game edits body meshes in place (dents, torn parts), so it needs ONE surface of plain, unindexed triangles
 ## with the vertex/normal/colour layout the generator produces. This flattens a glb mesh to exactly that.
-static func _flat_mesh(source: Mesh, coachwork: bool) -> ArrayMesh:
+## detail_cell >= 0 keeps the glb's TEXCOORD_0 and tags the vertices (UV2.x = 2 + cell) so paper.gdshader looks up that cell of the
+## shared detail atlas (assets/cars/detail_atlas.png: wear, mud, dust and scratch masks baked in SubCraft, tools/subcraft).
+static func _flat_mesh(source: Mesh, coachwork: bool, detail_cell := -1) -> ArrayMesh:
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var c := PackedColorArray()
+	var uv := PackedVector2Array()
 	var klass := PackedFloat32Array()
+	var has_uv := detail_cell >= 0
 	for s in source.get_surface_count():
 		var a := source.surface_get_arrays(s)
 		var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
@@ -200,6 +204,9 @@ static func _flat_mesh(source: Mesh, coachwork: bool) -> ArrayMesh:
 		var pc: PackedColorArray = a[Mesh.ARRAY_COLOR] if a[Mesh.ARRAY_COLOR] != null else PackedColorArray()
 		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 		var order := idx if not idx.is_empty() else PackedInt32Array(range(pv.size()))
+		var pu: PackedVector2Array = a[Mesh.ARRAY_TEX_UV] if a[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+		if pu.size() != pv.size():
+			has_uv = false
 		# The glb's named PBR material becomes a class number in UV2.y; paper.gdshader turns it into the look (gloss, metal, matte).
 		var source_mat := source.surface_get_material(s)
 		var k: float = MATERIAL_CLASS.get(source_mat.resource_name if source_mat != null else "", 0.0)
@@ -208,6 +215,8 @@ static func _flat_mesh(source: Mesh, coachwork: bool) -> ArrayMesh:
 			v.append(pv[i])
 			n.append(pn[i])
 			c.append(pc[i] if not pc.is_empty() else Color.WHITE)
+			if has_uv:
+				uv.append(pu[i])
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v
@@ -216,9 +225,12 @@ static func _flat_mesh(source: Mesh, coachwork: bool) -> ArrayMesh:
 	if coachwork:
 		var mask := PackedVector2Array()
 		mask.resize(v.size())
+		var flag := 2.0 + float(detail_cell) if has_uv and uv.size() == v.size() else 1.0
 		for i in v.size():
-			mask[i] = Vector2(1.0, klass[i])
+			mask[i] = Vector2(flag, klass[i])
 		arr[Mesh.ARRAY_TEX_UV2] = mask
+		if flag > 1.5:
+			arr[Mesh.ARRAY_TEX_UV] = uv
 	var m := ArrayMesh.new()
 	if v.size() > 0:
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
@@ -247,7 +259,8 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dicti
 	var body := Node3D.new()
 	root.add_child(body)
 	var mi := MeshInstance3D.new()
-	mi.mesh = _flat_mesh(shell_src.mesh, true)
+	var cell := int(meta.get("detail_cell", -1))
+	mi.mesh = _flat_mesh(shell_src.mesh, true, cell)
 	mi.material_override = mat
 	body.add_child(mi)
 	var shell_lod_src := src.find_child("Shell_LOD1", true, false) as MeshInstance3D
@@ -272,7 +285,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dicti
 		if part == null:
 			continue
 		var dn := MeshInstance3D.new()
-		dn.mesh = _flat_mesh(part.mesh, true)
+		dn.mesh = _flat_mesh(part.mesh, true, cell)
 		dn.material_override = mat
 		body.add_child(dn)
 		detach[String(key)] = dn
@@ -283,7 +296,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dicti
 			continue
 		var fmi := MeshInstance3D.new()
 		fmi.name = "Flap_%d" % i
-		fmi.mesh = _flat_mesh(flap_src.mesh, true)
+		fmi.mesh = _flat_mesh(flap_src.mesh, true, cell)
 		fmi.material_override = mat
 		fmi.position = flap_src.position
 		body.add_child(fmi)

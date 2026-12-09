@@ -36,6 +36,9 @@ uniform float cockpit_flat = 0.0;   // the cockpit interior only: soften the sun
 uniform float rim = 0.0;   // 1 on the car material only
 uniform float car_grime = 0.5;   // cars only: a gradient of road dust and mud up from the sills and around the wheel arches, 0 = clean
 uniform float pbr_amount = 1.0;   // cars baked from assets/cars/*.glb only: strength of the per-material look (UV2.y = class 0.1 paint, .2 trim, .3 metal, .4 lamp, .5 rubber)
+uniform sampler2D car_detail_tex : hint_default_black, filter_linear_mipmap;   // cars baked with a detail_cell: R corner wear, G mud and splash, B crease dust, A scratches (SubCraft, tools/subcraft); 4x4 cells
+uniform float car_detail = 0.0;        // 0 = off (Low)
+uniform float car_detail_bias = 0.0;   // mip bias: 1 on Medium
 uniform vec3 glow_color : source_color = vec3(1.0, 0.77, 0.35);
 // Car glass (recognised by its printed colour) mirrors the sky, with a faint glint of the lights at night.
 uniform vec3 glass_horizon : source_color = vec3(0.86, 0.75, 0.6);
@@ -323,7 +326,22 @@ void fragment() {
 	} else if (mk > 4.5) {
 		c *= mix(1.0, 0.85, pbr_amount);   // rubber stays dead matte
 	}
-	if (car_grime > 0.0 && rim > 0.5 && UV2.x > 0.5 && COLOR.a > 0.5 && mk < 4.5 && mk != 4.0) {
+	bool has_detail = car_detail > 0.0 && UV2.x > 1.5 && rim > 0.5;
+	if (has_detail && COLOR.a > 0.5 && mk < 4.5 && mk != 4.0) {
+		// Baked masks (SubCraft) in place of the procedural spray below: mud and splash heaviest at the back, where the chase camera looks.
+		vec2 cell = vec2(mod(floor(UV2.x - 1.5), 4.0), floor((UV2.x - 1.5) / 4.0));
+		vec4 dm = texture(car_detail_tex, (cell + clamp(UV, vec2(0.004), vec2(0.996))) * 0.25, car_detail_bias);
+		float lum_d = dot(c, vec3(0.3, 0.55, 0.15));
+		float rear_d = 0.55 + 0.45 * smoothstep(-1.0, 1.0, -obj_pos.z * 0.5);
+		float body_k = smoothstep(0.05, 0.2, lum_d);   // dark tyres and trim stay clean
+		float mud_d = dm.g * rear_d * car_grime * 1.3 * body_k;
+		float dust_d = dm.b * car_grime * 0.5 * body_k;
+		float paint_k = (mk > 0.5 && mk < 1.5) ? 1.0 : 0.0;   // wear and scratches only on painted panels
+		c = mix(c, vec3(0.93, 0.9, 0.82), clamp(dm.r * 0.4 + dm.a * 0.16, 0.0, 0.5) * paint_k);   // primer showing through at the corners, pale scratches
+		c = mix(c, mix(dirt_col, vec3(0.8, 0.72, 0.6), 0.55), clamp(dust_d, 0.0, 0.35));
+		c = mix(c, dirt_col * vec3(0.9, 0.85, 0.8), clamp(mud_d, 0.0, 0.6));
+	}
+	if (!has_detail && car_grime > 0.0 && rim > 0.5 && UV2.x > 0.5 && COLOR.a > 0.5 && mk < 4.5 && mk != 4.0) {
 		// Spray from the tyres: densest low on the body, broken up by a slow noise so it looks splashed on, not painted.
 		float low_k = 1.0 - smoothstep(0.10, 0.62, obj_pos.y);
 		float splash = 0.55 + 0.45 * sin(obj_pos.x * 7.0 + obj_pos.z * 5.0 + sin(obj_pos.z * 11.0) * 1.7);

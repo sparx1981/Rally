@@ -33,6 +33,7 @@ static func paper_shader() -> Shader:
 	return recv_safe(_paper_variant, false)
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 const ROAD_SHADER := preload("res://shaders/road.gdshader")
+const CAR_DETAIL_ATLAS := "res://assets/cars/detail_atlas.png"
 static var _no_recv := {}
 
 
@@ -3470,9 +3471,13 @@ func _sync_car_mat() -> void:
 		return
 	for u in paper_mat.shader.get_shader_uniform_list():
 		var nm: String = u["name"]
-		if nm == "dirt" or nm == "dirt_col":
-			continue   # the cars' own mud, not the world's
+		if nm == "dirt" or nm == "dirt_col" or nm == "car_detail_tex" or nm == "car_detail" or nm == "car_detail_bias":
+			continue   # the cars' own mud, not the world's; the cars' own detail atlas
 		_car_mat.set_shader_parameter(nm, paper_mat.get_shader_parameter(nm))
+	if _car_mat.get_shader_parameter("car_detail_tex") == null and ResourceLoader.exists(CAR_DETAIL_ATLAS):
+		_car_mat.set_shader_parameter("car_detail_tex", load(CAR_DETAIL_ATLAS))
+	_car_mat.set_shader_parameter("car_detail", 1.0 if Settings.fx_level() >= 1 else 0.0)   # SubCraft wear/mud/dust masks: off on Low
+	_car_mat.set_shader_parameter("car_detail_bias", 1.0 if Settings.fx_level() == 1 else 0.0)   # Medium reads one mip down (half resolution)
 	_car_mat.set_shader_parameter("rim", (1.9 if kind() == "rain" else 1.0) if Settings.fx_level() >= 1 else 0.0)
 	_car_mat.set_shader_parameter("edge_dark", 0.55 if Settings.fx_level() >= 1 else 0.0)
 	if _cockpit_mat != null:

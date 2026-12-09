@@ -14,6 +14,9 @@ func _run() -> void:
 	var dist := 7.4
 	var yaw := -38.0
 	var pitch := 9.0
+	var pbr := false          # build the shader as the game does for baked cars (#define PBR_CARS) with the exterior flag (rim) on
+	var detail := false       # --detail: also bind the SubCraft detail atlas (wear, mud, dust, scratches); implies --pbr
+	var grime := 0.5
 	var out := OS.get_environment("OUT") if OS.get_environment("OUT") != "" else "/tmp/car-renders"
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--cars="):
@@ -26,6 +29,13 @@ func _run() -> void:
 			CarModel.lod_enabled = false   # compare with the generator's full-detail meshes at every distance
 		elif a == "--brake":
 			brake = true   # tip the wing flaps up as they are under braking
+		elif a == "--pbr":
+			pbr = true
+		elif a == "--detail":
+			pbr = true
+			detail = true
+		elif a.begins_with("--grime="):
+			grime = float(a.substr(8))
 		elif a == "--gloss":
 			gloss = true   # switch on what the stage sets for cars (rim light, clear coat) so material differences are visible
 		elif a == "--procedural":
@@ -52,6 +62,16 @@ func _run() -> void:
 		var mat := ShaderMaterial.new()
 		mat.shader = preload("res://shaders/paper.gdshader")
 		mat.set_shader_parameter("fibre", Stage.fibre_tex())
+		if pbr:
+			var variant := Shader.new()
+			variant.code = mat.shader.code.replace("//DEFINES", "#define PBR_CARS")
+			mat.shader = variant
+			mat.set_shader_parameter("fibre", Stage.fibre_tex())
+			mat.set_shader_parameter("rim", 1.0)
+			mat.set_shader_parameter("car_grime", grime)
+			if detail:
+				mat.set_shader_parameter("car_detail_tex", load("res://assets/cars/detail_atlas.png"))
+				mat.set_shader_parameter("car_detail", 1.0)
 		if gloss:
 			mat.set_shader_parameter("rim", 1.0)
 			mat.set_shader_parameter("car_paint", 1.0)
