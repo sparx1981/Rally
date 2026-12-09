@@ -1060,7 +1060,7 @@ func enable_lights(shadows: bool, night := false) -> void:
 		sl.spot_attenuation = 0.85 if night else 1.4
 		# A shadow-casting spot light renders the scene again. Dusk and rain beams are short and soft, so only a night beam in
 		# the dry or snow casts shadows (the cost breakdown showed the extra passes took roughly half the frame rate in rain).
-		var beam_shadow := shadows and night and stage.kind() != "rain"
+		var beam_shadow := shadows and night and stage.kind() != "rain" and not Settings.no_shadow_lights()
 		sl.shadow_enabled = beam_shadow and main_lens and (i == 0 or (i > 0 and mount.x*mounts[i-1].x < 0))
 		sl.shadow_bias = 0.08
 		sl.position = mount

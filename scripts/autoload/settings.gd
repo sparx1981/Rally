@@ -32,6 +32,7 @@ var data := {
 
 
 func _ready() -> void:
+	_shadow_test_guard.call_deferred()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_buses()
 	_setup_input()
@@ -48,6 +49,31 @@ const ANDROID_SHADOWS_OFF := true
 
 
 ## Android shadow test: 0 = off, 1 = on but road/ground/patch shaders do not receive them, 2 = everything receives.
+## Test level "None": shadows count as on, but no light casts any (isolates whether the shadow passes crash the phone).
+func no_shadow_lights() -> bool:
+	return OS.has_feature("android") and android_shadow_level() > 0 and int(data.get("android_casters", 0)) == 3
+
+
+## Crash-loop guard for the Android shadow test: a flag file is written at launch and removed after 12 s of running. If it is
+## still there at the next launch the last run crashed, so the shadow test is switched off again.
+func _shadow_test_guard() -> void:
+	if not OS.has_feature("android"):
+		return
+	var flag := "user://shadow_test_pending"
+	if FileAccess.file_exists(flag):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(flag))
+		data["android_shadows"] = 0
+		data["android_casters"] = 0
+		save_settings()
+		return
+	if android_shadow_level() > 0:
+		var f := FileAccess.open(flag, FileAccess.WRITE)
+		if f != null:
+			f.store_string("1")
+			f.close()
+		get_tree().create_timer(12.0).timeout.connect(func(): DirAccess.remove_absolute(ProjectSettings.globalize_path(flag)))
+
+
 func android_shadow_level() -> int:
 	var v = data.get("android_shadows", 0)
 	if v is bool:

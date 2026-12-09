@@ -440,7 +440,7 @@ func _make_lights() -> void:
 		env.sky.radiance_size = Sky.RADIANCE_SIZE_64
 
 	key_light = DirectionalLight3D.new()
-	key_light.shadow_enabled = true
+	key_light.shadow_enabled = not Settings.no_shadow_lights()
 	key_light.shadow_blur = 1.6
 	key_light.shadow_bias = 0.04
 	key_light.shadow_normal_bias = 1.2
@@ -838,7 +838,7 @@ func _sync_glitter() -> void:
 ## render of the scene; the car's headlights keep their own shadows).
 func _sync_key_shadow() -> void:
 	if key_light != null:
-		key_light.shadow_enabled = int(Settings.g("shadows")) > 0 and key_light.light_energy > 0.16
+		key_light.shadow_enabled = int(Settings.g("shadows")) > 0 and key_light.light_energy > 0.16 and not Settings.no_shadow_lights()
 
 
 func _sky_direction(elevation: float, azimuth: float) -> Vector3:

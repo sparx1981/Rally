@@ -1065,7 +1065,7 @@ class CarPreview:
 		key.light_color = Color("#fbeedd")
 		key.light_energy = 0.5
 		key.rotation = Vector3(deg_to_rad(-50), deg_to_rad(35), 0)
-		key.shadow_enabled = true
+		key.shadow_enabled = not Settings.no_shadow_lights()
 		vp.add_child(key)
 		var fill := DirectionalLight3D.new()
 		fill.light_color = Color("#f2dcc2")
@@ -3823,7 +3823,7 @@ func _lineup() -> void:
 	var key := DirectionalLight3D.new()
 	key.light_energy = 0.6
 	key.rotation = Vector3(deg_to_rad(-50), deg_to_rad(30), 0)
-	key.shadow_enabled = true
+	key.shadow_enabled = not Settings.no_shadow_lights()
 	w.add_child(key)
 	var fill := DirectionalLight3D.new()
 	fill.light_energy = 0.3
