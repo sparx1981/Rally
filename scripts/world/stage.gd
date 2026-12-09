@@ -4129,7 +4129,9 @@ func update_tunnel_roof(cam: Camera3D, station: float) -> void:
 		var lower: float = track.stacked_crossing.lower
 		var near := 1.0 - smoothstep(16.0, 36.0, absf(station - lower))
 		var high := smoothstep(0.5, 3.0, cam.global_position.y - track.road_h(lower))   # any camera above the lower road: the deck would otherwise hide the car
-		var cut := near * high
+		var upper_s: float = track.stacked_crossing.upper
+		var on_top := 1.0 - smoothstep(60.0, 90.0, absf(station - upper_s))   # car on the bridge: the deck is never hidden
+		var cut := near * high * (1.0 - on_top)
 		var keep := 1.0 - cut
 		_fade_sync_t -= 0.016
 		if _fade_sync_t <= 0.0:   # always, not only near the crossing: the copy would otherwise keep the look it was made with

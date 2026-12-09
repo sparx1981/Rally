@@ -151,7 +151,7 @@ func feed(car: Car, marking: bool) -> void:
 			_last.erase(key)
 			continue
 		var p := wheel
-		p.y = car.track.surface_height(xz, hit[1], hit[2]) + (Stage.ROAD_Y if absf(hit[2]) <= car.track.width * 0.5 else 0.0) + 0.06
+		p.y = car.track.surface_height(xz, hit[1], hit[2]) + (Stage.ROAD_Y if absf(hit[2]) <= car.track.width * 0.5 else 0.0) + 0.025
 		if not _last.has(key):
 			_last[key] = p
 			continue

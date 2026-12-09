@@ -19,11 +19,6 @@ void vertex() {
 	right_w = normalize(MODEL_MATRIX[0].xyz);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	fwd_w = normalize(MODEL_MATRIX[2].xyz);
-	// Marks lie a hair above the road and its surface overlay: pull them a little nearer along the view ray so the phone's depth buffer
-	// never lets the overlay cut them into stair-stepped diagonal slivers (ramps, crests, bridge entrances).
-	vec4 vv = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
-	vv.xyz *= 0.994;
-	POSITION = PROJECTION_MATRIX * vv;
 }
 
 // Pressed snow: a trough with raised rims. The profile is lit as if it were real geometry, so the walls facing the sun
