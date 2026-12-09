@@ -1035,7 +1035,13 @@ func _surface_strip(s0: float, s1: float, col: Color, kind: String) -> void:
 				var a1 := _road_point(k + 1, stops[q] * hw1, 0.045)
 				var b0 := _road_point(k, stops[q + 1] * hw0, 0.045)
 				var b1 := _road_point(k + 1, stops[q + 1] * hw1, 0.045)
-				b.quad4(a0, a1, b1, b0, Vector3.UP, cols0[q], cols1[q], cols1[q], cols0[q])
+				# Lit like the road under it: the quad's own slope and bank, not a flat up (on a ramp or crest a flat normal made the
+				# overlay come out far darker or lighter than the road beside it).
+				var qn := (a1 - a0).cross(b0 - a0)
+				if qn.y < 0.0:
+					qn = -qn
+				qn = qn.normalized() if qn.length() > 0.0001 else Vector3.UP
+				b.quad4(a0, a1, b1, b0, qn, cols0[q], cols1[q], cols1[q], cols0[q])
 		var mi := MeshInstance3D.new()
 		mi.mesh = b.mesh()
 		mi.material_override = patch_material(kind)
