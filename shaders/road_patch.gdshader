@@ -80,7 +80,8 @@ void light() {
 	float nl = dot(NORMAL, LIGHT);
 	float front = clamp((nl + wrap) / (1.0 + wrap), 0.0, 1.0);
 	if (LIGHT_IS_DIRECTIONAL) {
-		vec3 shadowed = mix(leak, vec3(1.0), ATTENUATION);
+		// Patches are thin overlays on the road: they take no shadow-map shading (it flickered them dark red-brown with camera movement).
+		vec3 shadowed = vec3(1.0);
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * shadowed / PI;
 	} else {
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * ATTENUATION / PI;
