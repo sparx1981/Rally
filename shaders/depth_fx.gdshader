@@ -5,8 +5,15 @@
 // Without FX_DOF the quad is a plain overlay (no screen copy). With it, the quad redraws the opaque scene processed, before
 // the transparent things (particles, glass, glows) draw on top, so those stay crisp.
 shader_type spatial;
-render_mode unshaded, depth_test_disabled, cull_disabled, fog_disabled, shadows_disabled, blend_mix;
 //DEFINES
+#ifdef FX_DOF
+// The depth-of-field variant reads the screen copy, after which the phone's later (see-through) passes lost the opaque scene's depth
+// and painted dirt overlays, water and glows over cars. It hands the scene depth back: the quad keeps the depth test (so it only
+// ever writes where the buffer is empty or equal) and writes the very depth it read.
+render_mode unshaded, depth_draw_always, cull_disabled, fog_disabled, shadows_disabled, blend_mix;
+#else
+render_mode unshaded, depth_test_disabled, cull_disabled, fog_disabled, shadows_disabled, blend_mix;
+#endif
 uniform sampler2D dtex : hint_depth_texture, filter_nearest;
 #ifdef FX_DOF
 uniform sampler2D stex : hint_screen_texture, filter_linear;
@@ -157,6 +164,7 @@ void fragment() {
 #ifdef FX_DOF
 	ALBEDO = mix(base, c, a);
 	ALPHA = 1.0;
+	DEPTH = d0;
 #else
 	ALBEDO = c;
 	ALPHA = a;
