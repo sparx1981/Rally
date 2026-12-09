@@ -319,9 +319,19 @@ void fragment() {
 	if (OUTPUT_IS_SRGB && UV2.x > 0.5) {
 		c = mix(c, sqrt(max(c, vec3(0.0))), 0.83);
 	}
+	if (cockpit_flat > 0.5 && rim > 0.5 && COLOR.a > 0.5) {
+		// Cabin: daylight enters from the glass above and ahead, so the footwell and the lower seat backs sit in shade, with a fine
+		// moulded-vinyl grain on the dark trim of the dash, door cards and console.
+		float cab_light = mix(0.8, 1.0, smoothstep(0.15, 0.75, obj_pos.y));
+		float lum_c = dot(c, vec3(0.3, 0.55, 0.15));
+		float trim_k = 1.0 - smoothstep(0.12, 0.3, lum_c);
+		float grain = fract(sin(dot(floor(obj_pos * 140.0), vec3(12.9, 78.2, 37.7))) * 43758.5);
+		c *= cab_light * (1.0 + trim_k * (grain - 0.5) * 0.22);
+	}
 #ifdef PBR_CARS
 	// Baked cars tag every vertex with its material class in UV2.y; 0 (the generator's cars, props, terrain) changes nothing.
 	float mk = (UV2.x > 0.5 && rim > 0.5) ? floor(UV2.y * 10.0 + 0.5) : 0.0;
+	float metal_rust = 0.0;   // 0..1 rust bloom on bare metal (from the baked wear and scratch masks); dulls the mirror below
 	if (mk > 2.5 && mk < 3.5) {
 		c *= mix(1.0, 0.72, pbr_amount);   // bare metal has almost no diffuse colour; the reflection below carries it
 	} else if (mk > 4.5) {
@@ -339,6 +349,11 @@ void fragment() {
 		float body_k = max(smoothstep(0.05, 0.2, lum_d), tyre_k * 0.75);   // other dark trim stays clean
 		float mud_d = dm.g * rear_d * car_grime * 1.3 * body_k;
 		float dust_d = dm.b * car_grime * 0.5 * body_k;
+		if (mk > 2.5 && mk < 3.5) {
+			// Bare metal: rust blooms where the corners are worn and the surface is scratched, strongest low and at the back.
+			metal_rust = smoothstep(0.3, 0.85, dm.r * 0.65 + dm.a * 0.7 + dm.g * 0.35) * car_grime * (0.6 + 0.4 * rear_d);
+			c = mix(c, vec3(0.34, 0.17, 0.08), metal_rust * 0.75);
+		}
 		float paint_k = (mk > 0.5 && mk < 1.5) ? 1.0 : 0.0;   // wear and scratches only on painted panels
 		c = mix(c, vec3(0.93, 0.9, 0.82), clamp(dm.r * 0.4 + dm.a * 0.16, 0.0, 0.5) * paint_k);   // primer showing through at the corners, pale scratches
 		c = mix(c, mix(dirt_col, vec3(0.8, 0.72, 0.6), 0.55), clamp(dust_d, 0.0, 0.35));
@@ -426,7 +441,14 @@ void fragment() {
 			refl = sky_m * 0.10 * frm + sun_tint * pow(sun_d, 14.0) * sun_lit * 0.07;
 		} else if (mk < 3.5) {   // metal: a polished mirror, tinted by its own colour, with a broad sun highlight
 			vec3 tint = mix(vec3(0.85), clamp(COLOR.rgb * 3.0, 0.0, 1.0), 0.55);
-			refl = tint * (sky_m * (0.38 + 0.70 * frm) + glass_horizon * band_m * 0.7 + sun_tint * pow(sun_d, 16.0) * sun_lit * 1.3);
+			// Two finishes by the metal's own tone: bright metal (chrome, polished alloy) stays a mirror; darker metal (cage tube,
+			// exhaust, steel brackets) is brushed - a softer, wider highlight broken into fine streaks along the part's length.
+			float polish = smoothstep(0.35, 0.6, dot(COLOR.rgb, vec3(0.3, 0.55, 0.15)));
+			float streak = 0.72 + 0.28 * sin(dot(obj_pos, vec3(310.0, 170.0, 230.0)) + sin(dot(obj_pos, vec3(40.0, 70.0, 55.0))) * 2.0);
+			float mir = mix(0.65 * streak, 1.0, polish);
+			float spec_w = mix(7.0, 16.0, polish);
+			refl = tint * (sky_m * (0.38 + 0.70 * frm) * mir + glass_horizon * band_m * 0.7 * mix(0.5, 1.0, polish) + sun_tint * pow(sun_d, spec_w) * sun_lit * mix(0.8, 1.3, polish) * mir);
+			refl *= 1.0 - 0.8 * metal_rust;
 		} else if (mk < 4.5) {   // lamp lens: glossy cover over a warm bulb
 			refl = sky_m * (0.12 + 0.5 * frm) + sun_tint * pow(sun_d, 40.0) * sun_lit * 1.1 + c * glow_color * 0.30;
 		}

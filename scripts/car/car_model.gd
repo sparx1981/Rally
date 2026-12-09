@@ -705,7 +705,7 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 		for xs in [1.0, -1.0]:
 			for zs in [1.0, -1.0]:
 				var fz = zs * (L * 0.5 - 0.8) - wr - 0.12
-				b.card(PaperKit.rrect(0.4, ride + 0.08, 0.04, 0, 0), Transform3D(Basis(), Vector3(xs * (W * 0.5 - 0.22), 0.05, fz)), ink if zs > 0 else acc, {"thick": 0.03, "edge": 0.02, "lip": 0.0})
+				b.card(PaperKit.rrect(0.26, (ride + 0.08) * 0.55, 0.04, 0, 0), Transform3D(Basis(), Vector3(xs * (W * 0.5 - 0.2), 0.13, fz)), ink if zs > 0 else acc, {"thick": 0.03, "edge": 0.02, "lip": 0.0})
 
 	Coachwork.equipment(b,style,P,body_c,acc)
 	# Fold the front and rear overhangs inward beyond the tyres. The design table
@@ -1509,6 +1509,15 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 			b.box(vent, Vector3(0.115, 0.065, 0.018), I, dark.darkened(0.4))
 			for slat in 3:
 				b.box(vent + Vector3(0, (slat - 1) * 0.017, -0.011), Vector3(0.10, 0.006, 0.008), I, Color("#81796c"))
+		# Switch bank on the centre of the dash face: a dark plate, five toggles and a pair of rocker switches.
+		var sw_z := dash_z - 0.142
+		b.box(Vector3(0, top_y + 0.035, sw_z), Vector3(0.34, 0.085, 0.012), I, dark.darkened(0.35))
+		for k in 5:
+			var tx := (k - 2) * 0.062
+			b.box(Vector3(tx, top_y + 0.05, sw_z - 0.012), Vector3(0.012, 0.026, 0.014), I, Color("#b9b3a6"))
+			b.box(Vector3(tx, top_y + 0.067, sw_z - 0.02), Vector3(0.017, 0.012, 0.012), I, Color("#cfc9bb") if k != 3 else Color("#c0552e"))
+		for k in 2:
+			b.box(Vector3((k - 0.5) * 0.12, top_y + 0.014, sw_z - 0.008), Vector3(0.05, 0.022, 0.012), I, Color("#26221f") if k == 0 else Color("#8a2f22"))
 		for sx in [head.x, -head.x]:
 			b.box(Vector3(sx, top_y - 0.1, head.z - 0.3), Vector3(0.5, 0.75, 0.12), I, Color("#2e2a28"))
 			for side_x: float in [-0.215, 0.215]:
