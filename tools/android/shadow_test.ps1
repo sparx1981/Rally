@@ -6,11 +6,11 @@ $adb = ".\adb"
 if ($Apk -ne "") { & $adb install -r $Apk | Out-Host }
 # casters: 0 all (road/ground never cast), 1 no paper meshes, 2 no road/ground, 3 none.  shadows-on-phone: 1 cast only, 2 full.
 $tests = @(
-  @{name="Cast only";                s=1; c=0},
-  @{name="Props receive";            s=3; c=0},
-  @{name="Road+ground receive";      s=4; c=0},
-  @{name="Full";                     s=2; c=0},
-  @{name="Full, no scenery casters"; s=2; c=1}
+  @{name="Full, lean 0"; s=2; c=0; l=0},
+  @{name="Full, lean 1"; s=2; c=0; l=1},
+  @{name="Full, lean 2"; s=2; c=0; l=2},
+  @{name="Full, lean 3"; s=2; c=0; l=3},
+  @{name="Full, minimal"; s=2; c=0; l=4}
 )
 $results = @()
 foreach ($t in $tests) {
@@ -19,6 +19,7 @@ foreach ($t in $tests) {
   & $adb shell "run-as $pkg sh -c 'echo shadows=1 >> files/settings.cfg'" | Out-Null
   & $adb shell "run-as $pkg sh -c 'echo android_shadows=$($t.s) >> files/settings.cfg'" | Out-Null
   & $adb shell "run-as $pkg sh -c 'echo android_casters=$($t.c) >> files/settings.cfg'" | Out-Null
+  & $adb shell "run-as $pkg sh -c 'echo android_lean=$($t.l) >> files/settings.cfg'" | Out-Null
   & $adb logcat -c
   & $adb shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 | Out-Null
   # The boot screen waits for a tap before it builds the menu scene, so tap it ourselves (a few taps, in case the load is slow).

@@ -101,13 +101,16 @@ void vertex() {
 
 void fragment() {
 	vec3 c = COLOR.rgb;
+#ifndef L4
 	if (fibre_amount > 0.0) {
 		vec3 an = abs(obj_n);
 		vec2 uv = (an.z > an.x && an.z > an.y) ? obj_pos.xy : ((an.x > an.y) ? obj_pos.zy : obj_pos.xz);
 		float f = texture(fibre, uv * fibre_scale).r * 0.6 + texture(fibre, uv * fibre_scale * 3.73 + vec2(0.37, 0.11)).r * 0.4;
 		c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;
 	}
+#endif
 	float wood = max(max(1.0 - smoothstep(0.03, 0.09, distance(COLOR.rgb, WOOD_A)), 1.0 - smoothstep(0.03, 0.09, distance(COLOR.rgb, WOOD_B))), 1.0 - smoothstep(0.03, 0.09, distance(COLOR.rgb, WOOD_C))) * step(0.5, COLOR.a);
+#ifndef L2
 	if (wood > 0.0) {
 		vec3 an2 = abs(obj_n);
 		float across = (an2.y > 0.7) ? (obj_pos.x * 0.8 + obj_pos.z * 0.6) : obj_pos.y;
@@ -122,6 +125,8 @@ void fragment() {
 		float pores = step(0.9, g2) * 0.12;
 		c *= 1.0 + wood * (grain + tone * 0.14 - pores - seam * 0.16);
 	}
+#endif
+#ifndef L2
 	if (dirt > 0.0 && rim > 0.5) {
 		// Mud splashed up from the wheels: heavy low down and towards the back, thinning to flecks higher up.
 		float low = 1.0 - smoothstep(0.15, 0.95, obj_pos.y);
@@ -131,9 +136,11 @@ void fragment() {
 		float cover = smoothstep(0.80 - 0.80 * dirt * k, 0.92 - 0.70 * dirt * k, spl) * min(1.0, dirt * 1.5);
 		c = mix(c, dirt_col * (0.8 + 0.4 * spl), clamp(cover * (0.55 + 0.45 * low), 0.0, 0.95));
 	}
+#endif
 	float stone_k = 0.0;
 	float stone_id = 0.0;
 	float stone_j = 0.0;
+#ifndef L1
 	if ((wet_stone > 0.0 || stone_relief > 0.0) && COLOR.a > 0.5) {
 		// Dry-stone wall and bridge stones (printed in these greys) and nothing else.
 		vec3 sc[8] = vec3[8](vec3(0.3663, 0.3278, 0.2623), vec3(0.4735, 0.4233, 0.3325), vec3(0.2747, 0.2462, 0.1981), vec3(0.5457, 0.4969, 0.3916),
@@ -167,6 +174,8 @@ void fragment() {
 			stone_j = joint * wet_stone;
 		}
 	}
+#endif
+#ifndef L1
 	if (relief > 0.0 && building < 0.5 && COLOR.a > 0.5 && rim < 0.5) {
 		// Armco: the W-beam's corrugation. Three humps up each beam catch the light, with a darker valley between them and a
 		// little rust streaking the lower edge. Matches only the two printed rail greys.
@@ -184,6 +193,8 @@ void fragment() {
 			c = mix(c, c * vec3(0.78, 0.55, 0.38), rust * ak * nf * 0.5);
 		}
 	}
+#endif
+#ifndef L2
 	if (car_relief > 0.0 && rim > 0.5 && COLOR.a > 0.5) {
 		float cnf = 1.0 - smoothstep(14.0, 40.0, length(wp3 - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz));
 		float dt = distance(COLOR.rgb, vec3(0.0296, 0.0262, 0.0242));
@@ -208,6 +219,8 @@ void fragment() {
 			c *= (0.84 + 0.22 * weave) * (0.92 + 0.12 * peb) * (1.0 + 0.0 * cnf);
 		}
 	}
+#endif
+#ifndef L1
 	if (relief > 0.0 && building > 0.5 && COLOR.a > 0.5 && rim < 0.5) {
 		vec3 wnr = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		vec3 tilt = vec3(0.0);
@@ -258,16 +271,21 @@ void fragment() {
 		wnr = normalize(wnr + tilt * relief);
 		NORMAL = normalize((VIEW_MATRIX * vec4(wnr, 0.0)).xyz);
 	}
+#endif
+#ifndef L2
 	if (edge_dark > 0.0) {
 		float fe = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 		c *= 1.0 - fe * edge_dark;
 	}
+#endif
+#ifndef L3
 	if (winter > 0.0 && rim < 0.5 && COLOR.a > 0.5) {
 		vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		float lum = dot(c, vec3(0.3, 0.55, 0.15));
 		c = mix(c, vec3(lum) * vec3(0.92, 0.97, 1.05), winter * 0.30);   // foliage loses its green
 		c = mix(c, vec3(0.84, 0.88, 0.96), winter * smoothstep(0.35, 0.85, wn.y) * 0.92);
 	}
+#endif
 	// The compatibility renderer lights in display space. Recover the printed paint
 	// colour from linear mesh ink so dark body creases and tyre shoulders remain legible.
 	if (OUTPUT_IS_SRGB && UV2.x > 0.5) {
@@ -298,18 +316,23 @@ void fragment() {
 	SPECULAR = 0.0;
 	float g = COLOR.a < 0.3 ? 1.0 - COLOR.a / 0.3 : 0.0;   // vertex alpha under 0.3 = a lit pane (alpha 0.55 to 1 carries baked occlusion)
 	EMISSION = c * glow_color * g * (0.35 + glow);
+#ifndef L2
 	if (backlit > 0.0 && rim < 0.5 && COLOR.a > 0.5) {
 		vec3 wnb = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		float facing_away = clamp(-dot(wnb, normalize(sun_to)), 0.0, 1.0);
 		float thin = 0.55 + 0.45 * (1.0 - length(c) * 0.5);   // lighter, thinner paper lets more through
 		EMISSION += c * sun_tint * backlit * pow(facing_away, 0.8) * thin * 0.9;
 	}
+#endif
+#ifndef L1
 	if (stone_k > 0.0) {
 		vec3 wv = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float fw = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
 		float streak = 0.5 + 0.5 * sin(obj_pos.x * 9.0 + obj_pos.z * 7.0 + obj_pos.y * 3.0);
 		EMISSION += mix(glass_horizon, glass_zenith, clamp(wv.y * 1.4, 0.0, 1.0)) * (stone_k * (0.05 + 0.40 * fw) * (0.7 + 0.3 * streak) + stone_j * 0.30 * (0.3 + fw));
 	}
+#endif
+#ifndef L2
 	if (edge_sheen > 0.0 && rim < 0.5) {
 		// The cut edge of a card catches the light: strongest on faces turned away from the camera (the bevels and thickness strips),
 		// only on those that face the sun, and faded out with distance so thin edges never shimmer.
@@ -319,6 +342,8 @@ void fragment() {
 		float fade_e = 1.0 - smoothstep(16.0, 55.0, length(VERTEX));
 		EMISSION += mix(vec3(1.0), sun_tint, 0.5) * fr_e * lit_e * fade_e * edge_sheen * 0.75;
 	}
+#endif
+#ifndef L3
 	if (car_paint > 0.0 && UV2.x > 0.5 && rim > 0.5 && COLOR.a > 0.5) {   // rim > 0.5 = the exterior car material (the cockpit copy has 0.3)
 		// Clear-coated paint: the sky shows at grazing angles and a small bright glint rides the curve facing the sun. Dark
 		// parts (tyres, trim, grilles) and mud-covered paint shine less, glass has its own pass below.
@@ -337,6 +362,7 @@ void fragment() {
 		float env_k = 0.13 + 0.55 * fr_p;
 		EMISSION += paint * car_paint * (sky_p * env_k + glass_horizon * band * 0.5 + sun_tint * sunk * 0.85 * (1.0 - glass_night));
 	}
+#endif
 #ifdef PBR_CARS
 	if (mk > 0.5 && COLOR.a > 0.5 && pbr_amount > 0.0) {
 		// Per-material reflections (the paper look has no specular, so the PBR classes are faked in emission like the clear coat).
@@ -362,6 +388,7 @@ void fragment() {
 		EMISSION += refl * pbr_amount;
 	}
 #endif
+#ifndef L3
 	if (rim > 0.0) {
 		float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 		// The brass dial bezels are thin rings that turn edge-on to the camera as the car shakes, and the edge light made
@@ -370,7 +397,9 @@ void fragment() {
 		float k = mix(1.0, 0.16, brass * step(0.5, COLOR.a));
 		EMISSION += rim_color * mix(fr, smoothstep(0.1, 0.9, fr), brass) * rim * 0.5 * k;
 	}
+#endif
 	float pane = (1.0 - smoothstep(0.012, 0.035, distance(COLOR.rgb, GLASS_KEY))) * step(0.5, COLOR.a);
+#ifndef L3
 	if (pane > 0.0) {
 		vec3 refl = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
@@ -380,6 +409,7 @@ void fragment() {
 		vec3 lamps = vec3(1.0, 0.82, 0.55) * glint * (0.35 + glass_night * 1.2);
 		EMISSION += pane * (sky * (0.10 + 0.55 * fres) + lamps);
 	}
+#endif
 }
 
 void light() {

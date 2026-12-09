@@ -13,7 +13,11 @@ static func paper_shader() -> Shader:
 	if _paper_variant == null:
 		if OS.has_feature("android"):
 			_paper_variant = Shader.new()
-			_paper_variant.code = PAPER_SOURCE.code.replace("//DEFINES", "#define SHADOW_LEAN")
+			var lean := int(Settings.data.get("android_lean", 0))
+			var defs := "#define SHADOW_LEAN\n"
+			for li in range(1, lean + 1):
+				defs += "#define L%d\n" % li
+			_paper_variant.code = PAPER_SOURCE.code.replace("//DEFINES", defs)
 		else:
 			_paper_variant = Shader.new()
 			_paper_variant.code = PAPER_SOURCE.code.replace("//DEFINES", "#define PBR_CARS")
