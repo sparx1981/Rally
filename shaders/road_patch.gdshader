@@ -30,8 +30,8 @@ void fragment() {
 	float n1 = texture(noise, wpos.xz * 0.37).r;
 	float n2 = texture(noise, wpos.xz * 1.6 + vec2(2.3, 5.1)).r;
 	// Wandering fringe: the noise only bends the middle of the fade, so a full sector stays solid and an empty one stays empty.
-	float bend = sin(w * 3.14159) * raggedness;
-	float a = smoothstep(0.10, 0.62, w + ((n1 - 0.5) * 0.85 + (n2 - 0.5) * 0.35) * bend);
+	float bend = sin(w * 3.14159) * raggedness * 0.22;
+	float a = smoothstep(0.02, 0.98, w + ((n1 - 0.5) * 0.85 + (n2 - 0.5) * 0.35) * bend);
 	vec3 c = COLOR.rgb;
 	if (surf_amount > 0.0) {
 		vec4 t1 = texture(surf_tex, wpos.xz * 0.30);
