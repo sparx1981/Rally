@@ -388,23 +388,27 @@ static func panel_joints(b: PaperKit.Builder, style: String, p: Dictionary, pain
 		b.box(Vector3(s*width*.34,bottom+.019,.015),Vector3(width*.11,.028,.02),rear,Color("#b34c38"))
 
 
-## A chunkier rear end for the chase camera, which sees the back of the car far more than any other view. Opt in per style with
-## "rear": "touring" in CarModel.STYLES. The bumper goes in the detachable rear-bumper mesh (it tears off in a crash like the others);
-## the rest is printed into the body: a dark under-tray and a badge.
-static func rear_pack(b: PaperKit.Builder, bumper: PaperKit.Builder, p: Dictionary, paint: Color, accent: Color, ink: Color, plate_y: float) -> void:
+## A chunkier rear end for the chase camera, which sees the back of the car far more than any other view. Chosen per style by
+## CarModel.REAR_VARIANT: "touring" is a full bumper bar with buffer ends; "wide" is a shallower valance for the low, wide-bodied cars.
+## The bumper goes in the detachable rear-bumper mesh (it tears off in a crash like the others); the under-tray and badge are printed
+## into the body.
+static func rear_pack(b: PaperKit.Builder, bumper: PaperKit.Builder, variant: String, p: Dictionary, paint: Color, accent: Color, ink: Color, plate_y: float) -> void:
 	var width: float = p.W
 	var end: float = p.L * .5
 	var y0: float = p.ride
-	var tail: float = y0 + p.tail
 	var I := Transform3D()
-	# Bumper: a dark moulded bar the full width of the car, a pale lip along its top edge and two black buffer ends.
-	bumper.box(Vector3(0, y0 + .115, -end - .06), Vector3(width * .985, .15, .12), I, ink)
-	bumper.box(Vector3(0, y0 + .198, -end - .066), Vector3(width * .99, .024, .128), I, accent.darkened(.08))
-	for s: float in [-1, 1]:
-		bumper.box(Vector3(s * width * .475, y0 + .115, -end - .07), Vector3(.07, .17, .14), I, ink.lightened(.1))
+	var wide := variant == "wide"
+	var depth := .085 if wide else .12
+	var height := .13 if wide else .15
+	var zc := -end - depth * .5
+	bumper.box(Vector3(0, y0 + .105, zc), Vector3(width * (.97 if wide else .985), height, depth), I, ink)
+	bumper.box(Vector3(0, y0 + .105 + height * .5 + .012, zc - .004), Vector3(width * (.975 if wide else .99), .024, depth + .008), I, accent.darkened(.08))
+	if not wide:
+		for s: float in [-1, 1]:
+			bumper.box(Vector3(s * width * .475, y0 + .115, -end - .07), Vector3(.07, .17, .14), I, ink.lightened(.1))
 	# Red reflector strips on the bumper ends, as on rally cars, and a dark tray under the bumper that grounds the rear.
 	for s: float in [-1, 1]:
-		bumper.box(Vector3(s * width * .33, y0 + .115, -end - .124), Vector3(.22, .05, .012), I, Color("#c8402f"))
+		bumper.box(Vector3(s * width * .33, y0 + .105, -end - depth - .004), Vector3(.22, .05, .012), I, Color("#c8402f"))
 	b.box(Vector3(0, y0 + .03, -end - .05), Vector3(width * .8, .04, .2), I, ink)
 	# A pale badge above the plate.
 	var back := Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, -end - .026))

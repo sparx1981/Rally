@@ -35,7 +35,7 @@ const STYLES := {
 	"truck": {"L": 4.6, "W": 2.15, "low": 0.72, "nose": 0.62, "bon": 1.05, "tail": 0.7, "deck": 1.9, "cab": 0.76, "cab_f": 1.21, "cab_r": -0.35, "rake": 0.4, "back": 0.04, "ride": 0.6, "wr": 0.55, "wing": "none", "arches": true, "lamps": "rect", "pod": true, "bumpers": true},
 	# Added from the reference audit (see docs/car-audit.md): silhouettes the first nineteen did not cover.
 	"beetle": {"L": 3.75, "W": 1.66, "low": 0.6, "nose": 0.46, "bon": 0.72, "tail": 0.5, "deck": 0.62, "cab": 0.62, "cab_f": 0.2, "cab_r": -0.85, "rake": 0.55, "back": 0.78, "ride": 0.3, "wr": 0.34, "wing": "ducktail", "arches": true, "lamps": "round", "bumpers": true},
-	"e36": {"rear": "touring", "L": 4.2, "W": 1.8, "low": 0.6, "nose": 0.5, "bon": 1.15, "tail": 0.6, "deck": 0.75, "cab": 0.52, "cab_f": 0.5, "cab_r": -1.0, "rake": 0.5, "back": 0.45, "ride": 0.32, "wr": 0.37, "wing": "boot", "arches": false, "lamps": "quad", "bumpers": false},
+	"e36": {"L": 4.2, "W": 1.8, "low": 0.6, "nose": 0.5, "bon": 1.15, "tail": 0.6, "deck": 0.75, "cab": 0.52, "cab_f": 0.5, "cab_r": -1.0, "rake": 0.5, "back": 0.45, "ride": 0.32, "wr": 0.37, "wing": "boot", "arches": false, "lamps": "quad", "bumpers": false},
 	"capri": {"L": 4.3, "W": 1.82, "low": 0.55, "nose": 0.4, "bon": 1.55, "tail": 0.5, "deck": 0.55, "cab": 0.46, "cab_f": 0.3, "cab_r": -1.0, "rake": 0.58, "back": 0.7, "ride": 0.3, "wr": 0.38, "wing": "ducktail", "arches": true, "lamps": "rect"},
 	"cossie": {"L": 4.4, "W": 1.8, "low": 0.6, "nose": 0.42, "bon": 1.1, "tail": 0.6, "deck": 0.55, "cab": 0.55, "cab_f": 0.55, "cab_r": -1.35, "rake": 0.48, "back": 0.5, "ride": 0.33, "wr": 0.38, "wing": "big", "arches": true, "lamps": "rect", "pod": true},
 	"pikes": {"L": 4.5, "W": 2.1, "low": 0.5, "nose": 0.28, "bon": 1.45, "tail": 0.55, "deck": 0.6, "cab": 0.44, "cab_f": 0.45, "cab_r": -1.2, "rake": 0.6, "back": 0.5, "ride": 0.26, "wr": 0.4, "wing": "huge", "arches": true, "lamps": "quad", "scoop": true, "louvres": true},
@@ -47,6 +47,15 @@ const STYLES := {
 	"celica": {"L": 4.3, "W": 1.85, "low": 0.55, "nose": 0.4, "bon": 1.2, "tail": 0.55, "deck": 0.35, "cab": 0.5, "cab_f": 0.5, "cab_r": -1.3, "rake": 0.6, "back": 0.6, "ride": 0.32, "wr": 0.39, "wing": "big", "arches": true, "lamps": "rect", "scoop": true},
 	"patrol": {"L": 4.5, "W": 1.95, "low": 0.8, "nose": 0.72, "bon": 0.9, "tail": 0.78, "deck": 0.1, "cab": 0.7, "cab_f": 0.55, "cab_r": -2.1, "rake": 0.25, "back": 0.03, "ride": 0.48, "wr": 0.47, "wing": "none", "arches": true, "lamps": "round", "pod": true, "bumpers": true},
 	"buggy": {"L": 3.4, "W": 1.8, "low": 0.25, "nose": 0.2, "bon": 0.5, "tail": 0.25, "deck": 0.3, "cab": 0.9, "cab_f": 0.6, "cab_r": -0.9, "rake": 0.3, "back": 0.1, "ride": 0.45, "wr": 0.48, "wing": "none", "arches": false, "lamps": "round", "pod": true},
+}
+
+## Styles that get Coachwork.rear_pack (a rear bumper, under-tray and badge) for the chase camera. The cars with a chrome bumper already
+## (classic, mini, escort, suv, truck, beetle, patrol) and the buggy keep their own.
+const REAR_VARIANT := {
+	"e36": "touring", "gt4": "touring", "impreza": "touring", "evo": "touring", "integrale": "touring", "rally2": "touring", "wrc": "touring",
+	"rally1": "touring", "estate": "touring", "celica": "touring", "capri": "touring", "cossie": "touring", "gtv6": "touring",
+	"berlinette": "touring", "r5": "touring", "sixr4": "touring",
+	"stratos": "wide", "groupb_rwd": "wide", "quattro": "wide", "t16": "wide", "groups": "wide", "pikes": "wide", "m1": "wide",
 }
 
 # Instrument pack position (metres from the driver), auxiliary dial count, face colour and trim.
@@ -587,8 +596,8 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 		_print_number(b, number, plate.translated_local(Vector3(0, 0, 0.028)), 0.080, ink)
 		for pin: float in [-1.0, 1.0]:
 			b.box(Vector3(pin * W * 0.096, 0.025, 0.028), Vector3(0.025, 0.018, 0.008), plate, ink)
-		if P.has("rear"):
-			Coachwork.rear_pack(b, det["br"], P, body_c, acc, ink, plate_y)
+		if REAR_VARIANT.has(style):
+			Coachwork.rear_pack(b, det["br"], String(REAR_VARIANT[style]), P, body_c, acc, ink, plate_y)
 		if style not in ["mini","classic","groups"]:
 			for k in 3:
 				b.box(Vector3(0, y0 + float(P["nose"]) * 0.42 + 0.025 + k * 0.035, front.origin.z + 0.018), Vector3(W * 0.25, 0.012, 0.012), I, ink.lightened(0.32))

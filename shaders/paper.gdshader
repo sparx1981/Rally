@@ -37,7 +37,7 @@ uniform float rim = 0.0;   // 1 on the car material only
 uniform float night_lift = 0.0;   // car material only: a faint self-light at night so the car reads from overhead views, where the headlights do not reach it
 uniform float car_grime = 0.5;   // cars only: a gradient of road dust and mud up from the sills and around the wheel arches, 0 = clean
 uniform float pbr_amount = 1.0;   // cars baked from assets/cars/*.glb only: strength of the per-material look (UV2.y = class 0.1 paint, .2 trim, .3 metal, .4 lamp, .5 rubber)
-uniform sampler2D car_detail_tex : hint_default_black, filter_linear_mipmap;   // cars baked with a detail_cell: R corner wear, G mud and splash, B crease dust, A scratches (SubCraft, tools/subcraft); 4x4 cells
+uniform sampler2D car_detail_tex : hint_default_black, filter_linear_mipmap;   // cars baked with a detail_cell: R corner wear, G mud and splash, B crease dust, A scratches (SubCraft, tools/subcraft); 8x4 cells
 uniform float car_detail = 0.0;        // 0 = off (Low)
 uniform float car_detail_bias = 0.0;   // mip bias: 1 on Medium
 uniform vec3 glow_color : source_color = vec3(1.0, 0.77, 0.35);
@@ -330,8 +330,9 @@ void fragment() {
 	bool has_detail = car_detail > 0.0 && UV2.x > 1.5 && rim > 0.5;
 	if (has_detail && COLOR.a > 0.5 && mk != 4.0) {
 		// Baked masks (SubCraft) in place of the procedural spray below: mud and splash heaviest at the back, where the chase camera looks.
-		vec2 cell = vec2(mod(floor(UV2.x - 1.5), 4.0), floor((UV2.x - 1.5) / 4.0));
-		vec4 dm = texture(car_detail_tex, (cell + clamp(UV, vec2(0.004), vec2(0.996))) * 0.25, car_detail_bias);
+		float cell_i = floor(UV2.x - 1.5);
+		vec2 cell = vec2(mod(cell_i, 8.0), floor(cell_i / 8.0));   // atlas: 8 x 4 cells (GRID_X, GRID_Y in tools/subcraft/build_car_detail.py)
+		vec4 dm = texture(car_detail_tex, (cell + clamp(UV, vec2(0.004), vec2(0.996))) * vec2(0.125, 0.25), car_detail_bias);
 		float lum_d = dot(c, vec3(0.3, 0.55, 0.15));
 		float rear_d = 0.55 + 0.45 * smoothstep(-1.0, 1.0, -obj_pos.z * 0.5);
 		float tyre_k = mk > 4.5 ? 1.0 : 0.0;   // tyres take mud and dust like the body (mud caked in the tread)

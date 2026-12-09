@@ -10,7 +10,7 @@ cargo build --release -p subcraft-mcp        # in a SubCraft checkout
 python3 tools/subcraft/build_car_detail.py alder --cell 0 --subcraft /path/to/subcraft/target/release/subcraft-mcp
 ```
 
-* `--cell N` is the car's slot (0..15) in the shared 4x4 atlas `assets/cars/detail_atlas.png`. Use one slot per car.
+* `--cell N` is the car's slot (0..31) in the shared 8x4 atlas `assets/cars/detail_atlas.png`. Use one slot per car.
 * The script rewrites `assets/cars/<id>.glb` (adds TEXCOORD_0 to the body, detachable parts, flaps and the shared wheel mesh;
   node names, pivots and materials are untouched), adds `detail_cell` to `<id>.json` and fills the atlas cell.
 * Atlas channels: **R** corner wear, **G** mud and splash (heaviest at the rear), **B** crease dust, **A** scratches.

@@ -22,7 +22,7 @@ from PIL import Image
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CARS = os.path.join(ROOT, "assets", "cars")
 CELL = 512            # pixels per car inside the atlas
-GRID = 4              # atlas is GRID x GRID cells
+GRID_X, GRID_Y = 8, 4  # atlas is GRID_X x GRID_Y cells (32 cars); keep in step with paper.gdshader (car_detail_tex)
 ATLAS = os.path.join(CARS, "detail_atlas.png")
 TARGETS = ("Shell", "Det_", "Flap_", "Wheel_")   # node names that get UVs (not the LOD meshes or glass)
 WHEEL_BAKE_OFFSET = np.array([3.0, 0.37, 0.0])   # the shared wheel mesh is baked beside the car, so the body does not occlude it
@@ -172,7 +172,7 @@ def unwrap(j, b, resolution):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("car")
-    ap.add_argument("--cell", type=int, required=True)
+    ap.add_argument("--cell", type=int, required=True, help="slot in the atlas, 0..31 (the car's catalogue index is a good choice)")
     ap.add_argument("--subcraft", default=os.environ.get("SUBCRAFT_MCP", "subcraft-mcp"))
     ap.add_argument("--work", default=None, help="scratch folder for the OBJ and SubCraft exports")
     ap.add_argument("--bake-size", type=int, default=1024)
@@ -252,9 +252,11 @@ def main():
         maps[m] = np.asarray(Image.open(os.path.join(d, f)).convert("L").resize((CELL, CELL), Image.LANCZOS), dtype=np.float32) / 255.0
     chans = [Image.fromarray((np.clip(c, 0, 1) * 255 + 0.5).astype(np.uint8), "L") for c in combine(maps)]
     cell = Image.merge("RGBA", chans)
-    side = CELL * GRID
-    at = Image.open(ATLAS).convert("RGBA") if os.path.exists(ATLAS) else Image.new("RGBA", (side, side), (0, 0, 0, 0))
-    at.paste(cell, ((a.cell % GRID) * CELL, (a.cell // GRID) * CELL))
+    size = (CELL * GRID_X, CELL * GRID_Y)
+    at = Image.open(ATLAS).convert("RGBA") if os.path.exists(ATLAS) else None
+    if at is None or at.size != size:
+        at = Image.new("RGBA", size, (0, 0, 0, 0))
+    at.paste(cell, ((a.cell % GRID_X) * CELL, (a.cell // GRID_X) * CELL))
     at.save(ATLAS, optimize=True)
     cell.save(os.path.join(work, a.car + "_cell.png"))
     meta_path = os.path.join(CARS, a.car + ".json")

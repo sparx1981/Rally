@@ -69,7 +69,10 @@ def material(name):
 
 
 def color_layer(bm):
-    return bm.loops.layers.float_color.active or bm.loops.layers.color.active
+    lay = bm.loops.layers.float_color.active or bm.loops.layers.color.active
+    if lay is None:
+        lay = next(iter(bm.loops.layers.float_color), None) or next(iter(bm.loops.layers.color), None)
+    return lay
 
 
 def clean_and_split(obj, wheel=False, glass=False):
@@ -85,11 +88,19 @@ def clean_and_split(obj, wheel=False, glass=False):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if len(set(f.verts)) < 3], context="FACES")
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
     lay = color_layer(bm)
+    vlay = None
+    if lay is None:   # newer Blender builds can import COLOR_0 on the vertices instead of the face corners
+        vlay = bm.verts.layers.float_color.active or bm.verts.layers.color.active
+        if vlay is None:
+            vlay = next(iter(bm.verts.layers.float_color), None) or next(iter(bm.verts.layers.color), None)
     names = ["Glass"] if glass else ["Paint", "Trim", "Metal", "Lamp", "Rubber"]
     picked = []
     for f in bm.faces:
         n = len(f.loops)
-        c = [sum(l[lay][i] for l in f.loops) / n for i in range(4)]
+        if lay is not None:
+            c = [sum(l[lay][i] for l in f.loops) / n for i in range(4)]
+        else:
+            c = [sum(l.vert[vlay][i] for l in f.loops) / n for i in range(4)]
         picked.append("Glass" if glass else classify(c, wheel))
     bm.to_mesh(me)
     bm.free()
@@ -133,6 +144,10 @@ def process(src, dst, wheel_ratio, lod_ratio=0.4):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     _mat_cache.clear()
     bpy.ops.import_scene.gltf(filepath=src)
+    # Unnamed MeshInstance3D nodes are runtime extras the generator attaches (the tyre sidewall lettering quads): CarModel adds them
+    # again when it loads a baked car, so they must not be baked in (and they carry no vertex colours for the steps below).
+    for o in [o for o in bpy.context.scene.objects if o.name.startswith("_MeshInstance3D")]:
+        bpy.data.objects.remove(o, do_unlink=True)
     objs = {o.name: o for o in bpy.context.scene.objects}
     log = {}
     # body + detachables

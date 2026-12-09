@@ -119,3 +119,28 @@ godot --headless --path . res://tools/car_glb_check.tscn
 ```
 `--wheel-ratio=0.65` sets the wheel decimation. Re-run this whenever `car_model.gd`, `coachwork.gd` or the catalogue change,
 otherwise the baked cars go stale (the loader will keep using them while the colours/number match).
+
+
+## Rear end for the chase camera
+
+The chase cameras see the back of the car far more than any other view, so `Coachwork.rear_pack` gives it more to look at. Styles listed in
+`CarModel.REAR_VARIANT` get a **detachable rear bumper** (dark bar, a pale lip in the car's accent colour, red reflector strips; "touring" is a
+full bar with buffer ends, "wide" a shallower valance for the low, wide-bodied cars), a dark under-tray and a badge above the plate. The
+bumper goes in the `br` detachable mesh, so it tears off in a crash like the others. Cars that already have a chrome bumper (classic, mini,
+escort, suv, truck, beetle, patrol) and the buggy are left alone.
+
+## SubCraft detail (wear, mud, dust, scratches)
+
+`tools/subcraft/` bakes per-car masks with [SubCraft](https://github.com/Aalzard/subcraft) and packs them into one shared atlas,
+`assets/cars/detail_atlas.png` (8 x 4 cells of 512 px, one per catalogue index; R corner wear, G mud and splash heaviest at the rear, B crease dust,
+A scratches). See `tools/subcraft/README.md`. Cars whose json has a `detail_cell` get UVs (TEXCOORD_0) on the body, detachable parts, flaps and the
+shared wheel mesh; `paper.gdshader` applies the masks over the vertex-colour paint (off on Low, one mip down on Medium).
+
+**After regenerating a glb** (export, then `optimize_cars.py`), run `python3 tools/subcraft/build_all.py --subcraft <subcraft-mcp>` (or
+`build_car_detail.py <id> --cell <n>`): the optimise step drops UVs and `detail_cell`, and this puts them back. `optimize_cars.py` also runs with
+`pip install bpy` (tested with 5.3.1).
+
+## Glass
+
+`shaders/vehicle_glass.gdshader` is shared by every car: a deeper tint, a sun glint streak that keeps panes readable at chase-camera size, and printed
+demister lines on rear-facing panes (`demister` uniform, 0 hides them).
