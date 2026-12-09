@@ -4,7 +4,7 @@ config_version=5
 [application]
 
 config/name="Paper Rally"
-config/version="1.0.87"
+config/version="1.0.88"
 config/description="A papercraft rally racing game."
 config/quit_on_go_back=false
 run/main_scene="res://scenes/main.tscn"

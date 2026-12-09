@@ -1,8 +1,14 @@
 // The rally road: a printed strip with a dark cut edge, a pale verge lip, wheel ruts and gravel
 // speckle. UV.x runs across the road (0..1), UV.y along it in road widths.
 shader_type spatial;
-render_mode diffuse_lambert, specular_disabled;
 //DEFINES
+#ifdef SSR
+// The SSR road is drawn with the transparent things, which do not write depth by default: the far side of a crest then showed
+// through the near side as a grey band. Writing depth lets the near road hide what lies behind it.
+render_mode diffuse_lambert, specular_disabled, depth_draw_always;
+#else
+render_mode diffuse_lambert, specular_disabled;
+#endif
 #ifdef SSR
 uniform sampler2D scr : hint_screen_texture, filter_linear;
 #endif
