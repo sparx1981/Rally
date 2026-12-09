@@ -325,6 +325,8 @@ func _on_settings_changed(key: String) -> void:
 ## Height below which scenery stays out of the shadow pass (every caster is another draw call in the shadow render).
 func _shadow_min_h() -> float:
 	var sh := int(Settings.g("shadows"))
+	if OS.has_feature("android") and Settings.android_shadow_level() > 0 and int(Settings.data.get("android_casters", 0)) == 1:
+		return 1.0e9   # test: no scenery casts
 	return 0.0 if sh <= 0 else (3.0 if sh == 1 else 1.6)
 
 
