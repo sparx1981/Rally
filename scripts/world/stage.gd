@@ -4102,8 +4102,8 @@ func update_tunnel_roof(cam: Camera3D, station: float) -> void:
 		var cut := near * high
 		var keep := 1.0 - cut
 		_fade_sync_t -= 0.016
-		if cut > 0.0 and _fade_sync_t <= 0.0:
-			_fade_sync_t = 1.0
+		if _fade_sync_t <= 0.0:   # always, not only near the crossing: the copy would otherwise keep the look it was made with
+			_fade_sync_t = 0.4
 			_sync_fades()
 		fade_paper_mat().set_shader_parameter("fade", keep)
 		fade_road_mat().set_shader_parameter("fade", keep)

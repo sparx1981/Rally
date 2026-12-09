@@ -139,6 +139,8 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 	skids.focus = player
 	var skid_targets: Array = [stage.road_mat, stage.ground_mat]
 	skid_targets.append_array(stage.patch_mats)
+	if stage._stacked_road != null:
+		skid_targets.append(stage.fade_road_mat())   # the road under/over a crossing is a separate material and needs the tracks too
 	skids.attach_targets(skid_targets)
 	if dirt:
 		var tint := Vector3(0.62, 0.56, 0.50) if kind == "dry" else Vector3(0.45, 0.41, 0.38)
