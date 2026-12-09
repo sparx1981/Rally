@@ -29,11 +29,13 @@ func _ready() -> void:
 	cam.far = 420
 	vp.add_child(cam)
 	cam.current = true
-	var st: float = t.stacked_crossing.upper if not t.stacked_crossing.is_empty() else 300.0
+	var st: float = float(OS.get_environment("ST")) if OS.get_environment("ST") != "" else (t.stacked_crossing.upper if not t.stacked_crossing.is_empty() else 300.0)
+	var lat_m := float(OS.get_environment("LAT")) if OS.get_environment("LAT") != "" else 0.0
 	for pass_i in 3:
 		var s: float = st + [-12.0, 0.0, 14.0][pass_i]
 		var i := t.index_at(s)
-		var p := Vector3(t.pts[i].x, t.road_h_i(i) + Stage.ROAD_Y + 0.3, t.pts[i].y)
+		var q2: Vector2 = t.pts[i] + t.nrm[i] * lat_m
+		var p := Vector3(q2.x, t.surface_height(q2, s, lat_m) + 0.3, q2.y)
 		var fwd := Vector3(t.tang[i].x, 0, t.tang[i].y)
 		root.global_position = p
 		root.look_at(p + fwd)
