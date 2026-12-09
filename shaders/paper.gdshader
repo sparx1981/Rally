@@ -61,7 +61,9 @@ void vertex() {
 #ifdef SHADOW_LEAN
 	// Android: the shadow/depth passes skip the wind animation (the Adreno compiler crashed on that variant).
 #ifndef MODE_RENDER_DEPTH
+#ifndef L5
 #define ANIMATE
+#endif
 #endif
 #else
 #define ANIMATE
@@ -412,6 +414,14 @@ void fragment() {
 #endif
 }
 
+#ifdef L7
+// (no custom light function: the engine's own diffuse lighting)
+#else
+#ifdef L6
+void light() {
+	DIFFUSE_LIGHT += max(dot(NORMAL, LIGHT), 0.0) * LIGHT_COLOR * ATTENUATION / PI;
+}
+#else
 void light() {
 	float nl = dot(NORMAL, LIGHT);
 	float front = clamp((nl + wrap) / (1.0 + wrap), 0.0, 1.0);
@@ -423,3 +433,5 @@ void light() {
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * ATTENUATION / PI;
 	}
 }
+#endif
+#endif
