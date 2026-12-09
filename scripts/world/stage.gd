@@ -1496,6 +1496,8 @@ func _surface_relief(s0: float, s1: float, col: Color, kind: String) -> void:
 	var dark_c := col.darkened(0.22)
 	var hmax: float = float({"sand": 0.045, "mud": 0.07, "snow": 0.16, "chalk": 0.07, "fine_gravel": 0.07}.get(kind, 0.09))
 	for k in range(i0, i1):
+		if track.on_stacked_span(track.dist[k], 1.5):
+			continue   # the bridge deck dissolves as a whole: loose berms on it would stay behind as floating strips
 		var d0 := minf(track.dist[k] - s0, s1 - track.dist[k])
 		var d1 := minf(track.dist[k + 1] - s0, s1 - track.dist[k + 1])
 		var f0 := clampf(d0 / 8.0, 0.0, 1.0)
@@ -1567,6 +1569,9 @@ func _surface_relief(s0: float, s1: float, col: Color, kind: String) -> void:
 	while s < s1 - 3.0 and kind != "snow":
 		var i := track.index_at(s)
 		var hw := track.road_half_width(s) - 0.3
+		if track.on_stacked_span(s, 1.5):
+			s += 2.6
+			continue
 		for q in 4:
 			var side := -1.0 if rng.randf() < 0.5 else 1.0
 			var lat := side * hw * lerpf(0.15, 0.97, pow(rng.randf(), 0.55))
@@ -1579,6 +1584,9 @@ func _surface_relief(s0: float, s1: float, col: Color, kind: String) -> void:
 	if kind == "mud":
 		var sp := s0 + 6.0
 		while sp < s1 - 8.0:
+			if track.on_stacked_span(sp, 8.0):
+				sp += 12.0
+				continue
 			var im := track.index_at(sp)
 			var lat_m := rng.randf_range(-0.6, 0.6) * (track.road_half_width(sp) - 1.0)
 			var len_m := rng.randf_range(3.0, 7.0)
@@ -3764,7 +3772,7 @@ func set_bonnet(on: bool) -> void:
 		apply_haze()
 
 
-func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Camera3D) -> void:
+func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Camera3D, car_y := NAN) -> void:
 	_time += dt
 	_stones_step(dt)
 	_update_turn(dt)
@@ -3806,7 +3814,7 @@ func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Came
 	weather_fx.position = focus
 	if cam:
 		fill_light.global_basis = cam.global_basis
-		update_tunnel_roof(cam, player_s)
+		update_tunnel_roof(cam, player_s, car_y)
 
 
 func grip() -> float:
@@ -4123,7 +4131,7 @@ func cover_at(station: float) -> float:
 	return c
 
 
-func update_tunnel_roof(cam: Camera3D, station: float) -> void:
+func update_tunnel_roof(cam: Camera3D, station: float, car_y := NAN) -> void:
 	if _stacked_deck:
 		# Seen from above, the upper bridge dissolves as the car nears the crossing and returns as it leaves.
 		var lower: float = track.stacked_crossing.lower
@@ -4131,6 +4139,10 @@ func update_tunnel_roof(cam: Camera3D, station: float) -> void:
 		var high := smoothstep(0.5, 3.0, cam.global_position.y - track.road_h(lower))   # any camera above the lower road: the deck would otherwise hide the car
 		var upper_s: float = track.stacked_crossing.upper
 		var on_top := 1.0 - smoothstep(60.0, 90.0, absf(station - upper_s))   # car on the bridge: the deck is never hidden
+		# The car's own height settles it: a car riding the bridge (well above the lower road) keeps the deck whole, whatever station
+		# the lap tracker reports for it at the crossing.
+		if not is_nan(car_y) and car_y > track.road_h(lower) + 2.5 and absf(station - lower) < 60.0:
+			on_top = 1.0
 		var cut := near * high * (1.0 - on_top)
 		var keep := 1.0 - cut
 		_fade_sync_t -= 0.016

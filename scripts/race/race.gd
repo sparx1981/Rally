@@ -478,7 +478,7 @@ func _process(delta: float) -> void:
 		for lc in cars:
 			lc.set_headlight_level(stage.headlight_level)
 		lighting_changed.emit()
-	stage.update(dt, vf[0], float(vf[1]), player.s, camera)
+	stage.update(dt, vf[0], float(vf[1]), player.s, camera, player.global_position.y)
 	_weather_turn_step()
 	stage.set_tails(player, player.service_brake)
 	var threats: Array = []

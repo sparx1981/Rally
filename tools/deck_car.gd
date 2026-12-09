@@ -1,0 +1,45 @@
+extends Node
+## Car on the Timberline bridge deck, chase camera.  PRESET=ultra WEATHER=rain_mist STAGE=46 OUT=dir
+func _ready() -> void:
+	var out := OS.get_environment("OUT") if OS.get_environment("OUT") != "" else "/tmp/dc"
+	DirAccess.make_dir_recursive_absolute(out)
+	Settings.data["preset"] = OS.get_environment("PRESET") if OS.get_environment("PRESET") != "" else "ultra"
+	var def: Dictionary = Catalog.stages()[int(OS.get_environment("STAGE"))].duplicate()
+	if OS.get_environment("WEATHER") != "":
+		def["weather"] = OS.get_environment("WEATHER")
+	var vp := SubViewport.new()
+	vp.size = Vector2i(1200, 560)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	var stage := Stage.new()
+	vp.add_child(stage)
+	stage.build(def, 0)
+	var t: Track = stage.track
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/paper.gdshader")
+	mat.set_shader_parameter("fibre", Stage.fibre_tex())
+	var cars := Catalog.cars()
+	var m := CarModel.build(cars[0], 1, mat)
+	var root: Node3D = m["root"]
+	vp.add_child(root)
+	var cam := Camera3D.new()
+	cam.fov = 40
+	cam.far = 420
+	vp.add_child(cam)
+	cam.current = true
+	var st: float = t.stacked_crossing.upper
+	for pass_i in 3:
+		var s: float = st + [-12.0, 0.0, 14.0][pass_i]
+		var i := t.index_at(s)
+		var p := Vector3(t.pts[i].x, t.road_h_i(i) + Stage.ROAD_Y + 0.3, t.pts[i].y)
+		var fwd := Vector3(t.tang[i].x, 0, t.tang[i].y)
+		root.global_position = p
+		root.look_at(p + fwd)
+		cam.global_position = p - fwd * 13.0 + Vector3(0, float(OS.get_environment("CAMH")) if OS.get_environment("CAMH") != "" else 6.0, 0)
+		cam.look_at(p + fwd * 3.0)
+		for k in 30:
+			stage.update_tunnel_roof(cam, float(t.stacked_crossing.lower) if OS.get_environment("AMBIG") != "" else s)
+			await get_tree().process_frame
+		await get_tree().create_timer(0.4).timeout
+		vp.get_texture().get_image().save_png("%s/dc%d.png" % [out, pass_i])
+	get_tree().quit()

@@ -230,4 +230,4 @@ func _position_camera() -> void:
 	cam.global_position = eye
 	cam.look_at(c, Vector3.UP)
 	if target is Car:
-		target.stage.update_tunnel_roof(cam, target.s)
+		target.stage.update_tunnel_roof(cam, target.s, target.global_position.y)
