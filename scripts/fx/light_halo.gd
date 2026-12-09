@@ -156,3 +156,42 @@ static func window_spill(size: float, kind := 0) -> MeshInstance3D:
 	mi.material_override = _spill_mats[clampi(kind, 0, _spill_mats.size() - 1)]
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
+
+static var _beacon_mat: ShaderMaterial
+
+
+## A lighthouse lamp: a glowing core and two long beams that the caller turns by rotating the "sweep" child (stored in the
+## node's "sweep" metadata). The node origin is the lamp.
+static func beacon() -> Node3D:
+	var root := Node3D.new()
+	if enabled():
+		root.add_child(make(Color("#ffe9a8"), 7.0, 1.0))
+	if _beacon_mat == null:
+		_beacon_mat = ShaderMaterial.new()
+		_beacon_mat.shader = preload("res://shaders/beam_cone.gdshader")
+		_beacon_mat.set_shader_parameter("col", Vector3(1.0, 0.92, 0.65))
+		_beacon_mat.set_shader_parameter("k", 0.55)
+	var sweep := Node3D.new()
+	root.add_child(sweep)
+	root.set_meta("sweep", sweep)
+	for side in [0.0, PI]:
+		var arm := Node3D.new()
+		arm.rotation.y = side
+		sweep.add_child(arm)
+		var beam := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 9.0
+		cm.bottom_radius = 0.3
+		cm.height = 150.0
+		cm.radial_segments = 10
+		cm.rings = 1
+		cm.cap_top = false
+		cm.cap_bottom = false
+		beam.mesh = cm
+		beam.material_override = _beacon_mat
+		beam.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+		beam.position = Vector3(0, 0, 75.0)
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		arm.add_child(beam)
+	return root

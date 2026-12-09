@@ -1103,6 +1103,21 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 					halo.position = wxf * wlocal
 					node.add_child(spill)
 					spill.position = wxf * spill_local
+		if lights_on and info.has("beacon") and Settings.fx_level() >= 1:
+			# A lighthouse lamp: glowing core and two beams sweeping round, as on the headland lighthouses.
+			var bp: Vector2 = pl["pos"]
+			var blocal: Vector3 = info["beacon"]
+			var bworld := Transform3D(Basis(Vector3.UP, float(pl["yaw"])), Vector3(bp.x, _ground(bp), bp.y)) * blocal
+			var bc := LightHalo.beacon()
+			bc.set_meta("phase", fmod(bp.x * 0.37 + bp.y * 0.21, 6.28))
+			if popups and _pivots[i] != null:
+				(_pivots[i] as Node3D).get_child(0).add_child(bc)
+				bc.position = blocal
+				out.append([bc, bworld, i])
+			else:
+				node.add_child(bc)
+				bc.position = bworld
+				out.append([bc, bworld, -1])
 		if info.has("sails"):
 			var sp: Vector2 = pl["pos"]
 			var smi := MeshInstance3D.new()
@@ -1149,6 +1164,12 @@ func update_chimneys(center: Vector2, radius: float) -> void:
 				continue
 			var wp: Vector3 = c[1]
 			var dd := Vector2(wp.x, wp.z).distance_to(center)
+			if (c[0] as Node).has_meta("sweep"):
+				# Lighthouse lamp: the beams turn, and the whole lamp shows only while it is dark enough and the tower is in range.
+				var bn := c[0] as Node3D
+				bn.visible = dd < draw_distance + 260.0 and lamp_level > 0.01
+				(bn.get_meta("sweep") as Node3D).rotation.y = float(Time.get_ticks_msec()) * 0.001 * 0.7 + float(bn.get_meta("phase", 0.0))
+				continue
 			if c[0] is MeshInstance3D:
 				# Windmill sails turn slowly while the mill is near enough to see.
 				var sm := c[0] as MeshInstance3D

@@ -34,6 +34,7 @@ func _ready() -> void:
 		var j := t.index_at(t.length * frac + 25.0)
 		var ahead := Vector3(t.pts[j].x, t.road_h_i(j) + 1.0, t.pts[j].y)
 		stage.scenery.update_stream_for_test(Vector2(p.x, p.z)) if stage.scenery.has_method("update_stream_for_test") else stage.scenery._stream(Vector2(p.x, p.z), true)
+		stage.scenery.update_chimneys(Vector2(p.x, p.z), 100.0)
 		cam.global_position = p
 		cam.look_at(ahead)
 		for _f in 8:
