@@ -188,6 +188,23 @@ def bank():
     return np.stack([shade, shade, shade, a], -1)
 
 
+def mist_patch():
+    """Top-down mist patch (256, periodic noise so it can scroll): A = a soft ragged blob that is zero at the border, R = wisp noise
+    the shader scrolls inside it, so the patch stays put while the mist moves."""
+    W = H = 256
+    ys, xs = np.mgrid[0:H, 0:W]
+    x = (xs + 0.5) / W * 2 - 1
+    y = (ys + 0.5) / H * 2 - 1
+    r = np.sqrt(x * x + y * y)
+    n1 = fnoise_n(3.2, 31, W, H) * 0.5
+    n2 = fnoise_n(2.2, 32, W, H) * 0.5
+    edge = r + 0.22 * n1 + 0.1 * n2
+    a = (1.0 - smooth(0.18, 0.92, edge)) * (1.0 - smooth(0.80, 0.99, r))
+    a = np.clip(a, 0, 1) ** 1.4
+    wisp = np.clip(0.5 + 0.34 * fnoise_n(2.6, 33, W, H) + 0.18 * fnoise_n(1.6, 34, W, H), 0, 1)
+    return np.stack([wisp, wisp, wisp, a], -1)
+
+
 def shaft():
     """Sun shaft strip (128x512): bright at the top, thinning to nothing at the foot, with parallel streaks. A = intensity."""
     W, H = 128, 512
@@ -300,7 +317,7 @@ def main():
     save_png(os.path.join(out, "fx_tread.png"), tread())
     save_png(os.path.join(out, "fx_crown.png"), crown())
     save_png(os.path.join(out, "fx_foam.png"), foam())
-    for nm, fn in (("fx_bank", bank), ("fx_shaft", shaft), ("fx_clouds", clouds), ("fx_pool", pool), ("fx_cone", cone), ("fx_roaddecals", roaddecals)):
+    for nm, fn in (("fx_bank", bank), ("fx_mist", mist_patch), ("fx_shaft", shaft), ("fx_clouds", clouds), ("fx_pool", pool), ("fx_cone", cone), ("fx_roaddecals", roaddecals)):
         save_png(os.path.join(out, nm + ".png"), fn())
     print("wrote", out)
 

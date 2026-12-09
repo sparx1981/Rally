@@ -437,6 +437,7 @@ func _make_lights() -> void:
 
 	key_light = DirectionalLight3D.new()
 	key_light.shadow_enabled = not Settings.no_shadow_lights()
+	key_light.directional_shadow_blend_splits = true   # no visible seam where the shadow cascades meet
 	key_light.shadow_blur = 1.6
 	key_light.shadow_bias = 0.04
 	key_light.shadow_normal_bias = 1.2

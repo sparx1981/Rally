@@ -22,6 +22,11 @@ func _ready() -> void:
 	stage.build(def, tod)
 	print("stage ", def.get("id"), " fog=", stage.get_node_or_null("FogBanks") != null, " shafts=", stage.get_node_or_null("SunShafts") != null)
 	var t: Track = stage.track
+	var fb := stage.get_node_or_null("FogBanks")
+	if fb != null:
+		print("fog patches: ", (fb as MultiMeshInstance3D).multimesh.instance_count)
+		if OS.get_environment("FOGBOOST") != "":
+			((fb as MultiMeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("density", float(OS.get_environment("FOGBOOST")))
 	var cam := Camera3D.new()
 	cam.far = 900
 	cam.fov = 65
@@ -30,7 +35,10 @@ func _ready() -> void:
 	var k := 0
 	for frac in [0.25, 0.6]:
 		var i := t.index_at(t.length * frac)
-		var p := Vector3(t.pts[i].x, t.road_h_i(i) + 3.0, t.pts[i].y)
+		var hgt := float(OS.get_environment("HEIGHT")) if OS.get_environment("HEIGHT") != "" else 3.0
+		var back := float(OS.get_environment("BACK")) if OS.get_environment("BACK") != "" else 0.0
+		var jb := t.index_at(maxf(t.length * frac - back, 0.0))
+		var p := Vector3(t.pts[jb].x, t.road_h_i(i) + hgt, t.pts[jb].y)
 		var j := t.index_at(t.length * frac + 25.0)
 		var ahead := Vector3(t.pts[j].x, t.road_h_i(j) + 1.0, t.pts[j].y)
 		stage.scenery.update_stream_for_test(Vector2(p.x, p.z)) if stage.scenery.has_method("update_stream_for_test") else stage.scenery._stream(Vector2(p.x, p.z), true)

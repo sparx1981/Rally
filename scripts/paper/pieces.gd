@@ -185,7 +185,10 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 	if kind in ["house", "barn", "cabin"] or kind in BUILDINGS:
 		# Buildings keep their own walls, roof and colours: only the small trim is dropped, so the swap is hard to spot.
 		return area_lod(info["mesh"], 0.05)
-	if not kind in ["pine", "pine_snow", "tree", "birch", "bush", "rock", "logs", "house", "barn", "cabin"]:
+	if kind in ["rock", "logs"]:
+		# Keep the real shape (it was a plain box, which showed as a cube from the high camera); just drop the small detail.
+		return area_lod(info["mesh"], 0.04)
+	if not kind in ["pine", "pine_snow", "tree", "birch", "bush", "house", "barn", "cabin"]:
 		return null
 	var b := PaperKit.Builder.new(5)
 	var h: float = float(info.get("h", 5.0))

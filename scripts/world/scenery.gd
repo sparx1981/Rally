@@ -866,7 +866,7 @@ func _stream(center: Vector2, all_now := false) -> void:
 
 ## Distance beyond which pieces with a far form switch to it (full-detail pieces are always used close to the camera).
 func lod_distance() -> float:
-	return clampf(draw_distance * 0.3, 24.0, 42.0)
+	return clampf(draw_distance * 0.4, 32.0, 56.0)
 
 
 ## Buildings swap to their trimmed form much later than small props do, so the change is far too small to see.

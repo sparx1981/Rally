@@ -1,6 +1,6 @@
 class_name Atmosphere
 extends RefCounted
-## Fog banks, valley mist and sun shafts, drawn as baked soft sprites (tools/blender/make_fx.py) rather than real volumes:
+## Ground mist patches (flat, world-fixed), valley mist and sun shafts, drawn as baked soft sprites (tools/blender/make_fx.py) rather than real volumes:
 ## Compatibility mode on a phone has no volumetric fog, so the look is painted in and played back cheaply.
 
 
@@ -25,7 +25,7 @@ static func _fog_banks(stage: Stage) -> void:
 	var track: Track = stage.track
 	var id := str(stage.def.get("loc_id", ""))
 	var misty: bool = stage.kind() == "rain" or stage._morning or stage.tod > 0 or id.begins_with("moor") or id.begins_with("pinewood") or id.begins_with("alpine") or id.begins_with("taiga") or id.begins_with("lakes")
-	var density := 0.85 if stage._morning else (0.75 if misty else 0.4)
+	var density := 0.55 if stage._morning else (0.45 if misty else 0.25)
 	var count := (26 if misty else 10) + (10 if Settings.fx_level() >= 2 else 0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(stage.def.get("seed", 1)) + 4242
@@ -46,8 +46,8 @@ static func _fog_banks(stage: Stage) -> void:
 		if ground > road_y + 1.5:
 			continue
 		var w := rng.randf_range(90.0, 170.0)
-		var h := rng.randf_range(14.0, 26.0) * (1.25 if stage._morning else 1.0)
-		spots.append(Transform3D(Basis.from_scale(Vector3(w, h, 1.0)), Vector3(p.x, ground + h * 0.5 - 1.2, p.y)))
+		var d := w * rng.randf_range(0.6, 1.0)
+		spots.append(Transform3D(Basis.from_scale(Vector3(w, d, 1.0)), Vector3(p.x, ground + rng.randf_range(1.6, 2.6), p.y)))
 	if spots.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -61,8 +61,8 @@ static func _fog_banks(stage: Stage) -> void:
 		mm.set_instance_transform(k, spots[k])
 		mm.set_instance_custom_data(k, Color(rng.randf(), 0, 0, 0))
 	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/fx_bank.gdshader")
-	mat.set_shader_parameter("bank", preload("res://assets/textures/fx_bank.png"))
+	mat.shader = preload("res://shaders/fx_mist.gdshader")
+	mat.set_shader_parameter("mist", preload("res://assets/textures/fx_mist.png"))
 	mat.set_shader_parameter("col", _fog_colour(stage))
 	mat.set_shader_parameter("density", density)
 	var mi := MultiMeshInstance3D.new()
