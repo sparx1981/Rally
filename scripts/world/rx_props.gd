@@ -326,7 +326,7 @@ static func tyre_stack(b: PaperKit.Builder, pos: Vector3, paint: Color, strap_ax
 			b.quad(low+u*.46,low+v*.46,high+v*.46,high+u*.46,outward,PaperKit.lin(paint if layer==1 else rubber))
 			b.quad(high+u*.46,high+v*.46,top+v*.4,top+u*.4,(outward+Vector3.UP).normalized(),PaperKit.lin(rubber.lightened(.08)))
 			if layer==2:
-				b.quad(top+u*.4,top+v*.4,top+v*.22,top+u*.22,Vector3.UP,PaperKit.lin(rubber))
+				b.quad(top+u*.4,top+v*.4,top+v*.22,top+u*.22,Vector3.UP,PaperKit.lin(paint))   # painted top ring, so the stacks read from the high camera
 				b.quad(top+u*.22,top+v*.22,pos+v*.22,pos+u*.22,-outward,PaperKit.lin(rubber.darkened(.5)))
 	var belt := Color("#b87942")
 	var frame := Transform3D(Basis.looking_at(strap_axis,Vector3.UP),pos)

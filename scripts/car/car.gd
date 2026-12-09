@@ -854,8 +854,9 @@ func _make_dust() -> void:
 	var leak: Color = stage.wx["leak"]
 	var col: Color
 	var k := "dust"
-	if kind == "snow":
-		col = Color(0.95, 0.96, 1.0)
+	var cold := kind == "snow" or int(Settings.g("season")) == 3   # winter season puts snow on any stage
+	if cold:
+		col = Color(0.95, 0.96, 1.0)   # wheels throw up snow, not the brown road dust
 		k = "snow"
 	elif kind == "rain":
 		col = Color(pal["road"]).lerp(Color(0.8, 0.84, 0.88), 0.55)
@@ -870,7 +871,7 @@ func _make_dust() -> void:
 	_dust.emitting = false
 	_dust.position = Vector3(0, 0.3, -half_len)
 	add_child(_dust)
-	_smoke = Puffs.make("exhaust", Color(0.55, 0.53, 0.52), leak)
+	_smoke = Puffs.make("exhaust", Color(0.88, 0.89, 0.92) if cold else (Color(0.8, 0.8, 0.8) if kind == "rain" else Color(0.72, 0.71, 0.7)), leak)   # a light grey, steam-like puff
 	_smoke.emitting = false
 	# Smoke comes out of the exhaust tip the model actually has.
 	_smoke.position = _model.get("exhaust", Vector3(-0.45, 0.3, -half_len - 0.1))
