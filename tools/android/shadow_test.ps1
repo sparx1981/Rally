@@ -24,6 +24,9 @@ foreach ($t in $tests) {
   & $adb shell "run-as $pkg sh -c 'echo android_casters=$($t.c) >> files/settings.cfg'" | Out-Null
   & $adb logcat -c
   & $adb shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 | Out-Null
+  # The boot screen waits for a tap before it builds the menu scene, so tap it ourselves (a few taps, in case the load is slow).
+  Start-Sleep -Seconds 6
+  foreach ($i in 1..4) { & $adb shell input tap 500 500 | Out-Null; Start-Sleep -Seconds 2 }
   Start-Sleep -Seconds $Seconds
   $pid1 = (& $adb shell pidof $pkg) -join ""
   $log = & $adb logcat -d -v time
