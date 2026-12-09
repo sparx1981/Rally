@@ -58,7 +58,8 @@ class Prop:
 
     def box(self, centre, size, col, xf=None, glow=False, top=None):
         """Axis-aligned box (godot coords); xf = optional Matrix applied in godot space (rotation about centre origin)."""
-        cs = lin(col, 0.0 if glow else 1.0)
+        # alpha: 0 = lit pane, 0.42 = weathering (rust, moss, grime: the shader tints it per stage), 1 = plain (+ baked AO)
+        cs = lin(col, 0.0 if glow else (0.42 if getattr(self, "wear_mode", False) else 1.0))
         ct = cs if top is None else lin(top)
         hx, hy, hz = size[0] / 2, size[1] / 2, size[2] / 2
         cx, cy, cz = centre
@@ -127,7 +128,9 @@ class Prop:
         """Box walls with a gable roof, ridge along z, gable ends at +-z."""
         self.wall = wall
         self.box((cx, y0 + wall_h / 2, cz), (w, wall_h, d), wall)
+        self.wear_mode = True
         self.box((cx, y0 + 0.17, cz), (w + 0.03, 0.34, d + 0.03), Color_mix(wall, "#2a2218", 0.3))   # splashed grime at the foot of the wall
+        self.wear_mode = False
         self.roof(w, d, wall_h, rise, wall, roof, ov, cx, cz, y0)
 
     def roof(self, w, d, wall_h, rise, wall, roof, ov=0.3, cx=0.0, cz=0.0, y0=0.0):
@@ -149,7 +152,9 @@ class Prop:
                     zz = rr.uniform(-d * 0.45, d * 0.45)
                     sz_ = (rr.uniform(0.5, 1.4), 0.02, rr.uniform(0.4, 1.0))
                     cpos = Vector((cx + sx * hw / 2, (ridge + eave) / 2 + 0.05, cz)) + R @ Vector((u, 0.06, zz))
-                    self.box(tuple(cpos), sz_, Color_mix(roof, "#5d7d3a", 0.42), xf=R)
+                    self.wear_mode = True
+                    self.box(tuple(cpos), sz_, Color_mix(roof, "#5d7d3a", 0.26), xf=R)
+                    self.wear_mode = False
         for sz in (1, -1):
             z = cz + sz * d / 2
             self.tri((cx - w / 2, y0 + wall_h, z), (cx + w / 2, y0 + wall_h, z), (cx, ridge, z), wall, (0, 0, sz))
@@ -196,7 +201,9 @@ class Prop:
             CUR[0] = Color_mix(wall, "#2a2018", 0.2)
             base = -(h / 2 + t + 0.07)
             for k, (ox, ln) in enumerate(((-0.3, 0.9), (0.0, 0.55), (0.28, 1.1))):
+                self.wear_mode = True
                 at(ox * w, base - ln / 2, 0.008, 0.06 + 0.02 * (k % 2), ln, 0.008)
+                self.wear_mode = False
         if shutters:
             CUR[0] = shutters
             for sx in (-1, 1):

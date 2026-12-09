@@ -535,6 +535,8 @@ func _update_turn(dt: float) -> void:
 	wx["grip"] = lerpf(float(_dry_presets[tod]["grip"]), float(_rain_presets[tod]["grip"]), weather_t)
 	_apply_lighting(_cur_phase)
 	road_mat.set_shader_parameter("wet", rain_amount)
+	_apply_wear_tint()
+	_sync_patch_mats()
 	for wm: ShaderMaterial in _water_mats:
 		wm.set_shader_parameter("rain_k", rain_amount)
 	paper_mat.set_shader_parameter("wet_stone", rain_amount)
@@ -564,6 +566,53 @@ func dev_turn(t: float) -> void:
 
 ## Fixed-pattern surface relief (roof tiles, brick, plank edges, tarmac grain, gravel, plough lines, rock strata). A prototype
 ## switch while we compare it with and without.
+## Weathering (rust, moss, grime streaks baked into the props) takes a tint from the stage: warm and orange in the desert,
+## cold and blue-grey in snow, green and damp in forest and moor, salty and pale on the coast, and darker when it rains.
+func _apply_wear_tint() -> void:
+	if paper_mat == null or wx.is_empty():
+		return
+	var id := str(def.get("loc_id", ""))
+	var t := Vector3(1, 1, 1)
+	if kind() == "snow":
+		t = Vector3(0.86, 0.93, 1.04)
+	elif id in ["canyon", "arena"] or str(def.get("id", "")).begins_with("sandstone"):
+		t = Vector3(1.18, 0.96, 0.76)
+	elif id in ["pinewood", "moor", "taiga", "lakes", "autumn"]:
+		t = Vector3(0.88, 1.06, 0.86)
+	elif id in ["harbour", "cliffs"]:
+		t = Vector3(0.95, 1.0, 1.06)
+	if kind() == "rain":
+		t *= 0.82
+	paper_mat.set_shader_parameter("wear_tint", t)
+
+
+## Baked relief maps (tools/blender/make_relief.py): lit bumps on the road and the ground, Medium effects and up; parallax on High and Ultra.
+func _apply_road_relief(on: float) -> void:
+	var tar: bool = str(def.get("loc_id", "")) in ["harbour", "alpine", "cliffs"] or track.rx and str(def.get("rx", {}).get("surface", "")) == "tarmac"
+	var rtex := "res://assets/textures/relief_tarmac.png" if tar else "res://assets/textures/relief_gravel.png"
+	var have := on > 0.0 and ResourceLoader.exists(rtex) and not OS.get_cmdline_user_args().has("--norelieftex")
+	if have:
+		road_mat.set_shader_parameter("relief_tex", load(rtex))
+	road_mat.set_shader_parameter("relief_k", (0.7 if tar else 0.8) if have else 0.0)
+	road_mat.set_shader_parameter("parallax", 1.0 if Settings.fx_level() >= 2 else 0.0)
+	var ground_tex := "res://assets/textures/relief_sand.png" if str(def.get("loc_id", "")) in ["canyon", "arena"] or str(def.get("id", "")).begins_with("sandstone") else "res://assets/textures/relief_dirt.png"
+	var ghave := on > 0.0 and ResourceLoader.exists(ground_tex) and not OS.get_cmdline_user_args().has("--norelieftex")
+	if ghave:
+		ground_mat.set_shader_parameter("relief_tex", load(ground_tex))
+	ground_mat.set_shader_parameter("relief_k", 0.35 if ghave else 0.0)
+	for pm in patch_mats:
+		# Each sector gets the relief of its own material: clods and cracks in mud, pebbles in gravel, grain on bare road.
+		var pk := int(pm.get_shader_parameter("kind"))
+		var ptex: String = ["relief_gravel", "relief_mud", "relief_mud", "", "relief_tarmac"][clampi(pk, 0, 4)]
+		var pstrength: float = [0.8, 1.0, 0.3, 0.0, 0.7][clampi(pk, 0, 4)]
+		if on > 0.0 and ptex != "" and not OS.get_cmdline_user_args().has("--norelieftex") and ResourceLoader.exists("res://assets/textures/%s.png" % ptex):
+			pm.set_shader_parameter("relief_tex", load("res://assets/textures/%s.png" % ptex))
+			pm.set_shader_parameter("relief_k", pstrength)
+		else:
+			pm.set_shader_parameter("relief_k", 0.0)
+	_sync_patch_mats()
+
+
 func _apply_relief() -> void:
 	var on := 1.0 if bool(Settings.g("relief")) and Settings.fx_level() >= 1 else 0.0
 	if paper_mat == null or road_mat == null or ground_mat == null:
@@ -583,8 +632,11 @@ func _apply_relief() -> void:
 	else:
 		surf_on = 0.0
 	road_mat.set_shader_parameter("surf_amount", surf_on)
+	_sync_patch_mats()
 	ground_mat.set_shader_parameter("surf_amount", surf_on)
 	road_mat.set_shader_parameter("relief", on)
+	_apply_road_relief(1.0 if Settings.fx_level() >= 1 else 0.0)
+	_apply_wear_tint()
 	road_mat.set_shader_parameter("tarmac", 1.0 if str(def.get("loc_id", "")) in ["harbour", "alpine", "cliffs"] or track.rx and str(def.get("rx", {}).get("surface", "")) == "tarmac" else 0.0)
 	ground_mat.set_shader_parameter("relief", on)
 	ground_mat.set_shader_parameter("plough", 1.0 if str(def.get("loc_id", "")) in ["meadow", "autumn"] else 0.0)
@@ -715,6 +767,7 @@ func _apply_lighting(phase: float) -> void:
 	for material in [paper_mat, ground_mat, road_mat]:
 		material.set_shader_parameter("leak", wx.leak)
 		material.set_shader_parameter("wrap", wx.wrap)
+	_sync_patch_mats()
 	paper_mat.set_shader_parameter("glow", wx.glow)
 	headlight_level = 0.34 * smoothstep(0.42, 1.0, phase) + 0.66 * darkness
 	_lamp_level = smoothstep(0.45, 1.26, phase)
@@ -914,7 +967,6 @@ func _make_rx_surfaces() -> void:
 ## A coloured strip over the whole road width for one sector. The ends fade over a few metres, and
 ## two darker racing grooves run down it.
 func _surface_strip(s0: float, s1: float, col: Color, kind: String) -> void:
-	var tarmac := Color(Rallycross.SURFACES["tarmac"].color)
 	var i0 := track.index_at(s0)
 	var i1 := track.index_at(s1)
 	var chunk := 40
@@ -925,24 +977,27 @@ func _surface_strip(s0: float, s1: float, col: Color, kind: String) -> void:
 		for k in range(i, j):
 			var d0 := minf(track.dist[k] - s0, s1 - track.dist[k])
 			var d1 := minf(track.dist[k + 1] - s0, s1 - track.dist[k + 1])
-			var c0 := tarmac.lerp(col, clampf(d0 / 10.0, 0.0, 1.0))
-			var c1 := tarmac.lerp(col, clampf(d1 / 10.0, 0.0, 1.0))
-			var cm := PaperKit.lin(c0.lerp(c1, 0.5), 1.0)
-			var gm := PaperKit.lin(c0.lerp(c1, 0.5).darkened(0.09), 1.0)
+			var f0 := clampf(d0 / 10.0, 0.0, 1.0)
+			var f1 := clampf(d1 / 10.0, 0.0, 1.0)
+			var cm0 := PaperKit.lin(col, f0)
+			var cm1 := PaperKit.lin(col, f1)
+			var gm0 := PaperKit.lin(col.darkened(0.09), f0)
+			var gm1 := PaperKit.lin(col.darkened(0.09), f1)
 			var hw0 := track.road_half_width(track.dist[k]) - 0.15
 			var hw1 := track.road_half_width(track.dist[k + 1]) - 0.15
 			# edge, groove, centre, groove, edge
 			var stops := [-1.0, -0.42, -0.30, 0.30, 0.42, 1.0]
-			var cols := [cm, gm, cm, gm, cm]
+			var cols0 := [cm0, gm0, cm0, gm0, cm0]
+			var cols1 := [cm1, gm1, cm1, gm1, cm1]
 			for q in 5:
 				var a0 := _road_point(k, stops[q] * hw0, 0.045)
 				var a1 := _road_point(k + 1, stops[q] * hw1, 0.045)
 				var b0 := _road_point(k, stops[q + 1] * hw0, 0.045)
 				var b1 := _road_point(k + 1, stops[q + 1] * hw1, 0.045)
-				b.quad(a0, a1, b1, b0, Vector3.UP, cols[q])
+				b.quad4(a0, a1, b1, b0, Vector3.UP, cols0[q], cols1[q], cols1[q], cols0[q])
 		var mi := MeshInstance3D.new()
 		mi.mesh = b.mesh()
-		mi.material_override = paper_mat
+		mi.material_override = patch_material(kind)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		i = j
@@ -1380,10 +1435,11 @@ func _surface_relief(s0: float, s1: float, col: Color, kind: String) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(s0 * 7.0) + kind.hash()
 	var b := PaperKit.Builder.new(int(s0) + 3)
+	var soft := PaperKit.Builder.new(int(s0) + 5)   # flat soft-edged pieces (berms, rut lips, puddles): alpha-blended by the patch shader
 	var i0 := track.index_at(s0)
 	var i1 := track.index_at(s1)
-	var light := PaperKit.lin(col.lightened(0.16), 1.0)
-	var dark := PaperKit.lin(col.darkened(0.22), 1.0)
+	var light_c := col.lightened(0.16)
+	var dark_c := col.darkened(0.22)
 	var hmax: float = float({"sand": 0.045, "mud": 0.07, "snow": 0.16, "chalk": 0.07, "fine_gravel": 0.07}.get(kind, 0.09))
 	for k in range(i0, i1):
 		var d0 := minf(track.dist[k] - s0, s1 - track.dist[k])
@@ -1402,12 +1458,15 @@ func _surface_relief(s0: float, s1: float, col: Color, kind: String) -> void:
 			var c1 := _road_point(k + 1, side * hw1 * 0.88, 0.045 + hmax * f1 * w1)
 			var e0 := _road_point(k, side * hw0 * 0.99, 0.045)
 			var e1 := _road_point(k + 1, side * hw1 * 0.99, 0.045)
-			b.quad(a0, a1, c1, c0, Vector3.UP, light)
-			b.quad(c0, c1, e1, e0, Vector3.UP, dark)
+			# The inner edge of the berm is transparent, so it rises out of the surface instead of starting on a line.
+			var fk0 := minf(f0 * 1.6, 1.0)
+			var fk1 := minf(f1 * 1.6, 1.0)
+			soft.quad4(a0, a1, c1, c0, Vector3.UP, PaperKit.lin(light_c, 0.0), PaperKit.lin(light_c, 0.0), PaperKit.lin(light_c, fk1), PaperKit.lin(light_c, fk0))
+			soft.quad4(c0, c1, e1, e0, Vector3.UP, PaperKit.lin(dark_c, fk0), PaperKit.lin(dark_c, fk1), PaperKit.lin(dark_c, fk1 * 0.7), PaperKit.lin(dark_c, fk0 * 0.7))
 	# Deep ruts in mud and snow: a raised lip along each side of both wheel tracks, and (on circuits) darker
 	# worn grooves that appear as laps pass.
 	if kind in ["mud", "snow"]:
-		var lip_col := PaperKit.lin(col.darkened(0.1) if kind == "mud" else col.lightened(0.04), 1.0)
+		var lip_col := PaperKit.lin(col.darkened(0.1) if kind == "mud" else col.lightened(0.04), 1.0)   # (alpha set per corner below)
 		var rut_wear := [PaperKit.Builder.new(int(s0) + 9), PaperKit.Builder.new(int(s0) + 10)]
 		for k in range(i0, i1):
 			var fk0 := clampf(minf(track.dist[k] - s0, s1 - track.dist[k]) / 6.0, 0.0, 1.0)
@@ -1426,8 +1485,11 @@ func _surface_relief(s0: float, s1: float, col: Color, kind: String) -> void:
 					var q3 := _road_point(k, la0, 0.045 + lip_h)
 					var q4 := _road_point(k + 1, la1 + 0.09, 0.045)
 					var q5 := _road_point(k, la0 + 0.09, 0.045)
-					b.quad(q0, q1, q2, q3, Vector3.UP, lip_col)
-					b.quad(q3, q2, q4, q5, Vector3.UP, lip_col)
+					var lc_edge := Color(lip_col.r, lip_col.g, lip_col.b, 0.0)
+					var lc_top := Color(lip_col.r, lip_col.g, lip_col.b, fk0)
+					var lc_top2 := Color(lip_col.r, lip_col.g, lip_col.b, fk1)
+					soft.quad4(q0, q1, q2, q3, Vector3.UP, lc_edge, lc_edge, lc_top2, lc_top)
+					soft.quad4(q3, q2, q4, q5, Vector3.UP, lc_top, lc_top2, lc_edge, lc_edge)
 				if track.circuit:
 					for lvl in 2:
 						var wb: PaperKit.Builder = rut_wear[lvl]
@@ -1467,19 +1529,29 @@ func _surface_relief(s0: float, s1: float, col: Color, kind: String) -> void:
 			var lat_m := rng.randf_range(-0.6, 0.6) * (track.road_half_width(sp) - 1.0)
 			var len_m := rng.randf_range(3.0, 7.0)
 			var wid := rng.randf_range(1.0, 2.4)
-			var pud := PaperKit.lin(col.darkened(0.38), 1.0)
-			var p00 := _road_point(im, lat_m - wid * 0.5, 0.05)
-			var p01 := _road_point(im, lat_m + wid * 0.5, 0.05)
-			var im2 := track.index_at(sp + len_m)
-			var p10 := _road_point(im2, lat_m - wid * 0.5, 0.05)
-			var p11 := _road_point(im2, lat_m + wid * 0.5, 0.05)
-			b.quad(p00, p10, p11, p01, Vector3.UP, pud)
+			var pud := PaperKit.lin(col.darkened(0.38), 0.85)
+			var rim := Color(pud.r, pud.g, pud.b, 0.0)
+			# A puddle is a ragged blob that is darkest at its heart, not a rectangle.
+			var heart := _road_point(im, lat_m, 0.05)
+			var ring: Array[Vector3] = []
+			for ang in 12:
+				var th := TAU * float(ang) / 12.0
+				var jit := 0.8 + 0.4 * fposmod(sin(float(ang) * 7.3 + sp) * 43.7, 1.0)
+				ring.append(_road_point(track.index_at(sp + len_m * 0.5 + sin(th) * len_m * 0.5 * jit), lat_m + cos(th) * wid * 0.5 * jit, 0.05))
+			heart = _road_point(track.index_at(sp + len_m * 0.5), lat_m, 0.05)
+			for ang in 12:
+				soft.tri3(heart, ring[ang], ring[(ang + 1) % 12], Vector3.UP, pud, rim, rim)
 			sp += rng.randf_range(10.0, 22.0)
 	var mi := MeshInstance3D.new()
 	mi.mesh = b.mesh()
 	mi.material_override = paper_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	var smi := MeshInstance3D.new()
+	smi.mesh = soft.mesh()
+	smi.material_override = patch_material(kind)
+	smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(smi)
 
 
 ## Tarmac wear: darker repair patches and thin cracks scattered round the lap (geometry only).
@@ -1786,6 +1858,49 @@ func _make_puddles() -> void:
 			mi.add_child(rim)
 
 
+## Surface sectors laid over the road (mud, gravel, snow, ice, clay ...) share road_patch.gdshader: alpha-blended with a ragged
+## fringe and the road's own baked grain. One material per kind of surface, all kept in step with the road material.
+var patch_mats: Array[ShaderMaterial] = []
+var _patch_by_kind := {}
+
+
+func _patch_kind_id(kind_name: String) -> float:
+	match kind_name:
+		"mud", "clay", "dirt":
+			return 1.0
+		"deep snow", "snow":
+			return 2.0
+		"ice":
+			return 3.0
+		"bare road":
+			return 4.0
+	return 0.0
+
+
+func patch_material(kind_name: String) -> ShaderMaterial:
+	var id := _patch_kind_id(kind_name)
+	var key := int(id)
+	if not _patch_by_kind.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://shaders/road_patch.gdshader")
+		m.set_shader_parameter("noise", noise_tex())
+		m.set_shader_parameter("kind", id)
+		_patch_by_kind[key] = m
+		patch_mats.append(m)
+		_sync_patch_mats()
+		_apply_road_relief(1.0 if Settings.fx_level() >= 1 else 0.0)
+	return _patch_by_kind[key]
+
+
+func _sync_patch_mats() -> void:
+	if road_mat == null:
+		return
+	for m in patch_mats:
+		for nm in ["leak", "wrap", "wet", "surf_tex", "surf_amount"]:
+			m.set_shader_parameter(nm, road_mat.get_shader_parameter(nm))
+		m.set_shader_parameter("raggedness", 1.0 if Settings.fx_level() >= 1 else 0.0)
+
+
 ## Visuals for the hazards: water splashes, chicane bales (solid), surface patches, ramp struts.
 func _make_hazards() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -1826,10 +1941,9 @@ func _make_hazards() -> void:
 		var b := PaperKit.Builder.new(rng.randi())
 		var len_s: float = float(pt["s1"]) - float(pt["s0"])
 		var base_road := Color(def["pal"]["road"])
-		var blend_from := Color("#e0e7f1") if kind() == "snow" else base_road   # what the patch fades from: the snow-covered road
 		var col: Color = {"gravel": base_road.lightened(0.18), "mud": Color("#86694c"), "ice": Color("#c9dcea"), "deep snow": Color("#f4f5f8"), "bare road": Color("#66625b")}[pt["kind"]]
 		# A patch fades into the road instead of starting on a line: along its ends over about 14 m, and across any edge that
-		# is not the road's own edge over about 1.8 m. Every corner carries its own colour, so the change is a smooth gradient.
+		# is not the road's own edge over about 1.8 m. Every corner carries its own alpha; the patch shader frays it with noise.
 		var half_w := track.width * 0.5
 		var steps := maxi(2, ceili(len_s / 2.0))
 		var cols_n := maxi(2, ceili((float(pt.lat1) - float(pt.lat0)) / 1.3))
@@ -1864,23 +1978,28 @@ func _make_hazards() -> void:
 				var q2 := pb + nb * l1
 				var q3 := pb + nb * l0
 				b.quad4(Vector3(q0.x, y_a, q0.y), Vector3(q3.x, y_b, q3.y), Vector3(q2.x, y_b, q2.y), Vector3(q1.x, y_a, q1.y), Vector3.UP,
-					PaperKit.lin(blend_from.lerp(col, w00).lightened(tone)), PaperKit.lin(blend_from.lerp(col, w10).lightened(tone)),
-					PaperKit.lin(blend_from.lerp(col, w11).lightened(tone)), PaperKit.lin(blend_from.lerp(col, w01).lightened(tone)))
+					PaperKit.lin(col.lightened(tone), w00), PaperKit.lin(col.lightened(tone), w10),
+					PaperKit.lin(col.lightened(tone), w11), PaperKit.lin(col.lightened(tone), w01))
 				var wm: float = weight.call((s_a + s_b) * 0.5, (l0 + l1) * 0.5)
 				if wm > 0.9 and pt.kind == "mud" and c == cols_n / 2:
 					for rut: float in [0.30, 0.68]:
 						var ra := pa + na * lerpf(pt.lat0, pt.lat1, rut)
 						var rb := pb + nb * lerpf(pt.lat0, pt.lat1, rut)
-						var width := Vector3(na.x, 0, na.y) * 0.11
-						b.quad(Vector3(ra.x, y_a + 0.008, ra.y) - width, Vector3(rb.x, y_b + 0.008, rb.y) - width, Vector3(rb.x, y_b + 0.008, rb.y) + width, Vector3(ra.x, y_a + 0.008, ra.y) + width, Vector3.UP, PaperKit.lin(Color("#715640")))
+						var width := Vector3(na.x, 0, na.y) * 0.2
+						var rc := PaperKit.lin(Color("#715640"), 0.75)
+						var re := PaperKit.lin(Color("#715640"), 0.0)
+						var pra := Vector3(ra.x, y_a + 0.008, ra.y)
+						var prb := Vector3(rb.x, y_b + 0.008, rb.y)
+						b.quad4(pra - width, prb - width, prb, pra, Vector3.UP, re, re, rc, rc)
+						b.quad4(pra, prb, prb + width, pra + width, Vector3.UP, rc, rc, re, re)
 				if wm > 0.9 and pt.kind == "ice" and k % 4 == 2 and c == cols_n / 2:
 					var ia := pa + na * lerpf(pt.lat0, pt.lat1, 0.27)
 					var ib := pb + nb * lerpf(pt.lat0, pt.lat1, 0.46)
 					var slim := Vector3(na.x, 0, na.y) * 0.045
-					b.quad(Vector3(ia.x, y_a + 0.009, ia.y) - slim, Vector3(ia.x, y_a + 0.009, ia.y) + slim, Vector3(ib.x, y_b + 0.009, ib.y) + slim, Vector3(ib.x, y_b + 0.009, ib.y) - slim, Vector3.UP, PaperKit.lin(Color("#e0ebee")))
+					b.quad(Vector3(ia.x, y_a + 0.009, ia.y) - slim, Vector3(ia.x, y_a + 0.009, ia.y) + slim, Vector3(ib.x, y_b + 0.009, ib.y) + slim, Vector3(ib.x, y_b + 0.009, ib.y) - slim, Vector3.UP, PaperKit.lin(Color("#e0ebee"), 0.6))
 		var mi := MeshInstance3D.new()
 		mi.mesh = b.mesh()
-		mi.material_override = paper_mat
+		mi.material_override = patch_material(str(pt["kind"]))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		var relief_kind: String = {"gravel": "fine_gravel", "mud": "mud", "deep snow": "snow"}.get(str(pt["kind"]), "")

@@ -11,6 +11,7 @@ uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enabl
 uniform float fibre_amount = 0.09;
 uniform float fibre_scale = 0.55;
 uniform float glow = 0.0;
+uniform vec3 wear_tint = vec3(1.0);   // per-stage tint of weathering (rust, moss, grime: vertex alpha 0.42 from tools/blender/make_props.py)
 uniform float ao_amount = 1.0;   // strength of the ambient occlusion baked into vertex alpha by tools/blender/make_props.py (alpha = 1 - 0.45 * occlusion)
 uniform float winter = 0.0;
 uniform float car_relief = 0.0;      // cars only: upholstery weave and grain inside, tread blocks and sidewall ridges on the tyres
@@ -281,6 +282,7 @@ void fragment() {
 #endif
 	float ao_k = clamp((1.0 - COLOR.a) / 0.45, 0.0, 1.0) * step(0.5, COLOR.a);
 	c *= 1.0 - 0.52 * ao_k * ao_amount;   // baked creases, eaves and wall bases
+	c *= mix(vec3(1.0), wear_tint, step(0.3, COLOR.a) * step(COLOR.a, 0.5));   // weathering takes the stage's tint
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;

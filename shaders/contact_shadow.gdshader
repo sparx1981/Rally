@@ -1,16 +1,23 @@
+// A soft dark pool on the ground under a prop: where it meets the earth it should look planted, with or without a real shadow.
+// Unshaded black laid flat, its alpha a soft ellipse, drawn without depth writes so it only ever darkens.
 shader_type spatial;
-render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
+render_mode blend_mix, unshaded, cull_disabled, depth_draw_never, shadows_disabled;
 
-uniform vec3 ink : source_color = vec3(0.20, 0.17, 0.14);
-uniform float opacity = 0.25;
-uniform vec2 wheel_center = vec2(0.40, 0.32);
+uniform float strength = 0.5;
+uniform float far_fade = 90.0;
+
+varying float cam_dist;
+
+void vertex() {
+	cam_dist = length((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz - INV_VIEW_MATRIX[3].xyz);
+}
 
 void fragment() {
-	vec2 p = abs(UV - vec2(0.5));
-	vec2 q = max(p - vec2(0.24, 0.27), vec2(0.0));
-	float shell = 1.0 - smoothstep(0.015, 0.30, length(q * vec2(1.0, 1.25)));
-	vec2 translated = (p - wheel_center) * vec2(1.0, 1.2);
-	float tyres = 1.0 - smoothstep(0.035, 0.145, length(translated));
-	ALBEDO = ink;
-	ALPHA = max(shell * 0.64, tyres) * opacity;
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	float a = 1.0 - smoothstep(0.45, 1.0, r);
+	a *= a;
+	a *= 1.0 - smoothstep(far_fade * 0.6, far_fade, cam_dist);
+	ALBEDO = vec3(0.02, 0.015, 0.01);
+	ALPHA = a * strength;
 }

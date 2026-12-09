@@ -876,6 +876,35 @@ func far_distance(info: Dictionary, kind: String) -> float:
 	return lod_distance()
 
 
+## Contact shadows: a soft dark pool under each tall prop so it sits on the ground instead of floating on it.
+var _contact_mat: ShaderMaterial
+var _contact_mesh: PlaneMesh
+const NO_CONTACT := ["tape", "post", "tuft", "flowers", "moss", "heather", "fern", "bulrush", "snowbank", "puddle", "bale", "crates", "tent", "_chev_l", "_chev_r", "sign", "marker"]
+
+
+## Where and how big the pool is, in the piece's own frame: (centre x, centre z, size x, size z), or zero when it gets none.
+func _contact_rect(kind: String, info: Dictionary) -> Vector4:
+	if info.has("contact"):
+		return info["contact"]
+	var rect := Vector4.ZERO
+	if Settings.fx_level() >= 1 and not kind in NO_CONTACT and float(info.get("h", 0.0)) >= 1.2 and info.has("mesh"):
+		var bb: AABB = (info["mesh"] as Mesh).get_aabb()
+		var sx := clampf(bb.size.x * 1.6 + 0.6, 0.9, 18.0)
+		var sz := clampf(bb.size.z * 1.6 + 0.6, 0.9, 18.0)
+		rect = Vector4(bb.position.x + bb.size.x * 0.5, bb.position.z + bb.size.z * 0.5, sx, sz)
+	info["contact"] = rect
+	return rect
+
+
+func _contact_resources() -> void:
+	if _contact_mat == null:
+		_contact_mat = ShaderMaterial.new()
+		_contact_mat.shader = preload("res://shaders/contact_shadow.gdshader")
+		_contact_mat.render_priority = -1
+		_contact_mesh = PlaneMesh.new()
+		_contact_mesh.size = Vector2(1, 1)
+
+
 func _build_chunk(cid: int) -> void:
 	var node := Node3D.new()
 	_content.add_child(node)
@@ -908,6 +937,16 @@ func _build_chunk(cid: int) -> void:
 				fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				pivot.add_child(fmi)
 			pivot.add_child(mi)
+			var crect := _contact_rect(str(pl["kind"]), far_info)
+			if crect.z > 0.0:
+				_contact_resources()
+				var cs := MeshInstance3D.new()
+				cs.mesh = _contact_mesh
+				cs.material_override = _contact_mat
+				cs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				cs.position = Vector3(crect.x, 0.012, crect.y)
+				cs.scale = Vector3(crect.z, 1.0, crect.w)
+				mi.add_child(cs)
 			_make_labels(mi, lib[pl["kind"]][pl["var"]], pl.get("text", ""))
 			pivot.rotation.x = PI * 0.5
 			pivot.visible = false
@@ -978,6 +1017,24 @@ func _build_chunk(cid: int) -> void:
 				fmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				node.add_child(fmi2)
 			node.add_child(mmi)
+			var grect := _contact_rect(str(placements[arr[0]]["kind"]), group_info)
+			if grect.z > 0.0:
+				_contact_resources()
+				var cmm := MultiMesh.new()
+				cmm.transform_format = MultiMesh.TRANSFORM_3D
+				cmm.mesh = _contact_mesh
+				cmm.instance_count = arr.size()
+				for ck in arr.size():
+					var tb := mm.get_instance_transform(ck)
+					var cb := tb.basis * Basis.from_scale(Vector3(grect.z, 1.0, grect.w))
+					cmm.set_instance_transform(ck, Transform3D(cb, tb.origin + tb.basis * Vector3(grect.x, -0.008, grect.y)))
+				var cmi := MultiMeshInstance3D.new()
+				cmi.multimesh = cmm
+				cmi.material_override = _contact_mat
+				cmi.position = center
+				cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				cmi.visibility_range_end = 90.0
+				node.add_child(cmi)
 	_chunk_fx[cid] = _make_fx(members, node)
 
 

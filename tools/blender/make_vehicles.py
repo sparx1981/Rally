@@ -204,13 +204,13 @@ def register(Prop, lin):
             c = lin(glass if i in glass_edges else (dark if i in dark_edges else col))
             p._face([(-hw, y0, z0), (hw, y0, z0), (hw, y1, z1), (-hw, y1, z1)], c, (0, ny, nz))
 
-    def side_poly(p, pts, hw, col, off=0.012):
-        """Flat polygon (z, y points) laid on both sides of the body."""
+    def side_poly(p, pts, hw, col, off=0.012, alpha=1.0):
+        """Flat polygon (z, y points) laid on both sides of the body. alpha 0.42 marks weathering the shader tints per stage."""
         for sx in (-1, 1):
-            p._face([(sx * (hw + off), y, z) for z, y in (pts if sx > 0 else pts[::-1])], lin(col), (sx, 0, 0))
+            p._face([(sx * (hw + off), y, z) for z, y in (pts if sx > 0 else pts[::-1])], lin(col, alpha), (sx, 0, 0))
 
-    def side_disc(p, z, y, r, hw, col, off=0.012, n=14, ry=None):
-        side_poly(p, [(z + math.cos(math.tau * j / n) * r, y + math.sin(math.tau * j / n) * (ry or r)) for j in range(n)], hw, col, off)
+    def side_disc(p, z, y, r, hw, col, off=0.012, n=14, ry=None, alpha=1.0):
+        side_poly(p, [(z + math.cos(math.tau * j / n) * r, y + math.sin(math.tau * j / n) * (ry or r)) for j in range(n)], hw, col, off, alpha)
 
     def front_disc(p, x, y, z, r, col, n=10, sgn=-1):
         p._face([(x + math.cos(math.tau * j / n) * r, y + math.sin(math.tau * j / n) * r, z) for j in range(n)][::(-sgn)], lin(col), (0, 0, sgn))
@@ -222,8 +222,28 @@ def register(Prop, lin):
         for sx in (-1, 1):
             wheel(p, sx * (hw - 0.02), r, zf, r, w, hub, rim=rim, side=sx)
             wheel(p, sx * (hw - 0.02), r, zr, r, w, hub, rim=rim, side=sx)
+        for zc in (zf, zr):   # a ring of rust round each wheel arch, under the black arch
+            side_disc(p, zc, r, r * arch * 1.07, hw, "#6e4430", 0.0125, alpha=0.42)
         side_disc(p, zf, r, r * arch, hw, "#141416", 0.014)
         side_disc(p, zr, r, r * arch, hw, "#141416", 0.014)
+
+
+    def van_wear(p, hw, z0, z1, seed, amount=1.0):
+        """Rust creeping along the sill and door bottoms, with drips and a streaked roof edge (alpha 0.42: tinted per stage)."""
+        import random as _r
+        rg = _r.Random(seed)
+        rusts = ("#8f5434", "#a2643e", "#76452c")
+        z = z0 + 0.1
+        while z < z1 - 0.2:
+            ln = rg.uniform(0.25, 0.9)
+            side_poly(p, [(z, 0.40), (z + ln, 0.40), (z + ln * 0.9, 0.40 + rg.uniform(0.05, 0.16) * amount), (z + ln * 0.2, 0.40 + rg.uniform(0.04, 0.12) * amount)], hw, rg.choice(rusts), 0.0135, 0.42)
+            for _ in range(rg.randint(0, 2)):   # drips running up from the sill into the paint
+                dz = z + rg.uniform(0.0, ln)
+                side_poly(p, [(dz, 0.5), (dz + 0.05, 0.5), (dz + 0.035, 0.5 + rg.uniform(0.1, 0.34) * amount), (dz + 0.015, 0.5 + rg.uniform(0.08, 0.3) * amount)], hw, rg.choice(rusts), 0.0135, 0.42)
+            z += ln + rg.uniform(0.35, 1.0)
+        for k in range(3):   # roof gutter streaks running down the sides
+            zz = rg.uniform(z0 + 0.4, z1 - 0.4)
+            side_poly(p, [(zz, 2.66), (zz + 0.06, 2.66), (zz + 0.05, 2.66 - rg.uniform(0.2, 0.5)), (zz + 0.01, 2.66 - rg.uniform(0.2, 0.45))], hw, "#6a4a32", 0.0135, 0.42)
 
     def mirror(p, sx, y, z, arm="#26262a", size=(0.1, 0.34, 0.22)):
         p.box((sx * 1.06, y, z), (0.2, 0.05, 0.05), arm)
@@ -271,6 +291,7 @@ def register(Prop, lin):
         mirror(p, -1, 1.95, -1.55)
         mirror(p, 1, 1.95, -1.55)
         van_wheels(p, hw, -1.6, 1.55, 0.42, 0.26, "#c8c8c8")
+        van_wear(p, hw, -2.3, 2.3, 21 + cw)
         p.box((0, 0.32, 0.0), (1.7, 0.18, 4.4), "#141416")
         return p
     B["van_yellow_0"] = lambda: van_yellow(0)
@@ -317,6 +338,7 @@ def register(Prop, lin):
         mirror(p, -1, 2.0, -1.45, size=(0.14, 0.4, 0.26))
         mirror(p, 1, 2.0, -1.45, size=(0.14, 0.4, 0.26))
         van_wheels(p, hw, -1.9, 1.95, 0.4, 0.27, "#c8c8c8")
+        van_wear(p, hw, -2.8, 2.8, 31 + cw, 0.7)
         p.box((0, 0.33, 0.0), (1.7, 0.18, 5.4), "#141416")
         return p
     B["van_white_0"] = lambda: van_white(0)

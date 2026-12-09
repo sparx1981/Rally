@@ -33,6 +33,7 @@ func _ready() -> void:
 		var p := Vector3(t.pts[i].x, t.road_h_i(i) + 3.0, t.pts[i].y)
 		var j := t.index_at(t.length * frac + 25.0)
 		var ahead := Vector3(t.pts[j].x, t.road_h_i(j) + 1.0, t.pts[j].y)
+		stage.scenery.update_stream_for_test(Vector2(p.x, p.z)) if stage.scenery.has_method("update_stream_for_test") else stage.scenery._stream(Vector2(p.x, p.z), true)
 		cam.global_position = p
 		cam.look_at(ahead)
 		for _f in 8:

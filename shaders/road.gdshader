@@ -21,6 +21,9 @@ uniform sampler2D surf_tex : hint_default_white, filter_linear_mipmap, repeat_en
 uniform sampler2D decal_tex : hint_default_black, filter_linear_mipmap, repeat_enable;   // baked wear atlas (tools/blender/make_fx.py): R cracks, G patch repairs, B oil stains, A scuffing
 uniform float surf_amount = 0.0;   // 0 = off (Low): the old procedural speckle is used instead
 uniform float wet = 0.0;
+uniform sampler2D relief_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked relief (tools/blender/make_relief.py): RG normal, B cavity, A height; tarmac or gravel
+uniform float relief_k = 0.0;      // strength of the baked relief normal; 0 = no relief map bound
+uniform float parallax = 0.0;      // 1 on High and Ultra: the baked height shifts the lookup close up, so stones and joints slide against each other
 uniform float relief = 0.0;        // fine surface relief: tarmac aggregate and loose gravel
 uniform float tarmac = 0.0;        // 1 on a sealed road, 0 on gravel and dirt
 uniform float cobble = 0.0;        // 1 on cobbled streets: a relief of rounded setts that headlights rake across and rain pools between
@@ -60,6 +63,21 @@ float sett_h(vec2 p) {
 void fragment() {
 	vec3 c = road;
 	float rutmask = 0.0;
+	// Baked relief lookup, shared by the printed grain and the lit bumps so the two always line up.
+	vec2 rp = wpos.xz * 0.30;
+	vec4 rl = vec4(0.5, 0.5, 0.5, 0.5);
+	float relief_near = 0.0;
+	if (relief_k > 0.0 && cobble < 0.5 && COLOR.r >= 0.5) {
+		vec3 to_cam = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz - wpos;
+		float dcam = length(to_cam);
+		relief_near = 1.0 - smoothstep(40.0, 110.0, dcam);
+		if (parallax > 0.0) {
+			vec3 vd = to_cam / max(dcam, 0.001);
+			float h0 = texture(relief_tex, rp).a - 0.5;
+			rp -= vd.xz / max(vd.y, 0.12) * h0 * 0.05 * 0.30 * (1.0 - smoothstep(6.0, 26.0, dcam)) * parallax;
+		}
+		rl = texture(relief_tex, rp);
+	}
 	float puddle_m = 0.0;
 	if (COLOR.r < 0.5) {
 		// Side strip of the road card: darker print.
@@ -73,7 +91,7 @@ void fragment() {
 		rutmask = clamp(r1 + r2, 0.0, 1.0);
 		if (surf_amount > 0.0) {
 			// Baked print: gravel stones or tarmac aggregate, mud and cracks where it is wet, two scales so the tile never repeats.
-			vec4 t1 = texture(surf_tex, wpos.xz * 0.30);
+			vec4 t1 = texture(surf_tex, rp);
 			vec4 t2 = texture(surf_tex, wpos.xz * 0.083 + vec2(0.37, 0.61));
 			float mudk = clamp(wet, 0.0, 1.0) * (1.0 - tarmac) * smoothstep(0.45, 0.65, t2.a);
 			float base = mix(t1.r, t1.g, tarmac);
@@ -82,7 +100,8 @@ void fragment() {
 			if (tarmac > 0.5) {
 				// Road wear: cracks, sealed patches and oil stains from a baked atlas (every one multiplies the road colour, so each stage's
 				// palette tints them), and the cut joints of the tarmac, one across every few metres and one down the middle.
-				vec4 dd = texture(decal_tex, wpos.xz * 0.036);
+				vec2 wob = (vec2(texture(noise, wpos.xz * 1.7).r, texture(noise, wpos.xz * 1.7 + vec2(4.1, 2.2)).r) - 0.5) * 0.012;
+				vec4 dd = texture(decal_tex, wpos.xz * 0.036 + wob);
 				vec4 d2 = texture(decal_tex, wpos.xz * 0.0113 + vec2(0.5, 0.25));
 				float crk = max(dd.r, d2.r * 0.8);
 				c *= 1.0 - crk * 0.5 * surf_amount;
@@ -181,35 +200,13 @@ void fragment() {
 		c *= 0.92 + 0.12 * fract(sin(dot(floor(wpos.xz * 2.6), vec2(7.1, 3.7))) * 437.5);   // each stone its own value
 		joint_w = joint * clamp(wet, 0.0, 1.0);       // water lies in the joints
 	}
-	if (relief > 0.0 && COLOR.r >= 0.5 && cobble < 0.5) {
-		float near_fade = 1.0 - smoothstep(25.0, 70.0, length(wpos - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz));
-		vec2 q = wpos.xz;
-		float e = 0.012;
-		vec3 tl = vec3(0.0);
-		if (tarmac > 0.5) {
-			// Sealed road: fine aggregate, a hundred small bumps to a metre.
-			float h0 = texture(noise, q * 9.0).r;
-			float gx = texture(noise, (q + vec2(e, 0.0)) * 9.0).r - h0;
-			float gz = texture(noise, (q + vec2(0.0, e)) * 9.0).r - h0;
-			tl = vec3(-gx, 0.0, -gz) * 5.0;
-			c *= 0.93 + 0.14 * h0;
-		} else {
-			// Loose road: pebbles as little domes, each its own size and tone, with a dusty film between them.
-			vec2 g = q * 7.0;
-			vec2 cell = floor(g);
-			vec2 f = fract(g) - 0.5;
-			float r = fract(sin(dot(cell, vec2(12.9, 78.2))) * 43758.5);
-			vec2 off = (vec2(fract(r * 7.3), fract(r * 13.1)) - 0.5) * 0.4;
-			float d = length(f - off);
-			float rad = 0.16 + 0.18 * r;
-			float dome = 1.0 - smoothstep(rad * 0.6, rad, d);
-			vec2 dir = normalize(f - off + 0.0001);
-			tl = vec3(dir.x, 0.0, dir.y) * dome * (1.0 - smoothstep(0.0, rad, d)) * -2.6 * step(0.35, r);
-			c = mix(c, c * (0.78 + 0.5 * r), dome * step(0.35, r) * 0.7);
-		}
+	if (relief_near > 0.0) {
+		// Lit bumps from the baked normal map (stones, aggregate, clods, cracks), fading out with distance.
 		vec3 wnr = normalize((INV_VIEW_MATRIX * vec4(nv_c, 0.0)).xyz);
-		wnr = normalize(wnr + tl * 0.22 * relief * near_fade);
+		vec3 tl = vec3((rl.r - 0.5) * 2.0, 0.0, (rl.g - 0.5) * 2.0);
+		wnr = normalize(wnr + tl * relief_k * relief_near);
 		nv_c = normalize((VIEW_MATRIX * vec4(wnr, 0.0)).xyz);
+		c *= 1.0 + (rl.b - 0.5) * 1.1 * relief_near;     // darker in the joints and pits, lighter on the tops
 	}
 	vec3 nv = nv_c;
 	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);

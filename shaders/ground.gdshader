@@ -30,6 +30,8 @@ uniform vec3 sand : source_color = vec3(0.9, 0.84, 0.68);
 uniform float variation = 1.0;   // 0 = off (Low); breaks up repeating grain and flat tone
 
 uniform float winter = 0.0;
+uniform sampler2D relief_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked relief (tools/blender/make_relief.py): RG normal, B cavity, A height; dirt or sand
+uniform float relief_k = 0.0;
 uniform float relief = 0.0;        // plough lines in fields and layered ledges on rock faces
 uniform float plough = 0.0;        // 1 on farmland stages
 uniform float ripples = 0.0;       // sand: wind ripples that catch the light, strongest on the lee side of a rise
@@ -135,6 +137,17 @@ void fragment() {
 		}
 		wn0 = normalize(wn0 + tl * relief);
 		nv = normalize((VIEW_MATRIX * vec4(wn0, 0.0)).xyz);
+	}
+	if (relief_k > 0.0) {
+		// Lit soil clumps, stones or sand ripple from the baked map, on ground that is close and not too steep.
+		float flat_k = smoothstep(0.68, 0.9, wnrm.y) * (1.0 - smoothstep(25.0, 100.0, length(wpos - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz)));
+		if (flat_k > 0.0) {
+			vec4 rl = texture(relief_tex, p * 0.21);
+			vec3 wnb = normalize((INV_VIEW_MATRIX * vec4(nv, 0.0)).xyz);
+			wnb = normalize(wnb + vec3(rl.r - 0.5, 0.0, rl.g - 0.5) * 2.0 * relief_k * flat_k);
+			nv = normalize((VIEW_MATRIX * vec4(wnb, 0.0)).xyz);
+			c *= 1.0 + (rl.b - 0.5) * 0.9 * flat_k;
+		}
 	}
 	if (ripples > 0.0) {
 		vec2 wd = normalize(wind_dir);

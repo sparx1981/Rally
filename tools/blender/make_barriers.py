@@ -45,11 +45,15 @@ def register(Prop, lin):
                 p.box((x, 0.12, sz * 0.305), (0.34, 0.09, 0.02), "#6f6b63")
         p.box((-L / 2 + 0.012, 0.41, 0), (0.024, 0.82, 0.62), "#74706a")
         for sz in (-1, 1):      # road grime band along the foot, and moss in the shaded corners
+            p.wear_mode = True
             p.box((0, 0.045, sz * 0.305), (L, 0.09, 0.012), "#6a665e")
+            p.wear_mode = False
         rg = random.Random(9)
         for _ in range(4):
             sz = rg.choice((-1, 1))
+            p.wear_mode = True
             p.box((rg.uniform(-L / 2 + 0.3, L / 2 - 0.3), 0.14, sz * 0.272), (rg.uniform(0.2, 0.5), 0.1, 0.012), "#7d8a5a")
+            p.wear_mode = False
         rng = random.Random(5)
         for _ in range(7):      # chipped corners and tyre scuffs
             sz = rng.choice((-1, 1))
@@ -78,10 +82,14 @@ def register(Prop, lin):
         for _ in range(11):   # rust blooming from the bolts, the lower ridge and the top edge
             rust = rr.choice(("#8f5434", "#a2643e", "#76452c"))
             y = rr.choice((0.43, 0.47, 0.70, 0.73))
+            p.wear_mode = True
             p.box((rr.uniform(-L / 2 + 0.25, L / 2 - 0.25), y, zr - 0.039), (rr.uniform(0.12, 0.5), rr.uniform(0.025, 0.07), 0.01), rust)
+            p.wear_mode = False
         for x in (-0.1, 0.1):
             for y in (0.52, 0.68):
+                p.wear_mode = True
                 p.box((x, y - 0.03, zr - 0.04), (0.035, 0.09, 0.008), "#8f5434")   # a weep of rust under each bolt
+                p.wear_mode = False
         p.box((0, 0.84, 0.0), (0.13, 0.014, 0.13), "#8f5434")
         for sx in (-1, 1):
             xs = sx * (L / 2 - 0.12)

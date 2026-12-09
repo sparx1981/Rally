@@ -1,0 +1,88 @@
+// A loose-surface sector laid over the road (mud, gravel, ice, deep snow, bare road, rallycross clay and chalk).
+// Vertex colour = the sector's tint, vertex alpha = how much of the sector there is at this point (1 inside, 0 at its fringe).
+// Instead of fading colour in a straight gradient, the alpha is broken up by noise so the sector frays into the road with a
+// ragged, wandering edge, and its surface grain comes from the same baked atlas as the road underneath, so the two read as
+// one printed material rather than a flat overlay.
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_lambert, specular_disabled;
+
+uniform vec3 leak : source_color = vec3(0.627, 0.376, 0.172);
+uniform float wrap = 0.3;
+uniform sampler2D noise : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2D surf_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // R gravel, G tarmac, B mud, A wash
+uniform float surf_amount = 0.0;
+uniform sampler2D relief_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked relief (tools/blender/make_relief.py): RG normal, B cavity
+uniform float relief_k = 0.0;
+uniform float kind = 0.0;          // 0 gravel / chalk / clay, 1 mud, 2 snow, 3 ice, 4 bare road
+uniform float wet = 0.0;
+uniform float raggedness = 1.0;    // 0 on Low: a plain gradient
+
+#include "res://shaders/track_depth.gdshaderinc"
+
+varying vec3 wpos;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	float w = clamp(COLOR.a, 0.0, 1.0);
+	float n1 = texture(noise, wpos.xz * 0.37).r;
+	float n2 = texture(noise, wpos.xz * 1.6 + vec2(2.3, 5.1)).r;
+	// Wandering fringe: the noise only bends the middle of the fade, so a full sector stays solid and an empty one stays empty.
+	float bend = sin(w * 3.14159) * raggedness;
+	float a = smoothstep(0.10, 0.62, w + ((n1 - 0.5) * 0.85 + (n2 - 0.5) * 0.35) * bend);
+	vec3 c = COLOR.rgb;
+	if (surf_amount > 0.0) {
+		vec4 t1 = texture(surf_tex, wpos.xz * 0.30);
+		vec4 t2 = texture(surf_tex, wpos.xz * 0.083 + vec2(0.37, 0.61));
+		float d;
+		if (kind < 0.5) {
+			d = (t1.r - 0.5) * 0.8 + (t2.r - 0.5) * 0.45 + (t2.a - 0.5) * 0.3;
+		} else if (kind < 1.5) {
+			d = (t1.b - 0.5) * 0.9 + (t2.a - 0.5) * 0.6;
+			c *= 1.0 - 0.18 * smoothstep(0.45, 0.7, t2.a) * clamp(wet + 0.3, 0.0, 1.0);   // wet clods, darker
+		} else if (kind < 2.5) {
+			d = (t2.a - 0.5) * 0.18 + (t1.g - 0.5) * 0.12;
+		} else if (kind < 3.5) {
+			d = (t2.a - 0.5) * 0.12;
+		} else {
+			d = (t1.g - 0.5) * 0.7 + (t2.g - 0.5) * 0.4;
+		}
+		c *= 1.0 + d * 0.6 * surf_amount;
+	}
+	c *= 0.96 + 0.08 * n1;
+	vec3 nv = NORMAL;
+	if (relief_k > 0.0) {
+		vec3 cam_p = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+		float nr = 1.0 - smoothstep(40.0, 110.0, length(cam_p - wpos));
+		vec4 rl = texture(relief_tex, wpos.xz * 0.30);
+		vec3 wn = normalize((INV_VIEW_MATRIX * vec4(nv, 0.0)).xyz);
+		wn = normalize(wn + vec3(rl.r - 0.5, 0.0, rl.g - 0.5) * 2.0 * relief_k * nr);
+		nv = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+		c *= 1.0 + (rl.b - 0.5) * 1.1 * nr;
+	}
+	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);
+	NORMAL = nv;
+	ALBEDO = c;
+	ALPHA = a;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
+	if (kind > 2.5 && kind < 3.5) {
+		// Ice: a faint sheen at grazing angles.
+		vec3 cam = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+		float fr = pow(1.0 - clamp(dot(normalize(cam - wpos), vec3(0.0, 1.0, 0.0)), 0.0, 1.0), 3.0);
+		EMISSION += vec3(0.55, 0.65, 0.78) * fr * 0.35 * a;
+	}
+}
+
+void light() {
+	float nl = dot(NORMAL, LIGHT);
+	float front = clamp((nl + wrap) / (1.0 + wrap), 0.0, 1.0);
+	if (LIGHT_IS_DIRECTIONAL) {
+		vec3 shadowed = mix(leak, vec3(1.0), ATTENUATION);
+		DIFFUSE_LIGHT += front * LIGHT_COLOR * shadowed / PI;
+	} else {
+		DIFFUSE_LIGHT += front * LIGHT_COLOR * ATTENUATION / PI;
+	}
+}
