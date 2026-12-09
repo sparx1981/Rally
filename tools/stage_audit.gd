@@ -54,6 +54,28 @@ func _ready() -> void:
 			print("cross %s lower=%.0f upper=%.0f clearance=%.2f %s" % [tag, lo, up, clear, "" if clear > 4.5 else "AUDIT"])
 			if clear <= 4.5:
 				bad += 1
+		# the surface the car drives on against the road that is drawn
+		var worst := 0.0
+		var worst_s := 0.0
+		var worst_lat := 0.0
+		var i2 := 0
+		while i2 < t.pts.size() - 1:
+			var sd: float = t.dist[i2]
+			var hw2 := t.road_half_width(sd) - 0.2
+			for lat in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+				var lt: float = lat * hw2
+				var q: Vector2 = t.pts[i2] + t.nrm[i2] * lt
+				var drawn := Stage.ROAD_Y + t.road_h_i(i2) + lt * t.bank_slope(i2)
+				var driven := t.surface_height(q, sd, lt)
+				var d := drawn - driven
+				if absf(d) > absf(worst):
+					worst = d
+					worst_s = sd
+					worst_lat = lt
+			i2 += 3
+		print("hdiff %s worst=%.2f at s=%.0f lat=%.1f %s" % [tag, worst, worst_s, worst_lat, "AUDIT" if absf(worst) > 0.25 else ""])
+		if absf(worst) > 0.25:
+			bad += 1
 		stage.queue_free()
 		await get_tree().process_frame
 	print("AUDIT TOTAL ", bad)
