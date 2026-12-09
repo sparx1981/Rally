@@ -48,7 +48,7 @@ const ANDROID_SHADOWS_OFF := true
 
 
 func g(key: String) -> Variant:
-	if key == "shadows" and ANDROID_SHADOWS_OFF and OS.has_feature("android"):
+	if key == "shadows" and ANDROID_SHADOWS_OFF and OS.has_feature("android") and not bool(data.get("android_shadows", false)):
 		return 0
 	return data.get(key)
 
