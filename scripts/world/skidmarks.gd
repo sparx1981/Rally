@@ -34,6 +34,7 @@ func setup(col: Color, snowy := false, dirt_col := Color(0, 0, 0, 0)) -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(1, 1)
 	_ink.shader = preload("res://shaders/tyre_marks.gdshader")
+	_ink.render_priority = 2   # after the road and its surface overlays, whatever order the camera sorts them in
 	_ink.set_shader_parameter("rubber", col)
 	_ink.set_shader_parameter("tread_tex", preload("res://assets/textures/fx_tread.png"))
 	pm.material = _ink

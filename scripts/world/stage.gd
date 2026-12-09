@@ -1928,6 +1928,7 @@ func patch_material(kind_name: String) -> ShaderMaterial:
 		m.shader = recv_safe(preload("res://shaders/road_patch.gdshader"))
 		m.set_shader_parameter("noise", noise_tex())
 		m.set_shader_parameter("kind", id)
+		m.render_priority = 1   # always after the road: on Ultra rain the road reads the screen and is sorted with the transparent things
 		_patch_by_kind[key] = m
 		patch_mats.append(m)
 		_sync_patch_mats()
