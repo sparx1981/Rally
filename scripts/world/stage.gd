@@ -36,35 +36,11 @@ const ROAD_SHADER := preload("res://shaders/road.gdshader")
 static var _no_recv := {}
 
 
-## Android shadow bisect: every 0.1 s, switch off shadow casting for a whole group of meshes (0 all, 1 no paper-shader
-## meshes, 2 no road/ground surfaces, 3 nothing casts) so one run shows which group the Adreno compiler crashes on.
-func _enter_tree() -> void:
-	if OS.has_feature("android") and Settings.android_shadow_level() > 0:
-		var t := Timer.new()
-		t.wait_time = 0.1
-		t.autostart = true
-		t.timeout.connect(_caster_sweep)
-		add_child(t)
-		_caster_sweep.call_deferred()
-
-
-func _caster_sweep() -> void:
-	var mode := int(Settings.data.get("android_casters", 0))
-	if mode == 0:
-		mode = 2   # roads and ground never cast on Android: their shadow pass crashes the Adreno compiler
-	var todo: Array = [get_tree().root]
-	while not todo.is_empty():
-		var n: Node = todo.pop_back()
-		todo.append_array(n.get_children())
-		if not (n is GeometryInstance3D) or n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
-			continue
-		var m: Material = n.material_override
-		if m == null and n is MeshInstance3D and n.mesh != null and n.mesh.get_surface_count() > 0:
-			m = n.get_active_material(0)
-		var is_paper: bool = m is ShaderMaterial and m.shader != null and m.shader.code.contains("SHADOW_LEAN") or (m is ShaderMaterial and m.shader == paper_mat.shader)
-		var is_terrain: bool = m == road_mat or m == ground_mat or (m is ShaderMaterial and patch_mats.has(m))
-		if mode == 3 or (mode == 1 and is_paper) or (mode == 2 and is_terrain):
-			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+## Android: roads, ground and surface patches never cast shadows (their shadow pass crashes the Adreno shader compiler; they are
+## flat, so nothing visible is lost).
+static func terrain_cast(mi: GeometryInstance3D) -> void:
+	if OS.has_feature("android"):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 ## Android shadow test level 1: the big surface shaders skip shadow reception (their shadow-receiving variants are the
@@ -879,6 +855,7 @@ func _make_ground() -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = pm
 	mi.material_override = ground_mat
+	terrain_cast(mi)
 	mi.position = Vector3(b.get_center().x, track.terrain.min_h - 3.0, b.get_center().y)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
@@ -965,11 +942,13 @@ func _make_road() -> void:
 		mi.mesh = m
 		_road_chunks.append({"mi": mi, "arr": arr, "i0": i0, "i1": i1})
 		mi.material_override = road_mat
+		terrain_cast(mi)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		if i0 == stack_start:
 			_stacked_road = mi
 			mi.material_override = fade_road_mat()
+			terrain_cast(mi)
 		i0 = i1
 
 
@@ -1059,6 +1038,7 @@ func _surface_strip(s0: float, s1: float, col: Color, kind: String) -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = b.mesh()
 		mi.material_override = patch_material(kind)
+		terrain_cast(mi)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		i = j
@@ -1611,6 +1591,7 @@ func _surface_relief(s0: float, s1: float, col: Color, kind: String) -> void:
 	var smi := MeshInstance3D.new()
 	smi.mesh = soft.mesh()
 	smi.material_override = patch_material(kind)
+	terrain_cast(smi)
 	smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(smi)
 
@@ -2061,6 +2042,7 @@ func _make_hazards() -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = b.mesh()
 		mi.material_override = patch_material(str(pt["kind"]))
+		terrain_cast(mi)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		var relief_kind: String = {"gravel": "fine_gravel", "mud": "mud", "deep snow": "snow"}.get(str(pt["kind"]), "")
@@ -2606,6 +2588,7 @@ func _riverbanks(sheet: MeshInstance3D, length: float, width: float, seed_v: int
 	var turf_mesh := MeshInstance3D.new()
 	turf_mesh.mesh = turf.mesh()
 	turf_mesh.material_override = ground_mat
+	terrain_cast(turf_mesh)
 	sheet.add_child(turf_mesh)
 
 

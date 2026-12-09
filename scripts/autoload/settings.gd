@@ -46,7 +46,7 @@ func _ready() -> void:
 
 
 ## Real-time shadows crash the shader compiler of the Adreno 840 test phone, so Android draws none until the cause is found.
-const ANDROID_SHADOWS_OFF := true
+const ANDROID_SHADOWS_OFF := false
 
 
 ## Android shadow test: 0 = off, 1 = on but road/ground/patch shaders do not receive them, 2 = everything receives.

@@ -3323,11 +3323,6 @@ func _settings() -> void:
 					func(i): Settings.set_value("supersample", [1.0, 1.25, 1.5, 2.0][i])))
 				list.add_child(_note("Draws the picture bigger than the window and shrinks it down for a sharper, smoother image. Heavy on the GPU: 1.5x is a good start on a PC, 2x for a fast card."))
 			list.add_child(_choice("Shadows", ["Off", "Low", "High"], int(Settings.g("shadows")), func(i): Settings.set_value("shadows", i)))
-			if OS.has_feature("android"):
-				list.add_child(_choice("Shadows on this phone (test: may crash)", ["Off", "Cast only", "Full", "Props receive", "Road receives"], Settings.android_shadow_level(), func(i): Settings.set_value("android_shadows", i)))
-				list.add_child(_choice("Shadow casters (test)", ["All", "No paper meshes", "No road/ground", "None"], int(Settings.data.get("android_casters", 0)), func(i): Settings.set_value("android_casters", i)))
-				list.add_child(_choice("Paper shader detail (test)", ["Full", "Lean 1", "Lean 2", "Lean 3", "Minimal", "No wind", "Simple light", "No light fn"], int(Settings.data.get("android_lean", 0)), func(i): Settings.set_value("android_lean", i)))
-				list.add_child(_choice("Plant wind in shadow mode (test)", ["On", "All off", "No flags", "No plants", "No car push"], int(Settings.data.get("android_nowind", 0)), func(i): Settings.set_value("android_nowind", i)))
 			list.add_child(_choice("Tilt-shift lens blur", ["Off", "Low", "High"], int(Settings.g("tilt_shift")), func(i): Settings.set_value("tilt_shift", i)))
 			list.add_child(_choice("Anti-aliasing (MSAA)", ["Off", "2x", "4x"], int(Settings.g("msaa")), func(i): Settings.set_value("msaa", i)))
 			list.add_child(_slider("Scenery density", 0.3, 1.0, 0.05, float(Settings.g("density")), func(v): Settings.set_value("density", v), "%d%%", 100.0))

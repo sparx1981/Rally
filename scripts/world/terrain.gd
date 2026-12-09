@@ -355,7 +355,7 @@ func build_meshes(parent: Node3D, mat: Material, chunk := 28) -> void:
 			mi.mesh = m
 			mi.position = cen
 			mi.material_override = mat
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if OS.has_feature("android") else GeometryInstance3D.SHADOW_CASTING_SETTING_ON   # Adreno: the ground's shadow pass crashes the shader compiler
 			mi.visibility_range_end = 700.0
 			parent.add_child(mi)
 
