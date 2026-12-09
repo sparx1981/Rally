@@ -11,6 +11,9 @@ func _ready() -> void:
 		if str(s.get("loc_id", "")) == loc:
 			def = s
 			break
+	if OS.get_environment("STAGE") != "":
+		def = Catalog.stages()[int(OS.get_environment("STAGE"))]
+		loc = "stage" + OS.get_environment("STAGE")
 	var vp := SubViewport.new()
 	vp.size = Vector2i(1400, 800)
 	vp.msaa_3d = Viewport.MSAA_4X

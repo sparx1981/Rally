@@ -1018,8 +1018,8 @@ func _surface_strip(s0: float, s1: float, col: Color, kind: String) -> void:
 		for k in range(i, j):
 			var d0 := minf(track.dist[k] - s0, s1 - track.dist[k])
 			var d1 := minf(track.dist[k + 1] - s0, s1 - track.dist[k + 1])
-			var f0 := clampf(d0 / 10.0, 0.0, 1.0)
-			var f1 := clampf(d1 / 10.0, 0.0, 1.0)
+			var f0 := clampf(d0 / 30.0, 0.0, 1.0)
+			var f1 := clampf(d1 / 30.0, 0.0, 1.0)
 			var cm0 := PaperKit.lin(col, f0)
 			var cm1 := PaperKit.lin(col, f1)
 			var gm0 := PaperKit.lin(col.darkened(0.09), f0)
