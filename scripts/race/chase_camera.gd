@@ -12,6 +12,7 @@ const VIEWS := [
 	{"name": "Far chase", "dist": 66.0, "pitch": 47.0, "fov": 30.0, "lead": 7.0},
 	{"name": "Bonnet", "dist": 0.0, "pitch": 0.0, "fov": 64.0, "lead": 0.0},
 	{"name": "Cockpit", "dist": 0.0, "pitch": 0.0, "fov": 70.0, "lead": 0.0},
+	{"name": "Close chase", "dist": 13.0, "pitch": 24.0, "fov": 40.0, "lead": 4.0},
 ]
 const BONNET := 3
 const COCKPIT := 4
@@ -87,6 +88,7 @@ func view_focus() -> Array:
 		BONNET, COCKPIT: return [target.position + fw * 34.0, 46.0]
 		LOW: return [target.position + fw * 30.0, 44.0]
 		2: return [target.position + fw * 14.0, 40.0]
+		5: return [target.position + fw * 22.0, 40.0]
 	return [target.position + fw * 11.0, 31.0]
 
 

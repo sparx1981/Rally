@@ -554,7 +554,7 @@ static func format_report(st: Dictionary) -> String:
 	lines.append("")
 	lines.append("COVERAGE  %d stages, %d cars played" % [stages.size(), cars.size()])
 	lines.append("AVG FPS by weather (-1 stage,0 dry,1 rain,2 snow): %s" % _fmt(by_wx))
-	lines.append("AVG FPS by camera (0 chase,1 low,2 far,3 bonnet,4 cockpit): %s" % _fmt(by_cam))
+	lines.append("AVG FPS by camera (0 chase,1 low,2 far,3 bonnet,4 cockpit,5 close): %s" % _fmt(by_cam))
 	lines.append("AVG FPS by light (-1 stage,0 day,1 dusk,2 night,3 dawn): %s" % _fmt(by_tod))
 	if not by_tier.is_empty():
 		lines.append("AVG FPS by tier: %s" % _fmt(by_tier))

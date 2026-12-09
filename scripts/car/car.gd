@@ -1974,6 +1974,14 @@ func step(dt: float) -> void:
 	# Gravity along the slope: climbs cost speed, descents add it.
 	if grounded > 0.0:
 		a -= 9.0 * clampf(track.grade_along(pos, s, lat, f) , -0.4, 0.4)
+	# Mud, deep snow, water and rough ground slow the car but never trap it: from a near standstill the driver always gets a
+	# crawl in the direction asked for, whatever the grip, drag and slope say.
+	if grounded > 0.0 and not frozen and absf(vl) < 2.0 and (patch_kind in ["mud", "deep snow", "clay", "ford", "ice"] or in_puddle or in_water or not on_road):
+		var wants_reverse := _reverse_hold >= 0.22 and brk > 0.08
+		if thr > 0.3 and not wants_reverse and vl > -0.5:
+			a = maxf(a, 1.6 * thr)
+		elif wants_reverse and vl < 0.5:
+			a = minf(a, -1.6)
 	longitudinal_accel = lerpf(longitudinal_accel,a,minf(dt*10.0,1.0))
 	var nvl := vl + a * dt
 	if vl != 0.0 and signf(nvl) != signf(vl):
