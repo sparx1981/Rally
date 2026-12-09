@@ -34,6 +34,7 @@ uniform float sway = 0.0;         // wind sway for plants (0 = rigid)
 uniform float edge_dark = 0.0;    // darkened silhouette edge for cars and big props
 uniform float cockpit_flat = 0.0;   // the cockpit interior only: soften the sun's shadow edges, which crawl and flicker on thin dial rings
 uniform float rim = 0.0;   // 1 on the car material only
+uniform float night_lift = 0.0;   // car material only: a faint self-light at night so the car reads from overhead views, where the headlights do not reach it
 uniform float car_grime = 0.5;   // cars only: a gradient of road dust and mud up from the sills and around the wheel arches, 0 = clean
 uniform float pbr_amount = 1.0;   // cars baked from assets/cars/*.glb only: strength of the per-material look (UV2.y = class 0.1 paint, .2 trim, .3 metal, .4 lamp, .5 rubber)
 uniform sampler2D car_detail_tex : hint_default_black, filter_linear_mipmap;   // cars baked with a detail_cell: R corner wear, G mud and splash, B crease dust, A scratches (SubCraft, tools/subcraft); 4x4 cells
@@ -438,6 +439,7 @@ void fragment() {
 		float brass = 1.0 - smoothstep(0.05, 0.13, min(distance(COLOR.rgb, vec3(0.479, 0.287, 0.0685)), distance(COLOR.rgb, vec3(0.144, 0.078, 0.0212))));
 		float k = mix(1.0, 0.16, brass * step(0.5, COLOR.a));
 		EMISSION += rim_color * mix(fr, smoothstep(0.1, 0.9, fr), brass) * rim * 0.5 * k;
+		EMISSION += ALBEDO * night_lift;
 	}
 #endif
 	float pane = (1.0 - smoothstep(0.012, 0.035, distance(COLOR.rgb, GLASS_KEY))) * step(0.5, COLOR.a);

@@ -2550,6 +2550,7 @@ func _water_sheet(length: float, half_width: float, water: Color, seed_v: int, f
 	mi.mesh = b.mesh()
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/water.gdshader")
+	mat.render_priority = 3   # after the road's surface overlays (priority 1), or the gravel painted over a ford hides the water lying on it
 	mat.set_shader_parameter("rain_k", 1.0 if kind() == "rain" else 0.0)
 	var sh_lin := PaperKit.lin(shallows)
 	mat.set_shader_parameter("shallow_col", Vector3(sh_lin.r, sh_lin.g, sh_lin.b))
@@ -3808,6 +3809,8 @@ func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Came
 			cn.scale.y = 1.0 + 0.012 * cheer * boost
 		else:
 			cn.position.y = float(c[1]) + 0.07 * cheer * boost
+	if _car_mat != null:
+		_car_mat.set_shader_parameter("night_lift", clampf(headlight_level, 0.0, 1.0) * 0.32)
 	_reflect_t -= dt
 	if _reflect_t <= 0.0:
 		_reflect_t = 0.25
