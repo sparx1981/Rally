@@ -1308,6 +1308,31 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float) -> void:
 		_place_segment(rig["fore"][i], elbow, wrist_f)
 
 
+## A closed loop of points in the xy plane swept into a seamless tube of the given radius (mitred sections, 8 sides).
+static func _tube_loop(b: PaperKit.Builder, pts: Array[Vector3], radius: float, color: Color) -> void:
+	var n := pts.size()
+	var sides := 8
+	var rings: Array = []
+	for i in n:
+		var tangent := (pts[(i + 1) % n] - pts[(i - 1 + n) % n]).normalized()
+		var side := Vector3.BACK
+		var inplane := tangent.cross(side).normalized()
+		var ring: Array[Vector3] = []
+		for j in sides:
+			var ang := TAU * j / sides
+			ring.append(pts[i] + (inplane * cos(ang) + side * sin(ang)) * radius)
+		rings.append(ring)
+	var col := PaperKit.lin(color)
+	for i in n:
+		var r0: Array = rings[i]
+		var r1: Array = rings[(i + 1) % n]
+		for j in sides:
+			var j2 := (j + 1) % sides
+			var mid: Vector3 = (r0[j] + r0[j2] + r1[j] + r1[j2]) * 0.25
+			var centre: Vector3 = (pts[i] + pts[(i + 1) % n]) * 0.5
+			b.quad(r0[j], r0[j2], r1[j2], r1[j], (mid - centre).normalized(), col)
+
+
 static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> Dictionary:
 	var style: String = car.get("style", "saloon")
 	var P := shape(style)
@@ -1789,16 +1814,18 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var thickness: float = look["thick"]
 	var rim_col: Color = look["rim"]
 	var flat_bottom: bool = look.get("flat", false)
-	for i in 32:
-		var a := Vector2.from_angle(TAU*i/32.)*rim_r
-		var z := Vector2.from_angle(TAU*(i+1)/32.)*rim_r
+	# The rim is one continuous swept tube (a ring of mitred sections), so it has no gaps at the joints.
+	var rim_pts: Array[Vector3] = []
+	for i in 48:
+		var a := Vector2.from_angle(TAU*i/48.)*rim_r
 		if flat_bottom:
 			a.y = maxf(a.y, -rim_r * 0.72)
-			z.y = maxf(z.y, -rim_r * 0.72)
-		Coachwork.rod(wb,Vector3(a.x,a.y,0),Vector3(z.x,z.y,0),thickness,rim_col)
-		if look.get("ring", false):   # chrome horn ring inside a wooden rim
-			var a2 := a * 0.82
-			var z2 := z * 0.82
+		rim_pts.append(Vector3(a.x, a.y, 0.0))
+	_tube_loop(wb, rim_pts, thickness, rim_col)
+	if look.get("ring", false):   # chrome horn ring inside a wooden rim
+		for i in 32:
+			var a2 := Vector2.from_angle(TAU*i/32.)*rim_r*0.82
+			var z2 := Vector2.from_angle(TAU*(i+1)/32.)*rim_r*0.82
 			Coachwork.rod(wb,Vector3(a2.x,a2.y,0),Vector3(z2.x,z2.y,0),.003,Color("#cfd2d4"))
 	var hub: Color = look["hub"]
 	wb.card(PaperKit.circle(.035,0,0,16),face,hub,{"thick":.032})

@@ -165,7 +165,7 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 				var dvec := Vector2(origin.x + x * cell - p.x, origin.y + z * cell - p.y)
 				var d := dvec.length()
 				# The road climbs along its length: read its height where this node's foot meets it, not at the sample.
-				var e := e0 + clampf(dvec.dot(track.tang[i]), -3.0, 3.0) * grade
+				var e := e0 + clampf(dvec.dot(track.tang[i]), -3.0, 3.0) * grade + clampf(dvec.dot(track.nrm[i]), -track.width * 0.5, track.width * 0.5) * track.bank_slope(i)
 				# Inverse-distance blend of nearby road altitudes (smooth slopes between switchbacks),
 				# with the closest stretch of road dominating near the edge.
 				var wgt := 1.0 / (d * d * d + 4.0)
@@ -251,15 +251,23 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 			var across := -wx * wind.y + wz * wind.x
 			var ridge := smoothstep(-0.02, 0.36, ynoise.get_noise_2d(along * 0.16, across * 1.15))
 			v += ridge * (22.0 + nv * 5.0) * smoothstep(hw + 20.0, hw + 95.0, d)
-		# Any triangle that touches the road has corners up to ~1.4 cells away, so every node that close is pinned
-		# just under the road (else a raised verge or hill corner drags the ground up through the track), then eased out.
+		# Under the road the ground sits clear below it (no z-fighting); at and beyond the edge it is flush with the road
+		# surface, and the land beside the road never falls below the edge for a few cells, so there is no step down to
+		# the ground. Any triangle touching the road has corners ~1.4 cells away, so nodes that close are pinned.
 		var pin := hw + cell * 1.45
-		var sink := 0.42 if track.circuit else 0.26
-		var pinned := road_e[k] - sink - cell * 0.22 * minf(near_g[k], 0.4)
+		var under := 0.42 if track.circuit else 0.26
+		var flush := 0.03 + cell * 0.22 * minf(near_g[k], 0.4)
+		var depth := flush + (under - flush) * (1.0 - smoothstep(hw - 0.8, hw + 1.2, d))
+		# Next to the road use the exact height of the nearest road (the blended value drifts with the grade).
+		var base_e := lerpf(near_e[k], road_e[k], smoothstep(pin, pin + cell * 1.6, d))
+		var pinned := base_e - depth
+		var flush_h := base_e - flush
 		if d < pin:
 			v = pinned
-		elif d < pin + cell * 1.6:
-			v = lerpf(pinned, v, smoothstep(pin, pin + cell * 1.6, d))
+		else:
+			var shoulder_floor := flush_h - 1.0 * smoothstep(pin + cell * 3.0, pin + cell * 5.5, d)
+			var raised := maxf(v, shoulder_floor)
+			v = lerpf(pinned, raised, smoothstep(pin, pin + cell * 1.6, d))
 		h[k] = v
 		far[k] = 1 if d > hw + 300.0 else 0
 		min_h = minf(min_h, v)

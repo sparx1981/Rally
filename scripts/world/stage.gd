@@ -66,6 +66,7 @@ var birds: Birds
 var _tunnel_roof: MeshInstance3D
 var _stacked_deck: MeshInstance3D
 var _stacked_road: MeshInstance3D
+var _stacked_extras: Array[MeshInstance3D] = []   # upper-road barrier chunks that hide with the deck
 var _road_chunks: Array = []   # {mi, arr, i0, i1}: kept so the verge blend can be switched off where buildings crowd the road
 var _time := 0.0
 
@@ -1995,6 +1996,9 @@ func _make_barriers() -> void:
 				mi.visibility_range_end_margin = 20.0
 				mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			add_child(mi)
+			if track.on_stacked_span(s, 4.0) or track.on_stacked_span(s_end, 4.0) \
+					or (not track.stacked_crossing.is_empty() and s < float(track.stacked_crossing.upper) and s_end > float(track.stacked_crossing.upper)):
+				_stacked_extras.append(mi)
 			s = s_end
 
 	var smi := MeshInstance3D.new()
@@ -3831,7 +3835,10 @@ func update_tunnel_roof(cam: Camera3D, station: float) -> void:
 		var lower: float = track.stacked_crossing.lower
 		var cutaway := absf(station-lower) < 16.0 and cam.global_position.y > track.road_h(lower) + 9.0
 		_stacked_road.visible = not cutaway
-		_stacked_deck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if cutaway else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if cutaway else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_stacked_deck.cast_shadow = mode
+		for extra in _stacked_extras:
+			extra.cast_shadow = mode
 	if not _tunnel_roof:
 		return
 	var overhead := cam.global_position.y > track.road_h(station) + 4.9
