@@ -16,7 +16,7 @@ uniform float relief_k = 0.0;
 uniform float kind = 0.0;          // 0 gravel / chalk / clay, 1 mud, 2 snow, 3 ice, 4 bare road
 uniform float wet = 0.0;
 uniform float raggedness = 1.0;
-uniform int dbg = 0;               // diagnosis only: 1 raw fade, 2 fade without noise, 3 mesh extent, 4 no fade    // 0 on Low: a plain gradient
+uniform int dbg = 0;               // diagnosis only: 1 raw fade, 2 fade without noise, 3 mesh extent, 4 no fade, 5 always on top    // 0 on Low: a plain gradient
 
 #include "res://shaders/track_depth.gdshaderinc"
 
@@ -30,6 +30,7 @@ void vertex() {
 	vec4 vv = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	vv.xyz *= 0.996;
 	POSITION = PROJECTION_MATRIX * vv;
+	if (dbg == 5) { POSITION.z = -POSITION.w * 0.999; }   // diagnosis: ignore the road's depth entirely
 }
 
 void fragment() {

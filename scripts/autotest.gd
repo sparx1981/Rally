@@ -348,11 +348,24 @@ static func patchdiag() -> Array:
 	return out
 
 
+## Timberline climb, low chase camera: the same stations in normal mode, footprint (3) and overlay-always-on-top (5). If mode 5 shows
+## dirt where mode 0 shows plain road, the road and overlay are fighting over depth.
+static func patchdiag2() -> Array:
+	var out: Array = []
+	for st in [215, 250, 290, 330, 370, 410, 450, 500, 560, 620]:
+		for m in [0, 3, 5]:
+			out.append({"label": "pd2 mode%d at%d" % [m, st], "stage": 46, "cam": 1, "tod": -1, "wx": -1, "moves": false, "secs": 4, "tier": "high",
+				"shot": true, "shot_at": 1500, "at": float(st), "mode": 2, "opp": 0, "set": {"patch_debug": m}})
+	return out
+
+
 static func suite(name: String) -> Array:
 	if name.begins_with("survey"):
 		return survey(name)
 	if name == "patchdiag":
 		return patchdiag()
+	if name == "patchdiag2":
+		return patchdiag2()
 	if name == "scale":
 		return scale_hunt()
 	if name == "rev":

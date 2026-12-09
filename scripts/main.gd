@@ -284,6 +284,23 @@ func _loading_stage(sdef: Dictionary, startup := false) -> void:
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(sky)
 	_hero_life(sky, startup)
+	var ver := Label.new()
+	ver.text = "v%s" % str(ProjectSettings.get_setting("application/config/version", "?"))
+	ver.add_theme_font_override("font", PaperTheme.font())
+	ver.add_theme_font_size_override("font_size", 20)
+	ver.add_theme_color_override("font_color", Color("#fff3dc"))
+	ver.add_theme_color_override("font_outline_color", Color(0.18, 0.06, 0.1, 0.85))
+	ver.add_theme_constant_override("outline_size", 5)
+	ver.anchor_left = 1.0
+	ver.anchor_right = 1.0
+	ver.anchor_top = 1.0
+	ver.anchor_bottom = 1.0
+	ver.offset_left = -170
+	ver.offset_right = -24
+	ver.offset_top = -52
+	ver.offset_bottom = -20
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sky.add_child(ver)
 	if startup:
 		var boot_wait := Label.new()
 		boot_wait.text = "Folding the paper…"
@@ -1554,7 +1571,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		if bool(sc.get("shots", false)) and now - t0 > 2000 and (now - t0) / 700 != int(sc.get("_last_shot", -1)):
 			sc["_last_shot"] = (now - t0) / 700
 			_autotest_shot("%s_s%04d" % [str(sc["label"]), int(race.player.s)])
-		if bool(sc.get("shot", false)) and not shot_done and now - t0 > 9000:
+		if bool(sc.get("shot", false)) and not shot_done and now - t0 > int(sc.get("shot_at", 9000)):
 			shot_done = true
 			_autotest_shot(str(sc["label"]))
 		if now - last_probe > 1500:
