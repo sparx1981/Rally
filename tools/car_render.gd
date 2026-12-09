@@ -17,6 +17,7 @@ func _run() -> void:
 	var pbr := false          # build the shader as the game does for baked cars (#define PBR_CARS) with the exterior flag (rim) on
 	var detail := false       # --detail: also bind the SubCraft detail atlas (wear, mud, dust, scratches); implies --pbr
 	var grime := 0.5
+	var fov := 24.0           # the game's chase cameras: Low chase is --dist=7.8 --pitch=10 --fov=62, Close chase 13 / 24 / 40
 	var out := OS.get_environment("OUT") if OS.get_environment("OUT") != "" else "/tmp/car-renders"
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--cars="):
@@ -34,6 +35,8 @@ func _run() -> void:
 		elif a == "--detail":
 			pbr = true
 			detail = true
+		elif a.begins_with("--fov="):
+			fov = float(a.substr(6))
 		elif a.begins_with("--grime="):
 			grime = float(a.substr(8))
 		elif a == "--gloss":
@@ -102,12 +105,12 @@ func _run() -> void:
 		root.rotation.y = deg_to_rad(yaw)
 		vp.add_child(root)
 		var cam := Camera3D.new()
-		cam.fov = 24
+		cam.fov = fov
 		vp.add_child(cam)
 		var d := dist
 		cam.position = Vector3(0, 0.8 + d * sin(deg_to_rad(pitch)), d * cos(deg_to_rad(pitch)))
 		cam.look_at(Vector3(0, 0.55, 0))
-		if d > 20.0:
+		if d > 20.0 and fov == 24.0:
 			cam.fov = 24.0 * 7.4 / d * 2.0   # keep the car readable when it is far away
 		cam.current = true
 		for _f in 6:

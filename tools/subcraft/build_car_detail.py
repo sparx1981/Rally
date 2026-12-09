@@ -24,15 +24,32 @@ CARS = os.path.join(ROOT, "assets", "cars")
 CELL = 512            # pixels per car inside the atlas
 GRID = 4              # atlas is GRID x GRID cells
 ATLAS = os.path.join(CARS, "detail_atlas.png")
-TARGETS = ("Shell", "Det_", "Flap_")   # node names that get UVs (not Shell_LOD1, glass, wheels)
+TARGETS = ("Shell", "Det_", "Flap_", "Wheel_")   # node names that get UVs (not the LOD meshes or glass)
+WHEEL_BAKE_OFFSET = np.array([3.0, 0.37, 0.0])   # the shared wheel mesh is baked beside the car, so the body does not occlude it
 
-# One entry per atlas channel: SubCraft smart masks (all unioned) and a rear bias (1 = uniform, >1 stronger at the back).
-CHANNELS = [
-    ("R", ["Corner Wear"]),                    # Edge Wear / Edge Chips / Chipped Edges saturate to ~all white on card-built cars
-    ("G", ["Bottom Mud", "Bottom Splash"]),
-    ("B", ["Dust Occlusion"]),                 # dust settling into creases (Top Dust / Ground Dirt are ~all white)
-    ("A", ["Scratch Wear"]),
-]
+# SubCraft smart masks that are baked (one export each), plus "Rear": a position gradient along the car's z axis (1 at the back,
+# fading out by the cabin) so mud and splash gather where the chase camera looks. Several of SubCraft's wear masks (Edge Wear, Edge
+# Chips, Chipped Edges, Top Dust, Ground Dirt) saturate to ~all white on card-built cars, so they are not used.
+MASKS = ["Corner Wear", "Bottom Mud", "Bottom Splash", "Speckled Dirt", "Dust Occlusion", "Scratch Wear"]
+REAR_LEVEL = 0.4
+
+
+def smooth(x, lo, hi):
+    t = np.clip((x - lo) / (hi - lo), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def combine(m):
+    """m: dict of mask name -> float array 0..1 (all the same size). Returns the four atlas channels R, G, B, A."""
+    rear = m["Rear"]
+    mud = np.maximum(m["Bottom Mud"], m["Bottom Splash"] * (0.35 + 0.65 * rear))
+    spatter = m["Speckled Dirt"] * m["Bottom Splash"] * (0.4 + 0.6 * rear)
+    g = smooth(np.clip(mud * 0.95 + spatter * 0.55, 0, 1), 0.12, 0.85)       # sharper mud edges than SubCraft's soft gradient
+    r = smooth(m["Corner Wear"], 0.10, 0.75)
+    b = m["Dust Occlusion"]
+    a = m["Scratch Wear"]
+    return r, g, b, a
+
 
 COMP = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -131,10 +148,12 @@ def unwrap(j, b, resolution):
     """Returns (list of (mesh_index, prim_index, world positions, new arrays...)) after xatlas, plus the atlas."""
     atlas = xatlas.Atlas()
     entries = []
+    seen = set()
     for ni, n in enumerate(j["nodes"]):
-        if "mesh" not in n or not n["name"].startswith(TARGETS) or n["name"].startswith("Shell_LOD"):
+        if "mesh" not in n or not n["name"].startswith(TARGETS) or "_LOD" in n["name"] or n["mesh"] in seen:
             continue
-        off = node_translation(j, ni)
+        seen.add(n["mesh"])   # the four wheels share one mesh
+        off = WHEEL_BAKE_OFFSET.copy() if n["name"].startswith("Wheel_") else node_translation(j, ni)
         for pi, p in enumerate(j["meshes"][n["mesh"]]["primitives"]):
             pos = accessor(j, b, p["attributes"]["POSITION"]).astype(np.float32)
             idx = accessor(j, b, p["indices"]).astype(np.uint32)
@@ -203,7 +222,7 @@ def main():
 
     if a.glb_only:
         return
-    # SubCraft script: bake once, then isolate each channel's layers and export.
+    # SubCraft script: bake once, then isolate each mask and export it.
     lines = [
         'let obj = "%s";' % obj.replace("\\", "/"),
         'tool("project_new", #{ model_path: obj, discard_unsaved: true });',
@@ -211,27 +230,27 @@ def main():
         'tool("bake_mesh_maps", #{ size: %d });' % a.bake_size,
         'tool("layer_add", #{ type: "fill", name: "Black", fill: #{ base_color: "#000000", roughness: 1.0 } });',
     ]
-    for ch, masks in CHANNELS:
-        for m in masks:
-            lines.append('{ let l = tool("layer_add", #{ type: "fill", name: "%s_%s", fill: #{ base_color: "#ffffff", roughness: 1.0 } });'
-                         ' tool("apply_smart_mask", #{ layer: l.added.id, name: "%s" }); }' % (ch, m, m))
-    allnames = [ch + "_" + m for ch, masks in CHANNELS for m in masks]
-    for ch, masks in CHANNELS:
-        for nm in allnames:
-            lines.append('tool("layer_update", #{ layer: "%s", visible: %s });' % (nm, "true" if nm.startswith(ch + "_") else "false"))
-        lines.append('tool("export_textures", #{ dir: "%s", format: "png" });' % (work + "/ch_" + ch))
+    for m in MASKS:
+        lines.append('{ let l = tool("layer_add", #{ type: "fill", name: "%s", fill: #{ base_color: "#ffffff", roughness: 1.0 } });'
+                     ' tool("apply_smart_mask", #{ layer: l.added.id, name: "%s" }); tool("layer_update", #{ layer: "%s", visible: false }); }' % (m, m, m))
+    lines.append('{ let l = tool("layer_add", #{ type: "fill", name: "Rear", fill: #{ base_color: "#ffffff", roughness: 1.0 } });'
+                 ' tool("mask_add_effect", #{ layer: l.added.id, effect: #{ type: "generator", kind: "position_gradient", axis: "z", level: %s, invert: true } });'
+                 ' tool("layer_update", #{ layer: "Rear", visible: false }); }' % REAR_LEVEL)
+    for m in MASKS + ["Rear"]:
+        lines.append('tool("layer_update", #{ layer: "%s", visible: true });' % m)
+        lines.append('tool("export_textures", #{ dir: "%s", format: "png" });' % (work + "/m_" + m.replace(" ", "_")))
+        lines.append('tool("layer_update", #{ layer: "%s", visible: false });' % m)
     scr = os.path.join(work, "bake.rhai")
     open(scr, "w").write("\n".join(lines))
     r = subprocess.run([a.subcraft, "--script", scr], capture_output=True, text=True)
-    print(r.stdout[-600:])
     if r.returncode != 0:
         sys.exit("SubCraft failed:\n" + r.stdout[-1500:] + r.stderr[-1500:])
-    chans = []
-    for ch, _ in CHANNELS:
-        d = os.path.join(work, "ch_" + ch)
+    maps = {}
+    for m in MASKS + ["Rear"]:
+        d = os.path.join(work, "m_" + m.replace(" ", "_"))
         f = [x for x in os.listdir(d) if x.endswith("BaseColor.png")][0]
-        im = Image.open(os.path.join(d, f)).convert("L").resize((CELL, CELL), Image.LANCZOS)
-        chans.append(im)
+        maps[m] = np.asarray(Image.open(os.path.join(d, f)).convert("L").resize((CELL, CELL), Image.LANCZOS), dtype=np.float32) / 255.0
+    chans = [Image.fromarray((np.clip(c, 0, 1) * 255 + 0.5).astype(np.uint8), "L") for c in combine(maps)]
     cell = Image.merge("RGBA", chans)
     side = CELL * GRID
     at = Image.open(ATLAS).convert("RGBA") if os.path.exists(ATLAS) else Image.new("RGBA", (side, side), (0, 0, 0, 0))

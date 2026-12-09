@@ -328,13 +328,14 @@ void fragment() {
 		c *= mix(1.0, 0.85, pbr_amount);   // rubber stays dead matte
 	}
 	bool has_detail = car_detail > 0.0 && UV2.x > 1.5 && rim > 0.5;
-	if (has_detail && COLOR.a > 0.5 && mk < 4.5 && mk != 4.0) {
+	if (has_detail && COLOR.a > 0.5 && mk != 4.0) {
 		// Baked masks (SubCraft) in place of the procedural spray below: mud and splash heaviest at the back, where the chase camera looks.
 		vec2 cell = vec2(mod(floor(UV2.x - 1.5), 4.0), floor((UV2.x - 1.5) / 4.0));
 		vec4 dm = texture(car_detail_tex, (cell + clamp(UV, vec2(0.004), vec2(0.996))) * 0.25, car_detail_bias);
 		float lum_d = dot(c, vec3(0.3, 0.55, 0.15));
 		float rear_d = 0.55 + 0.45 * smoothstep(-1.0, 1.0, -obj_pos.z * 0.5);
-		float body_k = smoothstep(0.05, 0.2, lum_d);   // dark tyres and trim stay clean
+		float tyre_k = mk > 4.5 ? 1.0 : 0.0;   // tyres take mud and dust like the body (mud caked in the tread)
+		float body_k = max(smoothstep(0.05, 0.2, lum_d), tyre_k * 0.75);   // other dark trim stays clean
 		float mud_d = dm.g * rear_d * car_grime * 1.3 * body_k;
 		float dust_d = dm.b * car_grime * 0.5 * body_k;
 		float paint_k = (mk > 0.5 && mk < 1.5) ? 1.0 : 0.0;   // wear and scratches only on painted panels

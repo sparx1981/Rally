@@ -303,7 +303,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dicti
 		flaps.append(fmi)
 	if shell_lod != null:
 		body.add_child(shell_lod)   # after the full mesh and the detachable parts: the game reads body.get_child(0) as the shell
-	var wheel_mesh := _flat_mesh((src.find_child("Wheel_0", true, false) as MeshInstance3D).mesh, true)
+	var wheel_mesh := _flat_mesh((src.find_child("Wheel_0", true, false) as MeshInstance3D).mesh, true, cell)
 	var wheel_lod_src := src.find_child("Wheel_LOD1_0", true, false) as MeshInstance3D
 	var wheel_lod_mesh: ArrayMesh = _flat_mesh(wheel_lod_src.mesh, true) if wheel_lod_src != null else null
 	var wheels: Array = []
