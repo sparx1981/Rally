@@ -1942,6 +1942,7 @@ func _sync_patch_mats() -> void:
 		for nm in ["leak", "wrap", "wet", "surf_tex", "surf_amount"]:
 			m.set_shader_parameter(nm, road_mat.get_shader_parameter(nm))
 		m.set_shader_parameter("raggedness", 1.0 if Settings.fx_level() >= 1 else 0.0)
+		m.set_shader_parameter("dbg", int(Settings.g("patch_debug")))
 
 
 ## Visuals for the hazards: water splashes, chicane bales (solid), surface patches, ramp struts.

@@ -15,7 +15,8 @@ uniform sampler2D relief_tex : hint_default_white, filter_linear_mipmap, repeat_
 uniform float relief_k = 0.0;
 uniform float kind = 0.0;          // 0 gravel / chalk / clay, 1 mud, 2 snow, 3 ice, 4 bare road
 uniform float wet = 0.0;
-uniform float raggedness = 1.0;    // 0 on Low: a plain gradient
+uniform float raggedness = 1.0;
+uniform int dbg = 0;               // diagnosis only: 1 raw fade, 2 fade without noise, 3 mesh extent, 4 no fade    // 0 on Low: a plain gradient
 
 #include "res://shaders/track_depth.gdshaderinc"
 
@@ -66,6 +67,10 @@ void fragment() {
 	NORMAL = nv;
 	ALBEDO = c;
 	ALPHA = a;
+	if (dbg == 1) { ALBEDO = vec3(w); ALPHA = 1.0; }
+	else if (dbg == 2) { ALPHA = smoothstep(0.02, 0.98, w); }
+	else if (dbg == 3) { ALBEDO = vec3(1.0, 0.0, 1.0); ALPHA = 1.0; }
+	else if (dbg == 4) { ALPHA = 1.0; }
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 	if (kind > 2.5 && kind < 3.5) {

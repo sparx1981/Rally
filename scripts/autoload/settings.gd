@@ -18,7 +18,7 @@ const PRESETS := {
 
 var data := {
 	"preset": "medium",
-	"android_shadows": 0, "android_casters": 0, "android_lean": 0, "android_nowind": 0,   # Android shadow test options (must be listed here or they are not loaded)
+	"android_shadows": 0, "android_casters": 0, "android_lean": 0, "android_nowind": 0, "patch_debug": 0,   # Android shadow test options (must be listed here or they are not loaded)
 	"render_scale": 1.0, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1,
 	"particles": 0.7, "paper_detail": true,
 	"popups": true,            # pop-up / unfolding scenery animation (test toggle)

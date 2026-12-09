@@ -1551,6 +1551,9 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			if ms > 400.0:
 				stalls += 1
 				GameLog.event("STALL", "one frame took %d ms at t=%.1fs (s=%.0f)" % [int(ms), float(now - t0) / 1000.0, race.player.s])
+		if bool(sc.get("shots", false)) and now - t0 > 2000 and (now - t0) / 700 != int(sc.get("_last_shot", -1)):
+			sc["_last_shot"] = (now - t0) / 700
+			_autotest_shot("%s_s%04d" % [str(sc["label"]), int(race.player.s)])
 		if bool(sc.get("shot", false)) and not shot_done and now - t0 > 9000:
 			shot_done = true
 			_autotest_shot(str(sc["label"]))

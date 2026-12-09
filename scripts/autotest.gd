@@ -337,9 +337,22 @@ static func scale_hunt() -> Array:
 	return out
 
 
+## Timberline dirt-sector diagnosis: the same stretch (the sector starts at s=208.8) driven with the patch shader in different
+## debug modes, a screenshot every second labelled with the car's station. 0 normal, 1 raw fade value as grey, 2 fade without noise,
+## 3 mesh extent (solid magenta), 4 colour only (no fade).
+static func patchdiag() -> Array:
+	var out: Array = []
+	for m in 5:
+		out.append({"label": "patchdiag mode%d" % m, "stage": 46, "cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 14, "tier": "high",
+			"shots": true, "at": 165.0, "mode": 2, "opp": 0, "set": {"patch_debug": m}})
+	return out
+
+
 static func suite(name: String) -> Array:
 	if name.begins_with("survey"):
 		return survey(name)
+	if name == "patchdiag":
+		return patchdiag()
 	if name == "scale":
 		return scale_hunt()
 	if name == "rev":
