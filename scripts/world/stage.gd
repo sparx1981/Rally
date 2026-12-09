@@ -4100,7 +4100,7 @@ func update_tunnel_roof(cam: Camera3D, station: float) -> void:
 		# Seen from above, the upper bridge dissolves as the car nears the crossing and returns as it leaves.
 		var lower: float = track.stacked_crossing.lower
 		var near := 1.0 - smoothstep(16.0, 36.0, absf(station - lower))
-		var high := smoothstep(5.0, 10.0, cam.global_position.y - track.road_h(lower))
+		var high := smoothstep(0.5, 3.0, cam.global_position.y - track.road_h(lower))   # any camera above the lower road: the deck would otherwise hide the car
 		var cut := near * high
 		var keep := 1.0 - cut
 		_fade_sync_t -= 0.016

@@ -113,6 +113,7 @@ static func _sun_shafts(stage: Stage) -> void:
 	mat.set_shader_parameter("near_fade", 12.0)
 	mat.set_shader_parameter("shimmer", 0.3)
 	mat.set_shader_parameter("far_fade", 260.0)
+	mat.set_shader_parameter("look_down_fade", 1.0)
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "SunShafts"
 	mi.multimesh = mm
