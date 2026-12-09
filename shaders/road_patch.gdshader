@@ -24,6 +24,12 @@ varying vec3 wpos;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// The overlay sits only 4.5 cm over the road, which the phone's depth buffer cannot resolve at a distance (it flickers in and out
+	// of the road, so the surface seemed to change as the car rolled closer). Pull it towards the camera along the view ray: nothing
+	// moves on screen, only its depth, and the pull grows with distance in step with the depth buffer's coarseness.
+	vec4 vv = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	vv.xyz *= 0.996;
+	POSITION = PROJECTION_MATRIX * vv;
 }
 
 void fragment() {
