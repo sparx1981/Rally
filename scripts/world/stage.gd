@@ -2549,6 +2549,7 @@ func _water_sheet(length: float, half_width: float, water: Color, seed_v: int, f
 	mi.mesh = b.mesh()
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/water.gdshader")
+	mat.render_priority = 3   # after the road's surface overlays (priority 1), or the gravel painted over a ford hides the water lying on it
 	mat.set_shader_parameter("rain_k", 1.0 if kind() == "rain" else 0.0)
 	var sh_lin := PaperKit.lin(shallows)
 	mat.set_shader_parameter("shallow_col", Vector3(sh_lin.r, sh_lin.g, sh_lin.b))
