@@ -32,11 +32,11 @@ var data := {
 
 
 func _ready() -> void:
-	_shadow_test_guard.call_deferred()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_buses()
 	_setup_input()
 	load_settings()
+	_shadow_test_guard()
 	data["camera"] = clampi(int(data["camera"]), 0, 4)
 	if not FileAccess.file_exists(PATH) and OS.has_feature("mobile"):
 		# Medium and above crash the Adreno 840 shader compiler on a test phone, so new Android installs start on Low.
