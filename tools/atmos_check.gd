@@ -1,0 +1,43 @@
+extends Node
+## Photographs a stage from a chase-style camera to check fog banks, sun shafts and cloud shadows.
+##   LOC=moor TOD=0 WEATHER=-1 OUT=/tmp/atm xvfb-run godot --rendering-driver opengl3 --path . res://tools/atmos_check.tscn
+func _ready() -> void:
+	var out := OS.get_environment("OUT") if OS.get_environment("OUT") != "" else "/tmp/atm"
+	DirAccess.make_dir_recursive_absolute(out)
+	Settings.data["preset"] = "high"
+	var loc := OS.get_environment("LOC") if OS.get_environment("LOC") != "" else "moor"
+	var tod := int(OS.get_environment("TOD")) if OS.get_environment("TOD") != "" else 0
+	var def := {}
+	for s: Dictionary in Catalog.stages():
+		if str(s.get("loc_id", "")) == loc:
+			def = s
+			break
+	var vp := SubViewport.new()
+	vp.size = Vector2i(1400, 800)
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	var stage := Stage.new()
+	vp.add_child(stage)
+	stage.build(def, tod)
+	print("stage ", def.get("id"), " fog=", stage.get_node_or_null("FogBanks") != null, " shafts=", stage.get_node_or_null("SunShafts") != null)
+	var t: Track = stage.track
+	var cam := Camera3D.new()
+	cam.far = 900
+	cam.fov = 65
+	vp.add_child(cam)
+	cam.current = true
+	var k := 0
+	for frac in [0.25, 0.6]:
+		var i := t.index_at(t.length * frac)
+		var p := Vector3(t.pts[i].x, t.road_h_i(i) + 3.0, t.pts[i].y)
+		var j := t.index_at(t.length * frac + 25.0)
+		var ahead := Vector3(t.pts[j].x, t.road_h_i(j) + 1.0, t.pts[j].y)
+		cam.global_position = p
+		cam.look_at(ahead)
+		for _f in 8:
+			await get_tree().process_frame
+		await get_tree().create_timer(0.3).timeout
+		vp.get_texture().get_image().save_png("%s/%s_t%d_%d.png" % [out, loc, tod, k])
+		k += 1
+	get_tree().quit()

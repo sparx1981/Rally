@@ -264,6 +264,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 	_make_weather()
 	_make_ambient()
 	_make_mist()
+	Atmosphere.build(self)
 	_make_birds()
 	apply_settings()
 	Settings.changed.connect(_on_settings_changed)
@@ -351,6 +352,7 @@ func _make_materials() -> void:
 	ground_mat.set_shader_parameter("rock_amount", 0.9 if def.has("coast") else 0.55)
 	ground_mat.set_shader_parameter("rock", Color(pal["stone"]).lightened(0.25))
 	ground_mat.set_shader_parameter("g2", pal["ground3"])
+	ground_mat.set_shader_parameter("cloud_tex", preload("res://assets/textures/fx_clouds.png"))
 	ground_mat.set_shader_parameter("cloud_amount", 0.0 if wx["kind"] == "rain" else 0.16)
 	road_mat = ShaderMaterial.new()
 	road_mat.shader = _road_shader()
@@ -576,6 +578,7 @@ func _apply_relief() -> void:
 	var surf_on := 1.0 if Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--nosurf") else 0.0
 	if surf_on > 0.0 and ResourceLoader.exists("res://assets/textures/surf_road.png"):
 		road_mat.set_shader_parameter("surf_tex", load("res://assets/textures/surf_road.png"))
+		road_mat.set_shader_parameter("decal_tex", load("res://assets/textures/fx_roaddecals.png"))
 		ground_mat.set_shader_parameter("surf_tex", load("res://assets/textures/surf_ground.png"))
 	else:
 		surf_on = 0.0
@@ -1182,7 +1185,25 @@ func _rp(st: float, lat: float, lift: float) -> Vector3:
 
 
 func _paint(b: PaperKit.Builder, s0: float, s1: float, l0: float, l1: float, col: Color, lift := 0.048) -> void:
-	b.quad(_rp(s0, l0, lift), _rp(s1, l0, lift), _rp(s1, l1, lift), _rp(s0, l1, lift), Vector3.UP, col)
+	# Painted lines wear: cut into small cells that each fade towards the road colour, with a few chipped away entirely
+	# (more where cars drive, along the middle of the road). Dark paint (the chequers) stays crisp.
+	if col.get_luminance() < 0.5 or Settings.fx_level() < 1:
+		b.quad(_rp(s0, l0, lift), _rp(s1, l0, lift), _rp(s1, l1, lift), _rp(s0, l1, lift), Vector3.UP, col)
+		return
+	var road_c := PaperKit.lin(Color(def["pal"]["road"]), 1.0).lerp(Color(0.45, 0.45, 0.45), 0.5)
+	var ns := maxi(int(ceilf((s1 - s0) / 0.5)), 1)
+	var nl := maxi(int(ceilf((l1 - l0) / 0.5)), 1)
+	for i in ns:
+		for j in nl:
+			var a0 := lerpf(s0, s1, float(i) / ns)
+			var a1 := lerpf(s0, s1, float(i + 1) / ns)
+			var m0 := lerpf(l0, l1, float(j) / nl)
+			var m1 := lerpf(l0, l1, float(j + 1) / nl)
+			var h := fposmod(sin(a0 * 12.9898 + m0 * 78.233 + float(def.seed % 97)) * 43758.5453, 1.0)
+			var wear := h * h
+			if wear > 0.9 and ns * nl > 3:
+				continue
+			b.quad(_rp(a0, m0, lift), _rp(a1, m0, lift), _rp(a1, m1, lift), _rp(a0, m1, lift), Vector3.UP, col.lerp(road_c, wear * 0.55))
 
 
 func _make_road_markings() -> void:

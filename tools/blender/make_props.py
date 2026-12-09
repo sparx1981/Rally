@@ -125,7 +125,9 @@ class Prop:
 
     def gable(self, w, d, wall_h, rise, wall, roof, ov=0.3, cx=0.0, cz=0.0, y0=0.0, trim=None):
         """Box walls with a gable roof, ridge along z, gable ends at +-z."""
+        self.wall = wall
         self.box((cx, y0 + wall_h / 2, cz), (w, wall_h, d), wall)
+        self.box((cx, y0 + 0.17, cz), (w + 0.03, 0.34, d + 0.03), Color_mix(wall, "#2a2218", 0.3))   # splashed grime at the foot of the wall
         self.roof(w, d, wall_h, rise, wall, roof, ov, cx, cz, y0)
 
     def roof(self, w, d, wall_h, rise, wall, roof, ov=0.3, cx=0.0, cz=0.0, y0=0.0):
@@ -135,8 +137,19 @@ class Prop:
         ridge = y0 + wall_h + rise
         L = math.hypot(hw, ridge - eave)
         a = math.atan2(ridge - eave, hw)
+        import zlib
+        mossy = zlib.crc32(self.name.encode()) % 3 != 0
+        rr = __import__("random").Random(zlib.crc32(self.name.encode()))
         for sx in (1, -1):
             self.rot((cx + sx * hw / 2, (ridge + eave) / 2 + 0.05, cz), (L, 0.1, d + 2 * ov), roof, "Z", -a * sx)
+            if mossy:   # moss and lichen patches creeping up the slope from the eaves
+                R = Matrix.Rotation(-a * sx, 3, "Z")
+                for _ in range(4):
+                    u = rr.uniform(-L * 0.45, L * 0.1)
+                    zz = rr.uniform(-d * 0.45, d * 0.45)
+                    sz_ = (rr.uniform(0.5, 1.4), 0.02, rr.uniform(0.4, 1.0))
+                    cpos = Vector((cx + sx * hw / 2, (ridge + eave) / 2 + 0.05, cz)) + R @ Vector((u, 0.06, zz))
+                    self.box(tuple(cpos), sz_, Color_mix(roof, "#5d7d3a", 0.42), xf=R)
         for sz in (1, -1):
             z = cz + sz * d / 2
             self.tri((cx - w / 2, y0 + wall_h, z), (cx + w / 2, y0 + wall_h, z), (cx, ridge, z), wall, (0, 0, sz))
@@ -178,6 +191,12 @@ class Prop:
         # lintel and sill
         at(0, h / 2 + t + 0.035, 0.09, w + 0.34, 0.07, 0.19)
         at(0, -(h / 2 + t + 0.03), 0.13, w + 0.3, 0.06, 0.27)
+        wall = getattr(self, "wall", None)
+        if wall:   # rain streaks running down from the sill
+            CUR[0] = Color_mix(wall, "#2a2018", 0.2)
+            base = -(h / 2 + t + 0.07)
+            for k, (ox, ln) in enumerate(((-0.3, 0.9), (0.0, 0.55), (0.28, 1.1))):
+                at(ox * w, base - ln / 2, 0.008, 0.06 + 0.02 * (k % 2), ln, 0.008)
         if shutters:
             CUR[0] = shutters
             for sx in (-1, 1):
@@ -211,7 +230,57 @@ class Prop:
             self._face([p(r_bot, a0, 0), p(r_bot, a1, 0), p(r_top, a1, h), p(r_top, a0, h)], cs)
             self._face([p(r_top, a0, h), p(r_top, a1, h), (cx, cy + h, cz)], lin(top or col))
 
+    NO_AO = ("cockpit_", "sleeve_", "gear_lever", "driver_bust")
+
+    def bake_ao(self, rays=24):
+        """Ambient occlusion into the vertex alpha: alpha = 1 - 0.45 * occlusion (alpha 0 = lit pane stays 0).
+
+        Rays that hit other geometry, or the ground plane (z = 0), darken the corner: creases, eaves and wall bases.
+        The paper shader reads it back as (1 - alpha) / 0.45 and darkens the albedo, so the baked colours stay clean for
+        every marker-colour and key test the shader makes.
+        """
+        from mathutils.bvhtree import BVHTree
+        if self.name.startswith(self.NO_AO) or len(self.bm.faces) == 0:
+            return
+        self.bm.normal_update()
+        bvh = BVHTree.FromBMesh(self.bm)
+        height = max(v.co.z for v in self.bm.verts) - min(v.co.z for v in self.bm.verts)
+        maxd = 0.8 if height < 2.5 else (1.4 if height < 8 else 2.2)
+        golden = math.pi * (3.0 - math.sqrt(5.0))
+        dirs = []
+        for i in range(rays):   # cosine-weighted hemisphere (z up), Fibonacci spiral
+            u = (i + 0.5) / rays
+            r = math.sqrt(u)
+            dirs.append(Vector((r * math.cos(i * golden), r * math.sin(i * golden), math.sqrt(1.0 - u))))
+        for f in self.bm.faces:
+            n = f.normal.copy()
+            if n.length < 1e-6:
+                continue
+            ref = Vector((1, 0, 0)) if abs(n.x) < 0.9 else Vector((0, 1, 0))
+            t = n.cross(ref).normalized()
+            b = n.cross(t)
+            world = [(t * d.x + b * d.y + n * d.z) for d in dirs]
+            for l in f.loops:
+                col = l[self.layer]
+                if col[3] < 0.5:
+                    continue
+                o = l.vert.co + n * 0.03
+                occ = 0.0
+                for d in world:
+                    hit = bvh.ray_cast(o, d, maxd)
+                    k = 0.0
+                    if hit[0] is not None:
+                        k = 1.0 - hit[3] / maxd
+                    if d.z < -1e-4 and o.z > 0.0:
+                        gd = o.z / -d.z
+                        if gd < maxd:
+                            k = max(k, 1.0 - gd / maxd)
+                    occ += k
+                occ = min(1.0, occ / rays * 1.6)
+                l[self.layer] = (col[0], col[1], col[2], 1.0 - 0.45 * occ)
+
     def export(self, out_dir):
+        self.bake_ao()
         me = bpy.data.meshes.new(self.name)
         self.bm.normal_update()
         self.bm.to_mesh(me)
@@ -542,6 +611,7 @@ def cottage(cw):
 def adobe(cw):
     wall, trim = [("#d9b38a", "#4a8a8a"), ("#c9936a", "#3f6fa8")][cw]
     p = Prop("adobe_%d" % cw)
+    p.wall = wall
     p.box((0, 1.4, 0), (6.4, 2.8, 5.0), wall)
     p.box((-1.2, 3.5, 0.3), (3.8, 2.4, 3.6), wall)                          # upper step
     p.box((0, 2.9, 0), (6.6, 0.18, 5.2), "#c4a074"); p.box((-1.2, 4.8, 0.3), (4.0, 0.18, 3.8), "#c4a074")

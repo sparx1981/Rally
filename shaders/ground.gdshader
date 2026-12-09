@@ -14,6 +14,7 @@ uniform float fibre_amount = 0.09;
 uniform sampler2D surf_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked detail atlas (tools/blender/make_textures.py): R dirt, G sand, B rock, A bark
 uniform float surf_amount = 0.0;   // 0 = off (Low)
 uniform float cloud_amount = 0.18;
+uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable;   // baked soft cloud map (tools/blender/make_fx.py)
 uniform int chapter_style = 0;
 uniform vec3 chapter_first = vec3(1.0);
 uniform vec3 chapter_middle = vec3(1.0);
@@ -95,8 +96,9 @@ void fragment() {
 		}
 	}
 	// Slow cloud shadows.
-	float cl = texture(noise, p * 0.006 + vec2(TIME * 0.004, TIME * 0.0025)).r;
-	float cs = smoothstep(0.55, 0.68, cl) * cloud_amount;
+	float cl = texture(cloud_tex, p * 0.0022 + vec2(TIME * 0.0035, TIME * 0.002)).r;
+	float cl2 = texture(cloud_tex, p * 0.0051 + vec2(0.37 - TIME * 0.002, 0.11 + TIME * 0.0012)).r;
+	float cs = smoothstep(0.30, 0.85, cl * 0.75 + cl2 * 0.25) * cloud_amount * 1.45;
 	c = mix(c, c * leak * 1.3, cs);
 	if (winter > 0.0) {
 		float flat_ground = smoothstep(0.55, 0.88, wnrm.y);

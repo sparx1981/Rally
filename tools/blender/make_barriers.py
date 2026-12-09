@@ -44,6 +44,12 @@ def register(Prop, lin):
             for x in (-L * 0.3, L * 0.3):
                 p.box((x, 0.12, sz * 0.305), (0.34, 0.09, 0.02), "#6f6b63")
         p.box((-L / 2 + 0.012, 0.41, 0), (0.024, 0.82, 0.62), "#74706a")
+        for sz in (-1, 1):      # road grime band along the foot, and moss in the shaded corners
+            p.box((0, 0.045, sz * 0.305), (L, 0.09, 0.012), "#6a665e")
+        rg = random.Random(9)
+        for _ in range(4):
+            sz = rg.choice((-1, 1))
+            p.box((rg.uniform(-L / 2 + 0.3, L / 2 - 0.3), 0.14, sz * 0.272), (rg.uniform(0.2, 0.5), 0.1, 0.012), "#7d8a5a")
         rng = random.Random(5)
         for _ in range(7):      # chipped corners and tyre scuffs
             sz = rng.choice((-1, 1))
@@ -68,6 +74,15 @@ def register(Prop, lin):
         for x in (-0.1, 0.1):
             for y in (0.52, 0.68):
                 p.box((x, y, zr - 0.05), (0.03, 0.03, 0.02), bolt)
+        rr = random.Random(int(L * 10))
+        for _ in range(11):   # rust blooming from the bolts, the lower ridge and the top edge
+            rust = rr.choice(("#8f5434", "#a2643e", "#76452c"))
+            y = rr.choice((0.43, 0.47, 0.70, 0.73))
+            p.box((rr.uniform(-L / 2 + 0.25, L / 2 - 0.25), y, zr - 0.039), (rr.uniform(0.12, 0.5), rr.uniform(0.025, 0.07), 0.01), rust)
+        for x in (-0.1, 0.1):
+            for y in (0.52, 0.68):
+                p.box((x, y - 0.03, zr - 0.04), (0.035, 0.09, 0.008), "#8f5434")   # a weep of rust under each bolt
+        p.box((0, 0.84, 0.0), (0.13, 0.014, 0.13), "#8f5434")
         for sx in (-1, 1):
             xs = sx * (L / 2 - 0.12)
             p.box((xs, 0.57, zr - 0.036), (0.30, 0.30, 0.012), "#aab2b8")     # splice plate

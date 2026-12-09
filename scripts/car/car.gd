@@ -1087,8 +1087,8 @@ func enable_lights(shadows: bool, night := false) -> void:
 		_wash_tail = LightHalo.road_wash(Color("#ff2a1a"), half_wid * 2.0 + 1.4, 4.2, 0.30 * wet)
 		_wash_tail.position = Vector3(0, 0.03, -half_len - 1.4)
 		_body.add_child(_wash_tail)
-		_wash_head = LightHalo.road_wash(Color("#ffe8c0"), 4.2, 9.0, 0.22 * wet)
-		_wash_head.position = Vector3(0, 0.03, half_len + 5.0)
+		_wash_head = LightHalo.beam_pool(Color("#ffe8c0"), 9.0, 22.0, 0.30 * wet)
+		_wash_head.position = Vector3(0, 0.03, half_len + 11.0)
 		_body.add_child(_wash_head)
 		_wash_wet = wet
 	if LightHalo.enabled():

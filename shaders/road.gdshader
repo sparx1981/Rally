@@ -18,6 +18,7 @@ uniform sampler2D noise : hint_default_white, filter_linear_mipmap, repeat_enabl
 uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float fibre_amount = 0.09;
 uniform sampler2D surf_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked detail atlas (tools/blender/make_textures.py): R gravel, G tarmac, B mud, A wash
+uniform sampler2D decal_tex : hint_default_black, filter_linear_mipmap, repeat_enable;   // baked wear atlas (tools/blender/make_fx.py): R cracks, G patch repairs, B oil stains, A scuffing
 uniform float surf_amount = 0.0;   // 0 = off (Low): the old procedural speckle is used instead
 uniform float wet = 0.0;
 uniform float relief = 0.0;        // fine surface relief: tarmac aggregate and loose gravel
@@ -78,6 +79,24 @@ void fragment() {
 			float base = mix(t1.r, t1.g, tarmac);
 			float d = (mix(base, t1.b, mudk) - 0.5) * 0.8 + (mix(t2.r, t2.g, tarmac) - 0.5) * 0.45 + (t2.a - 0.5) * 0.35;
 			c *= 1.0 + d * 0.6 * surf_amount;
+			if (tarmac > 0.5) {
+				// Road wear: cracks, sealed patches and oil stains from a baked atlas (every one multiplies the road colour, so each stage's
+				// palette tints them), and the cut joints of the tarmac, one across every few metres and one down the middle.
+				vec4 dd = texture(decal_tex, wpos.xz * 0.036);
+				vec4 d2 = texture(decal_tex, wpos.xz * 0.0113 + vec2(0.5, 0.25));
+				float crk = max(dd.r, d2.r * 0.8);
+				c *= 1.0 - crk * 0.5 * surf_amount;
+				float fill = smoothstep(0.75, 0.95, dd.g);
+				float seal = smoothstep(0.2, 0.45, dd.g) * (1.0 - fill);
+				c = mix(c, c * 0.8, fill * 0.85 * surf_amount);
+				c *= 1.0 - seal * 0.28 * surf_amount;
+				float oilk = max(dd.b, d2.b * 0.7);
+				c = mix(c, c * vec3(0.5, 0.52, 0.58), oilk * 0.5 * surf_amount);
+				float sy = abs(fract(UV.y * 1.15) - 0.5);
+				float sx = abs(UV.x - 0.5);
+				float seam = (1.0 - smoothstep(0.0, 0.010, sy)) * (0.55 + 0.45 * dd.a) + (1.0 - smoothstep(0.0, 0.0045, sx)) * 0.7;
+				c *= 1.0 - clamp(seam, 0.0, 1.0) * 0.22 * surf_amount;
+			}
 		} else {
 			float sp = texture(noise, wpos.xz * 0.9).r;
 			c *= 1.0 + (step(0.62, sp) * 0.08 - step(sp, 0.36) * 0.07);

@@ -1030,12 +1030,22 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 				var roll := wrng.randf()
 				var halo := LightHalo.make_window(wrng.randf_range(1.3, 1.9), 0 if roll < 0.55 else (1 if roll < 0.72 else (2 if roll < 0.9 else 3)))
 				var wlocal: Vector3 = wl[wi]
+				var wkind := 0 if roll < 0.55 else (1 if roll < 0.72 else (2 if roll < 0.9 else 3))
+				# The same light falls on the ground outside: a pool a couple of metres out from the wall.
+				var out_dir := Vector2(wlocal.x, wlocal.z)
+				out_dir = out_dir.normalized() if out_dir.length() > 0.6 else Vector2(0, 1)
+				var spill := LightHalo.window_spill(3.4, wkind)
+				var spill_local := Vector3(wlocal.x + out_dir.x * 2.3, 0.1, wlocal.z + out_dir.y * 2.3)
 				if popups and _pivots[i] != null:
 					(_pivots[i] as Node3D).get_child(0).add_child(halo)
 					halo.position = wlocal
+					(_pivots[i] as Node3D).get_child(0).add_child(spill)
+					spill.position = spill_local
 				else:
 					node.add_child(halo)
 					halo.position = wxf * wlocal
+					node.add_child(spill)
+					spill.position = wxf * spill_local
 		if info.has("sails"):
 			var sp: Vector2 = pl["pos"]
 			var smi := MeshInstance3D.new()

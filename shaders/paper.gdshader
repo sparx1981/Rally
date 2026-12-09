@@ -11,6 +11,7 @@ uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enabl
 uniform float fibre_amount = 0.09;
 uniform float fibre_scale = 0.55;
 uniform float glow = 0.0;
+uniform float ao_amount = 1.0;   // strength of the ambient occlusion baked into vertex alpha by tools/blender/make_props.py (alpha = 1 - 0.45 * occlusion)
 uniform float winter = 0.0;
 uniform float car_relief = 0.0;      // cars only: upholstery weave and grain inside, tread blocks and sidewall ridges on the tyres
 uniform float building = 0.0;        // 1 on the material that houses, barns and cabins use: brick, roof tiles and plank relief apply to nothing else
@@ -278,10 +279,12 @@ void fragment() {
 		c = mix(c, dirt_col * vec3(0.9, 0.85, 0.8), clamp(gr, 0.0, 0.5));
 	}
 #endif
+	float ao_k = clamp((1.0 - COLOR.a) / 0.45, 0.0, 1.0) * step(0.5, COLOR.a);
+	c *= 1.0 - 0.52 * ao_k * ao_amount;   // baked creases, eaves and wall bases
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
-	float g = 1.0 - COLOR.a;
+	float g = COLOR.a < 0.3 ? 1.0 - COLOR.a / 0.3 : 0.0;   // vertex alpha under 0.3 = a lit pane (alpha 0.55 to 1 carries baked occlusion)
 	EMISSION = c * glow_color * g * (0.35 + glow);
 	if (backlit > 0.0 && rim < 0.5 && COLOR.a > 0.5) {
 		vec3 wnb = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);

@@ -6,6 +6,9 @@ extends RefCounted
 ## and a pool on the ground beneath, never a ball of light above the lamp.
 
 static var _tex: GradientTexture2D
+const POOL_TEX := preload("res://assets/textures/fx_pool.png")   # baked ground light pool (tools/blender/make_fx.py), alpha = intensity
+const CONE_TEX := preload("res://assets/textures/fx_cone.png")   # baked headlight spread, ahead = up the image
+static var _spill_mats: Array = []
 
 
 static func enabled() -> bool:
@@ -31,6 +34,7 @@ static func _material(tex: Texture2D, color: Color, strength: float, billboard: 
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA   # the baked textures carry their intensity in alpha
 	if billboard:
 		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	m.albedo_texture = tex
@@ -75,6 +79,8 @@ static func flicker_windows(t: float) -> void:
 			2: f = 0.92 + 0.03 * sin(t * 100.0)                                              # tube light: steady with a faint buzz
 			_: f = 0.80 + 0.12 * sin(t * 3.1 + float(k)) + 0.05 * sin(t * 7.3)               # lamp: nearly steady
 		(_window_mats[k] as StandardMaterial3D).albedo_color = Color(c.r * 0.4 * f, c.g * 0.4 * f, c.b * 0.4 * f, 1.0)
+		if k < _spill_mats.size():
+			(_spill_mats[k] as StandardMaterial3D).albedo_color = Color(c.r * 0.3 * f, c.g * 0.3 * f, c.b * 0.3 * f, 1.0)
 
 
 ## A soft glow lying flat on the road: lamp light bleeding over a wet or dusty surface. Lies at the node's origin, long axis along z.
@@ -83,7 +89,7 @@ static func road_wash(color: Color, width: float, length: float, strength: float
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(width, length)
 	mi.mesh = pm
-	var m := _material(_radial(), color, strength, false)
+	var m := _material(POOL_TEX, color, strength, false)
 	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_DISABLED
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -112,8 +118,41 @@ static func street(color: Color, drop: float, radius: float, strength := 1.0) ->
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(radius * 2.2, radius * 2.2)
 	pool.mesh = pm
-	pool.material_override = _material(_radial(), color, strength * 0.85, false)
+	pool.material_override = _material(POOL_TEX, color, strength * 1.1, false)
 	pool.position = Vector3(0, -drop + 0.12, 0)
 	pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(pool)
 	return root
+
+
+## The spread of a dipped beam on the road ahead of a car (baked cone texture). The node origin is the car's nose; it reaches `length` ahead along +z.
+static func beam_pool(color: Color, width: float, length: float, strength: float) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(width, length)
+	mi.mesh = pm
+	var m := _material(CONE_TEX, color, strength, false)
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_DISABLED
+	m.uv1_scale = Vector3(1, -1, 1)
+	m.uv1_offset = Vector3(0, 1, 0)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Light spilling from a lit window onto the ground in front of it, tinted like the glow behind the glass.
+static func window_spill(size: float, kind := 0) -> MeshInstance3D:
+	if _spill_mats.is_empty():
+		for k in WINDOW_TINTS.size():
+			var c: Color = WINDOW_TINTS[k]
+			var m := _material(POOL_TEX, c, 0.3, false)
+			m.distance_fade_min_distance = 90.0
+			m.distance_fade_max_distance = 60.0
+			_spill_mats.append(m)
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(size, size * 0.8)
+	mi.mesh = pm
+	mi.material_override = _spill_mats[clampi(kind, 0, _spill_mats.size() - 1)]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
