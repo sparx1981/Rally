@@ -17,7 +17,7 @@ static func paper_shader() -> Shader:
 		else:
 			_paper_variant = Shader.new()
 			_paper_variant.code = PAPER_SOURCE.code.replace("//DEFINES", "#define PBR_CARS")
-	return recv_safe(_paper_variant)
+	return recv_safe(_paper_variant, false)
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 const ROAD_SHADER := preload("res://shaders/road.gdshader")
 static var _no_recv := {}
@@ -26,7 +26,7 @@ static var _no_recv := {}
 ## Android shadow bisect: every 0.1 s, switch off shadow casting for a whole group of meshes (0 all, 1 no paper-shader
 ## meshes, 2 no road/ground surfaces, 3 nothing casts) so one run shows which group the Adreno compiler crashes on.
 func _enter_tree() -> void:
-	if OS.has_feature("android") and Settings.android_shadow_level() > 0 and int(Settings.data.get("android_casters", 0)) > 0:
+	if OS.has_feature("android") and Settings.android_shadow_level() > 0:
 		var t := Timer.new()
 		t.wait_time = 0.1
 		t.autostart = true
@@ -37,6 +37,8 @@ func _enter_tree() -> void:
 
 func _caster_sweep() -> void:
 	var mode := int(Settings.data.get("android_casters", 0))
+	if mode == 0:
+		mode = 2   # roads and ground never cast on Android: their shadow pass crashes the Adreno compiler
 	var todo: Array = [get_tree().root]
 	while not todo.is_empty():
 		var n: Node = todo.pop_back()
@@ -54,8 +56,11 @@ func _caster_sweep() -> void:
 
 ## Android shadow test level 1: the big surface shaders skip shadow reception (their shadow-receiving variants are the
 ## suspects for the Adreno compiler crash). Everyone else gets the shader unchanged.
-static func recv_safe(sh: Shader) -> Shader:
-	if not (OS.has_feature("android") and Settings.android_shadow_level() == 1):
+static func recv_safe(sh: Shader, terrain := true) -> Shader:
+	# Android shadow test levels: 1 nothing receives, 3 only props receive, 4 only road/ground receive, 2 everything receives.
+	var lv := Settings.android_shadow_level() if OS.has_feature("android") else 2
+	var exempt := lv == 1 or (lv == 3 and terrain) or (lv == 4 and not terrain)
+	if not exempt:
 		return sh
 	if not _no_recv.has(sh):
 		var v := Shader.new()

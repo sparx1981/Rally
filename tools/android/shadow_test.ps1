@@ -4,16 +4,13 @@ param([string]$Apk = "", [int]$Seconds = 25)
 $pkg = "com.paperrally.game"
 $adb = ".\adb"
 if ($Apk -ne "") { & $adb install -r $Apk | Out-Host }
-# casters: 0 all, 1 no paper meshes, 2 no road/ground, 3 none.  shadows-on-phone: 1 cast only, 2 full.
+# casters: 0 all (road/ground never cast), 1 no paper meshes, 2 no road/ground, 3 none.  shadows-on-phone: 1 cast only, 2 full.
 $tests = @(
-  @{name="Cast only / None";           s=1; c=3},
-  @{name="Cast only / No paper meshes"; s=1; c=1},
-  @{name="Cast only / No road+ground";  s=1; c=2},
-  @{name="Cast only / All";            s=1; c=0},
-  @{name="Full / None";                s=2; c=3},
-  @{name="Full / No paper meshes";      s=2; c=1},
-  @{name="Full / No road+ground";       s=2; c=2},
-  @{name="Full / All";                 s=2; c=0}
+  @{name="Cast only";                s=1; c=0},
+  @{name="Props receive";            s=3; c=0},
+  @{name="Road+ground receive";      s=4; c=0},
+  @{name="Full";                     s=2; c=0},
+  @{name="Full, no scenery casters"; s=2; c=1}
 )
 $results = @()
 foreach ($t in $tests) {
