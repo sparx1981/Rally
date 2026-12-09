@@ -49,7 +49,7 @@ func _caster_sweep() -> void:
 		if m == null and n is MeshInstance3D and n.mesh != null and n.mesh.get_surface_count() > 0:
 			m = n.get_active_material(0)
 		var is_paper: bool = m is ShaderMaterial and m.shader != null and m.shader.code.contains("SHADOW_LEAN") or (m is ShaderMaterial and m.shader == paper_mat.shader)
-		var is_terrain: bool = m == road_mat or m == ground_mat or patch_mats.has(m)
+		var is_terrain: bool = m == road_mat or m == ground_mat or (m is ShaderMaterial and patch_mats.has(m))
 		if mode == 3 or (mode == 1 and is_paper) or (mode == 2 and is_terrain):
 			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
