@@ -48,7 +48,14 @@ const vec3 WOOD_A = vec3(0.4342, 0.1329, 0.0497);
 const vec3 WOOD_B = vec3(0.2423, 0.0802, 0.0395);
 const vec3 WOOD_C = vec3(0.2623, 0.1384, 0.0666);
 
-global uniform vec4 car_push;   // x, z of the player's car, z = how hard it pushes the plants (0 = not at all), w = reach in metres, set from Race
+#ifdef SHADOW_LEAN
+// Android: reading the global uniform in the vertex stage crashes the Adreno compiler when shadows are on, so the same data
+// arrives as an ordinary per-material uniform (Stage.set_push).
+uniform vec4 car_push = vec4(0.0, 0.0, 0.0, 4.2);
+#else
+global uniform vec4 car_push;
+#endif
+//   // x, z of the player's car, z = how hard it pushes the plants (0 = not at all), w = reach in metres, set from Race
 
 varying vec3 obj_pos;
 varying vec3 obj_n;

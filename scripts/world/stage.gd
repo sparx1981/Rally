@@ -3404,6 +3404,13 @@ func _sync_fades() -> void:
 var _variants := {}
 
 
+## Android: the plant push from the car travels as a plain uniform on the paper materials (the global uniform crashes Adreno).
+func set_push(v: Vector4) -> void:
+	paper_mat.set_shader_parameter("car_push", v)
+	for m: ShaderMaterial in _variants.values():
+		m.set_shader_parameter("car_push", v)
+
+
 func variant_material(swaying: bool, edge: float, cloth := false, building := false) -> ShaderMaterial:
 	var key := "%s|%.2f|%s|%s" % [swaying, edge, cloth, building]
 	if not _variants.has(key):
