@@ -57,7 +57,7 @@ func _ready() -> void:
 	governor = PerfGovernor.new()
 	add_child(governor)
 	if _shot.is_empty():
-		if not Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--autotest")):
+		if not Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--autotest")) and not FileAccess.file_exists("user://autotest_request.txt"):
 			await _start_attract(randi() % Catalog.stages().size(), true)
 		_title()
 		governor.run_self_check()
@@ -1297,6 +1297,14 @@ func _autotest_boot() -> void:
 		if a == "--autotest" or a.begins_with("--autotest="):
 			flag = a.substr(11) if a.length() > 11 else "full"
 			_at_cli = true
+	# Android cannot take command-line arguments, so tools/android/stage_survey.ps1 drops a request file instead.
+	var req_path := "user://autotest_request.txt"
+	if FileAccess.file_exists(req_path):
+		flag = FileAccess.get_file_as_string(req_path).strip_edges()
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(req_path))
+		if flag != "":
+			st = {}   # a new request replaces any older unfinished run
+			_at_cli = true
 	if not st.is_empty() and bool(st.get("active", false)):
 		if flag == "":
 			await _autotest_resume_prompt(st)
@@ -1455,6 +1463,21 @@ func _gfx_restore(d: Dictionary) -> void:
 	Settings.changed.emit("preset")
 
 
+## A small JPEG of what the player would see, kept with the report (user://autotest_shots/).
+func _autotest_shot(label: String) -> void:
+	var img := get_viewport().get_texture().get_image()
+	if img == null:
+		return
+	if img.get_width() > 1000:
+		img.resize(1000, int(1000.0 * img.get_height() / img.get_width()))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://autotest_shots"))
+	var nm := label.to_lower()
+	for ch in ["[", "]", "#", " ", "/", "(", ")", ":", ",", "'"]:
+		nm = nm.replace(ch, "_")
+	nm = nm.lstrip("_")
+	img.save_jpg("user://autotest_shots/%s.jpg" % nm, 0.82)
+
+
 func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Game.mode = Game.Mode.RACE if int(sc.get("mode", 0)) == 2 else Game.Mode.TIME_TRIAL
 	Game.stage_index = int(sc["stage"])
@@ -1489,6 +1512,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		if hz != "":
 			race.skip_to_hazard(hz)
 			GameLog.event("TEST", "start moved to the first %s" % hz)
+	var shot_done := false
 	var last_probe := Time.get_ticks_msec()
 	var next_bump := float(sc.get("bump", 0))
 	var stuck_events := 0
@@ -1527,6 +1551,9 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			if ms > 400.0:
 				stalls += 1
 				GameLog.event("STALL", "one frame took %d ms at t=%.1fs (s=%.0f)" % [int(ms), float(now - t0) / 1000.0, race.player.s])
+		if bool(sc.get("shot", false)) and not shot_done and now - t0 > 9000:
+			shot_done = true
+			_autotest_shot(str(sc["label"]))
 		if now - last_probe > 1500:
 			last_probe = now
 			for pf in _autotest_probe(float(now - t0) / 1000.0):

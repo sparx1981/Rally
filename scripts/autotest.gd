@@ -30,6 +30,33 @@ const QUICK := [0, 4, 8, 9]   # indices into FULL
 const SOAK := [1, 2, 6, 10]    # longer cockpit/night/dust cases
 
 
+## Survey: every stage once at its own light and weather, once per quality tier, with the autopilot driving the chase camera.
+## Name form "survey" or "survey:secs=25:tiers=low+high:from=0:to=10" (all parts optional). Each run takes a screenshot.
+static func survey(name: String) -> Array:
+	var secs := 25
+	var tiers: Array = ["low", "medium", "high", "ultra"]
+	var n := Catalog.stages().size()
+	var from_i := 0
+	var to_i := n - 1
+	for part in name.split(":"):
+		if part.begins_with("secs="):
+			secs = int(part.substr(5))
+		elif part.begins_with("tiers="):
+			tiers = part.substr(6).split("+")
+		elif part.begins_with("from="):
+			from_i = int(part.substr(5))
+		elif part.begins_with("to="):
+			to_i = mini(int(part.substr(3)), n - 1)
+	var out: Array = []
+	for t in tiers:
+		for si in range(from_i, to_i + 1):
+			var sd: Dictionary = Catalog.stages()[si]
+			var rx: bool = sd.has("rx")
+			out.append({"label": "[%s] #%d %s %s" % [str(t), si, str(sd.get("name", "?")), str(sd.get("variant_name", ""))], "stage": si, "cam": 0,
+				"tod": -1, "wx": -1, "moves": false, "secs": secs, "tier": str(t), "shot": true, "mode": 2 if rx else 0, "opp": 3 if rx else 0})
+	return out
+
+
 ## A varied list: every stage, car, weather, time of day and camera comes round in a different mix, some runs with rivals,
 ## some with forced knocks against walls and hazards. Each stage appears at most once until every stage has been used.
 ## `only`: "" mixes forward and reversed stages evenly (any stretch of the list is about half reversed), "reverse" plays
@@ -311,6 +338,8 @@ static func scale_hunt() -> Array:
 
 
 static func suite(name: String) -> Array:
+	if name.begins_with("survey"):
+		return survey(name)
 	if name == "scale":
 		return scale_hunt()
 	if name == "rev":
