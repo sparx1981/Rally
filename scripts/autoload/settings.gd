@@ -74,6 +74,13 @@ func _shadow_test_guard() -> void:
 		get_tree().create_timer(12.0).timeout.connect(func(): DirAccess.remove_absolute(ProjectSettings.globalize_path(flag)))
 
 
+## A crash never delivers these, so the flag only survives a real crash.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+		if OS.has_feature("android") and FileAccess.file_exists("user://shadow_test_pending"):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://shadow_test_pending"))
+
+
 func android_shadow_level() -> int:
 	var v = data.get("android_shadows", 0)
 	if v is bool:
