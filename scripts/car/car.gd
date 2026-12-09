@@ -932,6 +932,7 @@ func _update_wake(delta: float) -> void:
 	if _wake_node == null:
 		_wake_mat = ShaderMaterial.new()
 		_wake_mat.shader = preload("res://shaders/wake_trail.gdshader")
+		_wake_mat.set_shader_parameter("foam_tex", preload("res://assets/textures/fx_foam.png"))
 		var pm := PlaneMesh.new()
 		pm.size = Vector2(120, 120)
 		_wake_node = MeshInstance3D.new()
@@ -995,14 +996,15 @@ func _crown(v: float) -> void:
 		var cyl := CylinderMesh.new()
 		cyl.top_radius = 1.0
 		cyl.bottom_radius = 0.55
-		cyl.height = 0.5
-		cyl.radial_segments = 14
+		cyl.height = 0.8
+		cyl.radial_segments = 32
 		cyl.rings = 1
 		cyl.cap_top = false
 		cyl.cap_bottom = false
 		var sm := StandardMaterial3D.new()
 		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		sm.albedo_color = Color(0.92, 0.97, 1.0, 0.0)
+		sm.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
+		sm.albedo_texture = preload("res://assets/textures/fx_crown.png")   # Blender-baked lip of water fingers, streaks and flung droplets
 		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
 		sm.disable_fog = true
@@ -1025,9 +1027,11 @@ func _crown(v: float) -> void:
 		_crown_tween.kill()
 	_crown_sheet.visible = true
 	_crown_sheet.scale = Vector3(0.5, 0.4, 0.5) * k
-	mat.albedo_color.a = 0.5
+	_crown_sheet.position.y = 0.06 + 0.4 * 0.4 * k   # stands on the water: the sheet grows upward, not both ways
+	mat.albedo_color.a = 0.9
 	_crown_tween = create_tween().set_parallel(true)
 	_crown_tween.tween_property(_crown_sheet, "scale", Vector3(1.9, 1.5, 1.9) * k, 0.42).set_ease(Tween.EASE_OUT)
+	_crown_tween.tween_property(_crown_sheet, "position:y", 0.06 + 0.4 * 1.5 * k, 0.42).set_ease(Tween.EASE_OUT)
 	_crown_tween.tween_property(mat, "albedo_color:a", 0.0, 0.42)
 	_crown_tween.chain().tween_callback(func(): _crown_sheet.visible = false)
 

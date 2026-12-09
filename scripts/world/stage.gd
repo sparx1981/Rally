@@ -841,6 +841,7 @@ func _make_road() -> void:
 		add_child(mi)
 		if i0 == stack_start:
 			_stacked_road = mi
+			mi.material_override = fade_road_mat()
 		i0 = i1
 
 
@@ -998,7 +999,7 @@ func _make_sponsor_arches() -> void:
 	var s := track.start_s + 90.0
 	var cands: Array = []
 	while s < track.finish_s - 60.0:
-		var ok := track.bridge_at(s, 45).is_empty() and not track.on_stacked_span(s) and not track.on_stacked_span(s + 30.0)
+		var ok := track.bridge_at(s, 45).is_empty() and _clear_of_crossing(s, 16.0) == s
 		for f: Dictionary in track.features:
 			if absf(float(f.get("s", -999.0)) - s) < 60.0:
 				ok = false
@@ -1589,12 +1590,25 @@ func _make_kerbs() -> void:
 		add_child(mi)
 
 
+## Slides a station out of the stacked crossing (both its roads, with a margin) so arches and banners never stand under or inside the bridge.
+func _clear_of_crossing(s: float, margin := 14.0) -> float:
+	if track.stacked_crossing.is_empty():
+		return s
+	var half: float = float(track.stacked_crossing.half) + margin
+	for key in ["lower", "upper"]:
+		var c: float = track.stacked_crossing[key]
+		if absf(s - c) < half:
+			return c + (half if s >= c else -half)
+	return s
+
+
 func _make_gantries() -> void:
 	if track.rx:
 		return   # circuits have their own braced start gantry (RxProps); a second arch would double up
 	var timing_lines := [[track.start_s, false]] if track.circuit else [[track.start_s, false], [track.finish_s, true]]
 	for pair in timing_lines:
-		var s: float = pair[0]
+		var s_line: float = pair[0]
+		var s: float = _clear_of_crossing(s_line)
 		var i := track.index_at(s)
 		var p := track.pts[i]
 		var mi := MeshInstance3D.new()
@@ -1615,8 +1629,9 @@ func _make_gantries() -> void:
 		lm.roughness = 1.0
 		lm.metallic_specular = 0.0
 		line.material_override = lm
-		line.position = Vector3(p.x, track.road_h_i(i) + ROAD_Y + 0.006, p.y)
-		line.rotation.y = track.heading_at(i)
+		var il := track.index_at(s_line)
+		line.position = Vector3(track.pts[il].x, track.road_h_i(il) + ROAD_Y + 0.006, track.pts[il].y)
+		line.rotation.y = track.heading_at(il)
 		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(line)
 		var rng := RandomNumberGenerator.new()
@@ -1634,7 +1649,7 @@ func _make_gantries() -> void:
 				flag.position = Vector3(xy.x, track.terrain.height(xy), xy.y)
 				flag.rotation.y = track.heading_at(j) + PI
 				add_child(flag)
-		var j := track.index_at(s + (-30 if pair[1] else 30))
+		var j := track.index_at(_clear_of_crossing(s + (-30 if pair[1] else 30)))
 		var portal := MeshInstance3D.new()
 		portal.mesh = Pieces.split_gantry(track.width+4.0)
 		portal.position = Vector3(track.pts[j].x,track.road_h_i(j),track.pts[j].y)
@@ -1655,7 +1670,7 @@ func _make_gantries() -> void:
 			for attempt in 16:
 				var idx := track.index_at(split)
 				var at := track.pts[idx]
-				if track.bridge_at(split, 20).is_empty() and not track.overlaps_water(at, track.width) and absf(track.heights[idx]) < 0.1 and track.feature_at(split, "chicane", 20).is_empty():
+				if track.bridge_at(split, 20).is_empty() and _clear_of_crossing(split, 8.0) == split and not track.overlaps_water(at, track.width) and absf(track.heights[idx]) < 0.1 and track.feature_at(split, "chicane", 20).is_empty():
 					var gantry := MeshInstance3D.new()
 					gantry.mesh = Pieces.split_gantry(track.width + 4.0)
 					gantry.material_override = paper_mat
@@ -1988,7 +2003,8 @@ func _make_barriers() -> void:
 				k = k2
 			var mi := MeshInstance3D.new()
 			mi.mesh = hedge_st.commit() if hedge_st != null else b.mesh()
-			mi.material_override = paper_mat
+			var on_stack := not track.stacked_crossing.is_empty() and s < float(track.stacked_crossing.upper) + float(track.stacked_crossing.half) + 4.0 and s_end > float(track.stacked_crossing.upper) - float(track.stacked_crossing.half) - 4.0
+			mi.material_override = fade_paper_mat() if on_stack else paper_mat
 			mi.position = Vector3.ZERO
 			# Far fence, rail and wall sections drop out of view: they are thin lines by then.
 			if kind in ["armco", "fence", "wall", "hedge"]:
@@ -1996,8 +2012,7 @@ func _make_barriers() -> void:
 				mi.visibility_range_end_margin = 20.0
 				mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			add_child(mi)
-			if track.on_stacked_span(s, 4.0) or track.on_stacked_span(s_end, 4.0) \
-					or (not track.stacked_crossing.is_empty() and s < float(track.stacked_crossing.upper) and s_end > float(track.stacked_crossing.upper)):
+			if on_stack:
 				_stacked_extras.append(mi)
 			s = s_end
 
@@ -2450,7 +2465,7 @@ func _make_bridges() -> void:
 				b.box(Vector3.ZERO, Vector3(hw * 2.0, 0.7, 1.2), Transform3D(Basis(Vector3.UP, track.heading_at(ie)), Vector3((ia.x + ib.x) * 0.5, yb, (ia.y + ib.y) * 0.5)), Color("#a9a49a"))
 		var mi := MeshInstance3D.new()
 		mi.mesh = b.mesh()
-		mi.material_override = paper_mat
+		mi.material_override = fade_paper_mat() if br.get("stacked", false) else paper_mat
 		add_child(mi)
 		if br.get("stacked", false):
 			mi.name = "StackedBridge"
@@ -3132,6 +3147,48 @@ func car_material() -> ShaderMaterial:
 
 
 ## Cached copies of the paper material with plant sway and/or a darkened edge switched on.
+var _fade_paper: ShaderMaterial
+var _fade_road: ShaderMaterial
+var _fade_sync_t := 0.0
+const FADE_DITHER := "uniform float fade = 1.0;\nvoid fragment() {\n\tif (fade < 0.999) { float dth = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))); if (dth >= fade) { discard; } }\n"
+
+
+func _fade_copy(base: ShaderMaterial) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = base.shader.code.replace("void fragment() {\n", FADE_DITHER)
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	_copy_params(m, base)
+	return m
+
+
+func _copy_params(dst: ShaderMaterial, src: ShaderMaterial) -> void:
+	for u in src.shader.get_shader_uniform_list():
+		var nm: String = u["name"]
+		if nm != "fade":
+			dst.set_shader_parameter(nm, src.get_shader_parameter(nm))
+
+
+## Paper and road materials that dither away (the stacked-crossing cutaway fades rather than snapping).
+func fade_paper_mat() -> ShaderMaterial:
+	if _fade_paper == null:
+		_fade_paper = _fade_copy(paper_mat)
+	return _fade_paper
+
+
+func fade_road_mat() -> ShaderMaterial:
+	if _fade_road == null:
+		_fade_road = _fade_copy(road_mat)
+	return _fade_road
+
+
+func _sync_fades() -> void:
+	if _fade_paper != null:
+		_copy_params(_fade_paper, paper_mat)
+	if _fade_road != null:
+		_copy_params(_fade_road, road_mat)
+
+
 var _variants := {}
 
 
@@ -3153,6 +3210,7 @@ func variant_material(swaying: bool, edge: float, cloth := false, building := fa
 
 
 func _sync_variants() -> void:
+	_sync_fades()
 	for key in _variants.keys():
 		var parts: PackedStringArray = str(key).split("|")
 		variant_material(parts[0] == "true", float(parts[1]), parts.size() > 2 and parts[2] == "true", parts.size() > 3 and parts[3] == "true")
@@ -3543,7 +3601,9 @@ func _long_bridge(b: PaperKit.Builder, br: Dictionary, hw: float) -> void:
 				# Blender-built riveted panel (chords, post, diagonal, gussets), stretched to this bay's length.
 				var dir := a.direction_to(z)
 				var basis := Basis.looking_at(dir, Vector3.UP) * Basis.from_scale(Vector3(1, 1, a.distance_to(z) / 5.5))
-				PropLib.place(self, "truss_bay_%d" % (bay % 2), Transform3D(basis, a), paper_mat)
+				var bay_mi := PropLib.place(self, "truss_bay_%d" % (bay % 2), Transform3D(basis, a), fade_paper_mat() if br.get("stacked", false) else paper_mat)
+				if bay_mi != null and br.get("stacked", false):
+					_stacked_extras.append(bay_mi)
 				if bay in [1, 7]:
 					var bearing := Transform3D(Basis(Vector3.UP, atan2(z.x - a.x, z.z - a.z)), a)
 					b.box(Vector3(0, -.84, 0), Vector3(.94, .18, 1.18), bearing, Color("#454449"))
@@ -3832,10 +3892,20 @@ func cover_at(station: float) -> float:
 
 func update_tunnel_roof(cam: Camera3D, station: float) -> void:
 	if _stacked_deck:
+		# Seen from above, the upper bridge dissolves as the car nears the crossing and returns as it leaves.
 		var lower: float = track.stacked_crossing.lower
-		var cutaway := absf(station-lower) < 16.0 and cam.global_position.y > track.road_h(lower) + 9.0
-		_stacked_road.visible = not cutaway
-		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if cutaway else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		var near := 1.0 - smoothstep(16.0, 36.0, absf(station - lower))
+		var high := smoothstep(5.0, 10.0, cam.global_position.y - track.road_h(lower))
+		var cut := near * high
+		var keep := 1.0 - cut
+		_fade_sync_t -= 0.016
+		if cut > 0.0 and _fade_sync_t <= 0.0:
+			_fade_sync_t = 1.0
+			_sync_fades()
+		fade_paper_mat().set_shader_parameter("fade", keep)
+		fade_road_mat().set_shader_parameter("fade", keep)
+		_stacked_road.visible = cut < 0.995
+		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if cut > 0.995 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_stacked_deck.cast_shadow = mode
 		for extra in _stacked_extras:
 			extra.cast_shadow = mode

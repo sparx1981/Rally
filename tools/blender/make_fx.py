@@ -93,6 +93,70 @@ def tread():
     return np.stack([h, h, h, np.ones_like(h)], -1)
 
 
+def crown():
+    """Splash crown strip (u around the ring, v up): a sheet of water with a ragged lip of fingers, streaks and flung droplets."""
+    W, H = 256, 128
+    ys, xs = np.mgrid[0:H, 0:W]
+    u = (xs + 0.5) / W
+    v = 1.0 - (ys + 0.5) / H          # image row 0 = top of the sheet
+    rng = np.random.default_rng(31)
+    def periodic(n, seed):
+        r = np.random.default_rng(seed)
+        ph = r.random(6) * 6.28
+        return sum(np.sin(u * 6.2832 * (k + 1) * n / 3 + ph[k]) / (k + 1) for k in range(6))
+    lip = 0.52 + 0.07 * periodic(1.0, 3)
+    fingers = np.zeros_like(u)
+    for _ in range(13):
+        c = rng.random()
+        wdt = rng.uniform(0.012, 0.026)
+        hgt = rng.uniform(0.12, 0.34)
+        d = np.minimum(np.abs(u - c), 1.0 - np.abs(u - c))
+        fingers = np.maximum(fingers, hgt * np.exp(-(d / wdt) ** 2) * (1.0 - 0.3 * (d / wdt)))
+    top = lip + fingers
+    body = smooth(0.0, 0.05, top - v)
+    streak = 0.55 + 0.45 * np.clip(0.5 + 0.5 * np.sin(u * 6.2832 * 38 + 3.0 * periodic(2.0, 9)), 0, 1)
+    thin = 0.92 - 0.55 * smooth(0.0, 0.7, v / np.maximum(top, 0.1))   # thicker at the base, thinning towards the lip
+    a = body * streak * thin * smooth(0.0, 0.06, v)
+    for _ in range(46):                      # droplets flung off the tips
+        cx = rng.random()
+        cy = rng.uniform(0.35, 0.97)
+        r = rng.uniform(0.008, 0.02)
+        du = np.minimum(np.abs(u - cx), 1.0 - np.abs(u - cx)) * (W / H)
+        d = np.sqrt(du ** 2 + (v - cy) ** 2)
+        a = np.maximum(a, (1.0 - smooth(r * 0.6, r, d)) * 0.9)
+    a = np.clip(a, 0, 1)
+    shade = 0.78 + 0.22 * np.clip(v, 0, 1)
+    return np.stack([shade, shade, np.ones_like(a), a], -1)
+
+
+def foam():
+    """Tileable foam / bubble texture for the water wake. R = foam density."""
+    ys, xs = np.mgrid[0:C * 2, 0:C * 2]
+    n = C * 2
+    u = (xs + 0.5) / n
+    v = (ys + 0.5) / n
+    r = np.random.default_rng(77)
+    pts = r.random((90, 2))
+    dmin = np.full(u.shape, 9.0)
+    for px, py in pts:
+        dx = np.minimum(np.abs(u - px), 1.0 - np.abs(u - px))
+        dy = np.minimum(np.abs(v - py), 1.0 - np.abs(v - py))
+        dmin = np.minimum(dmin, np.sqrt(dx * dx + dy * dy))
+    bub = 1.0 - smooth(0.0, 0.055, dmin)
+    ring = smooth(0.03, 0.05, dmin) * (1.0 - smooth(0.05, 0.065, dmin))
+    wr = np.random.default_rng(78).standard_normal((n, n))
+    f = np.fft.fftfreq(n)
+    fx, fy = np.meshgrid(f, f)
+    k = np.sqrt(fx * fx + fy * fy)
+    k[0, 0] = 1.0
+    sp = np.fft.fft2(wr) / k ** 1.4
+    sp[0, 0] = 0
+    nz = np.real(np.fft.ifft2(sp))
+    nz = (nz - nz.mean()) / (nz.std() + 1e-9)
+    d = np.clip(0.45 + 0.28 * nz + 0.35 * bub + 0.25 * ring, 0, 1)
+    return np.stack([d, d, d, np.ones_like(d)], -1)
+
+
 def save_png(path, arr):
     import bpy
     h, w, _ = arr.shape
@@ -117,6 +181,8 @@ def main():
         rows.append(np.concatenate([cell(kind, base + 13 * i) for i in range(4)], 1))
     save_png(os.path.join(out, "fx_puffs.png"), np.concatenate(rows, 0))
     save_png(os.path.join(out, "fx_tread.png"), tread())
+    save_png(os.path.join(out, "fx_crown.png"), crown())
+    save_png(os.path.join(out, "fx_foam.png"), foam())
     print("wrote", out)
 
 
