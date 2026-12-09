@@ -1039,6 +1039,12 @@ func _surface_strip(s0: float, s1: float, col: Color, kind: String) -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = b.mesh()
 		mi.material_override = patch_material(kind)
+		if not track.stacked_crossing.is_empty():
+			# An overlay lying on the upper deck dissolves with it, or it would hide the car passing underneath.
+			var up: float = track.stacked_crossing.upper
+			var hf: float = track.stacked_crossing.half + 4.0
+			if track.dist[j] > up - hf and track.dist[i] < up + hf:
+				mi.material_override = fade_patch_mat(kind)
 		terrain_cast(mi)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
@@ -2121,8 +2127,10 @@ func _make_barriers() -> void:
 				var k2 := minf(k + step, s_end)
 				var i0 := track.index_at(k)
 				var i1 := track.index_at(k2)
-				var p0 := track.pts[i0] + track.nrm[i0] * side * track.barrier_wall(bar, k)
-				var p1 := track.pts[i1] + track.nrm[i1] * side * track.barrier_wall(bar, k2)
+				# Rallycross walls are solid blocks: the collision line is their road-side face, so the block stands behind it.
+				var thick: float = {"tyre": 0.5, "jersey": 0.3, "island": 0.5, "hay": 0.55}.get(kind, 0.0)
+				var p0 := track.pts[i0] + track.nrm[i0] * side * (track.barrier_wall(bar, k) + thick)
+				var p1 := track.pts[i1] + track.nrm[i1] * side * (track.barrier_wall(bar, k2) + thick)
 				var y0 := track.elev[i0] - 0.1 + track.bank_slope(i0) * side * track.barrier_wall(bar, k)
 				var y1 := track.elev[i1] - 0.1 + track.bank_slope(i1) * side * track.barrier_wall(bar, k2)
 				if kind == "hedge":
@@ -3348,6 +3356,7 @@ func car_material() -> ShaderMaterial:
 var _fade_paper: ShaderMaterial
 var _fade_road: ShaderMaterial
 var _fade_sync_t := 0.0
+var _fade_patch := {}   # kind id -> dithered copy of the surface-overlay material, used where an overlay lies on the upper deck
 const FADE_DITHER := "uniform float fade = 1.0;\nvoid fragment() {\n\tif (fade < 0.999) { float dth = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))); if (dth >= fade) { discard; } }\n"
 
 
@@ -3380,7 +3389,20 @@ func fade_road_mat() -> ShaderMaterial:
 	return _fade_road
 
 
+func fade_patch_mat(kind_name: String) -> ShaderMaterial:
+	var key := int(_patch_kind_id(kind_name))
+	if not _fade_patch.has(key):
+		var base := patch_material(kind_name)
+		var m := _fade_copy(base)
+		m.render_priority = base.render_priority
+		_fade_patch[key] = m
+		patch_mats.append(m)   # tracks, wetness and lighting reach the copy like the others
+	return _fade_patch[key]
+
+
 func _sync_fades() -> void:
+	for key in _fade_patch:
+		_copy_params(_fade_patch[key], _patch_by_kind[key])
 	if _fade_paper != null:
 		_copy_params(_fade_paper, paper_mat)
 	if _fade_road != null:
@@ -4109,6 +4131,8 @@ func update_tunnel_roof(cam: Camera3D, station: float) -> void:
 			_sync_fades()
 		fade_paper_mat().set_shader_parameter("fade", keep)
 		fade_road_mat().set_shader_parameter("fade", keep)
+		for key in _fade_patch:
+			(_fade_patch[key] as ShaderMaterial).set_shader_parameter("fade", keep)
 		_stacked_road.visible = cut < 0.995
 		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if cut > 0.995 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_stacked_deck.cast_shadow = mode
