@@ -359,11 +359,23 @@ static func patchdiag2() -> Array:
 	return out
 
 
+## Timberline jump on Ultra with the low chase camera: a run every few metres up the ramp, with the surface overlay on (0) and off (6).
+static func jumpdiag() -> Array:
+	var out: Array = []
+	for m in [0, 6]:
+		for st in [655, 670, 680, 688, 696, 704]:
+			out.append({"label": "jd mode%d at%d" % [m, st], "stage": 46, "cam": 1, "tod": -1, "wx": -1, "moves": false, "secs": 5, "tier": "ultra",
+				"shots": true, "at": float(st), "mode": 2, "opp": 0, "set": {"patch_debug": m}})
+	return out
+
+
 static func suite(name: String) -> Array:
 	if name.begins_with("survey"):
 		return survey(name)
 	if name == "patchdiag":
 		return patchdiag()
+	if name == "jumpdiag":
+		return jumpdiag()
 	if name == "patchdiag2":
 		return patchdiag2()
 	if name == "scale":

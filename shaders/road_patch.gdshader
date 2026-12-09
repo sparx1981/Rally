@@ -78,6 +78,7 @@ void fragment() {
 	else if (dbg == 2) { ALPHA = smoothstep(0.02, 0.98, w); }
 	else if (dbg == 3) { ALBEDO = vec3(1.0, 0.0, 1.0); ALPHA = 1.0; }
 	else if (dbg == 4) { ALPHA = 1.0; }
+	else if (dbg == 6) { ALPHA = 0.0; }   // overlay off
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 	if (kind > 2.5 && kind < 3.5) {
