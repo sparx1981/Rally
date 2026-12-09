@@ -10,12 +10,15 @@ uniform vec3 tone = vec3(1.0);   // light colour x strength, so tracks darken at
 varying vec3 mark;
 varying vec3 right_w;
 varying vec3 wp;
+varying vec3 fwd_w;
+uniform sampler2D tread_tex : filter_linear_mipmap, repeat_enable;   // baked tyre tread print (tools/blender/make_fx.py)
 uniform vec4 win = vec4(0.0, 0.0, 48.0, 0.0);
 
 void vertex() {
 	mark = INSTANCE_CUSTOM.xyz; // wetness, time laid, wet strip flag
 	right_w = normalize(MODEL_MATRIX[0].xyz);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	fwd_w = normalize(MODEL_MATRIX[2].xyz);
 }
 
 // Pressed snow: a trough with raised rims. The profile is lit as if it were real geometry, so the walls facing the sun
@@ -43,6 +46,9 @@ void fragment() {
 		col = mix(col, col * soft_trough, trough * 0.85);   // compressed snow reads blue
 		float groove = smoothstep(0.55, 0.9, abs(x)) * (1.0 - smoothstep(0.9, 1.0, abs(x)));
 		col *= 1.0 - 0.10 * (1.0 - groove) * trough;
+		// Tread print pressed into the trough, running continuously along the track.
+		float tread = texture(tread_tex, vec2(clamp(x * 0.5 + 0.5, 0.0, 1.0), dot(wp, fwd_w) * 2.6)).r;
+		col *= mix(1.0, 0.70 + 0.42 * tread, trough * 0.8);
 		ALBEDO = col * tone * 1.7;
 		ALPHA = 0.92 * smoothstep(0.0, 0.07, min(UV.x, 1.0 - UV.x)) * smoothstep(0.0, 0.16, min(UV.y, 1.0 - UV.y));
 	} else {

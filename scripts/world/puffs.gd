@@ -4,29 +4,42 @@ extends RefCounted
 ## no sprites), lit like the paper world. Used for dust, tyre smoke, exhaust smoke, water spray,
 ## splash bursts and chimney smoke.
 
-static var _mesh: SphereMesh
+static var _mesh: QuadMesh
 static var _mats := {}
+static var _sun := Vector3(0.3, 0.8, 0.5)
+static var _tone := Color(1, 1, 1)
 
 
-static func mesh() -> SphereMesh:
+static func mesh() -> QuadMesh:
 	if _mesh == null:
-		_mesh = SphereMesh.new()
-		_mesh.radius = 0.5
-		_mesh.height = 0.85
-		_mesh.radial_segments = 7
-		_mesh.rings = 4
+		_mesh = QuadMesh.new()
+		_mesh.size = Vector2(1.5, 1.5)
 	return _mesh
 
 
-static func material(leak: Color, tint: Color) -> ShaderMaterial:
-	var key := leak.to_html()+tint.to_html()
+## Row 0 of the baked atlas is dust / smoke, row 1 is water mist.
+static func material(leak: Color, tint: Color, row := 0) -> ShaderMaterial:
+	var key := leak.to_html() + tint.to_html() + str(row)
 	if not _mats.has(key):
 		var m := ShaderMaterial.new()
-		m.shader = preload("res://shaders/puff.gdshader")
+		m.shader = preload("res://shaders/puff_soft.gdshader")
+		m.set_shader_parameter("atlas", preload("res://assets/textures/fx_puffs.png"))
 		m.set_shader_parameter("leak", leak)
 		m.set_shader_parameter("tint", tint)
+		m.set_shader_parameter("row", float(row))
+		m.set_shader_parameter("sun_dir", _sun)
+		m.set_shader_parameter("tone", Vector3(_tone.r, _tone.g, _tone.b))
 		_mats[key] = m
 	return _mats[key]
+
+
+## Follow the sun so the baked normals shade the puffs correctly, and darken them at dusk.
+static func set_light(sun_dir: Vector3, tone: Color) -> void:
+	_sun = sun_dir
+	_tone = tone
+	for m: ShaderMaterial in _mats.values():
+		m.set_shader_parameter("sun_dir", sun_dir)
+		m.set_shader_parameter("tone", Vector3(tone.r, tone.g, tone.b))
 
 
 static func _curve(points: Array) -> Curve:
@@ -40,7 +53,9 @@ static func _curve(points: Array) -> Curve:
 static func make(kind: String, color: Color, leak: Color) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.mesh = mesh()
-	p.material_override = material(leak,color)
+	p.material_override = material(leak, color, 1 if kind in ["spray", "splash"] else 0)
+	p.anim_offset_min = 0.0
+	p.anim_offset_max = 0.99
 	p.local_coords = kind == "chimney"
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.angle_min = 0.0

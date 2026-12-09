@@ -22,6 +22,13 @@ def lin(hexcol, a=1.0):
     return (c[0], c[1], c[2], a)
 
 
+def Color_mix(a, b, t):
+    """Blend two hex colours (t = share of b); returns hex."""
+    A = [int(a.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+    B = [int(b.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+    return "#%02x%02x%02x" % tuple(int(A[i] + (B[i] - A[i]) * t) for i in range(3))
+
+
 class Prop:
     def __init__(self, name):
         self.name = name
@@ -136,21 +143,60 @@ class Prop:
             if sz == 1:
                 pass
 
-    def win(self, x, y, face_z, w, h, col="#cfe3ea", frame="#f2ece0", side=-1, axis="z"):
-        """Window on a +-z face (axis z) or a +-x face (axis x); side = which way the face looks."""
-        if axis == "z":
-            self.box((x, y, face_z + side * 0.02), (w + 0.16, h + 0.16, 0.05), frame)
-            self.box((x, y, face_z + side * 0.05), (w, h, 0.04), col)
-            self.box((x, y, face_z + side * 0.07), (0.05, h, 0.03), frame)
-        else:
-            self.box((face_z + side * 0.02, y, x), (0.05, h + 0.16, w + 0.16), frame)
-            self.box((face_z + side * 0.05, y, x), (0.04, h, w), col)
-            self.box((face_z + side * 0.07, y, x), (0.03, h, 0.05), frame)
+    def win(self, x, y, face_z, w, h, col="#cfe3ea", frame="#f2ece0", side=-1, axis="z", shutters=None):
+        """Recessed-looking window on a +-z face (axis z) or a +-x face (axis x).
+
+        The wall is a solid box, so the reveal is faked: a deep projecting frame, a dark shadow strip under
+        the lintel, glass sitting flush with the wall, glazing bars, a sill and (optionally) shutters.
+        """
+        def at(u, v, d, su, sv, sd):
+            """Box centred at lateral u, height v, outward depth d from the wall plane."""
+            if axis == "z":
+                self.box((x + u, y + v, face_z + side * d), (su, sv, sd), CUR[0])
+            else:
+                self.box((face_z + side * d, y + v, x + u), (sd, sv, su), CUR[0])
+        CUR = [frame]
+        dark = Color_mix(col, "#1d2a35", 0.55)
+        t = 0.09
+        # glass flush with the wall plus a dark reveal band just under the lintel
+        CUR[0] = col
+        at(0, 0, 0.012, w, h, 0.03)
+        CUR[0] = dark
+        at(0, h * 0.5 - h * 0.11, 0.03, w, h * 0.22, 0.02)
+        # glazing bars
+        CUR[0] = frame
+        at(0, 0, 0.045, 0.045, h, 0.03)
+        at(0, h * 0.08, 0.045, w, 0.04, 0.03)
+        # projecting frame (the reveal)
+        at(-(w / 2 + t / 2), 0, 0.07, t, h + 2 * t, 0.14)
+        at((w / 2 + t / 2), 0, 0.07, t, h + 2 * t, 0.14)
+        at(0, h / 2 + t / 2, 0.07, w + 2 * t, t, 0.14)
+        at(0, -(h / 2 + t / 2), 0.09, w + 2 * t, t, 0.18)
+        # lintel and sill
+        at(0, h / 2 + t + 0.035, 0.09, w + 0.34, 0.07, 0.19)
+        at(0, -(h / 2 + t + 0.03), 0.13, w + 0.3, 0.06, 0.27)
+        if shutters:
+            CUR[0] = shutters
+            for sx in (-1, 1):
+                at(sx * (w / 2 + t + w * 0.22), 0, 0.05, w * 0.42, h + 2 * t, 0.05)
+                CUR[0] = Color_mix(shutters, "#000000", 0.25)
+                for k in range(3):
+                    at(sx * (w / 2 + t + w * 0.22), -h * 0.3 + k * h * 0.3, 0.085, w * 0.36, 0.03, 0.02)
+                CUR[0] = shutters
 
     def door(self, x, face_z, h, w, col, side=-1, y0=0.0):
-        self.box((x, y0 + h / 2, face_z + side * 0.04), (w + 0.2, h + 0.1, 0.06), "#e8e2d4")
-        self.box((x, y0 + h / 2, face_z + side * 0.07), (w, h, 0.05), col)
-        self.box((x + w * 0.3, y0 + h * 0.5, face_z + side * 0.11), (0.06, 0.06, 0.04), "#c9a24a")
+        trim = "#e8e2d4"
+        o = lambda d: face_z + side * d
+        t = 0.12
+        self.box((x, y0 + h / 2, o(0.02)), (w, h, 0.04), Color_mix(col, "#000000", 0.35))   # dark recess behind the leaf
+        self.box((x - w / 2 - t / 2, y0 + h / 2, o(0.08)), (t, h + t, 0.16), trim)
+        self.box((x + w / 2 + t / 2, y0 + h / 2, o(0.08)), (t, h + t, 0.16), trim)
+        self.box((x, y0 + h + t / 2, o(0.1)), (w + 2 * t + 0.2, t, 0.2), trim)
+        self.box((x, y0 + h / 2, o(0.05)), (w * 0.9, h * 0.97, 0.05), col)
+        for k in range(2):   # raised panels
+            self.box((x, y0 + h * (0.28 + 0.42 * k), o(0.09)), (w * 0.6, h * 0.3, 0.025), Color_mix(col, "#000000", 0.2))
+        self.box((x + w * 0.32, y0 + h * 0.48, o(0.1)), (0.07, 0.07, 0.05), "#c9a24a")
+        self.box((x, y0 - 0.06, o(0.22)), (w + 0.5, 0.12, 0.45), "#b9b2a4")   # step
 
     def prism_y(self, centre, r_bot, r_top, h, n, col, top=None):
         """Upright n-sided frustum (tyre walls, drums)."""
@@ -365,12 +411,12 @@ def farmhouse(cw):
     p.gable(7.0, 5.0, 3.0, 1.9, wall, roof, 0.45, y0=0.3)
     p.gable(4.0, 4.4, 2.4, 1.4, wall, roof, 0.35, cx=3.6, cz=3.2, y0=0.3)   # rear wing
     for x in (-2.2, 2.2):
-        p.win(x, 2.0, -2.5, 1.0, 1.2)
+        p.win(x, 2.0, -2.5, 1.0, 1.2, shutters=door_c)
     p.win(0.0, 3.5, -2.5, 0.9, 0.8)
     p.door(0, -2.5, 2.1, 1.1, door_c, y0=0.3)
-    for x in (-2.2, 2.2):   # shutters
-        for sx in (-0.75, 0.75):
-            p.box((x + sx, 2.0, -2.56), (0.3, 1.3, 0.04), door_c)
+    for sx in (-1, 1):   # gable-end windows
+        for z in (-1.0, 1.0):
+            p.win(z, 2.0, sx * 3.5, 0.8, 1.1, side=sx, axis="x")
     # porch
     p.box((0, 0.35, -3.2), (2.8, 0.1, 1.5), "#b9b4a4")
     for x in (-1.2, 1.2):
@@ -461,8 +507,7 @@ def chalet(cw):
     for sx in (-2.9, 2.9):
         p.box((sx, 2.0, -4.05), (0.16, 3.9, 0.16), wood)
     for x in (-2.0, 2.0):
-        p.win(x, 1.9, -2.55, 0.9, 1.1, "#cfe3ea", "#4a3a2e")
-        p.win(x, 3.9, -2.55, 0.8, 0.9, "#cfe3ea", "#4a3a2e") if False else None
+        p.win(x, 1.9, -2.55, 0.9, 1.1, "#cfe3ea", "#4a3a2e", shutters="#7a8f5a")
     p.door(0, -2.55, 2.0, 1.0, "#5a3a2a", y0=1.0)
     p.box((2.4, 5.1, 0.8), (0.7, 2.8, 0.7), "#8d8a80")                      # chimney
     p.box((-3.3, 1.8, 0), (0.7, 1.6, 4.4), "#9a6a3a")                       # log pile on the side
@@ -479,6 +524,8 @@ def cottage(cw):
     p.door(-1.0, -1.9, 1.7, 0.9, "#4d6a5a")
     p.win(1.3, 1.3, -1.9, 0.8, 0.8, "#cfe3ea", trim)
     p.win(0, 1.3, 1.9, 0.8, 0.8, "#cfe3ea", trim, side=1)
+    for z in (-0.7, 0.7):
+        p.win(z, 1.3, 2.7, 0.7, 0.8, "#cfe3ea", trim, side=1, axis="x")
     p.win(0, 1.2, 2.7, 0.8, 0.8, "#cfe3ea", trim, side=1, axis="x") if False else None
     p.box((2.2, 3.35, 0.4), (0.9, 2.7, 0.9), "#8f8c82"); p.box((2.2, 4.75, 0.4), (1.05, 0.14, 1.05), "#6e6b62")
     for k in range(5):   # mossy ridge / slate courses

@@ -35,6 +35,7 @@ func setup(col: Color, snowy := false, dirt_col := Color(0, 0, 0, 0)) -> void:
 	pm.size = Vector2(1, 1)
 	_ink.shader = preload("res://shaders/tyre_marks.gdshader")
 	_ink.set_shader_parameter("rubber", col)
+	_ink.set_shader_parameter("tread_tex", preload("res://assets/textures/fx_tread.png"))
 	pm.material = _ink
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -107,11 +108,14 @@ func advance(seconds: float) -> void:
 	_clock += seconds
 	_ink.set_shader_parameter("clock_s", _clock)
 	_tone_t -= seconds
-	if snow and light != null and _tone_t <= 0.0:
+	if light != null and _tone_t <= 0.0:
 		_tone_t = 0.5
-		_ink.set_shader_parameter("sun_dir", light.global_transform.basis.z)
 		var e := clampf(0.62 + 0.6 * light.light_energy, 0.7, 1.15)
-		_ink.set_shader_parameter("tone", Color(light.light_color.r * e, light.light_color.g * e, light.light_color.b * e))
+		var tone_c := Color(light.light_color.r * e, light.light_color.g * e, light.light_color.b * e)
+		if snow:
+			_ink.set_shader_parameter("sun_dir", light.global_transform.basis.z)
+			_ink.set_shader_parameter("tone", tone_c)
+		Puffs.set_light(light.global_transform.basis.z, tone_c)
 
 
 ## Call each frame per car. marking = whether the tyres are scrubbing hard right now.

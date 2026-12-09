@@ -310,6 +310,10 @@ def register(Prop, lin):
         for x in (-2.8, 2.8):
             p.win(x, 1.6, -2.8, 0.9, 1.1, "#e8c870", trim)
         p.door(0, -2.8, 2.1, 1.2, "#5a3a2a", y0=0.3)
+        for sx in (-1, 1):
+            for z in (-1.4, 1.4):
+                for yy in (1.6, 3.9):
+                    p.win(z, yy, sx * 4.0, 0.8, 1.0, "#cfe3ea", trim, side=sx, axis="x")
         p.box((0, 2.6, -2.9), (8.0, 0.18, 0.12), trim)
         for k in range(8):
             p.box((-3.5 + k, 3.4, -2.82), (0.12, 2.2, 0.06), trim)
