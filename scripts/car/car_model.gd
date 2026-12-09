@@ -305,6 +305,9 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material) -> Dicti
 		if meta["wheel_flip"][i]:
 			wmi.rotation.y = PI
 		spin.add_child(wmi)
+		if _has_tyre_text(car):
+			var wb := wheel_mesh.get_aabb()
+			_tyre_logo(spin, signf(steer.position.x), maxf(absf(wb.position.x), absf(wb.end.x)), float(meta["wheel_r"]))
 		if wheel_lod_mesh != null:
 			wmi.visibility_range_end = LOD_DISTANCE
 			var wlod := MeshInstance3D.new()
@@ -766,6 +769,8 @@ static func build(car: Dictionary, number: int, mat: Material) -> Dictionary:
 		if p.x < 0.0:
 			wmi.rotation.y = PI
 		spin.add_child(wmi)
+		if _has_tyre_text(car):
+			_tyre_logo(spin, signf(p.x), (0.42 if style in ["buggy", "truck", "suv"] else 0.3) * 0.51, wr)
 		if wheel_lod_mesh != null:
 			wmi.visibility_range_end = LOD_DISTANCE
 			var wlod := MeshInstance3D.new()
@@ -1083,6 +1088,38 @@ static func _spare_wheel(b: PaperKit.Builder, mount: Transform3D, radius: float,
 		b.box(Vector3.ZERO, Vector3(0.05, radius * 1.94, 0.016), strap, PaperKit.KRAFT)
 
 
+## Some cars print "Polymorphic Studio" in cream lettering around their tyre sidewalls (Blender-baked ring texture).
+static func _has_tyre_text(car: Dictionary) -> bool:
+	return str(car.get("id", "")).hash() % 3 == 0
+
+
+static var _tyre_text_mat: StandardMaterial3D
+
+
+static func _tyre_logo(spin: Node3D, outward: float, half_width: float, r: float) -> void:
+	if _tyre_text_mat == null:
+		_tyre_text_mat = StandardMaterial3D.new()
+		_tyre_text_mat.albedo_texture = preload("res://assets/textures/tyre_text.png")
+		_tyre_text_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		_tyre_text_mat.alpha_scissor_threshold = 0.45
+		_tyre_text_mat.roughness = 1.0
+		_tyre_text_mat.metallic_specular = 0.0
+		_tyre_text_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var q := QuadMesh.new()
+	q.size = Vector2(r * 2.0, r * 2.0)
+	var logo := MeshInstance3D.new()
+	logo.mesh = q
+	logo.material_override = _tyre_text_mat
+	logo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	logo.rotation.y = PI * 0.5 * outward
+	logo.position = Vector3(outward * (half_width + 0.004), 0.0, 0.0)
+	spin.add_child(logo)
+
+
+## Tread pattern for the stage's surface: tarmac, gravel or snow (set by Stage before the cars are built).
+static var tyre_kind := "tarmac"
+
+
 static func _wheel_mesh(hub: Color, r: float, width: float, style: String) -> ArrayMesh:
 	var b := PaperKit.Builder.new(5)
 	# Fold a rounded shoulder into each sidewall. The centre tread and the
@@ -1091,27 +1128,32 @@ static func _wheel_mesh(hub: Color, r: float, width: float, style: String) -> Ar
 	var tyre := Color("#302d2b")
 	var offroad := style in ["buggy","truck","suv","patrol"]
 	var segments := 26 if offroad else 32
-	for i in segments:
-		var start := TAU * i / float(segments)
-		var end := TAU * (i + 1) / float(segments)
-		var u := Vector3(0, sin(start), cos(start))
-		var v := Vector3(0, sin(end), cos(end))
-		var radial := (u + v).normalized()
-		var shoulder := Vector3.RIGHT * width * 0.32
-		b.quad(u*r - shoulder, v*r - shoulder, v*r + shoulder, u*r + shoulder, radial, PaperKit.lin(tyre.lightened(0.04)))
-		for sign_x: float in [-1.0, 1.0]:
-			var face := Vector3.RIGHT * sign_x * width * 0.5
-			b.quad(u*r*0.88+face,v*r*0.88+face,v*r*0.62+face,u*r*0.62+face,Vector3.RIGHT*sign_x,PaperKit.lin(tyre))
-			b.quad(u*r*0.62+face,v*r*0.62+face,v*r*0.62,u*r*0.62,-radial,PaperKit.lin(tyre.lightened(0.13)))
-			b.quad(u*r + shoulder*sign_x, v*r + shoulder*sign_x, v*r*0.88 + face, u*r*0.88 + face,
-				(radial + Vector3.RIGHT * sign_x).normalized(), PaperKit.lin(tyre))
-		# Stagger the two rows of tread blocks so the grooves cross the centreline.
-		for sx: float in [-1,1]:
-			var lug_angle := start+sx*.018
-			var tangent := Vector3(0,cos(lug_angle),-sin(lug_angle))
-			var dir := Vector3(0,sin(lug_angle),cos(lug_angle))
-			var tread := Transform3D(Basis(Vector3.RIGHT,tangent,dir)*Basis(Vector3.BACK,sx*.34),dir*(r+.002)+Vector3.RIGHT*sx*width*.24)
-			b.box(Vector3.ZERO,Vector3(width*.45,r*(.14 if offroad else .068),.023 if offroad else .009),tread,tyre.lightened(.13 if offroad else .07))
+	var tyre_mesh: ArrayMesh = PropLib.mesh("tyre_" + tyre_kind)
+	if tyre_mesh != null:
+		# Blender-built tyre (tread, shoulders, sidewall lettering) for this stage's surface.
+		b.add_mesh(tyre_mesh, Transform3D(Basis.from_scale(Vector3(width, r, r)), Vector3.ZERO))
+	else:
+		for i in segments:
+			var start := TAU * i / float(segments)
+			var end := TAU * (i + 1) / float(segments)
+			var u := Vector3(0, sin(start), cos(start))
+			var v := Vector3(0, sin(end), cos(end))
+			var radial := (u + v).normalized()
+			var shoulder := Vector3.RIGHT * width * 0.32
+			b.quad(u*r - shoulder, v*r - shoulder, v*r + shoulder, u*r + shoulder, radial, PaperKit.lin(tyre.lightened(0.04)))
+			for sign_x: float in [-1.0, 1.0]:
+				var face := Vector3.RIGHT * sign_x * width * 0.5
+				b.quad(u*r*0.88+face,v*r*0.88+face,v*r*0.62+face,u*r*0.62+face,Vector3.RIGHT*sign_x,PaperKit.lin(tyre))
+				b.quad(u*r*0.62+face,v*r*0.62+face,v*r*0.62,u*r*0.62,-radial,PaperKit.lin(tyre.lightened(0.13)))
+				b.quad(u*r + shoulder*sign_x, v*r + shoulder*sign_x, v*r*0.88 + face, u*r*0.88 + face,
+					(radial + Vector3.RIGHT * sign_x).normalized(), PaperKit.lin(tyre))
+			# Stagger the two rows of tread blocks so the grooves cross the centreline.
+			for sx: float in [-1,1]:
+				var lug_angle := start+sx*.018
+				var tangent := Vector3(0,cos(lug_angle),-sin(lug_angle))
+				var dir := Vector3(0,sin(lug_angle),cos(lug_angle))
+				var tread := Transform3D(Basis(Vector3.RIGHT,tangent,dir)*Basis(Vector3.BACK,sx*.34),dir*(r+.002)+Vector3.RIGHT*sx*width*.24)
+				b.box(Vector3.ZERO,Vector3(width*.45,r*(.14 if offroad else .068),.023 if offroad else .009),tread,tyre.lightened(.13 if offroad else .07))
 	var steel := style in ["classic","mini","escort","estate","suv","truck"]
 	var open := style in ["stratos","groups","gt4","evo","rally1","wrc","buggy"]
 	var face := side.translated_local(Vector3.BACK*(width*0.5+0.008))

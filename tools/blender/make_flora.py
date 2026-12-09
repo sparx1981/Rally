@@ -5,6 +5,7 @@ Godot terms (y up, metres, origin on the ground) and converted by Prop._face.
 """
 import math, random
 from mathutils import Vector
+from make_nature import bark_trunk
 
 
 def register(Prop, lin):
@@ -72,9 +73,9 @@ def register(Prop, lin):
     # ---------------------------------------------------------------- trees
     def oak():
         p = Prop("tree_oak")
+        bark_trunk(p, lin, 0, 0, 3.0, 0.34, 0.22, "#7a553a", 101, lean=(-0.05, 0.0))
+        bark_trunk(p, lin, -0.12, 0, 1.5, 0.12, 0.07, "#7a553a", 102, y0=1.7, lean=(-0.45, 0.1), n=6, rings=3, flare=0.0)
         for yaw in (0.3, 0.3 + math.pi / 2):
-            card(p, rect(0, 0, 0.5, 2.6), 0.14, "#6b4a30", yaw)
-            card(p, rect(-0.35, 1.6, 0.18, 1.3), 0.1, "#6b4a30", yaw, (0, 0, 0))
             card(p, blob(0, 3.6, 2.5, 1.7, 18, 0.1, 3), 0.15, "#3d6a33", yaw)
             card(p, blob(-0.5, 3.9, 1.5, 1.0, 14, 0.12, 4), 0.03, "#5c8c42", yaw, (0, 0, 0.1))
             card(p, blob(0.8, 4.3, 0.8, 0.5, 10, 0.12, 5), 0.03, "#7aa653", yaw, (0, 0, 0.13))
@@ -84,8 +85,8 @@ def register(Prop, lin):
     def willow():
         p = Prop("tree_willow")
         rnd = random.Random(7)
+        bark_trunk(p, lin, 0, 0, 3.2, 0.32, 0.2, "#6a5642", 103, lean=(0.06, 0.0))
         for yaw in (0.3, 0.3 + math.pi / 2):
-            card(p, rect(0, 0, 0.45, 2.6), 0.14, "#5e4a38", yaw)
             card(p, blob(0, 3.5, 2.1, 1.2, 16, 0.1, 6), 0.12, "#7ea35a", yaw)
             for i in range(9):
                 x = -1.9 + i * 0.475
@@ -97,8 +98,8 @@ def register(Prop, lin):
 
     def poplar():
         p = Prop("tree_poplar")
+        bark_trunk(p, lin, 0, 0, 2.4, 0.2, 0.14, "#8a7c68", 104)
         for yaw in (0.2, 0.2 + math.pi / 2):
-            card(p, rect(0, 0, 0.3, 2.0), 0.1, "#6a5a48", yaw)
             card(p, blob(0, 5.0, 1.05, 3.6, 16, 0.07, 11), 0.12, "#4a7637", yaw)
             card(p, blob(-0.15, 5.4, 0.6, 2.4, 12, 0.08, 12), 0.03, "#6f9c48", yaw, (0, 0, 0.08))
         return p
@@ -107,8 +108,8 @@ def register(Prop, lin):
     def cypress():
         p = Prop("tree_cypress")
         flame = [(0, 6.6), (0.35, 5.5), (0.75, 4.0), (0.95, 2.4), (0.8, 0.9), (0.4, 0.4), (-0.4, 0.4), (-0.8, 0.9), (-0.95, 2.4), (-0.75, 4.0), (-0.35, 5.5)]
+        bark_trunk(p, lin, 0, 0, 1.0, 0.16, 0.12, "#6a5240", 105, rings=3)
         for yaw in (0.4, 0.4 + math.pi / 2):
-            card(p, rect(0, 0, 0.22, 0.8), 0.1, "#5a4636", yaw)
             card(p, flame, 0.12, "#2c4a30", yaw)
             card(p, [(0, 5.8), (0.3, 4.4), (0.4, 2.8), (0.1, 1.4), (-0.25, 2.8), (-0.3, 4.4)], 0.03, "#3f6640", yaw, (0, 0, 0.08))
         return p
@@ -116,8 +117,10 @@ def register(Prop, lin):
 
     def olive():
         p = Prop("tree_olive")
+        bark_trunk(p, lin, 0, 0, 1.6, 0.3, 0.2, "#7c6a54", 106, lean=(0.1, 0.0), flare=0.5)
+        bark_trunk(p, lin, 0.0, 0, 1.2, 0.14, 0.08, "#7c6a54", 107, y0=1.4, lean=(0.5, 0.0), n=6, rings=3, flare=0.0)
+        bark_trunk(p, lin, 0.0, 0, 1.2, 0.14, 0.08, "#7c6a54", 108, y0=1.4, lean=(-0.55, 0.1), n=6, rings=3, flare=0.0)
         for yaw in (0.3, 0.3 + math.pi / 2):
-            card(p, [(-0.25, 0), (0.28, 0), (0.18, 1.1), (0.55, 1.9), (0.3, 1.95), (-0.05, 1.4), (-0.35, 2.0), (-0.55, 1.95), (-0.2, 1.0)], 0.14, "#6a5a48", yaw)
             card(p, blob(0, 2.9, 1.9, 1.0, 16, 0.14, 21), 0.13, "#7b8f62", yaw)
             card(p, blob(-0.9, 2.5, 0.9, 0.55, 10, 0.15, 22), 0.05, "#92a676", yaw, (0, 0, 0.1))
             card(p, blob(0.9, 3.2, 0.8, 0.5, 10, 0.15, 23), 0.05, "#6b7f54", yaw, (0, 0, -0.1))
@@ -126,12 +129,9 @@ def register(Prop, lin):
 
     def palm():
         p = Prop("tree_palm")
+        bark_trunk(p, lin, 0, 0, 6.4, 0.3, 0.2, "#8a6b48", 109, n=10, rings=9, lean=(0.04, 0.0), flare=0.3)
         for yaw in (0.3, 0.3 + math.pi / 2):
-            # curved trunk in segments
-            for i in range(7):
-                x0 = 0.08 * i * i / 6.0
-                y0 = i * 0.9
-                card(p, [(x0 - 0.2 + 0.0, y0), (x0 + 0.2, y0), (x0 + 0.17 + 0.07, y0 + 0.95), (x0 - 0.17 + 0.07, y0 + 0.95)], 0.1, "#8a6b48" if i % 2 else "#7a5c3c", yaw)
+            pass
             tx, ty = 0.25, 6.3
             for k in range(7):
                 a = math.pi * (0.1 + 0.8 * k / 6.0)

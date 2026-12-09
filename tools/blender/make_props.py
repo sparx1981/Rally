@@ -149,20 +149,23 @@ class Prop:
         The wall is a solid box, so the reveal is faked: a deep projecting frame, a dark shadow strip under
         the lintel, glass sitting flush with the wall, glazing bars, a sill and (optionally) shutters.
         """
-        def at(u, v, d, su, sv, sd):
+        def at(u, v, d, su, sv, sd, glow=False):
             """Box centred at lateral u, height v, outward depth d from the wall plane."""
             if axis == "z":
-                self.box((x + u, y + v, face_z + side * d), (su, sv, sd), CUR[0])
+                self.box((x + u, y + v, face_z + side * d), (su, sv, sd), CUR[0], glow=glow)
             else:
-                self.box((face_z + side * d, y + v, x + u), (sd, sv, su), CUR[0])
+                self.box((face_z + side * d, y + v, x + u), (sd, sv, su), CUR[0], glow=glow)
         CUR = [frame]
+        import zlib
+        self._wn = getattr(self, "_wn", 0) + 1
+        lit = zlib.crc32(("%s%d" % (self.name, self._wn)).encode()) % 100 < 42   # a few panes glow at night (vertex alpha 0)
         dark = Color_mix(col, "#1d2a35", 0.55)
         t = 0.09
         # glass flush with the wall plus a dark reveal band just under the lintel
-        CUR[0] = col
-        at(0, 0, 0.012, w, h, 0.03)
-        CUR[0] = dark
-        at(0, h * 0.5 - h * 0.11, 0.03, w, h * 0.22, 0.02)
+        CUR[0] = Color_mix(col, "#ffd27a", 0.75) if lit else col
+        at(0, 0, 0.012, w, h, 0.03, glow=lit)
+        CUR[0] = Color_mix(CUR[0], "#1d2a35", 0.35) if lit else dark
+        at(0, h * 0.5 - h * 0.11, 0.03, w, h * 0.22, 0.02, glow=lit)
         # glazing bars
         CUR[0] = frame
         at(0, 0, 0.045, 0.045, h, 0.03)
@@ -789,6 +792,12 @@ import make_barriers   # jersey concrete, armco and wire fence sections
 BUILDERS.update(make_barriers.register(Prop, lin))
 import make_people   # cockpit hands and people
 BUILDERS.update(make_people.register(Prop, lin))
+import make_nature   # faceted rocks and bark trunks
+BUILDERS.update(make_nature.register(Prop, lin))
+import make_tyres   # tarmac, gravel and snow tyres
+BUILDERS.update(make_tyres.register(Prop, lin))
+import make_signs   # warning triangle, distance board, marker post and chevrons
+BUILDERS.update(make_signs.register(Prop, lin))
 
 
 def main():

@@ -34,7 +34,13 @@ const GLB_POOL := {
 		["cactus_pear", 0.5, 1.9, true, ["canyon"]]],
 	"tuft": [["tuft_scrub", 0.45, 0.9, false, ["canyon", "gorge"]]],
 	"rock": [["rock_boulders_grey", 1.3, 1.5, true, ["moor", "alpine", "taiga", "lakes", "pinewood", "cliffs", "meadow", "autumn"]],
-		["rock_boulders_red", 1.3, 1.5, true, ["canyon", "gorge"]]],
+		["rock_boulders_grey_1", 1.3, 1.5, true, ["moor", "alpine", "taiga", "lakes", "pinewood", "cliffs", "meadow", "autumn"]],
+		["rock_boulders_grey_2", 1.3, 1.5, true, ["moor", "alpine", "taiga", "lakes", "pinewood", "cliffs", "meadow", "autumn"]],
+		["rock_outcrop_grey", 2.2, 6.0, true, ["moor", "alpine", "taiga", "lakes", "pinewood", "cliffs"]],
+		["rock_boulders_red", 1.3, 1.5, true, ["canyon", "gorge"]],
+		["rock_boulders_red_1", 1.3, 1.5, true, ["canyon", "gorge"]],
+		["rock_boulders_red_2", 1.3, 1.5, true, ["canyon", "gorge"]],
+		["rock_outcrop_red", 2.2, 6.0, true, ["canyon", "gorge"]]],
 }
 ## Kinds whose procedural look does not suit these locations: only the glb plants are used there.
 const GLB_ONLY := {"tree": ["harbour", "cliffs", "canyon", "gorge"]}
@@ -982,6 +988,10 @@ static func billboard(rng: RandomNumberGenerator) -> Dictionary:
 
 ## Warning triangle on a post with a word plate underneath ("{TEXT}": JUMP / WATER / CHICANE ...).
 static func warn_sign(rng: RandomNumberGenerator) -> Dictionary:
+	var glb: ArrayMesh = PropLib.mesh("sign_warn")
+	if glb != null:
+		return {"mesh": glb, "r": 0.3, "solid": true, "h": 2.5, "size": 0.35, "breakable": true,
+			"labels": [_label("{TEXT}", Vector3(0, 1.16, 0.052), 0.0, 40, Color("#2b2b2b"))]}
 	var b := PaperKit.Builder.new(rng.randi())
 	b.card(PaperKit.rect(0.14, 1.9), Transform3D(), Color("#5a5a5a"), {"thick": 0.05, "edge": 0.0, "lip": 0.0})
 	var tri := PackedVector2Array([Vector2(-0.6, 1.5), Vector2(0.6, 1.5), Vector2(0, 2.5)])
@@ -998,6 +1008,10 @@ static func warn_sign(rng: RandomNumberGenerator) -> Dictionary:
 
 ## Distance board ("{TEXT}": 1 KM, 2 KM ...).
 static func km_board(rng: RandomNumberGenerator) -> Dictionary:
+	var glb: ArrayMesh = PropLib.mesh("sign_km")
+	if glb != null:
+		return {"mesh": glb, "r": 0.3, "solid": true, "h": 1.7, "size": 0.3, "breakable": true,
+			"labels": [_label("{TEXT}", Vector3(0, 1.0, 0.052), 0.0, 44, Color("#2b2b2b"))]}
 	var b := PaperKit.Builder.new(rng.randi())
 	b.card(PaperKit.rect(0.12, 1.2), Transform3D(), Color("#5a5a5a"), {"thick": 0.05, "edge": 0.0, "lip": 0.0})
 	b.card(PaperKit.rrect(1.1, 0.7, 0.06, 0, 1.0), Transform3D(), Color("#f2f2ee"), {"thick": 0.05, "edge": 0.04, "lip": 0.0})
@@ -1023,6 +1037,9 @@ static func feather_flag(rng: RandomNumberGenerator) -> Dictionary:
 
 ## Road-edge marker post: chunky red-and-cream striped card post with a reflector dot.
 static func marker_post(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var glb: ArrayMesh = PropLib.mesh("marker_post")
+	if glb != null:
+		return {"mesh": glb, "r": 0.22, "solid": true, "h": 1.1, "size": 0.25}
 	var b := PaperKit.Builder.new(rng.randi())
 	var h := 1.1
 	for k in 2:
@@ -1050,6 +1067,9 @@ static func tape(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 
 ## Chevron board pointing the way of the bend (dir +1 = arrows point to the card's +X).
 static func chevron(dir: float) -> ArrayMesh:
+	var glb: ArrayMesh = PropLib.mesh("sign_chevron_r" if dir > 0.0 else "sign_chevron_l")
+	if glb != null:
+		return glb
 	var b := PaperKit.Builder.new(7)
 	var red := Color("#c8553d")
 	var ink := Color("#3a3430")

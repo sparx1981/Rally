@@ -147,6 +147,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 		_light_presets[1].elev = 9.0
 	wx = _light_presets[tod].duplicate()
 	track.build_stage_route(def, wx.kind)
+	CarModel.tyre_kind = _tyre_kind()
 	var ep: Dictionary = def.get("elev", {})
 	track.index_watercourses()
 	if not track.rx:
@@ -309,6 +310,16 @@ func apply_settings() -> void:
 		if _wind_leaves.amount != amount:
 			_wind_leaves.amount = amount
 		leaf_litter.configure(quality, float(Settings.g("draw_distance")))
+
+
+## Which tread the cars run: snow tyres in the snow, road tyres on tarmac, knobbly lugs on everything loose.
+func _tyre_kind() -> String:
+	var loc := str(def.get("loc_id", ""))
+	if str(def.get("weather", "")).contains("snow") or loc in ["taiga"]:
+		return "snow"
+	if loc in ["harbour", "cliffs", "alpine"] or (track.rx and str(def.get("rx", {}).get("surface", "")) == "tarmac"):
+		return "tarmac"
+	return "gravel"
 
 
 func _make_materials() -> void:
