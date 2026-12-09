@@ -15,6 +15,8 @@ static func paper_shader() -> Shader:
 			_paper_variant = Shader.new()
 			var lean := int(Settings.data.get("android_lean", 0))
 			var defs := "#define SHADOW_LEAN\n"
+			if int(Settings.data.get("android_nowind", 0)) == 1:
+				defs += "#define NOWIND\n"
 			for li in range(1, lean + 1):
 				defs += "#define L%d\n" % li
 			_paper_variant.code = PAPER_SOURCE.code.replace("//DEFINES", defs)

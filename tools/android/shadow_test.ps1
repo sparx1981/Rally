@@ -6,9 +6,8 @@ $adb = ".\adb"
 if ($Apk -ne "") { & $adb install -r $Apk | Out-Host }
 # casters: 0 all (road/ground never cast), 1 no paper meshes, 2 no road/ground, 3 none.  shadows-on-phone: 1 cast only, 2 full.
 $tests = @(
-  @{name="Minimal + no wind";        s=2; c=0; l=5},
-  @{name="Minimal + simple light";   s=2; c=0; l=6},
-  @{name="Minimal + no light fn";    s=2; c=0; l=7}
+  @{name="Full detail, wind OFF";     s=2; c=0; l=0; w=1},
+  @{name="Full detail, wind ON (fixed inverse)"; s=2; c=0; l=0; w=0}
 )
 $results = @()
 foreach ($t in $tests) {
@@ -18,6 +17,7 @@ foreach ($t in $tests) {
   & $adb shell "run-as $pkg sh -c 'echo android_shadows=$($t.s) >> files/settings.cfg'" | Out-Null
   & $adb shell "run-as $pkg sh -c 'echo android_casters=$($t.c) >> files/settings.cfg'" | Out-Null
   & $adb shell "run-as $pkg sh -c 'echo android_lean=$($t.l) >> files/settings.cfg'" | Out-Null
+  & $adb shell "run-as $pkg sh -c 'echo android_nowind=$($t.w) >> files/settings.cfg'" | Out-Null
   & $adb logcat -c
   & $adb shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 | Out-Null
   # The boot screen waits for a tap before it builds the menu scene, so tap it ourselves (a few taps, in case the load is slow).

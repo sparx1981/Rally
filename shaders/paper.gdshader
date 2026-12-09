@@ -62,7 +62,9 @@ void vertex() {
 	// Android: the shadow/depth passes skip the wind animation (the Adreno compiler crashed on that variant).
 #ifndef MODE_RENDER_DEPTH
 #ifndef L5
+#ifndef NOWIND
 #define ANIMATE
+#endif
 #endif
 #endif
 #else
@@ -93,7 +95,14 @@ void vertex() {
 		float pk = car_push.z * (1.0 - smoothstep(0.6, max(car_push.w, 1.0), pl)) * smoothstep(0.0, 0.5, pl);
 		if (pk > 0.0) {
 			vec3 wd = vec3(pd.x, 0.0, pd.y) / max(pl, 0.01) * pk * smoothstep(0.05, 1.0, h) * min(h, 1.0) * 0.6;
+#ifdef SHADOW_LEAN
+			// Android: a matrix inverse in the vertex stage crashes the Adreno compiler when shadows are on. Instances are uniformly
+			// scaled, so the inverse is the transpose divided by the squared scale.
+			mat3 mm = mat3(MODEL_MATRIX);
+			VERTEX += (transpose(mm) * wd) / max(dot(mm[0], mm[0]), 0.0001);
+#else
 			VERTEX += inverse(mat3(MODEL_MATRIX)) * wd;
+#endif
 		}
 		VERTEX.x += gust * 0.011 * h * h * sway;
 		VERTEX.z += sin(TIME * 1.2 + ph * 1.3) * 0.006 * h * h * sway;
