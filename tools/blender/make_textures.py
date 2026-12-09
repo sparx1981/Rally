@@ -98,7 +98,7 @@ def gravel():
     light = np.clip(0.5 - (dx * 0.5 + dy * 0.7) * 0.9, -0.5, 0.5)  # lit from the upper left
     pebble = 0.28 + 0.5 * cid
     v = pebble * (0.55 + 0.45 * dome) + 0.22 * light * dome
-    v = v * (1.0 - 0.55 * (1.0 - smooth(0.0, 0.16, d2 - d1)))      # cut line between stones
+    v = v * (1.0 - 0.28 * (1.0 - smooth(0.0, 0.14, d2 - d1)))      # soft joint between stones
     v += 0.06 * band(60, 130, seed=3)                               # grit on the stones
     fine = voronoi(90, 0.95, 12)
     v += 0.05 * (fine[2] - 0.5)

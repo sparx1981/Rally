@@ -1842,6 +1842,31 @@ func _make_hazards() -> void:
 
 const BARRIER_LAT := 0.75   # metres outside the road edge
 
+var _bar_meshes := {}
+
+
+## A Blender barrier section (assets/props), optionally with its #ff00ff stripe repainted; null when the glb is unavailable.
+func _bar_mesh(prop: String, paint := Color(0, 0, 0, 0)) -> ArrayMesh:
+	var key := prop + paint.to_html()
+	if not _bar_meshes.has(key):
+		_bar_meshes[key] = PropLib.tinted(prop, paint) if paint.a > 0.0 else PropLib.mesh(prop)
+	return _bar_meshes[key]
+
+
+## Lay a section of length L (along local x, road side at -z) between two wall points, stretched to fit.
+func _bar_xf(p0: Vector2, p1: Vector2, y0: float, y1: float, out: Vector2, length: float) -> Transform3D:
+	var along := Vector3(p1.x - p0.x, y1 - y0, p1.y - p0.y)
+	var seg_len := along.length()
+	if seg_len < 0.05:
+		return Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+	along /= seg_len
+	var zdir := along.cross(Vector3.UP).normalized()
+	if zdir.dot(Vector3(out.x, 0.0, out.y)) < 0.0:
+		along = -along
+		zdir = -zdir
+	var ydir := zdir.cross(along).normalized()
+	return Transform3D(Basis(along * (seg_len / length), ydir, zdir), Vector3((p0.x + p1.x) * 0.5, (y0 + y1) * 0.5 + 0.1, (p0.y + p1.y) * 0.5))
+
 
 ## Armco (galvanised paper strip with a pressed groove on stubby posts) and post-and-rail fences.
 func _make_barriers() -> void:
@@ -1858,13 +1883,19 @@ func _make_barriers() -> void:
 			continue   # drawn with its bridge
 		var kind: String = bar["kind"]
 		var armco: bool = kind == "armco"
-		var fence_style := posmod(int(s0 * 0.37 + float(side) * 3.0), 5)   # 0 split rail, 1 pickets, 2 woven wattle, 3 round-log rails, 4 nailed planks
+		var fence_style := posmod(int(s0 * 0.37 + float(side) * 3.0), 6)   # 0 split rail, 1 pickets, 2 woven wattle, 3 round-log rails, 4 nailed planks, 5 wire (Blender)
+		if fence_style == 5 and _bar_mesh("wire_fence_seg") == null:
+			fence_style = 1
 		var next_gate := s0 + 40.0 + fmod(s0 * 1.3, 50.0)
 		var s := s0
 		while s < s1:
 			var s_end := minf(s + 60.0, s1)
 			var b := PaperKit.Builder.new(int(s))
+			var armco_mesh: ArrayMesh = _bar_mesh("armco_seg") if armco else null
+			var wire_mesh: ArrayMesh = _bar_mesh("wire_fence_seg") if kind == "fence" and fence_style == 5 else null
 			var step := 2.0 if not (kind in ["tyre", "jersey", "island", "hedge"]) else 3.0
+			if armco_mesh != null or wire_mesh != null:
+				step = 4.0
 			var hedge_st: SurfaceTool = null
 			var hedge_mesh: Mesh = PropLib.mesh("hedge_seg") if kind == "hedge" else null
 			if hedge_mesh != null:
@@ -1925,8 +1956,12 @@ func _make_barriers() -> void:
 							_sponsor_board(board_b, bc, Vector2(toward.x, toward.y), sp, 0.72 if kind == "tyre" else 0.6)
 							board_count += 1
 							next_board = k + 30.0
+				elif armco and armco_mesh != null:
+					b.add_mesh(armco_mesh, _bar_xf(p0, p1, y0, y1, track.nrm[i0] * side, 4.0))
 				elif armco:
 					RxProps.guardrail(b,p0,p1,y0,y1,-track.nrm[i0]*side,-track.nrm[i1]*side,k>=next_post)
+				elif wire_mesh != null:
+					b.add_mesh(wire_mesh, _bar_xf(p0, p1, y0, y1, track.nrm[i0] * side, 4.0))
 				else:
 					var gate_here := k >= next_gate and k - s0 > 12.0 and s1 - k > 12.0
 					if gate_here:
@@ -1944,7 +1979,7 @@ func _make_barriers() -> void:
 						board_count += 1
 						next_board = k + 36.0
 				if k >= next_post and (kind == "armco" or kind == "fence"):
-					if armco:   # fences draw their own posts
+					if armco and armco_mesh == null:   # fences draw their own posts
 						var ph := 0.85
 						var pp := p0 + track.nrm[i0] * side * 0.08
 						b.box(Vector3(pp.x, y0 + ph * 0.5 - 0.2, pp.y), Vector3(0.14, ph + 0.4, 0.14), Transform3D(), Color("#6d7174"))
@@ -2025,16 +2060,26 @@ func _rx_wall(b: PaperKit.Builder, kind: String, p0: Vector2, p1: Vector2, y0: f
 	var frame := Transform3D(Basis(Vector3.UP, yaw), Vector3((p0.x + p1.x) * 0.5, (y0 + y1) * 0.5, (p0.y + p1.y) * 0.5))
 	match kind:
 		"tyre":
+			var red_stack := _bar_mesh("tyre_stack_red")
+			var white_stack := _bar_mesh("tyre_stack_white")
 			var stacks := maxi(1,roundi(seg/.95))
 			for k in stacks:
 				var t := (k+.5)/stacks
 				var xy := p0.lerp(p1,t)
 				var pos := Vector3(xy.x,lerpf(y0,y1,t),xy.y)
 				var ink := Color("#b45140") if (n+k)%2==0 else Color("#ccc5b6")
-				RxProps.tyre_stack(b,pos,ink,Vector3(out.x,0,out.y))
+				if red_stack != null and white_stack != null:
+					# Blender stacks, belted, stood on the wall line; the strap faces the road.
+					b.add_mesh(red_stack if (n + k) % 2 == 0 else white_stack, Transform3D(Basis.looking_at(Vector3(out.x, 0.0, out.y), Vector3.UP), pos))
+				else:
+					RxProps.tyre_stack(b,pos,ink,Vector3(out.x,0,out.y))
 		"jersey":
-			b.box(Vector3(0, 0.50, 0), Vector3(0.55, 1.0, seg + 0.02), frame, Color("#bfbab0"), Color("#d0cbc0"))
-			b.box(Vector3(0, 0.12, 0), Vector3(0.75, 0.24, seg + 0.02), frame, Color("#aaa59b"))
+			var jersey := _bar_mesh("jersey_seg", Color("#c8553d") if n % 2 == 0 else Color("#3f6fa8"))
+			if jersey != null:
+				b.add_mesh(jersey, _bar_xf(p0, p1, y0, y1, out, 3.0))
+			else:
+				b.box(Vector3(0, 0.50, 0), Vector3(0.55, 1.0, seg + 0.02), frame, Color("#bfbab0"), Color("#d0cbc0"))
+				b.box(Vector3(0, 0.12, 0), Vector3(0.75, 0.24, seg + 0.02), frame, Color("#aaa59b"))
 			# Catch fence on posts above the block.
 			if n % 2 == 0:
 				b.box(Vector3(0, 1.75, 0), Vector3(0.07, 1.5, 0.07), frame, Color("#5a5d62"))
