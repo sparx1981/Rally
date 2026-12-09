@@ -12,7 +12,8 @@ static var _paper_variant: Shader
 static func paper_shader() -> Shader:
 	if _paper_variant == null:
 		if OS.has_feature("android"):
-			_paper_variant = PAPER_SOURCE
+			_paper_variant = Shader.new()
+			_paper_variant.code = PAPER_SOURCE.code.replace("//DEFINES", "#define SHADOW_LEAN")
 		else:
 			_paper_variant = Shader.new()
 			_paper_variant.code = PAPER_SOURCE.code.replace("//DEFINES", "#define PBR_CARS")

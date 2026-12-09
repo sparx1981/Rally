@@ -58,6 +58,15 @@ void vertex() {
 	obj_pos = VERTEX;
 	obj_n = NORMAL;
 	wp3 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+#ifdef SHADOW_LEAN
+	// Android: the shadow/depth passes skip the wind animation (the Adreno compiler crashed on that variant).
+#ifndef MODE_RENDER_DEPTH
+#define ANIMATE
+#endif
+#else
+#define ANIMATE
+#endif
+#ifdef ANIMATE
 	if (flutter > 0.0) {
 		vec3 fo = MODEL_MATRIX[3].xyz;
 		float fph = fo.x * 0.9 + fo.z * 0.7;
@@ -87,6 +96,7 @@ void vertex() {
 		VERTEX.x += gust * 0.011 * h * h * sway;
 		VERTEX.z += sin(TIME * 1.2 + ph * 1.3) * 0.006 * h * h * sway;
 	}
+#endif
 }
 
 void fragment() {
