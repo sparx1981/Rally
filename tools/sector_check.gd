@@ -5,7 +5,9 @@ func _ready() -> void:
 	var out := OS.get_environment("OUT") if OS.get_environment("OUT") != "" else "/tmp/sec"
 	DirAccess.make_dir_recursive_absolute(out)
 	Settings.data["preset"] = OS.get_environment("PRESET") if OS.get_environment("PRESET") != "" else "high"
-	var def: Dictionary = Catalog.stages()[int(OS.get_environment("STAGE"))]
+	var def: Dictionary = Catalog.stages()[int(OS.get_environment("STAGE"))].duplicate()
+	if OS.get_environment("WEATHER") != "":
+		def["weather"] = OS.get_environment("WEATHER")
 	var vp := SubViewport.new()
 	vp.size = Vector2i(1400, 640)
 	vp.msaa_3d = Viewport.MSAA_4X
