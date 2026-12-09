@@ -16,7 +16,7 @@ static func paper_shader() -> Shader:
 		else:
 			_paper_variant = Shader.new()
 			_paper_variant.code = PAPER_SOURCE.code.replace("//DEFINES", "#define PBR_CARS")
-	return _paper_variant
+	return recv_safe(_paper_variant)
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 const ROAD_SHADER := preload("res://shaders/road.gdshader")
 static var _no_recv := {}
