@@ -47,8 +47,16 @@ func _ready() -> void:
 const ANDROID_SHADOWS_OFF := true
 
 
+## Android shadow test: 0 = off, 1 = on but road/ground/patch shaders do not receive them, 2 = everything receives.
+func android_shadow_level() -> int:
+	var v = data.get("android_shadows", 0)
+	if v is bool:
+		return 2 if v else 0
+	return int(v)
+
+
 func g(key: String) -> Variant:
-	if key == "shadows" and ANDROID_SHADOWS_OFF and OS.has_feature("android") and not bool(data.get("android_shadows", false)):
+	if key == "shadows" and ANDROID_SHADOWS_OFF and OS.has_feature("android") and android_shadow_level() == 0:
 		return 0
 	return data.get(key)
 

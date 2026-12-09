@@ -19,6 +19,19 @@ static func paper_shader() -> Shader:
 	return _paper_variant
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 const ROAD_SHADER := preload("res://shaders/road.gdshader")
+static var _no_recv := {}
+
+
+## Android shadow test level 1: the big surface shaders skip shadow reception (their shadow-receiving variants are the
+## suspects for the Adreno compiler crash). Everyone else gets the shader unchanged.
+static func recv_safe(sh: Shader) -> Shader:
+	if not (OS.has_feature("android") and Settings.android_shadow_level() == 1):
+		return sh
+	if not _no_recv.has(sh):
+		var v := Shader.new()
+		v.code = sh.code.replace("\nrender_mode ", "\nrender_mode shadows_disabled, ")
+		_no_recv[sh] = v
+	return _no_recv[sh]
 const ROAD_Y := 0.07
 const SWITCHBACK_TUNNELS := {
 	"canyon_sprint": Vector2(3804, 16),
@@ -48,13 +61,11 @@ func _road_shader() -> Shader:
 	var ssr: bool = str(Settings.g("preset")) == "ultra" and rainy and not OS.get_cmdline_user_args().has("--nossr")
 	# The frayed road edge is left out on Android: its Adreno shader compiler crashes on the larger road program.
 	var defs := ("#define SSR\n" if ssr else "") + "#define VERGE_BLEND\n"
-	if defs == "":
-		return ROAD_SHADER
 	if _road_ssr_shader == null or _road_ssr_defs != defs:
 		_road_ssr_shader = Shader.new()
 		_road_ssr_shader.code = ROAD_SHADER.code.replace("//DEFINES", defs)
 		_road_ssr_defs = defs
-	return _road_ssr_shader
+	return recv_safe(_road_ssr_shader)
 var key_light: DirectionalLight3D
 var fill_light: DirectionalLight3D
 var env: Environment
@@ -334,7 +345,7 @@ func _make_materials() -> void:
 	paper_mat.set_shader_parameter("glow", float(wx["glow"]))
 	var pal: Dictionary = def["pal"]
 	ground_mat = ShaderMaterial.new()
-	ground_mat.shader = GROUND_SHADER
+	ground_mat.shader = recv_safe(GROUND_SHADER)
 	ground_mat.set_shader_parameter("noise", noise_tex())
 	ground_mat.set_shader_parameter("fibre", fibre_tex())
 	ground_mat.set_shader_parameter("leak", leak)
@@ -1882,7 +1893,7 @@ func patch_material(kind_name: String) -> ShaderMaterial:
 	var key := int(id)
 	if not _patch_by_kind.has(key):
 		var m := ShaderMaterial.new()
-		m.shader = preload("res://shaders/road_patch.gdshader")
+		m.shader = recv_safe(preload("res://shaders/road_patch.gdshader"))
 		m.set_shader_parameter("noise", noise_tex())
 		m.set_shader_parameter("kind", id)
 		_patch_by_kind[key] = m
