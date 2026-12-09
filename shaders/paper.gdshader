@@ -71,6 +71,7 @@ void vertex() {
 #define ANIMATE
 #endif
 #ifdef ANIMATE
+#ifndef NOFLUTTER
 	if (flutter > 0.0) {
 		vec3 fo = MODEL_MATRIX[3].xyz;
 		float fph = fo.x * 0.9 + fo.z * 0.7;
@@ -80,6 +81,8 @@ void vertex() {
 		VERTEX.z += wave * away * flutter * gust;
 		VERTEX.x += (sin(TIME * 3.0 + fph) * 0.04 - 0.05) * away * flutter * (VERTEX.y / 3.0);   // the free edge streams back and bobs
 	}
+#endif
+#ifndef NOSWAY
 	if (sway > 0.0) {
 		// Bend grows with the square of height, phase comes from where the plant stands.
 		vec3 origin = MODEL_MATRIX[3].xyz;
@@ -90,6 +93,7 @@ void vertex() {
 		float roll = smoothstep(0.2, 1.0, sin(dot(origin.xz, vec2(0.8, 0.6)) * 0.07 - TIME * 1.3));
 		gust += roll * 1.6;
 		// The car shoulders plants aside as it passes: they lean away from it, more the higher up the plant, and spring back.
+#ifndef NOPUSH
 		vec2 pd = origin.xz - car_push.xy;   // (x, z); strength is in .z, reach in .w
 		float pl = length(pd);
 		float pk = car_push.z * (1.0 - smoothstep(0.6, max(car_push.w, 1.0), pl)) * smoothstep(0.0, 0.5, pl);
@@ -104,9 +108,11 @@ void vertex() {
 			VERTEX += inverse(mat3(MODEL_MATRIX)) * wd;
 #endif
 		}
+#endif
 		VERTEX.x += gust * 0.011 * h * h * sway;
 		VERTEX.z += sin(TIME * 1.2 + ph * 1.3) * 0.006 * h * h * sway;
 	}
+#endif
 #endif
 }
 

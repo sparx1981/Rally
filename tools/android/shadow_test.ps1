@@ -6,8 +6,9 @@ $adb = ".\adb"
 if ($Apk -ne "") { & $adb install -r $Apk | Out-Host }
 # casters: 0 all (road/ground never cast), 1 no paper meshes, 2 no road/ground, 3 none.  shadows-on-phone: 1 cast only, 2 full.
 $tests = @(
-  @{name="Full detail, wind OFF";     s=2; c=0; l=0; w=1},
-  @{name="Full detail, wind ON (fixed inverse)"; s=2; c=0; l=0; w=0}
+  @{name="Wind: flags off";        s=2; c=0; l=0; w=2},
+  @{name="Wind: plants off";       s=2; c=0; l=0; w=3},
+  @{name="Wind: car push off";     s=2; c=0; l=0; w=4}
 )
 $results = @()
 foreach ($t in $tests) {
