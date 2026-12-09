@@ -3325,6 +3325,7 @@ func _settings() -> void:
 			list.add_child(_choice("Shadows", ["Off", "Low", "High"], int(Settings.g("shadows")), func(i): Settings.set_value("shadows", i)))
 			if OS.has_feature("android"):
 				list.add_child(_choice("Shadows on this phone (test: may crash)", ["Off", "Cast only", "Full"], Settings.android_shadow_level(), func(i): Settings.set_value("android_shadows", i)))
+				list.add_child(_choice("Shadow casters (test)", ["All", "No paper meshes", "No road/ground", "None"], int(Settings.data.get("android_casters", 0)), func(i): Settings.set_value("android_casters", i)))
 			list.add_child(_choice("Tilt-shift lens blur", ["Off", "Low", "High"], int(Settings.g("tilt_shift")), func(i): Settings.set_value("tilt_shift", i)))
 			list.add_child(_choice("Anti-aliasing (MSAA)", ["Off", "2x", "4x"], int(Settings.g("msaa")), func(i): Settings.set_value("msaa", i)))
 			list.add_child(_slider("Scenery density", 0.3, 1.0, 0.05, float(Settings.g("density")), func(v): Settings.set_value("density", v), "%d%%", 100.0))

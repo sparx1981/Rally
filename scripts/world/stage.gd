@@ -23,6 +23,35 @@ const ROAD_SHADER := preload("res://shaders/road.gdshader")
 static var _no_recv := {}
 
 
+## Android shadow bisect: every 0.1 s, switch off shadow casting for a whole group of meshes (0 all, 1 no paper-shader
+## meshes, 2 no road/ground surfaces, 3 nothing casts) so one run shows which group the Adreno compiler crashes on.
+func _enter_tree() -> void:
+	if OS.has_feature("android") and Settings.android_shadow_level() > 0 and int(Settings.data.get("android_casters", 0)) > 0:
+		var t := Timer.new()
+		t.wait_time = 0.1
+		t.autostart = true
+		t.timeout.connect(_caster_sweep)
+		add_child(t)
+		_caster_sweep.call_deferred()
+
+
+func _caster_sweep() -> void:
+	var mode := int(Settings.data.get("android_casters", 0))
+	var todo: Array = [get_tree().root]
+	while not todo.is_empty():
+		var n: Node = todo.pop_back()
+		todo.append_array(n.get_children())
+		if not (n is GeometryInstance3D) or n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			continue
+		var m: Material = n.material_override
+		if m == null and n is MeshInstance3D and n.mesh != null and n.mesh.get_surface_count() > 0:
+			m = n.get_active_material(0)
+		var is_paper: bool = m is ShaderMaterial and m.shader != null and m.shader.code.contains("SHADOW_LEAN") or (m is ShaderMaterial and m.shader == paper_mat.shader)
+		var is_terrain: bool = m == road_mat or m == ground_mat or patch_mats.has(m)
+		if mode == 3 or (mode == 1 and is_paper) or (mode == 2 and is_terrain):
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 ## Android shadow test level 1: the big surface shaders skip shadow reception (their shadow-receiving variants are the
 ## suspects for the Adreno compiler crash). Everyone else gets the shader unchanged.
 static func recv_safe(sh: Shader) -> Shader:
