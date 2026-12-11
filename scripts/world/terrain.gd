@@ -365,7 +365,9 @@ func build_meshes(parent: Node3D, mat: Material, chunk := 28) -> void:
 ## Level the ground in a disc (the parc fermé lot), blending out over the rim.
 ## Rallycross circuits: make the ground meet the road surface exactly (banking, wide bowls, the Joker lane),
 ## with an embankment that eases out to the surrounding land, so no road is buried or left floating.
-func conform_to_road(track: Track) -> void:
+func conform_to_road(track: Track, hold := 0.0) -> void:
+	var free := PackedByteArray()
+	free.resize(nx * nz)
 	var total := nx * nz
 	var n := track.pts.size()
 	# Each sample's reach to either side: the road, or the Joker lane out to its far edge.
@@ -467,10 +469,21 @@ func conform_to_road(track: Track) -> void:
 		# Outside every corridor: ease from the nearest road edge to whatever the land was doing.
 		var slope_len := clampf(absf(h[k] - road_here) * 1.4, 7.0, 34.0)
 		var out_d := Vector2(maxf(edge - inner, 0.0), maxf(absf(along) - (4.0 * (1.0 + absf(lat) * absf(track.curv[i])) + 0.5), 0.0)).length()
-		var t := smoothstep(0.0, slope_len, out_d)
-		if out_d < slope_len:
+		var t := smoothstep(hold, hold + slope_len, out_d)
+		if out_d < hold + slope_len:
 			h[k] = lerpf(road_here - sink_i[i], h[k], t)
 			far[k] = 0
+			if hold > 0.0 and out_d < hold:
+				free[k] = 1
+	if hold > 0.0:
+		# A stadium floor: smooth the held ground between roads so it reads as one bowl, not steps.
+		for pass_i in 8:
+			var src := h.duplicate()
+			for z in range(1, nz - 1):
+				for x in range(1, nx - 1):
+					var k := z * nx + x
+					if free[k] == 1:
+						h[k] = (src[k] * 4.0 + src[k - 1] + src[k + 1] + src[k - nx] + src[k + nx]) / 8.0
 	min_h = 1e9
 	max_h = -1e9
 	for k in total:

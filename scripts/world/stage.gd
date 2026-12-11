@@ -203,7 +203,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 		var center: Vector2 = track.stacked_crossing.center
 		track.terrain.flatten_disc(center, 14.5, track.road_h(track.stacked_crossing.lower) - 0.20, 11.0)
 	if track.rx:
-		track.terrain.conform_to_road(track)
+		track.terrain.conform_to_road(track, 44.0 if bool(def.get("rx", {}).get("stadium", false)) else 0.0)
 	for br in track.bridges:
 		if br.get("stacked", false):
 			continue

@@ -21,6 +21,7 @@ var _tyre_meshes := {}
 var _focus := Vector3.ZERO
 var _focus_dir := Vector3.FORWARD
 var _focus_speed := 0.0
+var _crowd_flashes: Array = []
 var _photographers: Array = []
 var cones: Array = []         # knockable apex cones: {node, pos, y, hit, vel, axis, spin, rest}
 var _cone_mesh: ArrayMesh
@@ -469,6 +470,10 @@ func _process(delta: float) -> void:
 	for ph in _photographers:
 		var on: bool = fmod(t * float(ph[2]) + float(ph[3]), 3.0) < 0.12
 		(ph[0] as Node3D).visible = on
+	for cf in _crowd_flashes:
+		# Two quick pops close together, then a long wait, like a real camera crowd.
+		var cph := fmod(t * float(cf[1]) + float(cf[2]), 4.0)
+		(cf[0] as Node3D).visible = cph < 0.07 or (cph > 0.19 and cph < 0.25)
 	for a in _anim:
 		var n: Node3D = a.node
 		if not is_instance_valid(n):
@@ -890,8 +895,14 @@ func _stadium_bowl() -> void:
 			var radial := Vector2.from_angle(a + PI * 0.5 * step / 6.0)
 			ring.append(pivot + radial * 30.0)
 			normals.append(radial)
+	var hi := 0.0
+	for ri in range(0, track.pts.size(), 4):
+		hi = maxf(hi, track.road_h_i(ri))
+	var base_y := maxf(5.6, hi - 0.5)   # the stands sit on the arena floor, which follows the highest road
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 14075
+	var flash_spots: Array[Vector3] = []
+	var flash_cap := 120 if night else 30
 	var wall := Color("#455160")
 	var colors := [Color("#294d74"), Color("#a7bbc7"), Color("#b35443")]
 	for i in ring.size():
@@ -907,7 +918,7 @@ func _stadium_bowl() -> void:
 			var na := normals[i].lerp(normals[j], t0)
 			var nd := normals[i].lerp(normals[j], t1)
 			for tier in 9:
-				var lower := 5.6 + tier * 1.25
+				var lower := base_y + tier * 1.25
 				var depth := tier * 1.9
 				var front := Vector3(a.x + na.x * depth, lower, a.y + na.y * depth)
 				var end := Vector3(d.x + nd.x * depth, lower, d.y + nd.y * depth)
@@ -926,6 +937,8 @@ func _stadium_bowl() -> void:
 					b.box(at, Vector3(0.48, 0.58, 0.37), Transform3D.IDENTITY, coat)
 					var skin := Color("#ba8666").lerp(Color("#795640"), rng.randf())
 					b.box(at + Vector3.UP * 0.4, Vector3(0.24, 0.24, 0.24), Transform3D.IDENTITY, skin)
+					if LightHalo.enabled() and tier >= 1 and tier <= 7 and flash_spots.size() < flash_cap and rng.randf() < 0.035:
+						flash_spots.append(at + Vector3.UP * 0.7 + outward * 0.3)
 				if tier == 8:
 					b.quad(back, back_end, back_end - Vector3.UP * 18, back - Vector3.UP * 18, outward, PaperKit.lin(wall))
 					var roof := Vector3.UP * 5.8
@@ -936,6 +949,14 @@ func _stadium_bowl() -> void:
 		stand.mesh = b.mesh()
 		stand.material_override = material
 		add_child(stand)
+
+	# Camera flashes from the crowd: tiny, sharp pops of white scattered over the stands, much busier at night.
+	for spot in flash_spots:
+		var fh := LightHalo.make(Color("#fffaf0"), 3.4 if night else 2.2, 1.0)
+		add_child(fh)
+		fh.global_position = spot
+		fh.visible = false
+		_crowd_flashes.append([fh, randf_range(0.35, 1.5), randf() * 4.0])
 
 
 func _bleachers(b: PaperKit.Builder, station: float) -> void:
@@ -955,7 +976,8 @@ func _bleachers(b: PaperKit.Builder, station: float) -> void:
 
 
 func _floodlights(b: PaperKit.Builder) -> void:
-	var n := 6 if def.has("rx") else 3
+	var stadium: bool = bool(def.get("rx", {}).get("stadium", false))
+	var n := 12 if stadium else (6 if def.has("rx") else 3)
 	for k in n:
 		var s := track.length * (float(k) + 0.5) / n
 		var fside := 1.0 if k % 2 == 0 else -1.0
@@ -1046,6 +1068,14 @@ func _track_lights(b: PaperKit.Builder) -> void:
 	while s < track.length - 6.0:
 		stations.append(s)
 		s += 34.0
+	if bool(def.get("rx", {}).get("stadium", false)):
+		# A floodlit arena: lamp masts the whole way round the lap, clear of tunnels, bridges and the flyover.
+		stations.clear()
+		var ls := 20.0
+		while ls < track.length - 10.0:
+			if not track.tunnel_at(ls, 14.0) and track.bridge_at(ls, 18.0).is_empty() and not track.on_stacked_span(ls, 22.0):
+				stations.append(ls)
+			ls += 46.0
 	var pool_tex := _pool_texture()
 	for k in stations.size():
 		var st: float = stations[k]
