@@ -51,8 +51,8 @@ func _draw() -> void:
 	var inner := r.grow(-frame)
 	# a couple of loose sheets underneath, slightly out of square
 	if stack and inner.size.x > 260.0:
-		_draw_piece(inner.grow(-2.0), 0.011, {"fill": sheet_color.darkened(0.06), "edge": sheet_edge, "seed": 21, "radius": 3.0, "amp": 1.8, "step": 14.0, "shadow": 0.5, "light": 0.4})
-		_draw_piece(inner.grow(-1.0), -0.008, {"fill": sheet_color.darkened(0.03), "edge": sheet_edge, "seed": 33, "radius": 3.0, "amp": 1.8, "step": 14.0, "shadow": 0.5, "light": 0.4})
+		_draw_piece(inner.grow(-2.0), 0.011, {"fill": sheet_color.darkened(0.06), "edge": sheet_edge, "seed": 21, "radius": 3.0, "amp": 1.8, "step": 14.0, "shadow": 0.5, "light": 0.4, "fold": fold})
+		_draw_piece(inner.grow(-1.0), -0.008, {"fill": sheet_color.darkened(0.03), "edge": sheet_edge, "seed": 33, "radius": 3.0, "amp": 1.8, "step": 14.0, "shadow": 0.5, "light": 0.4, "fold": fold})
 	_draw_piece(inner, 0.0, {"fill": sheet_color, "edge": sheet_edge, "edge_w": 1.6, "seed": 9, "radius": 3.0, "amp": 1.5, "step": 13.0, "shadow": 0.7, "light": 0.5, "crumple": true, "fold": fold, "flap": sheet_color.darkened(0.08)})
 	var fibre := PaperCraft.fibre_tex()
 	var tex_pts := PaperCraft.paper_outline(inner.grow(-4.0), 9, 3.0, 0.0, 40.0, fold)

@@ -329,7 +329,13 @@ func _loading_stage(sdef: Dictionary, startup := false) -> void:
 	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	col.add_child(plate)
 	var distance := "%d laps" % Game.circuit_laps if circuit else "%.1f km" % (float(sdef["length"]) / 1000.0)
-	var facts := " • ".join([("Rallycross" if circuit else "Rally stage"), String(sdef["variant_name"]), distance])
+	var fact_list: Array = [("Rallycross" if circuit else "Rally stage")]
+	var surf_name := str(sdef.get("rx", {}).get("surface", "")).replace("_", " ") if circuit else ""
+	var variant_text := String(sdef["variant_name"])
+	for extra: String in [surf_name, variant_text, distance]:
+		if extra != "" and not fact_list.any(func(f: String) -> bool: return f.to_lower() == extra.to_lower()):
+			fact_list.append(extra)
+	var facts := " • ".join(fact_list)
 	var fs := PaperTheme.strip(facts, 26)
 	fs.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	col.add_child(fs)
@@ -861,22 +867,42 @@ func _title() -> void:
 	v.add_theme_constant_override("separation", 14)
 	v.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	mc.add_child(v)
-	var logo := PaperTheme.tag("PAPER RALLY", 64)
+	var logo := PaperTheme.plate("PAPER\nRALLY", 64)
+	logo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	v.add_child(logo)
-	var sub := PaperTheme.tag("a cut-and-fold rally game", 22)
+	var sub := PaperTheme.tag("A CUT-AND-FOLD RALLY GAME", 22)
 	sub.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	v.add_child(sub)
-	var gap := Control.new()
-	gap.custom_minimum_size.y = 16
-	v.add_child(gap)
-	v.add_child(_button("Time Trial", func(): _choose_mode(Game.Mode.TIME_TRIAL), 360))
-	v.add_child(_button("Championship", func(): _choose_mode(Game.Mode.CHAMPIONSHIP), 360))
-	v.add_child(_button("Race vs AI", func(): _choose_mode(Game.Mode.RACE), 360))
-	v.add_child(_button("Settings", func():
-		_settings_return = _title
-		_settings(), 360))
+	# The menu tray: dark corrugated cardboard; the selected item is a folded crimson ribbon.
+	var tray := PanelContainer.new()
+	tray.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tray.add_theme_stylebox_override("panel", PaperBox.make(Color("#4a3b2c"), Color("#2c2018"), {"radius": 8.0, "shadow": 1.2, "light": 0.5, "margins": Vector4(18, 16, 18, 16)}))
+	v.add_child(tray)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 6)
+	tray.add_child(tv)
+	var items: Array = [["Time Trial", func(): _choose_mode(Game.Mode.TIME_TRIAL)], ["Championship", func(): _choose_mode(Game.Mode.CHAMPIONSHIP)],
+		["Race vs AI", func(): _choose_mode(Game.Mode.RACE)], ["Settings", func():
+			_settings_return = _title
+			_settings()]]
 	if not OS.has_feature("web"):
-		v.add_child(_button("Quit", _quit_prompt, 360))
+		items.append(["Quit", _quit_prompt])
+	var ribbon := PaperBox.make(PaperCraft.RED, PaperCraft.RED_DARK, {"radius": 6.0, "fold": 16.0, "flap": Color("#f08a74"), "shadow": 0.5, "light": 0.8})
+	var plain := PaperBox.make(Color(0, 0, 0, 0), Color(0, 0, 0, 0), {"radius": 6.0, "shadow": 0.0, "edge_w": 0.0})
+	for it: Array in items:
+		var tb := _button(String(it[0]), it[1], 340)
+		tb.custom_minimum_size.y = 52
+		tb.add_theme_stylebox_override("normal", plain)
+		tb.add_theme_stylebox_override("pressed", ribbon)
+		tb.add_theme_stylebox_override("hover", ribbon)
+		tb.add_theme_stylebox_override("hover_pressed", ribbon)
+		tb.add_theme_stylebox_override("focus", ribbon)
+		for cn in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+			tb.add_theme_color_override(cn, Color("#f7f0e0"))
+		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tb.add_theme_constant_override("h_separation", 20)
+		tb.add_theme_font_size_override("font_size", 30)
+		tv.add_child(tb)
 	var pads := Input.get_connected_joypads()
 	var hint := "Controller connected: %s" % Input.get_joy_name(pads[0]) if pads.size() > 0 else "Tip: pair a Bluetooth or USB-C controller any time"
 	var ht := PaperTheme.tag(hint, 18)
@@ -903,7 +929,7 @@ func _choose_mode(m: int) -> void:
 # --- car select ----------------------------------------------------------------------------------
 
 func _car_select() -> void:
-	var pg := _page("Choose your car  -  %s" % Game.mode_name(), _title)
+	var pg := _page("Choose your car", _title)
 	var content: VBoxContainer = pg["content"]
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -914,38 +940,51 @@ func _car_select() -> void:
 	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	preview.stretch = true
 	row.add_child(preview)
-	var info := PanelContainer.new()
-	info.custom_minimum_size.x = 430
+	var info := PaperSheet.new(10)
+	info.deco = PaperSheet.Deco.CLIP
+	info.custom_minimum_size.x = 470
 	row.add_child(info)
 	var iv := VBoxContainer.new()
-	iv.add_theme_constant_override("separation", 4)
+	iv.add_theme_constant_override("separation", 2)
 	info.add_child(iv)
+	var name_wrap := PanelContainer.new()
+	name_wrap.add_theme_stylebox_override("panel", PaperBox.make(PaperCraft.RED, PaperCraft.RED_DARK, {"radius": 3.0, "shadow": 0.5, "margins": Vector4(16, 4, 16, 6)}))
+	iv.add_child(name_wrap)
 	var name_l := Label.new()
-	name_l.add_theme_font_size_override("font_size", 32)
-	iv.add_child(name_l)
+	name_l.add_theme_font_override("font", PaperCraft.font("cond", 900))
+	name_l.add_theme_font_size_override("font_size", 34)
+	name_l.add_theme_color_override("font_color", Color("#fff6e8"))
+	name_wrap.add_child(name_l)
+	var desc_wrap := PanelContainer.new()
+	desc_wrap.add_theme_stylebox_override("panel", PaperBox.make(Color("#efe2bd"), PaperCraft.KRAFT_LIGHT, {"radius": 2.0, "shadow": 0.6, "margins": Vector4(12, 4, 12, 6)}))
+	iv.add_child(desc_wrap)
 	var desc := Label.new()
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 18)
+	desc.add_theme_font_size_override("font_size", 16)
 	desc.custom_minimum_size.x = 380
-	iv.add_child(desc)
+	desc_wrap.add_child(desc)
 	var bars := {}
 	for stat in [["Top speed", "top"], ["Acceleration", "accel"], ["Grip", "grip"], ["Handling", "steer"]]:
 		var l := Label.new()
-		l.text = stat[0]
-		l.add_theme_font_size_override("font_size", 16)
+		l.text = String(stat[0]).to_upper()
+		l.add_theme_font_override("font", PaperCraft.font("cond", 800))
+		l.add_theme_font_size_override("font_size", 15)
 		iv.add_child(l)
 		var pb := StatBar.new()
-		pb.custom_minimum_size = Vector2(380, 14)
+		pb.custom_minimum_size = Vector2(380, 12)
 		iv.add_child(pb)
 		bars[stat[1]] = pb
 	var refresh := func():
 		var c: Dictionary = Catalog.livery(Catalog.cars()[Game.car_index], Game.livery)
-		name_l.text = c["name"]
+		name_l.text = String(c["name"]).to_upper()
 		desc.text = "%s  ·  %s class  -  %s drive\n%s" % [c["class"], Catalog.class_name_of_id(String(c["id"])), {"rwd": "Rear", "fwd": "Front", "awd": "Four-wheel"}[c["drive"]], c["desc"]]
 		for k in bars.keys():
 			bars[k].value = clampf((float(c[k]) - 0.8) / 0.38, 0.05, 1.0)
 			bars[k].queue_redraw()
 		preview.show_car(c, Game.car_index + 1)
+	var nav_gap := Control.new()
+	nav_gap.custom_minimum_size.y = 8
+	iv.add_child(nav_gap)
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 12)
 	iv.add_child(nav)
@@ -991,6 +1030,7 @@ func _car_select() -> void:
 	content.move_child(chips, 0)
 	paint_chips.call()
 	var liv := _button("Livery: %s" % Catalog.LIVERY_NAMES[Game.livery], func(): pass, 0)
+	liv.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	liv.pressed.connect(func():
 		Game.livery = (Game.livery + 1) % 3
 		liv.text = "Livery: %s" % Catalog.LIVERY_NAMES[Game.livery]
@@ -1012,13 +1052,16 @@ class StatBar:
 	var value := 0.5
 
 	func _draw() -> void:
-		var r := Rect2(Vector2.ZERO, size)
-		draw_style_box(PaperTheme.box(Color("#e2d2b2"), PaperTheme.EDGE, 2, 5, 0), r)
-		var f := Rect2(Vector2(3, 3), Vector2((size.x - 6) * value, size.y - 6))
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = PaperTheme.ACCENT
-		sb.set_corner_radius_all(3)
-		draw_style_box(sb, f)
+		# Five chamfered paper ticks: filled ones in red, the rest in pale kraft.
+		var n := 5
+		var gap := 6.0
+		var w := (size.x - gap * (n - 1)) / float(n)
+		var lit := clampi(int(ceil(value * float(n))), 1, n)
+		for k in n:
+			var r := Rect2(Vector2(k * (w + gap), 0), Vector2(w, size.y))
+			var o := PaperCraft.paper_outline(r, 0, 3.0, 0.0, 0.0, 0.0)
+			draw_colored_polygon(o, PaperCraft.RED if k < lit else Color("#e2d2b2"))
+			draw_polyline(o + PackedVector2Array([o[0]]), PaperCraft.INK, 2.0, true)
 
 
 class CarPreview:

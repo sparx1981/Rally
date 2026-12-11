@@ -38,8 +38,8 @@ func _ready() -> void:
 	speed_tag.anchor_right = 0.5
 	speed_tag.anchor_top = 1.0
 	speed_tag.anchor_bottom = 1.0
-	speed_tag.offset_top = -72
-	speed_tag.offset_bottom = -18
+	speed_tag.offset_top = -90
+	speed_tag.offset_bottom = -34
 	speed_tag.offset_left = -120
 	speed_tag.offset_right = 120
 	speed_tag.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -168,7 +168,7 @@ func set_speed(v: float, gear: int) -> void:
 	var mph := int(Settings.g("units")) == 1
 	var k := v * (Car.DISPLAY_MPH if mph else Car.DISPLAY_KPH)
 	var g := "R" if gear == 0 else str(gear)
-	_txt(speed_tag, "%d %s   %s" % [int(absf(k)), "mph" if mph else "km/h", g])
+	_txt(speed_tag, "%d %s   %s" % [int(absf(k)), "MPH" if mph else "KM/H", g])
 
 
 func show_center(text: String, dur := 1.0, size := 72) -> void:
@@ -347,8 +347,10 @@ class PaceNote:
 		var label: String = {"jump": "JUMP", "crest": "CREST", "splash": "SPLASH", "chicane": "CHICANE"}.get(kind, kind.to_upper())
 		var fs := 24
 		var ts := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-		draw_string(font, Vector2(r.size.x * 0.5 - ts.x * 0.5, r.size.y * 0.78), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, red if kind in ["jump", "chicane", "ice"] else ink)
-		draw_string(font, Vector2(r.size.x - 50, r.size.y - 8), "%dm" % int(dist), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
+		draw_string(font, Vector2(r.size.x * 0.5 - ts.x * 0.5, r.size.y * 0.66), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, red if kind in ["jump", "chicane", "ice"] else ink)
+		var dts := "%dm" % int(dist)
+		var dtw := font.get_string_size(dts, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		draw_string(font, Vector2(r.size.x - dtw - 14.0, r.size.y - 14.0), dts, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
 
 
 class CameraButton:

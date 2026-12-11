@@ -42,6 +42,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	text = text.to_upper()
 	_deco = Deco.new()
 	_deco.btn = self
 	_deco.mouse_filter = Control.MOUSE_FILTER_IGNORE

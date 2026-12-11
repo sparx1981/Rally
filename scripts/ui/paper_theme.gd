@@ -150,7 +150,8 @@ static func tag(text: String, size := 26, bg := CREAM) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", card(bg, Color("#c4aa78"), 8, 4))
 	var l := Label.new()
-	l.text = text
+	l.text = text.to_upper()
+	l.add_theme_font_override("font", PaperCraft.font("cond", 800))
 	l.add_theme_font_size_override("font_size", size)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -190,7 +191,7 @@ static func strip(text: String, size := 22, red_first := false, hand := false) -
 	var words := text.split(" ", false, 1) if red_first else PackedStringArray([text])
 	for i in words.size():
 		var l := Label.new()
-		l.text = words[i].to_upper() if red_first else words[i]
+		l.text = words[i].to_upper()
 		l.add_theme_font_size_override("font_size", size)
 		if hand:
 			l.add_theme_font_override("font", PaperCraft.font("hand", 600))

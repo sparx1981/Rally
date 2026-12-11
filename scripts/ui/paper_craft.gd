@@ -29,6 +29,9 @@ static var _tex := {}
 ## "cond" = Roboto Condensed (headings, buttons, labels), "body" = Roboto, "hand" = Caveat (co-driver notes),
 ## "stencil" = Saira Stencil One (big card titles).
 static func font(face := "cond", weight := 700, italic := false) -> Font:
+	if face == "stencil":   # solid heavy condensed capitals read better than a stencil cut
+		face = "cond"
+		weight = 900
 	var key := "%s%d%s" % [face, weight, italic]
 	if _fonts.has(key):
 		return _fonts[key]
@@ -210,30 +213,30 @@ static func _corner_pts(pts: PackedVector2Array, c: Vector2, r: float, a0: float
 
 ## The outline of a paper piece: softly rounded corners, a hand-cut wobble along the edges and, with `fold` > 0,
 ## the bottom-right corner cut away (where a folded flap goes).
-static func paper_outline(rect: Rect2, seed_v: int, radius: float, amp: float, step: float, fold: float) -> PackedVector2Array:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_v
+static func paper_outline(rect: Rect2, _seed_v: int, radius: float, _amp: float, _step: float, fold: float) -> PackedVector2Array:
+	# Crisp die-cut: straight edges and 45-degree chamfered corners (no wobble).
 	var pts := PackedVector2Array()
-	var r := clampf(radius, 0.0, minf(rect.size.x, rect.size.y) * 0.5)
+	var c := clampf(radius * 1.15, 0.0, minf(rect.size.x, rect.size.y) * 0.3)
 	var f := minf(fold, minf(rect.size.x, rect.size.y) * 0.45)
 	var x0 := rect.position.x
 	var y0 := rect.position.y
 	var x1 := rect.end.x
 	var y1 := rect.end.y
-	_edge_pts(pts, rng, Vector2(x0 + r, y0), Vector2(x1 - r, y0), Vector2(0, -1), amp, step)
-	_corner_pts(pts, Vector2(x1 - r, y0 + r), r, -PI * 0.5, 0.0)
+	pts.append(Vector2(x0 + c, y0))
+	pts.append(Vector2(x1 - c, y0))
+	if c > 0.5:
+		pts.append(Vector2(x1, y0 + c))
 	if f > 1.0:
-		_edge_pts(pts, rng, Vector2(x1, y0 + r), Vector2(x1, y1 - f), Vector2(1, 0), amp, step)
-		_push(pts, Vector2(x1, y1 - f))
-		_push(pts, Vector2(x1 - f, y1))
-		_edge_pts(pts, rng, Vector2(x1 - f, y1), Vector2(x0 + r, y1), Vector2(0, 1), amp, step)
+		pts.append(Vector2(x1, y1 - f))
+		pts.append(Vector2(x1 - f, y1))
 	else:
-		_edge_pts(pts, rng, Vector2(x1, y0 + r), Vector2(x1, y1 - r), Vector2(1, 0), amp, step)
-		_corner_pts(pts, Vector2(x1 - r, y1 - r), r, 0.0, PI * 0.5)
-		_edge_pts(pts, rng, Vector2(x1 - r, y1), Vector2(x0 + r, y1), Vector2(0, 1), amp, step)
-	_corner_pts(pts, Vector2(x0 + r, y1 - r), r, PI * 0.5, PI)
-	_edge_pts(pts, rng, Vector2(x0, y1 - r), Vector2(x0, y0 + r), Vector2(-1, 0), amp, step)
-	_corner_pts(pts, Vector2(x0 + r, y0 + r), r, PI, PI * 1.5)
+		pts.append(Vector2(x1, y1 - c))
+		if c > 0.5:
+			pts.append(Vector2(x1 - c, y1))
+	pts.append(Vector2(x0 + c, y1))
+	if c > 0.5:
+		pts.append(Vector2(x0, y1 - c))
+	pts.append(Vector2(x0, y0 + c))
 	return pts
 
 
@@ -272,16 +275,14 @@ static func paper_ops(rect: Rect2, o: Dictionary) -> Array:
 	var has_back: bool = o.has("backing")
 	var ops: Array = []
 	var outer := paper_outline(rect, seed_v, radius, amp * (1.5 if has_back else 1.0), step, 0.0 if has_back else fold)
-	# soft, layered shadow
+	# A solid kraft extrusion under the piece (a die-cut sheet standing off the board).
 	if shadow > 0.0:
-		for k in 3:
-			var grown := Geometry2D.offset_polygon(outer, float(k) * 1.8, Geometry2D.JOIN_ROUND)
-			if grown.size() > 0:
-				var sp: PackedVector2Array = grown[0]
-				var off := Vector2(2.5, 4.0) * (0.7 + 0.35 * float(k))
-				for i in sp.size():
-					sp[i] += off
-				ops.append({"k": "poly", "pts": sp, "cols": PackedColorArray([Color(0.23, 0.13, 0.05, 0.15 * shadow)])})
+		var depth := 3.0 + minf(shadow, 1.5) * 1.5
+		var sp := PackedVector2Array(outer)
+		for q in sp.size():
+			sp[q] += Vector2(0.0, depth)
+		ops.append({"k": "poly", "pts": sp, "cols": PackedColorArray([Color("#8c6d46")])})
+		ops.append({"k": "poly", "pts": PackedVector2Array([Vector2(rect.position.x + 6, rect.end.y + depth + 2), Vector2(rect.end.x - 2, rect.end.y + depth + 2), Vector2(rect.end.x + 4, rect.end.y + depth + 6), Vector2(rect.position.x + 12, rect.end.y + depth + 6)]), "cols": PackedColorArray([Color(0.1, 0.06, 0.02, 0.12)])})
 	var paper_rect := rect
 	var paper_pts := outer
 	if has_back:
@@ -306,7 +307,7 @@ static func paper_ops(rect: Rect2, o: Dictionary) -> Array:
 				ops.append({"k": "poly", "pts": PackedVector2Array([_side_pt(inset, 0, rng.randf()), a, b]), "cols": PackedColorArray([Color(1, 1, 1, 0.07) if i == 0 else Color(0.3, 0.18, 0.08, 0.045)])})
 			ops.append({"k": "seg", "a": a, "b": b, "col": Color(0.3, 0.18, 0.08, 0.075), "w": 1.4})
 			ops.append({"k": "seg", "a": a + Vector2(1.4, 1.4), "b": b + Vector2(1.4, 1.4), "col": Color(1, 1, 1, 0.22), "w": 1.4})
-	ops.append({"k": "line", "pts": paper_pts + PackedVector2Array([paper_pts[0]]), "col": edge, "w": edge_w})
+	ops.append({"k": "line", "pts": paper_pts + PackedVector2Array([paper_pts[0]]), "col": edge.lerp(INK, 0.55), "w": maxf(edge_w, 2.0)})
 	if fold > 1.0:
 		var f := minf(fold, minf(paper_rect.size.x, paper_rect.size.y) * 0.45)
 		var A := Vector2(paper_rect.end.x - f, paper_rect.end.y)

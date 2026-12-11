@@ -103,20 +103,27 @@ func _draw() -> void:
 	for k in _rects.keys():
 		var r: Rect2 = _rects[k]
 		var on := held.has(k)
-		# Frosted-glass look: a clear tinted pane, a bright rim, a soft gloss across the top and a dark base edge.
-		var bg := Color(1.0, 0.96, 0.88, 0.30 if on else 0.12)   # the plate behind each button: much clearer than before
-		var sh := r
-		sh.position += Vector2(2, 4) if not on else Vector2(1, 2)
-		draw_style_box(_sb(Color(0.12, 0.08, 0.05, 0.12), Color(0, 0, 0, 0)), sh)
-		draw_style_box(_sb(bg, Color(1.0, 1.0, 1.0, 0.65 if on else 0.40)), r)
-		var gloss := Rect2(r.position + Vector2(r.size.x * 0.08, 4.0), Vector2(r.size.x * 0.84, r.size.y * 0.38))
-		var gs := _sb(Color(1.0, 1.0, 1.0, 0.06 if on else 0.10), Color(0, 0, 0, 0))
-		gs.set_corner_radius_all(14)
-		draw_style_box(gs, gloss)
-		var fs := int(r.size.y * (0.42 if labels[k].length() <= 2 else 0.2))
-		var ts := font.get_string_size(labels[k], HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
-		draw_string_outline(font, r.get_center() + Vector2(-ts.x * 0.5, ts.y * 0.32), labels[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0.16, 0.1, 0.06, 0.85))
-		draw_string(font, r.get_center() + Vector2(-ts.x * 0.5, ts.y * 0.32), labels[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.98, 0.94))
+		# A cream paper cut-out decal: chamfered corners, ink outline and a solid kraft extrusion.
+		var cc := minf(14.0, minf(r.size.x, r.size.y) * 0.25)
+		var down := Vector2(0, 2.0 if on else 5.0)
+		var face := Rect2(r.position + (Vector2(0, 3) if on else Vector2.ZERO), r.size)
+		var outline := _chamfer(face, cc)
+		var under := _chamfer(Rect2(face.position + down, face.size), cc)
+		draw_colored_polygon(under, Color("#8c6d46", 0.85))
+		draw_colored_polygon(outline, Color("#efe3c8", 0.9) if on else Color("#f7f0e0", 0.82))
+		draw_polyline(outline + PackedVector2Array([outline[0]]), Color("#2c2018", 0.9), 2.5, true)
+		var txt: String = labels[k]
+		var fs := int(r.size.y * (0.42 if txt.length() <= 2 else 0.24))
+		var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
+		if ts.x > r.size.x - 12.0:
+			fs = int(float(fs) * (r.size.x - 12.0) / ts.x)
+			ts = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
+		draw_string(font, face.get_center() + Vector2(-ts.x * 0.5, ts.y * 0.32), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#2c2018"))
+
+
+func _chamfer(r: Rect2, c: float) -> PackedVector2Array:
+	return PackedVector2Array([r.position + Vector2(c, 0), Vector2(r.end.x - c, r.position.y), Vector2(r.end.x, r.position.y + c), Vector2(r.end.x, r.end.y - c),
+		Vector2(r.end.x - c, r.end.y), Vector2(r.position.x + c, r.end.y), Vector2(r.position.x, r.end.y - c), Vector2(r.position.x, r.position.y + c)])
 
 
 func _sb(bg: Color, border: Color) -> StyleBoxFlat:
