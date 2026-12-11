@@ -244,7 +244,8 @@ func set_overlay_visible(v: bool) -> void:
 
 
 func cycle_camera() -> void:
-	var v := (ChaseCamera.VIEWS.size() + camera.view_index() + 1) % ChaseCamera.VIEWS.size()
+	var pos: int = ChaseCamera.CYCLE.find(camera.view_index())
+	var v: int = ChaseCamera.CYCLE[(pos + 1) % ChaseCamera.CYCLE.size()]   # an unknown view (-1) starts at the first one
 	Settings.set_value("camera", v)
 	Sfx.toggle()
 	if hud:
