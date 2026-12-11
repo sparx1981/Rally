@@ -43,46 +43,68 @@ def register(Prop, lin):
         sy = -1.0 if mirror else 1.0
         p = Prop("cockpit_hand_%s" % ("b" if mirror else "a"))
 
-        def tb(a, b, r0, r1, col, n=7):
-            tube(p, a, b, r0, r1, col, n, sy)
-        # palm: a stack of rounded bars across the hand, fatter at the heel
-        for k, (x, z, r) in enumerate([(-0.044, -0.020, 0.021), (-0.026, -0.026, 0.020), (-0.004, -0.030, 0.018)]):
-            tb((x, -0.040, z), (x, 0.046, z), r, r * 0.95, GLOVE2 if k % 2 else GLOVE, 8)
-        # four fingers, each three bent phalanges wrapping behind, outside and across the front of the rim
+        def tb(a, b, r0, r1, col, n=8, e=(1.0, 1.0)):
+            tube(p, a, b, r0, r1, col, n, sy, e)
+
+        # A broad palm tapering into a cuff, with a separate padded panel on the back.
+        tb((-0.048, 0, -0.081), (-0.041, 0, -0.042), 0.023, 0.033, GLOVE, 10, (0.70, 1.32))
+        tb((-0.041, 0, -0.042), (-0.002, 0, -0.026), 0.033, 0.025, GLOVE, 10, (0.60, 1.62))
+        tb((-0.037, 0, -0.049), (-0.006, 0, -0.044), 0.025, 0.023, "#946b46", 8, (0.28, 1.30))
+        tb((-0.048, 0, -0.080), (-0.048, 0, -0.071), 0.024, 0.026, "#443329", 10, (0.80, 1.10))
+        # Stagger the knuckles and taper each finger around the wheel rim.
         for i in range(4):
-            y = -0.033 + 0.022 * i
-            L = 1.0 + (0.08 if i in (1, 2) else (-0.1 if i == 3 else 0.0))
-            pts = [(-0.004, y, -0.031), (0.027, y, -0.028), (0.040, y, -0.002), (0.030, y, 0.025), (0.006 * L, y, 0.036 * L)]
-            rs = [0.0112, 0.0105, 0.0098, 0.0092, 0.0085]
+            y = -0.032 + 0.021 * i
+            length = (0.84, 1.0, 1.06, 0.96)[i]
+            pts = [(-0.010, y, -0.029), (0.024 * length, y, -0.027),
+                   (0.037 * length, y, -0.002), (0.028 * length, y, 0.022),
+                   (0.004, y - 0.003, 0.027 * length)]
+            rs = [0.012, 0.0116, 0.0105, 0.0095, 0.0075]
             for k in range(4):
-                tb(pts[k], pts[k + 1], rs[k], rs[k + 1], GLOVE if k % 2 == 0 else GLOVE2)
+                tb(pts[k], pts[k + 1], rs[k], rs[k + 1], GLOVE2 if k == 0 else GLOVE)
         # thumb: base muscle then two joints laid along the front of the rim
         tb((-0.030, 0.045, -0.014), (-0.014, 0.060, 0.008), 0.016, 0.0125, GLOVE2)
         tb((-0.014, 0.060, 0.008), (0.002, 0.066, 0.028), 0.0125, 0.0105, GLOVE)
         tb((0.002, 0.066, 0.028), (0.020, 0.062, 0.038), 0.0105, 0.0090, GLOVE2)
-        # wrist and the cuff of the sleeve
-        tb((-0.046, -0.004, -0.034), (-0.050, -0.012, -0.070), 0.030, 0.027, GLOVE2, 8)
-        
         return p
     B["cockpit_hand_a"] = lambda: hand(False)
     B["cockpit_hand_b"] = lambda: hand(True)
 
     def sleeve(name, r0, r1, cuff):
         p = Prop(name)
-        prism_z(p, r0, r1, 0.0, 1.0, 10, SLEEVE)
+        # The ends overlap at the elbow. Folds break up the silhouette under cabin lighting.
+        rings = [(-0.06, r0 * 0.86), (0.04, r0), (0.26, r0 * 1.03),
+                 (0.57, (r0 + r1) * 0.52), (0.75, r1 * 1.09), (0.89, r1), (1.04, r1 * 0.91)]
+        for (z0, a), (z1, b) in zip(rings, rings[1:]):
+            prism_z(p, a, b, z0, z1, 10, SLEEVE)
         if cuff:
-            prism_z(p, (r0 + (r1 - r0) * 0.86) * 1.08, r1 * 1.08, 0.86, 1.0, 10, "#e4e0d2")
+            prism_z(p, r1 * 1.13, r1 * 1.06, 0.83, 1.0, 10, "#343238")
+            prism_z(p, r1 * 1.10, r1 * 1.10, 0.89, 0.92, 10, "#c5bca9")
         return p
     B["sleeve_upper"] = lambda: sleeve("sleeve_upper", 0.054, 0.046, False)
     B["sleeve_fore"] = lambda: sleeve("sleeve_fore", 0.046, 0.033, True)
 
     def lever():
         p = Prop("gear_lever")
-        p.frustum((0, 0, 0), 0.07, 0.05, 0.05, 8, "#26262a")             # boot
+        p.frustum((0, 0, 0), 0.074, 0.058, 0.022, 8, "#504e4b")
+        p.frustum((0, 0.022, 0), 0.061, 0.044, 0.023, 8, "#26262a")
+        p.frustum((0, 0.045, 0), 0.047, 0.026, 0.025, 8, "#333237")
         p.frustum((0, 0.05, 0), 0.012, 0.012, 0.16, 6, "#8f9296")        # stick
-        p.frustum((0, 0.2, 0), 0.026, 0.02, 0.05, 8, "#1c1c20", top="#2a2a2e")   # knob
+        p.frustum((0, 0.19, 0), 0.012, 0.028, 0.020, 10, "#252529")
+        p.frustum((0, 0.21, 0), 0.028, 0.023, 0.027, 10, "#343438")
+        p.frustum((0, 0.237, 0), 0.023, 0.017, 0.009, 10, "#424147", top="#a39c8a")
         return p
     B["gear_lever"] = lever
+
+    def handbrake():
+        p = Prop("cockpit_handbrake")
+        p.box((0, 0.017, 0), (0.060, 0.034, 0.15), "#303033")
+        p.box((0, 0.043, -0.013), (0.044, 0.032, 0.059), "#514e49")
+        p.beam((0, 0.044, -0.013), (0, 0.225, -0.097), 0.021, "#777572")
+        tube(p, (0, 0.213, -0.091), (0, 0.292, -0.128), 0.017, 0.016, "#453736")
+        tube(p, (0, 0.280, -0.122), (0, 0.290, -0.127), 0.017, 0.017, "#a95540")
+        return p
+
+    B["cockpit_handbrake"] = handbrake
 
     # ---------------------------------------------------------------- figures (face +z, feet on y=0, ~1.75 m)
     # Markers the game recolours per person: shirt #ff00ff, trousers #00ffff, hat #ffff00, skin #ff8000.

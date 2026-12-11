@@ -39,6 +39,9 @@ uniform float car_grime = 0.5;   // cars only: a gradient of road dust and mud u
 uniform float pbr_amount = 1.0;   // cars baked from assets/cars/*.glb only: strength of the per-material look (UV2.y = class 0.1 paint, .2 trim, .3 metal, .4 lamp, .5 rubber)
 uniform sampler2D car_detail_tex : hint_default_black, filter_linear_mipmap;   // cars baked with a detail_cell: R corner wear, G mud and splash, B crease dust, A scratches (SubCraft, tools/subcraft); 8x4 cells
 uniform float car_detail = 0.0;        // 0 = off (Low)
+uniform sampler2D fleet_finish_maps : hint_default_white, filter_linear_mipmap;
+uniform sampler2D marten_finish_maps : hint_default_white, filter_linear_mipmap;
+uniform float car_finish = 0.0;
 uniform float car_detail_bias = 0.0;   // mip bias: 1 on Medium
 uniform vec3 glow_color : source_color = vec3(1.0, 0.77, 0.35);
 // Car glass (recognised by its printed colour) mirrors the sky, with a faint glint of the lights at night.
@@ -331,6 +334,28 @@ void fragment() {
 #ifdef PBR_CARS
 	// Baked cars tag every vertex with its material class in UV2.y; 0 (the generator's cars, props, terrain) changes nothing.
 	float mk = (UV2.x > 0.5 && rim > 0.5) ? floor(UV2.y * 10.0 + 0.5) : 0.0;
+	float finish_k = (UV2.x > 1.5 && rim > 0.5 && mk != 4.0 && COLOR.a > 0.5) ? car_finish : 0.0;
+	float finish_roughness = 0.28;
+	float finish_cavity = 0.0;
+	float road_film = 0.0;
+	if (finish_k > 0.0) {
+		float cell_id = floor(UV2.x - 1.5);
+		vec2 offset = vec2(mod(cell_id, 8.0), floor(cell_id / 8.0));
+		vec2 mapped = (offset + clamp(UV, vec2(0.003), vec2(0.997))) / vec2(8.0, 4.0);
+		vec3 baked = abs(cell_id - 11.0) < 0.25 ? texture(marten_finish_maps, UV).rgb : texture(fleet_finish_maps, mapped, car_detail_bias).rgb;
+		float cavity = 1.0 - baked.r;
+		float edge = smoothstep(0.57, 0.83, baked.g);
+		float low = 1.0 - smoothstep(0.17, 0.58, baked.b);
+		float spray = smoothstep(0.38, 0.64, texture(fibre, obj_pos.xz * 0.8 + vec2(obj_pos.y, 0.0)).r);
+		float wake = texture(fibre, vec2(obj_pos.z * 0.7 + obj_pos.y * 1.8, obj_pos.y * 3.0 + cell_id * 0.23)).r;
+		road_film = low * clamp(car_grime * 0.55 + dirt * 0.85, 0.0, 1.0) * (0.14 + 0.32 * spray + 0.28 * wake) * (0.45 + 0.55 * smoothstep(-0.8, 1.1, -obj_pos.z));
+		finish_cavity = cavity;
+		finish_roughness = clamp(0.24 + road_film * 0.67 + cavity * 0.18 - edge * 0.05, 0.18, 0.70);
+		float painted = mk < 1.5 ? 1.0 : 0.4;
+		c *= 1.0 - cavity * (0.32 + 0.14 * painted);
+		c = mix(c, mix(vec3(0.30, 0.245, 0.185), dirt_col, 0.65), road_film * 0.38 * painted);
+		c *= 1.0 + edge * 0.095 * painted;
+	}
 	float metal_rust = 0.0;   // 0..1 rust bloom on bare metal (from the baked wear and scratch masks); dulls the mirror below
 	if (mk > 2.5 && mk < 3.5) {
 		c *= mix(1.0, 0.72, pbr_amount);   // bare metal has almost no diffuse colour; the reflection below carries it
@@ -347,8 +372,14 @@ void fragment() {
 		float rear_d = 0.55 + 0.45 * smoothstep(-1.0, 1.0, -obj_pos.z * 0.5);
 		float tyre_k = mk > 4.5 ? 1.0 : 0.0;   // tyres take mud and dust like the body (mud caked in the tread)
 		float body_k = max(smoothstep(0.05, 0.2, lum_d), tyre_k * 0.75);   // other dark trim stays clean
-		float mud_d = dm.g * rear_d * car_grime * 1.3 * body_k;
-		float dust_d = dm.b * car_grime * 0.5 * body_k;
+		float mud_d = dm.g * rear_d * (car_grime * 0.65 + dirt * 0.85) * 1.3 * body_k;
+		float dust_d = dm.b * (car_grime * 0.34 + dirt * 0.28) * body_k;
+		// The fleet's SubCraft dust and splash masks change how the paint reflects as well as its colour.
+		if (car_finish > 0.0) {
+			finish_k = car_finish;
+			finish_roughness = clamp(finish_roughness + mud_d * 0.62 + dust_d * 0.28, 0.18, 0.76);
+			finish_cavity = max(finish_cavity, dm.b * 0.32);
+		}
 		if (mk > 2.5 && mk < 3.5) {
 			// Bare metal: rust blooms where the corners are worn and the surface is scratched, strongest low and at the back.
 			metal_rust = smoothstep(0.3, 0.85, dm.r * 0.65 + dm.a * 0.7 + dm.g * 0.35) * car_grime * (0.6 + 0.4 * rear_d);
@@ -420,6 +451,15 @@ void fragment() {
 		// the horizon itself that slides along the bodywork as the camera or the car turns.
 		float band = exp(-pow(rw.y / 0.11, 2.0)) * 0.55;
 		float env_k = 0.13 + 0.55 * fr_p;
+#ifdef PBR_CARS
+		if (finish_k > 0.0) {
+			paint *= (mk < 1.5 ? 1.0 : 0.14) * (1.0 - finish_cavity * 0.55);
+			float spread = mix(0.085, 0.24, finish_roughness);
+			band = exp(-pow((rw.y - 0.027) / spread, 2.0)) * (0.84 - finish_roughness * 0.55);
+			sunk = pow(max(dot(rw, normalize(sun_to)), 0.0), mix(62.0, 12.0, finish_roughness)) * smoothstep(0.0, 0.3, dot(nw, normalize(sun_to)));
+			env_k = 0.22 + 0.62 * fr_p;
+		}
+#endif
 		EMISSION += paint * car_paint * (sky_p * env_k + glass_horizon * band * 0.5 + sun_tint * sunk * 0.85 * (1.0 - glass_night));
 	}
 #endif
@@ -437,6 +477,9 @@ void fragment() {
 		vec3 refl = vec3(0.0);
 		if (mk < 1.5) {          // paint: lacquer, a tighter and brighter sun glint than the base clear coat
 			refl = sky_m * (0.05 + 0.25 * frm) + sun_tint * pow(sun_d, 90.0) * sun_lit * 0.9;
+			if (finish_k > 0.0) {
+				refl = (sky_m * (0.10 + 0.25 * frm) + sun_tint * pow(sun_d, mix(80.0, 18.0, finish_roughness)) * sun_lit * 0.65) * (1.0 - 0.66 * finish_roughness);
+			}
 		} else if (mk < 2.5) {   // trim: satin black plastic, only a faint grazing sheen
 			refl = sky_m * 0.10 * frm + sun_tint * pow(sun_d, 14.0) * sun_lit * 0.07;
 		} else if (mk < 3.5) {   // metal: a polished mirror, tinted by its own colour, with a broad sun highlight
@@ -496,7 +539,9 @@ void light() {
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * shadowed / PI;
 	} else {
 		// Headlights and lamps: plain wrap-lit falloff (their cone and shadow are in ATTENUATION).
+		float sheen = pow(max(dot(NORMAL, normalize(VIEW + LIGHT)), 0.0), 18.0);
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * ATTENUATION / PI;
+		SPECULAR_LIGHT += sheen * step(0.55, rim) * 0.12 * max(nl, 0.0) * LIGHT_COLOR * ATTENUATION / PI;
 	}
 }
 #endif

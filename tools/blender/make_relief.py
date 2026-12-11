@@ -55,7 +55,10 @@ def mud_h():
     crack = (1.0 - smooth(0.0, 0.07, d2 - d1)) * dry
     c1, c2, cc, _, _ = voronoi(26, 0.95, 37)
     clod = smooth(0.0, 0.5, c2 - c1) * (0.4 + 0.6 * cc)
-    return v * 0.35 + 0.35 * clod - 0.9 * crack + 0.15 * dry * (cid - 0.5)
+    # At road scale the top surface is churned clods with rounded troughs. Hairline cracks
+    # remain in the drier islands, while the larger shapes survive mipmapping in chase view.
+    lobes = smooth(-0.8, 1.0, band(5, 13, seed=38))
+    return v * 0.52 + 0.47 * clod + 0.31 * lobes - 0.60 * blur(crack, 1.2) + 0.12 * dry * (cid - 0.5)
 
 
 def dirt_h():
@@ -95,16 +98,19 @@ def main():
     out = argv[0] if argv and not argv[0].startswith("--") else os.path.join(os.path.dirname(__file__), "..", "..", "assets", "textures")
     out = os.path.abspath(out)
     os.makedirs(out, exist_ok=True)
+    selected = next((arg[7:].split(",") for arg in argv if arg.startswith("--only=")), [])
     layers = {
-        "relief_gravel": pack(gravel_h(), 3.2, 5.0, 0.22),
-        "relief_tarmac": pack(tarmac_h(), 2.4, 2.5, 0.20),
-        "relief_mud": pack(mud_h(), 3.0, 6.0, 0.20),
-        "relief_dirt": pack(dirt_h(), 2.6, 7.0, 0.18),
-        "relief_sand": pack(sand_h(), 2.2, 6.0, 0.15),
+        "relief_gravel": (gravel_h, 3.2, 5.0, 0.22),
+        "relief_tarmac": (tarmac_h, 2.4, 2.5, 0.20),
+        "relief_mud": (mud_h, 3.7, 7.0, 0.25),
+        "relief_dirt": (dirt_h, 2.6, 7.0, 0.18),
+        "relief_sand": (sand_h, 2.2, 6.0, 0.15),
     }
-    for name, arr in layers.items():
-        T.save_png(os.path.join(out, name + ".png"), arr)
-    print("wrote", out)
+    for name, (height, *params) in layers.items():
+        data = pack(height(), *params)
+        if not selected or name in selected:
+            T.save_png(os.path.join(out, name + ".png"), data)
+            print("wrote", name, "to", out)
 
 
 if __name__ == "__main__":

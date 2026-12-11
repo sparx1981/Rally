@@ -5,6 +5,7 @@ extends RefCounted
 
 static var _cars: Array = []
 static var _stages: Array = []
+static var _reverse_rally_start := 0
 static var _locations: Array = []
 static var _weather: Dictionary = {}
 static var _series: Array = []
@@ -334,6 +335,7 @@ static func stages() -> Array:
 			"desc": "A sandy figure-eight with grandstands, a bridge crossing and a shallow ford."}, true)
 		_stages.append(arena)
 		var rx_index := 0
+		var new_circuits: Array[Dictionary] = []
 		for c: Dictionary in (Rallycross.circuits() if RX_ENABLED else []):
 			var kit: Dictionary = Rallycross.KITS[c.kit]
 			var base: Dictionary = {}
@@ -350,7 +352,10 @@ static func stages() -> Array:
 			base.pal = base.pal.duplicate()
 			base.pal["road"] = Color("#7b7872")
 			base.pal["rut"] = Color("#5d5a55")
-			_stages.append(base)
+			if c.get("stadium", false):
+				new_circuits.append(base)
+			else:
+				_stages.append(base)
 			rx_index += 1
 		# Every circuit also runs the other way round, listed as its own "(Reverse)" entry after the forward ones, so the
 		# indices of all existing stages stay as they were.
@@ -367,6 +372,7 @@ static func stages() -> Array:
 			_stages.append(rev)
 		# And every rally stage, after the reversed circuits: the same road, route and scenery chapters run backwards.
 		var rally_count := locations().size() * VARIANTS.size()
+		_reverse_rally_start = _stages.size()
 		for ri in rally_count:
 			var fwd: Dictionary = _stages[ri]
 			var rev: Dictionary = fwd.duplicate(true)
@@ -378,6 +384,16 @@ static func stages() -> Array:
 			rev["preview_id"] = str(fwd["id"])
 			rev["stacked"] = false
 			_stages.append(rev)
+		for stadium in new_circuits:
+			_stages.append(stadium)
+			var reverse := stadium.duplicate(true)
+			reverse.rx = Rallycross.reversed(stadium.rx)
+			reverse.id = reverse.rx.id
+			reverse.name = reverse.rx.name
+			reverse.loc_id = "rx_" + str(reverse.id)
+			reverse.preview_id = stadium.id
+			reverse.reverse = true
+			_stages.append(reverse)
 	return _stages
 
 
@@ -388,7 +404,8 @@ static func circuit_count() -> int:
 
 ## Stage index of a rally stage run backwards (location, route 0..3).
 static func reverse_rally_index(location: int, route: int) -> int:
-	return stages().size() - locations().size() * VARIANTS.size() + location * VARIANTS.size() + route
+	stages()
+	return _reverse_rally_start + location * VARIANTS.size() + route
 
 
 ## Stage indices of the 12 rallycross circuits (Sandstone Eight stays in the stage list).

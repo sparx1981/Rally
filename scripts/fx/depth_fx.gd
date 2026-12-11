@@ -53,7 +53,6 @@ func apply(level: int) -> void:
 	_mat.shader = sh
 	_mat.render_priority = -127   # before the transparent things, so particles, glass and glows stay crisp on top
 	_mat.set_shader_parameter("cam_far", _cam.far)
-	_mat.set_shader_parameter("depth_mode", 1 if OS.get_cmdline_user_args().has("--depthdesktop") else 0)
 	if level <= 0:
 		_mat.set_shader_parameter("ao_amount", 0.0)   # outlines and layer shadows only
 		_mat.set_shader_parameter("haze_max", 0.0)
@@ -67,18 +66,14 @@ func _process(_delta: float) -> void:
 	if (_level <= 0 and not _ink) or _mat == null or _cam == null:
 		return
 	var mounted := ChaseCamera.is_mounted((_cam as ChaseCamera).view_index()) if _cam is ChaseCamera else false
-	var car_z := 0.0
-	if _target != null and is_instance_valid(_target) and not mounted:
-		var cp: Vector3 = _target.global_position + Vector3(0, 0.8, 0)
-		car_z = (cp - _cam.global_position).dot(-_cam.global_transform.basis.z)
-		var sz := Vector2(DisplayServer.window_get_size())
-		_mat.set_shader_parameter("car_uv", _cam.unproject_position(cp) / sz)
-	_mat.set_shader_parameter("car_z", car_z)
-	_mat.set_shader_parameter("cam_near", _cam.near)
-	var px_scale := float(DisplayServer.window_get_size().y) / 1080.0
-	_mat.set_shader_parameter("dof_max_px", (14.0 if int(Settings.g("tilt_shift")) < 2 else 20.0) * px_scale)
+	_quad.visible = not mounted
+	if mounted:
+		return
+	_mat.set_shader_parameter("cam_far", _cam.far)
+	_mat.set_shader_parameter("dof_max_px", 10.0 if int(Settings.g("tilt_shift")) < 2 else 14.0)
 	if _target != null and is_instance_valid(_target):
-		_mat.set_shader_parameter("focus_dist", maxf(_cam.global_position.distance_to(_target.global_position), 2.0))
+		var target_view := _cam.global_transform.affine_inverse() * (_target.global_position + Vector3.UP * 0.55)
+		_mat.set_shader_parameter("focus_dist", maxf(-target_view.z, 2.0))
 	if _stage != null and _stage.env != null:
 		var fog := _stage.env.fog_light_color
 		_mat.set_shader_parameter("haze_col", fog.lerp(Color(0.62, 0.72, 0.88), 0.4))

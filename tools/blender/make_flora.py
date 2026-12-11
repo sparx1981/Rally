@@ -287,15 +287,36 @@ def register(Prop, lin):
     def hedge():
         p = Prop("hedge_seg")
         rnd = random.Random(61)
-        p.box((0, 0.35, 0), (3.0, 0.7, 0.9), "#3f6b34")
-        p.box((0, 1.0, 0), (3.0, 0.7, 0.8), "#4a7a3a")
+        # Repeatable end sections hide the joins. The canopy is much fuller than the woody base.
+        section = [(0.08, -0.18), (0.48, -0.36), (0.91, -0.43), (1.25, -0.28),
+                   (1.37, 0.0), (1.25, 0.28), (0.91, 0.43), (0.48, 0.36), (0.08, 0.18)]
+        rings = []
         for i in range(9):
-            x = -1.35 + i * 0.34
-            h = 1.3 + rnd.uniform(0, 0.25)
-            p.box((x, h - 0.15, rnd.uniform(-0.1, 0.1)), (0.38, 0.3, 0.7), "#5a8a44")
+            crown = 1.0 if i in (0, 8) else rnd.uniform(0.84, 1.13)
+            width = 1.0 if i in (0, 8) else rnd.uniform(0.83, 1.09)
+            rings.append([(-1.5 + i * 0.375, y * crown, z * width) for y, z in section])
+        palette = ["#344a25", "#405832", "#4c6735", "#587641", "#607f44"]
+        bands = [0, 1, 2, 3, 3, 2, 1, 0, 0]
+        for a, b in zip(rings, rings[1:]):
+            for i, band in enumerate(bands):
+                j = (i + 1) % len(section)
+                normal = (0, (section[i][0] + section[j][0]) * 0.5 - 0.65,
+                          section[i][1] + section[j][1])
+                p._face([a[i], b[i], b[j]], lin(palette[band]), normal)
+                p._face([a[i], b[j], a[j]], lin(palette[band + rnd.randrange(2)]), normal)
+        p._face(rings[0], lin(palette[0]), (-1, 0, 0))
+        p._face(rings[-1], lin(palette[0]), (1, 0, 0))
+        for side in (-1, 1):
+            for i in range(11):
+                x = -1.36 + i * 0.265 + rnd.uniform(-0.065, 0.065)
+                y = rnd.uniform(0.53, 1.20)
+                p.beam((x, 0.04, side * 0.10), (x + 0.12, 0.48, side * 0.28), 0.034, "#584c36")
+                card(p, blob(0, 0, rnd.uniform(0.15, 0.24), rnd.uniform(0.18, 0.30), 9, 0.21, rnd.randrange(1000)),
+                     0.034, rnd.choice(palette[1:]), rnd.uniform(-0.45, 0.45), (x, y, side * rnd.uniform(0.34, 0.46)))
         for i in range(10):
-            p.box((rnd.uniform(-1.4, 1.4), rnd.uniform(0.5, 1.4), 0.43 * rnd.choice([-1, 1])), (0.07, 0.07, 0.05), rnd.choice(["#d95a5a", "#f2efe4", "#e8c23a"]))
-        p.box((0, 0.05, 0), (3.0, 0.1, 1.0), "#6a5a40")
+            x = -1.32 + i * 0.29
+            card(p, blob(0, 0, 0.19, rnd.uniform(0.11, 0.23), 8, 0.20, 70 + i),
+                 0.04, rnd.choice(palette[2:]), rnd.uniform(-1.3, 1.3), (x, rnd.uniform(1.17, 1.40), rnd.uniform(-0.21, 0.21)))
         return p
     B["hedge_seg"] = hedge
 

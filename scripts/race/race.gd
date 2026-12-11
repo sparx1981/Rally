@@ -96,7 +96,7 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 			cdef = Catalog.livery(cdef, Game.livery)
 		elif e.has("livery") and not attract:
 			cdef = Catalog.livery(cdef, int(e["livery"]))
-		car.setup(cdef, i + 1, stage, stage.car_material())
+		car.setup(cdef, i + 1, stage, stage.car_material() if car.is_player else stage.rival_material())
 		var row := i / 2
 		var gap := 12.5 if tr.circuit else 8.0
 		var lane := 2.7 if tr.circuit else 2.2
@@ -417,6 +417,7 @@ func _process(delta: float) -> void:
 				_update_recovery(FIXED)
 		if _laps > 0:
 			_check_finish()
+	stage.refresh_snow_banks()
 	for c: Car in cars:
 		c.render_fraction = clampf(_acc / FIXED, 0.0, 1.0)
 	if sim_dt > 0.0 and OS.get_cmdline_user_args().has("--trace") and Engine.get_process_frames() % 10 == 0:

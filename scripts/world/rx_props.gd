@@ -39,7 +39,7 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	_lamp_mat.albedo_color = Color("#fff2c4")
 	_lamp_mat.emission_enabled = true
 	_lamp_mat.emission = Color("#ffe9a0")
-	_lamp_mat.emission_energy_multiplier = 1.6 if night else 0.35
+	_lamp_mat.emission_energy_multiplier = 0.85 if night else 0.25
 	var b := PaperKit.Builder.new(int(d.seed))
 	_control_tower(b)
 	_floodlights(b)
@@ -58,7 +58,9 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 			_joker_signage(b)
 		if night:
 			_track_lights(b)
-		for band: Array in rx.get("bank", []):
+		if rx.get("stadium", false):
+			_stadium_bowl()
+		for band: Array in ([] if rx.get("stadium", false) else rx.get("bank", [])):
 			if float(band[2]) > 0.05:
 				_bleachers(b, (float(band[0]) + float(band[1])) * 0.5 * t.length)
 		match str(rx.kit):
@@ -144,7 +146,7 @@ func _celebration_step(delta: float) -> void:
 	_celebrate_t -= delta
 	_confetti_t -= delta
 	if _confetti_t <= 0.0:
-		_confetti_t = 3.2
+		_confetti_t = 1.35
 		for sd: float in [-1.0, 1.0]:
 			_spawn_confetti(base + side * sd * (hw + 2.5) + tang * 3.0, -side * sd)
 	_burst_t -= delta
@@ -380,7 +382,7 @@ func knock_tyres(at: Vector2, toward_road: Vector2, strength: float, ground_y: f
 		var side := Vector2(-toward_road.y, toward_road.x)
 		var p := at + side * randf_range(-0.7, 0.7) + toward_road * 0.35
 		n.position = Vector3(p.x, ground_y + 0.35 + k * 0.45, p.y)
-		var spd := 3.2 + strength * 0.6 + randf_range(0.0, 2.0)
+		var spd := 1.35 + strength * 0.6 + randf_range(0.0, 2.0)
 		var dir := (toward_road + side * randf_range(-0.45, 0.45)).normalized()
 		tyres.append({"node": n, "pos": p, "y": ground_y, "vel": Vector3(dir.x * spd, randf_range(2.5, 4.5), dir.y * spd),
 			"axis": Vector3(randf_range(-1, 1), randf_range(-0.2, 0.2), randf_range(-1, 1)).normalized(), "spin": randf_range(4.0, 9.0), "rest": false})
@@ -871,6 +873,71 @@ func _joker_signage(b: PaperKit.Builder) -> void:
 
 # --- stands and masts ------------------------------------------------------------------------------
 
+## A continuous tiered bowl. The lower apron follows the outside of the circuit bounds.
+func _stadium_bowl() -> void:
+	var bounds := Rect2(track.pts[0], Vector2.ZERO)
+	for pt in track.pts:
+		bounds = bounds.expand(pt)
+	var center := bounds.get_center()
+	var half := bounds.size * 0.5 + Vector2(32, 32)
+	var ring := PackedVector2Array()
+	var normals := PackedVector2Array()
+	for corner in 4:
+		var a := PI * 0.5 * corner
+		var diagonal := Vector2.from_angle(a + PI * 0.25).sign()
+		var pivot := center + diagonal * (half - Vector2.ONE * 30.0)
+		for step in 7:
+			var radial := Vector2.from_angle(a + PI * 0.5 * step / 6.0)
+			ring.append(pivot + radial * 30.0)
+			normals.append(radial)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 14075
+	var wall := Color("#455160")
+	var colors := [Color("#294d74"), Color("#a7bbc7"), Color("#b35443")]
+	for i in ring.size():
+		var b := PaperKit.Builder.new(i)
+		var j := (i + 1) % ring.size()
+		var outward := Vector3(normals[i].x + normals[j].x, 0, normals[i].y + normals[j].y).normalized()
+		var count := maxi(1, ceili(ring[i].distance_to(ring[j]) / 11.0))
+		for bay in count:
+			var t0 := float(bay) / count
+			var t1 := float(bay + 1) / count
+			var a := ring[i].lerp(ring[j], t0)
+			var d := ring[i].lerp(ring[j], t1)
+			var na := normals[i].lerp(normals[j], t0)
+			var nd := normals[i].lerp(normals[j], t1)
+			for tier in 9:
+				var lower := 5.6 + tier * 1.25
+				var depth := tier * 1.9
+				var front := Vector3(a.x + na.x * depth, lower, a.y + na.y * depth)
+				var end := Vector3(d.x + nd.x * depth, lower, d.y + nd.y * depth)
+				var back := front + Vector3(na.x, 0, na.y) * 1.9
+				var back_end := end + Vector3(nd.x, 0, nd.y) * 1.9
+				var rise := Vector3.UP * 1.25
+				b.quad(front - (Vector3.UP * 9 if tier == 0 else Vector3.ZERO), end - (Vector3.UP * 9 if tier == 0 else Vector3.ZERO), end + rise, front + rise, -outward, PaperKit.lin(wall))
+				var stripe: Color = colors[(tier / 3 + bay / 3) % 3]
+				b.quad(front + rise, end + rise, back_end + rise, back + rise, Vector3.UP, PaperKit.lin(stripe))
+				for seat in maxi(1, int(front.distance_to(end) / 1.45)):
+					if (seat == 0 and bay % 2 == 0) or rng.randf() < 0.24:
+						continue
+					var u := (seat * 1.45 + 0.6) / maxf(front.distance_to(end), 1)
+					var at := front.lerp(end, u) + outward * 0.85 + rise + Vector3.UP * 0.38
+					var coat: Color = [Color("#594e48"), Color("#d9c8a4"), Color("#bf5548"), Color("#47617a")][rng.randi_range(0, 3)]
+					b.box(at, Vector3(0.48, 0.58, 0.37), Transform3D.IDENTITY, coat)
+					var skin := Color("#ba8666").lerp(Color("#795640"), rng.randf())
+					b.box(at + Vector3.UP * 0.4, Vector3(0.24, 0.24, 0.24), Transform3D.IDENTITY, skin)
+				if tier == 8:
+					b.quad(back, back_end, back_end - Vector3.UP * 18, back - Vector3.UP * 18, outward, PaperKit.lin(wall))
+					var roof := Vector3.UP * 5.8
+					b.slab(front + roof - outward * 7, end + roof - outward * 7, back_end + roof, back + roof, 0.3, Color("#95a3aa"))
+					b.box(back + roof * 0.5, Vector3(0.26, roof.y, 0.26), Transform3D.IDENTITY, wall)
+
+		var stand := MeshInstance3D.new()
+		stand.mesh = b.mesh()
+		stand.material_override = material
+		add_child(stand)
+
+
 func _bleachers(b: PaperKit.Builder, station: float) -> void:
 	var pt := _at(station, 1.0, 12.0)
 	var xf := _frame(pt)
@@ -900,7 +967,7 @@ func _floodlights(b: PaperKit.Builder) -> void:
 		if PropLib.place(self, "floodlight", xf, material) == null:
 			_floodlight_paper(b, xf)
 		if night and LightHalo.enabled():
-			var fh := LightHalo.make(Color("#fff0c8"), 14.0, 0.8)
+			var fh := LightHalo.make(Color("#fff0c8"), 11.0, 0.42)
 			add_child(fh)
 			_lit_nodes.append(fh)
 			fh.global_position = xf * Vector3(0, 16.5, -0.6)
@@ -908,7 +975,7 @@ func _floodlights(b: PaperKit.Builder) -> void:
 			# A real light from the lamp bank, and a pool of light on the ground toward the road.
 			var fl := OmniLight3D.new()
 			fl.light_color = Color("#fff0c8")
-			fl.light_energy = 3.2
+			fl.light_energy = 1.35
 			fl.omni_range = 24.0   # reaches the track but not the ground behind the tower
 			fl.omni_attenuation = 1.1
 			fl.shadow_enabled = false
@@ -924,7 +991,7 @@ func _floodlights(b: PaperKit.Builder) -> void:
 			fpm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 			fpm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			fpm.albedo_texture = _pool_texture()
-			fpm.albedo_color = Color(1.1, 1.0, 0.8, 1.0)
+			fpm.albedo_color = Color(1.0, 0.94, 0.82, 0.24)
 			fpm.render_priority = 4
 			fpm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 			fpool.material_override = fpm
@@ -999,7 +1066,7 @@ func _track_lights(b: PaperKit.Builder) -> void:
 		b.box(head, Vector3(0.9, 0.18, 0.5), xf, Color("#fff2c4"), Color(-1, 0, 0), true)
 		solids.append([pt.p, 0.4])
 		if LightHalo.enabled():
-			var hh := LightHalo.street(Color("#dfeaff"), 9.0 + 0.1, 8.5, 1.0)
+			var hh := LightHalo.street(Color("#dfeaff"), 9.0 + 0.1, 8.5, 0.42)
 			add_child(hh)
 			_lit_nodes.append(hh)
 			hh.global_position = xf * head + Vector3(0, -0.2, 0)
@@ -1014,7 +1081,7 @@ func _track_lights(b: PaperKit.Builder) -> void:
 		pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		pm.albedo_texture = pool_tex
-		pm.albedo_color = Color(0.86, 0.92, 1.0, 1.0)   # cool white floodlight against the warm village lamps
+		pm.albedo_color = Color(0.86, 0.92, 1.0, 0.32)   # cool white floodlight against the warm village lamps
 		pm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		pm.no_depth_test = false
 		pool.material_override = pm
@@ -1033,7 +1100,7 @@ func _track_lights(b: PaperKit.Builder) -> void:
 			var colm := ShaderMaterial.new()
 			colm.shader = preload("res://shaders/beam_cone.gdshader")
 			colm.set_shader_parameter("col", Vector3(0.86, 0.92, 1.0))
-			colm.set_shader_parameter("k", 0.45)
+			colm.set_shader_parameter("k", 0.18)
 			col.material_override = colm
 			col.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(col)

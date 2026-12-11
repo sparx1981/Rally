@@ -19,6 +19,8 @@ uniform vec3 road : source_color = vec3(0.79, 0.67, 0.49);
 uniform vec3 rut : source_color = vec3(0.66, 0.54, 0.38);
 uniform vec3 edge_col : source_color = vec3(0.3, 0.2, 0.12);
 uniform vec3 verge_col : source_color = vec3(0.5, 0.45, 0.3);
+uniform vec3 verge_grass : source_color = vec3(0.42, 0.51, 0.27);
+uniform float verge_grass_amount = 0.0;
 uniform float verge_mix = 0.0;      // 1 on rally stages: the road edge frays into the surrounding ground instead of a printed line
 uniform sampler2D noise : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enable;
@@ -29,6 +31,10 @@ uniform float surf_amount = 0.0;   // 0 = off (Low): the old procedural speckle 
 uniform float wet = 0.0;
 uniform sampler2D relief_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked relief (tools/blender/make_relief.py): RG normal, B cavity, A height; tarmac or gravel
 uniform float relief_k = 0.0;      // strength of the baked relief normal; 0 = no relief map bound
+uniform sampler2D mud_relief_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform float clay_enabled = 0.0;
+uniform sampler2D clay_maps : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform float mud_relief_k = 0.0;
 uniform float parallax = 0.0;      // 1 on High and Ultra: the baked height shifts the lookup close up, so stones and joints slide against each other
 uniform float relief = 0.0;        // fine surface relief: tarmac aggregate and loose gravel
 uniform float tarmac = 0.0;        // 1 on a sealed road, 0 on gravel and dirt
@@ -73,20 +79,41 @@ void fragment() {
 	vec2 rp = wpos.xz * 0.30;
 	vec4 rl = vec4(0.5, 0.5, 0.5, 0.5);
 	float relief_near = 0.0;
+	float clay = 0.0;
+	float verge = 0.0;
 	if (relief_k > 0.0 && cobble < 0.5 && COLOR.r >= 0.5) {
 		vec3 to_cam = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz - wpos;
 		float dcam = length(to_cam);
 		relief_near = 1.0 - smoothstep(40.0, 110.0, dcam);
+		float mud = 0.0;
+		if (mud_relief_k > 0.0 && wet > 0.0 && clay_enabled < 0.5) {
+			mud = clamp(wet, 0.0, 1.0) * smoothstep(0.32, 0.63, texture(noise, wpos.xz * 0.061).r);
+		}
 		if (parallax > 0.0) {
 			vec3 vd = to_cam / max(dcam, 0.001);
 			float h0 = texture(relief_tex, rp).a - 0.5;
+			if (mud > 0.0) {
+				h0 = mix(h0, (texture(mud_relief_tex, rp).a - 0.5) * 1.45, mud);
+			}
 			rp -= vd.xz / max(vd.y, 0.12) * h0 * 0.05 * 0.30 * (1.0 - smoothstep(6.0, 26.0, dcam)) * parallax;
 		}
 		rl = texture(relief_tex, rp);
+		if (clay_enabled > 0.0 && wet > 0.0) {
+			clay = smoothstep(0.10, 0.62, wet);
+			vec2 clay_uv = wpos.xz / 2.8;
+			if (parallax > 0.0) {
+				vec3 eye_dir = to_cam / max(dcam, 0.001);
+				float clay_h = texture(clay_maps, clay_uv).a - 0.5;
+				clay_uv -= eye_dir.xz / max(0.18, eye_dir.y) * clay_h * 0.023 * (1.0 - smoothstep(4.0, 23.0, dcam));
+			}
+			rl = mix(rl, texture(clay_maps, clay_uv), clay);
+		}
+		if (mud > 0.0) {
+			rl = mix(rl, texture(mud_relief_tex, rp), mud);
+		}
 	}
 	float puddle_m = 0.0;
 	if (COLOR.r < 0.5) {
-		// Side strip of the road card: darker print.
 		c = mix(road * 0.52, verge_col * 0.9, verge_mix);
 	} else {
 		float u = UV.x;
@@ -149,12 +176,10 @@ void fragment() {
 			// COLOR.g is 1 in open country and 0 where buildings crowd the road (crisp edge there).
 			float n1 = texture(noise, wpos.xz * 0.45).r;
 			float n2 = texture(noise, wpos.xz * 1.9 + vec2(3.1, 1.7)).r;
-			float eb = e + (n1 - 0.5) * 0.07 + (n2 - 0.5) * 0.03;
-			float grit = (1.0 - smoothstep(0.02, 0.12, eb)) * 0.5;
-			vec3 soft = mix(c_in, mix(road, verge_col, 0.55), grit);
-			soft = mix(soft, verge_col, (1.0 - smoothstep(0.0, 0.05, eb)) * 0.95);
-			soft *= 1.0 + (n2 - 0.5) * 0.12 * (1.0 - smoothstep(0.0, 0.2, e));
-			c = mix(crisp, soft, COLOR.g);
+			float openness = 0.64 + 0.36 * COLOR.g;
+			float reach = 0.02 + 0.14 * n1 * n1 + 0.06 * n2;
+			verge = (1.0 - smoothstep(0.003, reach, e)) * openness;
+			c = mix(crisp, c_in * (1.0 + (n2 - 0.5) * 0.16 * verge), openness);
 		}
 #endif
 		if (fibre_amount > 0.0) {
@@ -212,7 +237,24 @@ void fragment() {
 		vec3 tl = vec3((rl.r - 0.5) * 2.0, 0.0, (rl.g - 0.5) * 2.0);
 		wnr = normalize(wnr + tl * relief_k * relief_near);
 		nv_c = normalize((VIEW_MATRIX * vec4(wnr, 0.0)).xyz);
-		c *= 1.0 + (rl.b - 0.5) * 1.1 * relief_near;     // darker in the joints and pits, lighter on the tops
+		c *= 1.0 + (rl.b - 0.5) * 1.25 * relief_k * relief_near;
+	}
+	if (clay > 0.0 && COLOR.r >= 0.5 && relief_near > 0.0) {
+		float minerals = 0.5 + 0.5 * texture(noise, wpos.xz * vec2(0.47, 0.62)).r;
+		float clay_mix = smoothstep(0.0, 0.055, min(UV.x, 1.0 - UV.x)) * relief_near;
+		float damp_rut = rutmask * (0.26 + 0.40 * puddle_m);
+		vec3 clay_tone = vec3(0.42, 0.30, 0.215) * (0.62 + 0.43 * rl.a + 0.24 * minerals) * (1.0 - damp_rut);
+		c = mix(c, clay_tone, clay_mix * 0.66 * clay);
+	}
+	if (verge > 0.0) {
+		vec3 shoulder = mix(verge_col, vec3(0.80, 0.85, 0.94), winter * 0.8);
+		if (verge_grass_amount > 0.0) {
+			shoulder = mix(shoulder, verge_grass, verge_growth(noise, wpos.xz) * verge_grass_amount * (1.0 - winter));
+		}
+		shoulder *= 0.89 + texture(noise, wpos.xz * 4.5).r * 0.17;
+		c = mix(c, shoulder, verge);
+		nv_c = normalize(mix(nv_c, NORMAL, verge));
+		puddle_m *= 1.0 - verge;
 	}
 	vec3 nv = nv_c;
 	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);

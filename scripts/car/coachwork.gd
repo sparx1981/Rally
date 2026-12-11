@@ -35,12 +35,14 @@ static func rod(b: PaperKit.Builder, a: Vector3, end: Vector3, radius: float, co
 
 
 # Each bead joins the outer opening to the body side with three folded surfaces.
-static func wing(b: PaperKit.Builder, style: String, p: Dictionary, side: float, axle: float, color: Color) -> void:
+static func wing(b: PaperKit.Builder, style: String, p: Dictionary, side: float, axle: float, color: Color,
+		inner_skin: PaperKit.Builder = null) -> void:
 	var section: Vector3 = SECTIONS.get(style,Vector3(.86,.075,.06))
 	var block := style in ["quattro","integrale","groupb_rwd","groups","t16","suv","truck"]
 	var r: float = p.wr+.075
 	var projection := section.y*(1.24 if axle<0 and style in ["groups","stratos","t16","groupb_rwd"] else 1.)
 	var previous: Array[Vector3] = []
+	var previous_deck := 0.0
 	for j in 15:
 		var angle := PI*clampf((j-1)/12.,0,1)
 		var lift := -.065 if j==0 or j==14 else 0.
@@ -61,13 +63,19 @@ static func wing(b: PaperKit.Builder, style: String, p: Dictionary, side: float,
 			deck_y=lerpf(float(p.ride)+float(p.tail),deck_y,clampf((z+front)/float(p.deck),0.,1.))
 		var landing := Vector3(side*p.W*.35,maxf(deck_y-.022,shoulder.y-.14),z)
 		var row: Array[Vector3] = [base+radial*r-outside*.085,lip,ridge,shoulder,landing]
-		if j:
+		if j and b != null:
 			panel(b,previous[0],row[0],row[1],previous[1],-radial,color.darkened(.49))
 			panel(b,previous[1],row[1],row[2],previous[2],outside,color.darkened(.09))
 			panel(b,previous[2],row[2],row[3],previous[3],radial+outside,color)
 			if arc>.1:
 				panel(b,previous[3],row[3],row[4],previous[4],Vector3.UP,color)
+		if j and inner_skin != null:
+			var a := previous[4]
+			var end := landing
+			panel(inner_skin, a, end, Vector3(end.x - side * 0.028, deck_y - 0.067, end.z),
+				Vector3(a.x - side * 0.028, previous_deck - 0.067, a.z), -outside, color.darkened(0.13))
 		previous=row
+		previous_deck = deck_y
 
 
 # Cut a real opening in each panel. The rubber seal lies between the paint and a single glazed quad.
@@ -86,6 +94,9 @@ static func window(b: PaperKit.Builder, glazing: PaperKit.Builder, corners: Arra
 	panel(glazing,aperture[0],aperture[1],aperture[2],aperture[3],normal,Color.WHITE)
 
 
+const ROOF_CROWN := 0.043
+
+
 static func cabin(b: PaperKit.Builder, glazing: PaperKit.Builder, style: String, cab: PackedVector2Array, width: float, paint: Color, belts: Color) -> void:
 	var cfg: Vector3 = SECTIONS.get(style,Vector3(.85,.075,.06))
 	var half := width*.5
@@ -99,7 +110,7 @@ static func cabin(b: PaperKit.Builder, glazing: PaperKit.Builder, style: String,
 	var mirror := Vector3(-1,1,1)
 	window(b,glazing,[front*mirror,front,header,header*mirror],Vector3.BACK,paint,Vector2(.045,.075))
 	window(b,glazing,[rear,rear*mirror,rail*mirror,rail],Vector3.FORWARD,paint,Vector2(.05,.09))
-	var top := Vector3.UP*.043
+	var top := Vector3.UP * ROOF_CROWN
 	var ridge_f := Vector3(header.x*.79,header.y,header.z)+top
 	var ridge_r := Vector3(rail.x*.79,rail.y,rail.z)+top
 	panel(b,ridge_f*mirror,ridge_f,ridge_r,ridge_r*mirror,Vector3.UP,paint)

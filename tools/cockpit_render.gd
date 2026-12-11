@@ -56,14 +56,14 @@ func _run() -> void:
 			var ck := CarModel.build_cockpit(catalog[idx], m, mat)
 			(m["body"] as Node3D).add_child(ck["root"])
 			var lk := float(OS.get_environment("LEVER")) if OS.get_environment("LEVER") != "" else 0.0
+			(ck["wheel"] as Node3D).rotation.z = deg_to_rad(float(OS.get_environment("STEER")))
 			CarModel.update_rig(ck["rig"], ck["wheel"], lk)
 			var head: Vector3 = m["head"]
 			var cam := Camera3D.new()
 			vp.add_child(cam)
 			if mode == "drive":
-				# Exactly the in-game eye (Car.eye_transform): a touch up and 0.16 m back from the model's head point.
-				cam.fov = 75
-				cam.transform = Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.095), head + Vector3(0.0, 0.018, -0.16))
+				cam.fov = 58
+				cam.transform = CarModel.cockpit_eye(head, (ck["wheel"] as Node3D).position)
 			elif mode == "dash":
 				# Over the driver's shoulder for a wide look at the wheel, binnacle and fascia.
 				cam.fov = 95
@@ -93,7 +93,9 @@ func _run() -> void:
 			cam.current = true
 			# Same as Car.cockpit(): the exterior shell and wheels are hidden in the cockpit view (open buggies keep them).
 			if mode != "top" and String(catalog[idx]["style"]) != "buggy":
-				(m["body"] as Node3D).get_child(0).visible = false
+				for part: Node in (m["body"] as Node3D).get_children():
+					if part is MeshInstance3D:
+						part.visible = false
 				for w in m["wheels"]:
 					(w as Node3D).visible = false
 			if OS.get_environment("HIDEBODY") != "":

@@ -33,6 +33,7 @@ const SURFACES := {
 
 ## Kit -> scenery weights, base palette (an existing location), barrier look.
 const KITS := {
+	"S": {"base": "meadow", "kinds": {"flag": 1}, "name": "Stadium"},
 	"A": {"base": "meadow", "kinds": {"tree": 6, "bush": 3, "tuft": 4, "bale": 4, "flowers": 2, "rock": 1, "barn": 1}, "name": "Countryside"},
 	"B": {"base": "pinewood", "kinds": {"pine": 8, "bush": 2, "logs": 3, "rock": 4, "tuft": 2, "cabin": 1}, "name": "Nordic"},
 	"C": {"base": "canyon", "kinds": {"rock": 6, "mesa": 3, "cactus": 1, "tuft": 2, "bush": 2, "tent": 1}, "name": "Quarry"},
@@ -72,6 +73,16 @@ static func reversed(c: Dictionary) -> Dictionary:
 			ni["f"] = 1.0 - float(it["f"])
 			items.push_front(ni)
 		r[key] = items
+	if c.has("tunnels"):
+		var spans: Array = []
+		for span: Array in c.tunnels:
+			spans.push_front([1.0 - float(span[1]), 1.0 - float(span[0])])
+		r.tunnels = spans
+	if c.has("truss_bridges"):
+		var stations: Array = []
+		for f: float in c.truss_bridges:
+			stations.push_front(1.0 - f)
+		r.truss_bridges = stations
 	if c.has("bridge"):
 		r["bridge"] = (c["bridge"] as Dictionary).duplicate()
 		r["bridge"]["f"] = 1.0 - float(c["bridge"]["f"])
@@ -209,6 +220,22 @@ static func circuits() -> Array:
 			"bank": [],
 			"joker": {"f0": 0.838, "f1": 0.962, "side": "inner", "surf": "granite", "w": 10.0, "out": 10.0, "cap": 13.2, "delta": 5.0},
 			"jumps": [{"f": 0.80, "kind": "table", "h": 1.5, "len": 24.0}], "barrier": [[0, 1, "tyre"]], "kerbs": []},
+		{"id": "champions_stadium", "name": "Race of Champions Stadium", "kit": "S", "stadium": true,
+			"racers": 2, "laps": 3, "length": 1930.0, "weather": "dry_day",
+			"desc": "A stadium duel through four tunnels. Cross the infield flyover and wind back through the underpass on the same lap.",
+			"verts": [[-152,-85,16],[157,-85,24],[157,82,27],[-150,82,18],[-150,44,18],
+				[-59,44,24],[-26,29,20],[10,34,14],[53,-4,14],[117,-4,15],[117,45,17],
+				[60,45,15],[13,-5,15],[-39,-5,16],[-68,11,19],[-126,11,17],[-126,-25,17],
+				[-79,-25,16],[-52,-39,16],[8,-39,17],[44,-22,17],[102,-22,15],[102,-54,15],
+				[37,-54,15],[9,-64,18],[-51,-64,15],[-83,-53,15],[-152,-53,15]],
+			"widths": [[0,13],[0.25,13],[0.42,12],[0.56,11],[0.70,11],[0.86,10.8],[1,13]],
+			"elev": [[0,5],[0.18,6],[0.25,5],[0.39,5],[0.44,6.2],[0.54,5],[0.69,4],[0.8,5.8],[0.92,5],[1,5]],
+			"surf": [[0.428,0.558,"fine_gravel"],[0.713,0.822,"fine_gravel"]],
+			"bank": [[0.137,0.176,0.10],[0.218,0.257,0.11],[0.383,0.425,0.12],[0.54,0.584,0.10],[0.823,0.86,0.09]],
+			"tunnels": [[0.033,0.069],[0.281,0.32],[0.645,0.666],[0.9,0.924]],
+			"truss_bridges": [0.196,0.437],
+			"jumps": [{"f":0.108,"kind":"table","h":0.92,"len":25},{"f":0.764,"kind":"lip","h":0.78,"len":24}],
+			"barrier": [[0,1,"armco"]], "kerbs": [[0.146,0.167],[0.385,0.418],[0.546,0.574],[0.691,0.719],[0.83,0.855]]},
 	]
 
 

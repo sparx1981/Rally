@@ -1,43 +1,58 @@
-// Low mist as cut paper (papercraft skill: "mist is paper, never a fog filter"): cream cloud sheets
-// lying across the valleys, cut by a drifting noise threshold with a thin darker cut edge.
-// Several sheets at different heights give the mist depth.
+// A shallow, noisy fog volume clipped by the actual opaque terrain.
 shader_type spatial;
-render_mode diffuse_lambert, specular_disabled, cull_disabled;
+render_mode unshaded, fog_disabled, cull_front, depth_test_disabled, depth_draw_never;
 
-uniform sampler2D noise : hint_default_white, filter_linear_mipmap, repeat_enable;
-uniform vec3 col : source_color = vec3(0.93, 0.92, 0.88);
-uniform vec3 leak : source_color = vec3(0.4, 0.45, 0.5);
-uniform float cut = 0.55;
-uniform float scale = 0.006;
-uniform vec2 drift = vec2(0.006, 0.003);
+uniform sampler2D noise : hint_default_white, filter_linear, repeat_enable;
+uniform sampler2D scene_depth : hint_depth_texture, filter_nearest;
+uniform vec3 col : source_color = vec3(0.83, 0.85, 0.86);
+uniform vec3 radius = vec3(25.0, 6.0, 25.0);
 uniform float seed = 0.0;
-
-varying vec3 wpos;
+varying vec3 world_point;
+varying flat vec3 centre;
 
 void vertex() {
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_point = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	centre = MODEL_MATRIX[3].xyz;
 }
 
 void fragment() {
-	vec2 p = wpos.xz * scale + vec2(seed, seed * 0.7) + TIME * drift;
-	float n = texture(noise, p).r * 0.7 + texture(noise, p * 2.7 + 0.3).r * 0.3;
-	if (n < cut) {
+	vec3 eye = CAMERA_POSITION_WORLD;
+	vec3 ray = normalize(world_point - eye);
+	vec3 p = (eye - centre) / radius;
+	vec3 d = ray / radius;
+	float a = dot(d, d);
+	float b = dot(p, d);
+	float discr = b * b - a * (dot(p, p) - 1.0);
+	if (discr <= 0.0) {
 		discard;
 	}
-	float edge = 1.0 - smoothstep(cut, cut + 0.02, n);
-	vec3 c = mix(col, col * 0.72, edge);
-	c *= 1.0 + (smoothstep(cut + 0.05, cut + 0.2, n) * 0.05);
-	ALBEDO = c;
-	ROUGHNESS = 1.0;
-	SPECULAR = 0.0;
-}
-
-void light() {
-	float nl = abs(dot(NORMAL, LIGHT));
-	float front = clamp((nl + 0.6) / 1.6, 0.0, 1.0);
-	if (LIGHT_IS_DIRECTIONAL) {
-		DIFFUSE_LIGHT += front * LIGHT_COLOR * mix(leak, vec3(1.0), ATTENUATION) / PI;
-	} else {
-		DIFFUSE_LIGHT += front * LIGHT_COLOR * ATTENUATION / PI;
+	float root = sqrt(discr);
+	float entry = max((-b - root) / a, 0.0);
+	float exit_t = (-b + root) / a;
+	float depth = texture(scene_depth, SCREEN_UV).r;
+	if (depth > 0.0) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		vec3 ndc = vec3(SCREEN_UV, depth) * 2.0 - 1.0;
+#else
+		vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, depth);
+#endif
+		vec4 solid = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
+		exit_t = min(exit_t, length(solid.xyz / solid.w));
 	}
+	float step_len = (exit_t - entry) / 5.0;
+	if (step_len <= 0.0) {
+		discard;
+	}
+	float density = 0.0;
+	for (int i = 0; i < 5; i++) {
+		float t = entry + (float(i) + 0.5) * step_len;
+		vec3 local_p = p + t * d;
+		vec3 w = eye + ray * t;
+		vec2 uv = w.xz * 0.023 + vec2(w.y * 0.035 + seed, TIME * 0.007);
+		float cloud = texture(noise, uv).r * 0.72 + texture(noise, uv * 2.1 - TIME * 0.003).r * 0.28;
+		float edge = 1.0 - dot(local_p, local_p);
+		density += smoothstep(0.08, 0.62, edge + (cloud - 0.58) * 0.55) * (0.43 - local_p.y * 0.17);
+	}
+	ALBEDO = col;
+	ALPHA = min(0.76, 1.0 - exp(-density * step_len * 0.095));
 }

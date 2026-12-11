@@ -494,7 +494,17 @@ func chapter_progress(s: float) -> float:
 
 
 func index_at(s: float) -> int:
+	if rx:
+		return clampi(dist.bsearch(route_station(s), false) - 1, 0, pts.size() - 1)
 	return clampi(int(route_station(s) / _sample_step), 0, pts.size() - 1)
+
+
+func _sample_at(s: float) -> float:
+	if rx:
+		var station := route_station(s)
+		var i := mini(index_at(station), dist.size() - 2)
+		return minf(i + clampf(inverse_lerp(dist[i], dist[i + 1], station), 0.0, 1.0), dist.size() - 1.00001)
+	return clampf(route_station(s) / _sample_step, 0.0, pts.size() - 1.001)
 
 
 func route_station(s: float) -> float:
@@ -502,7 +512,7 @@ func route_station(s: float) -> float:
 
 
 func point_at(s: float) -> Vector2:
-	var f := clampf(route_station(s) / _sample_step, 0.0, pts.size() - 1.001)
+	var f := _sample_at(s)
 	var i := int(f)
 	return pts[i].lerp(pts[i + 1], f - i)
 
@@ -792,13 +802,13 @@ func build_elevation(params: Dictionary, seed_v: int) -> void:
 func bank_at(s: float) -> float:
 	if banks.is_empty():
 		return 0.0
-	var f := clampf(route_station(s) / _sample_step, 0.0, pts.size() - 1.001)
+	var f := _sample_at(s)
 	var i := int(f)
 	return lerpf(banks[i], banks[mini(i + 1, banks.size() - 1)], f - i)
 
 
 func road_h(s: float) -> float:
-	var f := clampf(route_station(s) / _sample_step, 0.0, pts.size() - 1.001)
+	var f := _sample_at(s)
 	var i := int(f)
 	return lerpf(elev[i] + heights[i], elev[i + 1] + heights[i + 1], f - i)
 
@@ -821,11 +831,36 @@ func surface_height(p: Vector2, s: float, lat: float) -> float:
 		if over < 3.0 and terrain:
 			var edge_h := road_h(s) + clampf(lat, -ext, ext) * bank_at(s)
 			return lerpf(edge_h, terrain.height(p), smoothstep(0.0, 3.0, maxf(over, 0.0)))
-	elif absf(lat) <= road_half_width(s) + 0.1:
-		return road_h(s)
+	else:
+		var half := road_half_width(s)
+		if absf(lat) <= half:
+			return road_h(s) + lat * bank_at(s)
+		if terrain and has_road_shoulder(s, 1.0 if lat > 0.0 else -1.0):
+			return shoulder_height(p, s, lat)
 	if terrain:
 		return terrain.height(p)
 	return road_h(s)
+
+
+func has_road_shoulder(s: float, side: float) -> bool:
+	return not rx and bridge_at(s, 0.0).is_empty() and not on_stacked_span(s) and str(barrier_at(s, side).get("kind", "")) != "cliff"
+
+
+func shoulder_width(s: float, side: float) -> float:
+	return 2.5 + 0.55 * sin(s * 0.095 + side * 2.0) + 0.28 * sin(s * 0.27 - side)
+
+
+func shoulder_height(p: Vector2, s: float, lat: float) -> float:
+	var half := road_half_width(s)
+	var side := 1.0 if lat >= 0.0 else -1.0
+	var reach := shoulder_width(s, side)
+	var over := maxf(0.0, absf(lat) - half)
+	var ground := terrain.height(p)
+	if over >= reach:
+		return ground
+	var bank := bank_at(s)
+	var deck := road_h(s) + half * side * bank
+	return lerpf(deck + minf(over, 0.8) * side * bank, ground, smoothstep(0.0, reach, over))
 
 
 ## Uphill grade along the given direction at a point (+ = climbing).
@@ -975,7 +1010,7 @@ func _bump(f: Dictionary, s: float) -> float:
 func height_at(s: float, lat: float) -> float:
 	if absf(lat) > width * 0.5 + 0.1:
 		return 0.0
-	var f := clampf(route_station(s) / _sample_step, 0.0, pts.size() - 1.001)
+	var f := _sample_at(s)
 	var i := int(f)
 	return lerpf(heights[i], heights[i + 1], f - i)
 
@@ -1165,7 +1200,9 @@ func build_bridges(seed_v: int, kinds: Array) -> void:
 
 func road_half_width(s: float) -> float:
 	if not widths.is_empty():
-		return widths[index_at(s)] * 0.5
+		var f := _sample_at(s)
+		var i := int(f)
+		return lerpf(widths[i], widths[mini(i + 1, widths.size() - 1)], f - i) * 0.5
 	var br := bridge_at(s, 12.0)
 	if br.get("kind") == "stone":
 		var approach := absf(s - float(br.s)) - float(br.half)
@@ -1318,6 +1355,10 @@ func joker_band(s: float) -> Vector2:
 	var hi: float = joker.hi[i]
 	if is_nan(lo):
 		return Vector2(NAN, NAN)
+	if i < int(joker.i1):
+		var weight := clampf(inverse_lerp(dist[i], dist[i + 1], route_station(s)), 0.0, 1.0)
+		lo = lerpf(lo, joker.lo[i + 1], weight)
+		hi = lerpf(hi, joker.hi[i + 1], weight)
 	return Vector2(lo, hi) * float(joker.side) if float(joker.side) > 0.0 else Vector2(-hi, -lo)
 
 

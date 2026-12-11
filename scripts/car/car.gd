@@ -106,9 +106,12 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 	track = stg.track
 	var compliant: bool = stg.def.loc_id in ["moor","canyon","gorge","pinewood","meadow","lakes","taiga"]
 	suspension_travel = (0.16 if compliant else 0.10) + 0.06*float(stats.offroad)
-	var m := CarModel.build(stats, num, mat)
+	var m := CarModel.build(stats, num, mat, is_player)
 	add_child(m["root"])
 	_body = m["body"]
+	for part: Node in _body.get_children():
+		if part is MeshInstance3D:
+			_exterior_meshes.append(part)
 	_wheels = m["wheels"]
 	for wheel in _wheels:
 		_wheel_base.append(wheel.position)
@@ -129,6 +132,8 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 	if Settings.fx_level() >= 1:
 		_make_brake_glow()
 	_make_rear_lamps()
+	if is_player:
+		_make_street_light()
 	if not is_player:
 		# AI engines are positional: you hear rivals close behind and alongside.
 		_rival_engine = RecordedEngine.new(self, stats.style, false, Vector3(0, 0.45, -half_len + 0.13))
@@ -179,7 +184,7 @@ func _update_contact() -> void:
 			var offset := right * (uv.x - 0.5) * half_wid * 2.36 + forward * (uv.y - 0.5) * half_len * 2.16
 			var station := s + offset.dot(course)
 			var lateral := lat + offset.dot(normal)
-			var on_deck := absf(lateral) <= track.road_half_width(station) + 0.1
+			var on_deck := track.on_road_at(station, lateral, 0.1)
 			var surface_y := track.surface_height(pos + offset, station, lateral)
 			vertices.append(Vector3(offset.x, surface_y - ground + (Stage.ROAD_Y if on_deck else 0.0) + 0.035, offset.y))
 	_contact_mesh.clear_surfaces()
@@ -197,6 +202,7 @@ func _update_contact() -> void:
 ## Brake lights (bright red) and reversing lights (white): glowing lamp faces on the tail plus a
 ## small light that washes the road behind.
 var _brake_lamps: Array = []
+var _exterior_meshes: Array[MeshInstance3D] = []
 var _halos: Array = []
 var _wash_tail: MeshInstance3D   # lamp light lying on the road behind and ahead of the car (night and rain)
 var _wash_head: MeshInstance3D
@@ -641,7 +647,7 @@ func _update_dirt(delta: float) -> void:
 		return
 	var amount := maxf(dirt, dust_film * 0.8)
 	_sync_dirt_shader(amount, Color(0.30, 0.22, 0.14).lerp(Color(0.82, 0.74, 0.58), dust_film / maxf(dust_film + dirt, 0.001)))
-	var show := amount > 0.04
+	var show := amount > 0.04 and Settings.fx_level() == 0
 	for n: MeshInstance3D in _dirt_nodes:
 		n.visible = show
 	if show:
@@ -1105,15 +1111,6 @@ func enable_lights(shadows: bool, night := false) -> void:
 		under.position = Vector3(0, 0.12, 0)
 		_body.add_child(under)
 		_lights.append(under)
-	# Light from street and track lamps falls on the car as it passes beneath them.
-	_street_light = OmniLight3D.new()
-	_street_light.light_color = Color("#ffd9a0")
-	_street_light.light_energy = 0.0
-	_street_light.omni_range = 7.5
-	_street_light.omni_attenuation = 0.8
-	_street_light.position = Vector3(0, 3.4, 0)
-	_street_light.visible = false
-	_body.add_child(_street_light)
 	var tail := OmniLight3D.new()
 	tail.light_color = Color("#ff5a3a")
 	tail.light_energy = 0.7
@@ -1499,6 +1496,20 @@ func add_damage(at: Vector2, strength: float) -> void:
 	for light in _brake_lamps + _rev_lamps + _lights + _halos:
 		if not light.has_meta("undamaged_position"):
 			light.set_meta("undamaged_position", light.position)
+		var front_lamp: bool = light is SpotLight3D or light.has_meta("head")
+		if front_lamp:
+			var local_hit: Vector3 = light.get_meta("undamaged_position") - center
+			local_hit.y *= 1.55
+			if local_hit.length() >= radius * 0.62:
+				continue
+			var tick := Engine.get_physics_frames()
+			if tick - int(light.get_meta("impact_tick", -10000)) < 24:
+				continue
+			light.set_meta("impact_tick", tick)
+			var hits := int(light.get_meta("impact_count", 0)) + 1
+			light.set_meta("impact_count", hits)
+			if hits < 3:
+				continue
 		light.position = _crush_point(light.get_meta("undamaged_position"), light.position, center, outward, radius, crush)
 		# A lamp inside the crushed patch is smashed: its beam, glow and lit lens go out for good.
 		var off: Vector3 = Vector3(light.get_meta("undamaged_position")) - center
@@ -1611,19 +1622,22 @@ func cockpit(show: bool) -> void:
 				(_cockpit["root"] as Node3D).add_child(_screen_weather)
 	if not _cockpit.is_empty():
 		_cockpit["root"].visible = show
-	var body_mesh: Node3D = _body.get_child(0)
 	# The open buggy's cage, exposed wheels and nose are visible from its seat.
 	var exterior_visible: bool = not show or stats["style"] == "buggy"
-	body_mesh.visible = exterior_visible
+	for part in _exterior_meshes:
+		if is_instance_valid(part) and part.get_parent() == _body:
+			part.visible = exterior_visible
 	for wnode in _wheels:
 		(wnode as Node3D).visible = exterior_visible
 
 
 ## Where the driver's eyes are (for the cockpit camera).
 func eye_transform() -> Transform3D:
-	# A touch forward and up from the seat back: a clear view over the dash, still inside the cabin.
-	var hp: Vector3 = _model["head"] + Vector3(0.0, 0.018, -0.16)
-	return global_transform * _body.transform * Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.095), hp)
+	if _cockpit.is_empty():
+		var eye: Vector3 = _model["head"] + Vector3(0.0, 0.018, -0.205)
+		return global_transform * _body.transform * Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.16), eye)
+	var wheel_pos := (_cockpit["wheel"] as Node3D).position
+	return global_transform * _body.transform * CarModel.cockpit_eye(_model["head"], wheel_pos)
 
 
 ## Bonnet camera mount: above the front of the bonnet, ahead of any lamp pod.
@@ -1643,6 +1657,7 @@ func place_at(s_pos: float, lateral: float) -> void:
 	track_i = i
 	s = s_pos
 	lat = lateral
+	on_road = track.on_road_at(s, lat)
 	_s_height = s_pos
 	_has_prev_gh = false
 	y = track.surface_height(pos, s_pos, lateral)
@@ -1752,6 +1767,8 @@ func _sample_wheels(dt: float) -> void:
 		wheel_loose[i] = int(loose or label in ["mud", "gravel", "deep snow", "ice"])
 		wheel_grip[i] = stage.grip() * (lerpf(0.72, 0.95, stats.offroad) if loose else 1.0) * _patch_grip(patch, lateral)
 		wheel_height[i] = track.surface_height(pos + offset, station, lateral)
+		if loose and not airborne and not in_water and not frozen and y - wheel_height[i] < 0.48:
+			stage.compact_snow_bank(station, lateral, vel.length())
 
 	var front_h := (wheel_height[0] + wheel_height[1]) * 0.5
 	var rear_h := (wheel_height[2] + wheel_height[3]) * 0.5
@@ -1858,14 +1875,18 @@ func _axle_forces(vl: float, thr: float, brk: float, hb: float, dt: float) -> fl
 
 
 var _dirt_shown := -1.0
+var _soil_tone := Color(0.30, 0.22, 0.14)
 
 
 ## The same mud and dust the splat decals show, also painted into the car paint so it spreads over the whole body.
 func _sync_dirt_shader(amount: float, tone := Color(0.30, 0.22, 0.14)) -> void:
-	if not is_player or absf(amount - _dirt_shown) < 0.01:
+	if absf(amount - _dirt_shown) < 0.01 and _soil_tone.is_equal_approx(tone):
 		return
 	_dirt_shown = amount
-	stage.set_car_dirt(amount, tone)
+	_soil_tone = tone
+	if _mat is ShaderMaterial:
+		_mat.set_shader_parameter("dirt", amount)
+		_mat.set_shader_parameter("dirt_col", Vector3(tone.r, tone.g, tone.b))
 
 
 func step(dt: float) -> void:
@@ -2073,13 +2094,27 @@ func _process(delta: float) -> void:
 		_rival_engine.mix(acoustic_rpm, throttle, lerpf(0.29, 0.74, throttle))
 
 
+func _make_street_light() -> void:
+	_street_light = OmniLight3D.new()
+	_street_light.light_color = Color("#ffd9a0")
+	_street_light.light_energy = 0.0
+	_street_light.omni_range = 17.0
+	_street_light.omni_attenuation = 0.8
+	_street_light.visible = false
+	_street_light.top_level = true
+	_body.add_child(_street_light)
+
+
 func _update_street_light(delta: float) -> void:
 	_street_t -= delta
 	if _street_t <= 0.0:
 		_street_t = 0.12
-		_street_target = stage.street_light_at(pos) if stage else 0.0
-	var level := move_toward(_street_light.light_energy / 3.2, _street_target, delta * 4.0)
-	_street_light.light_energy = level * 3.2
+		var lamp := stage.street_light_at(global_position + Vector3.UP * 0.8) if stage else Vector4.ZERO
+		_street_target = lamp.w
+		if lamp.w > 0.0:
+			_street_light.global_position = Vector3(lamp.x, lamp.y, lamp.z)
+	var level := move_toward(_street_light.light_energy / 1.15, _street_target, delta * 4.0)
+	_street_light.light_energy = level * 1.15
 	_street_light.visible = level > 0.02
 
 

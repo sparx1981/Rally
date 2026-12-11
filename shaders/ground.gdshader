@@ -8,6 +8,8 @@ uniform float wrap = 0.3;
 uniform vec3 g0 : source_color = vec3(0.86, 0.84, 0.68);
 uniform vec3 g1 : source_color = vec3(0.81, 0.79, 0.6);
 uniform vec3 g2 : source_color = vec3(0.9, 0.86, 0.72);
+uniform vec3 verge_grass : source_color = vec3(0.42, 0.51, 0.27);
+uniform float verge_grass_amount = 0.0;
 uniform sampler2D noise : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float fibre_amount = 0.09;
@@ -105,6 +107,17 @@ void fragment() {
 	if (winter > 0.0) {
 		float flat_ground = smoothstep(0.55, 0.88, wnrm.y);
 		c = mix(c, vec3(0.80, 0.85, 0.94), winter * (0.55 + 0.4 * flat_ground));
+	}
+	if (COLOR.g > 0.75 && COLOR.b < 0.25) {
+		// Shoulder draw surface shares the ground palette and wash. Only the first strip collects road grit.
+		float ragged = UV.x + (texture(noise, p * 0.61).r - 0.5) * 0.55;
+		float near_road = 1.0 - smoothstep(0.025, 0.43, ragged);
+		float grain = texture(noise, p * 4.5).r;
+		c *= 1.0 + near_road * (grain * 0.22 - 0.14);
+		if (verge_grass_amount > 0.0) {
+			float grass = verge_growth(noise, p) * verge_grass_amount * (1.0 - winter);
+			c = mix(c, verge_grass, grass * (1.0 - smoothstep(0.22, 0.92, ragged)));
+		}
 	}
 	vec3 nv = NORMAL;
 	if (relief > 0.0) {

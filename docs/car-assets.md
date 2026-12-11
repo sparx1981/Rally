@@ -1,7 +1,7 @@
 # Optimised car models
 
 `assets/cars/<id>.glb` (+ `<id>.json`) are Blender-processed copies of the procedurally generated cars
-(`CarModel.build`). Each is the car's **default Works livery with its catalogue race number** (idx + 1).
+(`CarModel.build`). They store shared coachwork and a palette mask. Godot applies the selected livery and race number at spawn.
 
 ## Results
 
@@ -72,12 +72,9 @@ skipping dark tyres and trim. It applies to every car, baked or generated. Set `
 
 ## Level of detail
 
-Each baked glb also carries `Shell_LOD1` (body decimated to 40%) and `Wheel_LOD1_n` (wheels at 30%). `CarModel.build_from_glb` hides the
-full meshes and shows these beyond `CarModel.LOD_DISTANCE` (40 m) using Godot's visibility ranges. The damage code only edits the full
-body, which is fine because dents are not visible at that range. The file-size figure above includes these LODs; the triangle counts do not.
-Cars built by the generator (other liveries, grid numbers, ghosts) get LODs too: `CarModel._lod_mesh` copies the body and wheel meshes
-at spawn, dropping triangles below `LOD_MIN_AREA` (body) / `LOD_WHEEL_MIN_AREA` (wheels) but keeping lit lamp panes, so paint, stripes and
-silhouette survive. Spawn cost is about +5% (31 cars: 593 ms -> 621 ms). Disable with `CarModel.lod_enabled = false`.
+The player keeps the full-detail shell and wheels at all chase-camera distances. Rivals switch to lighter meshes beyond
+`CarModel.LOD_DISTANCE` (40 m). The runtime builds the distant shell from the fitted livery and retains the silhouette and lit lamp faces.
+Rivals use the baked wheel LODs. Disable with `CarModel.lod_enabled = false`.
 Preview with `tools/car_render.tscn -- --dist=60` (add `--nolod` to compare).
 
 ## Materials
@@ -102,23 +99,27 @@ headlamp beam mounts and tail-lamp rects. `include_filter` in `export_presets.cf
 
 ## Loading in Godot
 
-`CarModel.build()` first calls `build_from_glb()`: if `res://assets/cars/<id>.glb` and `.json` exist **and** the request matches
-the baked car (same body/accent/stripe colours, paint style, gold wheels, race number) it assembles the same model dictionary
-from the glb; otherwise it falls back to the generator. So other liveries, grid numbers and ghosts still use the generator.
+`CarModel.build()` uses the baked geometry for every livery and grid number when the sidecar declares `separate_livery`.
+The GLB's TEXCOORD_1 stores the paint slot and its response to a palette change. The loader recolours those vertices and adds the
+door, bonnet, roof and rear number graphics from `CarModel.livery_mesh()`. TEXCOORD_0 retains the SubCraft texture coordinates.
+Legacy GLBs still use the original matching rules. The generator handles missing assets.
 Set `CarModel.use_glb = false` to force the generator (`tools/car_render.tscn -- --procedural`).
 `tools/car_glb_check.tscn` verifies every car against the generator (structure, wheel pivots, lamps, UV2/colour layout).
 
 ## Regenerating
 
 ```bash
-godot --headless --path . res://tools/export_cars_gltf.tscn -- --cars=0,1,2,...,30 --out=/tmp/cars_raw
+godot --headless --path . res://tools/export_cars_gltf.tscn -- --cars="$(seq -s, 0 30)" --out=/tmp/cars_raw
 python3 tools/blender/optimize_cars.py /tmp/cars_raw assets/cars        # needs `pip install bpy`
 # or: blender -b -P tools/blender/optimize_cars.py -- /tmp/cars_raw assets/cars
+# Restore the SubCraft UVs and atlas as described below, then prepare the paint slots in a staging directory.
+CAR_PALETTE_OUT=/tmp/car_palette_probes godot --headless --path . --script res://tools/subcraft/car_palette_probe.gd
+python3 tools/subcraft/bake_car_palettes.py /tmp/car_palette_probes assets/cars /tmp/cars_palette
+cp /tmp/cars_palette/*.glb /tmp/cars_palette/*.json assets/cars/
 godot --headless --import --path .
 godot --headless --path . res://tools/car_glb_check.tscn
 ```
-`--wheel-ratio=0.65` sets the wheel decimation. Re-run this whenever `car_model.gd`, `coachwork.gd` or the catalogue change,
-otherwise the baked cars go stale (the loader will keep using them while the colours/number match).
+`--wheel-ratio=0.65` sets wheel decimation. Re-run the bake when the source coachwork geometry changes.
 
 
 ## Rear end for the chase camera
@@ -135,6 +136,9 @@ escort, suv, truck, beetle, patrol) and the buggy are left alone.
 `assets/cars/detail_atlas.png` (8 x 4 cells of 512 px, one per catalogue index; R corner wear, G mud and splash heaviest at the rear, B crease dust,
 A scratches). See `tools/subcraft/README.md`. Cars whose json has a `detail_cell` get UVs (TEXCOORD_0) on the body, detachable parts, flaps and the
 shared wheel mesh; `paper.gdshader` applies the masks over the vertex-colour paint (off on Low, one mip down on Medium).
+The masks also affect roughness and reflection on supported presets. Marten adds dedicated ambient occlusion, curvature and vertical-position
+maps in `marten_finish.png`. Re-bake them if Marten's UVs change. Wet roads and clay sectors use the packed normal, cavity and height
+channels in `assets/textures/subcraft_clay.png`.
 
 **After regenerating a glb** (export, then `optimize_cars.py`), run `python3 tools/subcraft/build_all.py --subcraft <subcraft-mcp>` (or
 `build_car_detail.py <id> --cell <n>`): the optimise step drops UVs and `detail_cell`, and this puts them back. `optimize_cars.py` also runs with

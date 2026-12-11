@@ -1177,18 +1177,6 @@ func _process(delta: float) -> void:
 							uvp = Vector2(-1, -1)
 				pm.set_shader_parameter(names[i], uvp)
 	pm.set_shader_parameter("disc_heat", heat)
-	var god := 0.0
-	var sun_uv := Vector2(0.5, 0.2)
-	if Settings.fx_level() >= 2 and race != null and race.stage != null and race.camera != null and not race.attract:
-		var sun_dir: Vector3 = race.stage.key_light.global_basis.z
-		var altitude := rad_to_deg(asin(clampf(sun_dir.y, -1.0, 1.0)))
-		# Shafts are a chase-camera treat: from the cockpit, bonnet or low view they add to an already bright sky and blind.
-		var ground_view := ChaseCamera.is_ground_level(int(Settings.g("camera")))
-		if altitude > 1.0 and altitude < 46.0 and race.stage.kind() != "rain" and not ground_view:
-			var wpos: Vector3 = race.camera.global_position + sun_dir * 800.0
-			if not race.camera.is_position_behind(wpos):
-				sun_uv = race.camera.unproject_position(wpos) / Vector2(get_viewport().get_visible_rect().size)
-				god = 0.85 * clampf(1.0 - absf(altitude - 10.0) / 40.0, 0.0, 1.0) * (1.0 if sun_uv.x > -0.2 and sun_uv.x < 1.2 else 0.0)
 	# Sun glare (Ultra with Glow on): a soft glow round the low sun whenever it is in view, in any camera.
 	var glare := 0.0
 	var glare_uv := Vector2(0.5, 0.3)
@@ -1202,7 +1190,7 @@ func _process(delta: float) -> void:
 				glare_uv = race.camera.unproject_position(sw) / Vector2(get_viewport().get_visible_rect().size)
 				var on_screen := clampf(1.0 - maxf(absf(glare_uv.x - 0.5) - 0.5, absf(glare_uv.y - 0.5) - 0.5) / 0.25, 0.0, 1.0)
 				var low := clampf(1.0 - (alt - 4.0) / 34.0, 0.25, 1.0)
-				glare = on_screen * low * (0.55 if ChaseCamera.is_ground_level(int(Settings.g("camera"))) else 1.0)
+				glare = on_screen * low * 0.24
 	(post.material as ShaderMaterial).set_shader_parameter("glare", glare)
 	(post.material as ShaderMaterial).set_shader_parameter("glare_uv", glare_uv)
 	var hz := 0.0
@@ -1216,8 +1204,6 @@ func _process(delta: float) -> void:
 			hz = 1.0
 	(post.material as ShaderMaterial).set_shader_parameter("road_haze", hz)
 	(post.material as ShaderMaterial).set_shader_parameter("haze_y", hy)
-	(post.material as ShaderMaterial).set_shader_parameter("god", god)
-	(post.material as ShaderMaterial).set_shader_parameter("sun_uv", sun_uv)
 
 
 # --- stage / series select --------------------------------------------------------------------------
@@ -2035,12 +2021,18 @@ func _stage_entries(rally: bool, circuits: bool) -> Array:
 				out.append({"param": li, "reverse": rev, "sd": sd, "title": str(sd.name) + (" (Reverse)" if rev else ""), "circuit": false,
 					"preview": st, "loc_id": str(sd.get("loc_id", sd.id)), "record_stage": (Catalog.reverse_rally_index(li, variant) if rev else li * routes + variant)})
 	if circuits:
-		var fc := Catalog.circuit_count()
-		for k in fc:
+		var stages := Catalog.stages()
+		var indices := {}
+		for i in stages.size():
+			if stages[i].get("circuit", false):
+				indices[stages[i].id] = i
+		for id: String in indices:
+			if stages[indices[id]].get("reverse", false):
+				continue
 			for rev in [false, true]:
-				var si := loc_n * routes + k + (fc if rev else 0)
-				var sd: Dictionary = Catalog.stages()[si]
-				out.append({"param": loc_n + k + (fc if rev else 0), "reverse": rev, "sd": sd, "title": str(sd.name), "circuit": true,
+				var si: int = indices[id + "_rev" if rev else id]
+				var sd: Dictionary = stages[si]
+				out.append({"param": loc_n + si - loc_n * routes, "reverse": rev, "sd": sd, "title": str(sd.name), "circuit": true,
 					"preview": sd, "loc_id": str(sd.get("loc_id", sd.id)), "record_stage": si})
 	return out
 
@@ -2259,7 +2251,7 @@ func _stage_details(location: int, reverse := false) -> void:
 	var circuit_index := location_count * routes + location - location_count
 	var sd: Dictionary = Catalog.stages()[circuit_index] if circuit else Catalog.locations()[location]
 	var ai_race := Game.mode == Game.Mode.RACE
-	var selection := {"variant": int(Catalog.stages()[Game.stage_index].variant) % routes + (routes if reverse and not circuit else 0), "time": Game.time_of_day, "laps": Game.circuit_laps,
+	var selection := {"variant": int(Catalog.stages()[Game.stage_index].variant) % routes + (routes if reverse and not circuit else 0), "time": Game.time_of_day, "laps": int(sd.rx.laps) if circuit and sd.get("rx", {}).get("stadium", false) else Game.circuit_laps,
 		"weather": Game.weather_override, "moves": Game.race_moves(), "turns": bool(Settings.g("weather_turns")), "contact": Game.ai_contact, "ghost": Game.show_ghost}
 	var ui := {"open": false, "tab": "course"}
 	_clear_menu()

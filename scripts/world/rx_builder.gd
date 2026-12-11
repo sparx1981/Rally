@@ -189,6 +189,10 @@ static func build(track: Track, def: Dictionary) -> void:
 		var mid := (float(span[0]) + float(span[1])) * 0.5 * length
 		track.add_switchback_tunnel(mid, (float(span[1]) - float(span[0])) * 0.5 * length)
 		track.flatten_at(mid, 40.0, 30.0)
+	for span: Array in rx.get("tunnels", []):
+		track.add_switchback_tunnel((span[0] + span[1]) * 0.5 * length, (span[1] - span[0]) * 0.5 * length)
+	for fraction: float in rx.get("truss_bridges", []):
+		track.add_switchback_bridge(fraction * length)
 	if rx.has("bridge"):
 		_add_covered_bridge(track, float(rx.bridge.f) * length)
 	if int(rx.get("tchicane", 0)) > 0:
@@ -225,7 +229,13 @@ static func _turn_signs(track: Track) -> PackedFloat32Array:
 		if absf(raw[i]) > 0.08:
 			last = signf(raw[i])
 		out[i] = last
-	return out
+	var smooth := out.duplicate()
+	for i in n:
+		var total := 0.0
+		for offset in range(-12, 13):
+			total += out[posmod(i + offset, n - 1)] * (13 - absi(offset))
+		smooth[i] = total / 169.0
+	return smooth
 
 
 static func _add_patch(track: Track, s0: float, s1: float, lat0: float, lat1: float, kind: String) -> void:
@@ -311,8 +321,8 @@ static func _build_joker(track: Track, jk: Dictionary) -> void:
 	var blend := clampf((s1 - s0) * 0.3, 36.0, 80.0)
 	for i in range(i0, i1 + 1):
 		var u := clampf((track.dist[i] - s0) / (s1 - s0), 0.0, 1.0)
-		var d0 := track.dist[i] - s0
-		var d1 := s1 - track.dist[i]
+		var d0 := track.dist[i] - track.dist[i0]
+		var d1 := track.dist[i1] - track.dist[i]
 		var hw: float = track.widths[i] * 0.5
 		max_hw = maxf(max_hw, hw)
 		var ramp := smoothstep(0.7 * blend, 1.9 * blend, d0) * smoothstep(0.7 * blend, 1.9 * blend, d1)
@@ -323,8 +333,8 @@ static func _build_joker(track: Track, jk: Dictionary) -> void:
 		var excursion := float(jk.out) * 0.5 * pow(sin(PI * u), 1.3) * grow
 		var inner_edge := hw + gap[i] + excursion
 		lo[i] = inner_edge
-		var enter := maxf(smoothstep(0.0, 1.3 * blend, d0), 0.12)
-		var leave := 0.25 + 0.75 * smoothstep(0.0, 1.3 * blend, d1)
+		var enter := smoothstep(0.0, 1.3 * blend, d0)
+		var leave := smoothstep(0.0, 1.3 * blend, d1)
 		hi[i] = inner_edge + lane_w * enter * leave
 	track.joker = {"s0": s0, "s1": s1, "side": side, "w": lane_w, "i0": i0, "i1": i1, "lo": lo, "hi": hi, "gap": gap,
 		"surf": str(jk.surf), "max_hw": max_hw, "blend": blend, "cap": float(jk.get("cap", 0.0)), "chicane": bool(jk.get("chicane", true)), "div_in": float(jk.get("div_in", _dv_in)), "div_out": float(jk.get("div_out", _dv_out)), "div_min": float(jk.get("div_min", 1.5))}

@@ -282,9 +282,11 @@ func height(p: Vector2) -> float:
 	var tx := fx - x
 	var tz := fz - z
 	var k := z * nx + x
-	var a := lerpf(h[k], h[k + 1], tx)
-	var b := lerpf(h[k + nx], h[k + nx + 1], tx)
-	return lerpf(a, b, tz)
+	# The rendered cell is split along its other diagonal. Sample the same two planes.
+	if tx + tz <= 1.0:
+		return h[k] + tx * (h[k + 1] - h[k]) + tz * (h[k + nx] - h[k])
+	var opposite := h[k + nx + 1]
+	return opposite + (1.0 - tx) * (h[k + nx] - opposite) + (1.0 - tz) * (h[k + 1] - opposite)
 
 
 ## Test the occupied ground across a footprint. A flat headland may be built on
@@ -479,6 +481,12 @@ func conform_to_road(track: Track) -> void:
 		for latv in [0.0, 4.0, 6.0]:
 			var q5: Vector2 = track.pts[i5] + track.nrm[i5] * latv
 			print("CONFORM540 lat=%.0f terrain=%.2f road=%.2f bank=%.3f hw=%.1f" % [latv, height(q5), track.road_h(540.0) + latv * track.bank_slope(i5), track.bank_slope(i5), track.road_half_width(540.0)])
+
+
+func normal_at(p: Vector2) -> Vector3:
+	var dx := Vector2(cell, 0)
+	var dz := Vector2(0, cell)
+	return Vector3(height(p - dx) - height(p + dx), cell * 2.0, height(p - dz) - height(p + dz)).normalized()
 
 
 func flatten_disc(c: Vector2, r: float, height: float, blend := 15.0) -> void:

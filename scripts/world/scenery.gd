@@ -139,6 +139,8 @@ func _place(density: float) -> void:
 	furniture_rng.seed = int(stage_def["seed"]) + 805
 	_place_gates(furniture_rng)
 	_place_signage(furniture_rng)
+	if stage_def.get("rx", {}).get("stadium", false):
+		return  # The enclosed arena has purpose-placed furniture and spectators.
 	var pool := _weighted_kinds()
 	var chapter_pools: Array[Array] = []
 	if not track.chapters.is_empty() and track.chapters[0].has("weights"):
@@ -1064,7 +1066,7 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 			ol.light_color = Color("#ffa850") if sodium else Color("#ffd9a8")
 			ol.set_meta("faulty", int(lp.x * 7.0 + lp.y * 3.0) % 9 == 0)
 			ol.set_meta("phase", fmod(lp.x * 0.37 + lp.y * 0.21, 6.28))
-			ol.light_energy = 2.2
+			ol.light_energy = 1.2
 			ol.omni_range = 11.0
 			ol.omni_attenuation = 1.2
 			ol.position = Vector3(lp.x, _ground(lp) + 3.6, lp.y)
@@ -1190,7 +1192,7 @@ func update_chimneys(center: Vector2, radius: float) -> void:
 					# a tired lamp: stutters out for a moment every few seconds
 					var cyc := fmod(tt * 0.35 + float(lamp.get_meta("phase", 0.0)), 1.0)
 					hum *= 0.25 if (cyc > 0.86 and int(tt * 18.0) % 3 != 0) else 1.0
-				lamp.light_energy = 2.2 * lamp_level * hum
+				lamp.light_energy = 1.2 * lamp_level * hum
 				for ch in lamp.get_children():
 					if ch is Node3D:
 						(ch as Node3D).visible = hum > 0.5

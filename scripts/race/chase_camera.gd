@@ -12,7 +12,7 @@ const VIEWS := [
 	{"name": "Far chase", "dist": 66.0, "pitch": 47.0, "fov": 30.0, "lead": 7.0},
 	{"name": "Bonnet", "dist": 0.0, "pitch": 0.0, "fov": 64.0, "lead": 0.0},
 	{"name": "Cockpit", "dist": 0.0, "pitch": 0.0, "fov": 70.0, "lead": 0.0},
-	{"name": "Close chase", "dist": 13.0, "pitch": 24.0, "fov": 40.0, "lead": 4.0},
+	{"name": "Close chase", "dist": 13.0, "pitch": 24.0, "fov": 40.0, "lead": 4.0, "aim_up": 2.0},
 ]
 const BONNET := 3
 const COCKPIT := 4
@@ -175,6 +175,7 @@ func follow(dt: float) -> void:
 	_look = _look.lerp(look, clampf(dt * 8.0, 0.0, 1.0))
 	global_position = _pos + sh * 0.25
 	look_at(_look + sh * 0.12, Vector3.UP)
+	rotate_object_local(Vector3.RIGHT, deg_to_rad(float(v.get("aim_up", 0.0))))
 	if OS.get_cmdline_user_args().has("--sidecam"):
 		var tb := target.global_basis
 		global_position = target.global_position + tb.x * 3.4 + tb.z * 1.6 + Vector3(0, 0.55, 0)

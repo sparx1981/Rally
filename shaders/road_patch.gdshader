@@ -13,6 +13,7 @@ uniform sampler2D surf_tex : hint_default_white, filter_linear_mipmap, repeat_en
 uniform float surf_amount = 0.0;
 uniform sampler2D relief_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked relief (tools/blender/make_relief.py): RG normal, B cavity
 uniform float relief_k = 0.0;
+uniform float mud_parallax = 0.0;
 uniform float kind = 0.0;          // 0 gravel / chalk / clay, 1 mud, 2 snow, 3 ice, 4 bare road
 uniform float wet = 0.0;
 uniform float raggedness = 1.0;
@@ -64,7 +65,13 @@ void fragment() {
 	if (relief_k > 0.0) {
 		vec3 cam_p = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 		float nr = 1.0 - smoothstep(40.0, 110.0, length(cam_p - wpos));
-		vec4 rl = texture(relief_tex, wpos.xz * 0.30);
+		vec2 rp = wpos.xz * (kind > 0.5 && kind < 1.5 ? 1.0 / 2.8 : 0.30);
+		if (mud_parallax > 0.0) {
+			vec3 v = normalize(cam_p - wpos);
+			float height = texture(relief_tex, rp).a - 0.5;
+			rp -= v.xz / max(v.y, 0.14) * height * 0.027 * (1.0 - smoothstep(5.0, 24.0, length(cam_p - wpos)));
+		}
+		vec4 rl = texture(relief_tex, rp);
 		vec3 wn = normalize((INV_VIEW_MATRIX * vec4(nv, 0.0)).xyz);
 		wn = normalize(wn + vec3(rl.r - 0.5, 0.0, rl.g - 0.5) * 2.0 * relief_k * nr);
 		nv = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
