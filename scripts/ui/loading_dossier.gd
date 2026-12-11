@@ -7,15 +7,61 @@ var page := Control.new()
 var car := TextureRect.new()
 var progress: Label
 var _ticket_group: Control
+var _confirm := false
+var _info := {}
+var _photo: Polygon2D
+var _photo_tex: Texture2D   # a stand-in picture (the live preview); otherwise the stage's still
+
+const PHOTO_SIZE := Vector2(581, 338)
 
 
-func setup(stage_def: Dictionary, tip: String) -> void:
+## confirm = the same page as the level confirmation screen (no loading strip or pacenote). info may hold
+## "conditions" (text for the conditions ticket) and "laps".
+func setup(stage_def: Dictionary, tip: String, confirm := false, info := {}) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(page)
 	page.size = PAGE
 	resized.connect(_fit)
 	_fit()
+	_confirm = confirm
+	_info = info
+	_build(stage_def, tip)
+
+
+## Redraw for another stage or settings (confirmation screen).
+func update_page(stage_def: Dictionary, info := {}) -> void:
+	if page.get_parent() == null:
+		setup(stage_def, "", true, info)
+		return
+	_info = info
+	_photo_tex = null
+	for c in page.get_children():
+		page.remove_child(c)
+		c.queue_free()
+	_build(stage_def, "")
+
+
+func set_photo_tint(c: Color) -> void:
+	if _photo != null:
+		_photo.color = c
+
+
+func set_photo(tex: Texture2D) -> void:
+	_photo_tex = tex
+	if _photo != null and tex != null:
+		_photo.texture = tex
+		_photo.uv = _photo_uv(tex.get_size())
+
+
+func _photo_uv(tex_size: Vector2) -> PackedVector2Array:
+	var uv := PackedVector2Array()
+	for pt in _photo.polygon:
+		uv.append((pt - Vector2(284, 249)) / PHOTO_SIZE * tex_size)
+	return uv
+
+
+func _build(stage_def: Dictionary, tip: String) -> void:
 	var stock := TextureRect.new()
 	stock.texture = preload("res://ui/loading_dossier.jpg")
 	stock.size = PAGE
@@ -24,7 +70,7 @@ func setup(stage_def: Dictionary, tip: String) -> void:
 	var bauxite := str(stage_def.get("preview_id", stage_def.id)) == "bauxite"
 	var number := Catalog.stages().find(stage_def)
 	var stage_no := Game.champ_round + 1 if Game.mode == Game.Mode.CHAMPIONSHIP else number + 1
-	_text("LOADING STAGE %02d" % stage_no, Rect2(479, 38, 400, 56), 35)
+	_text(("STAGE BRIEFING" if _confirm else "LOADING STAGE %02d" % stage_no), Rect2(479, 38, 400, 56), 35)
 	if bauxite and not stage_def.get("reverse", false):
 		var title := TextureRect.new()
 		title.texture = preload("res://ui/loading_bauxite_type.jpg")
@@ -52,7 +98,7 @@ func setup(stage_def: Dictionary, tip: String) -> void:
 	# The route card and the records ticket are tilted on the page, so their text sits in a matching rotated group.
 	var card := _group(Vector2(744, 338), -0.03)
 	_text("TRACK ROUTE", Rect2(650,267,184,30), 22, HORIZONTAL_ALIGNMENT_CENTER, card)
-	_text("%d LAPS%s" % [Game.circuit_laps, " • JOKER LAP" if stage_def.get("rx", {}).has("joker") else ""] if circuit else str(stage_def.variant_name).to_upper(), Rect2(648,294,189,25), 16, HORIZONTAL_ALIGNMENT_CENTER, card)
+	_text("%d LAPS%s" % [int(_info.get("laps", Game.circuit_laps)), " • JOKER LAP" if stage_def.get("rx", {}).has("joker") else ""] if circuit else str(stage_def.variant_name).to_upper(), Rect2(648,294,189,25), 16, HORIZONTAL_ALIGNMENT_CENTER, card)
 	if circuit:
 		var map := MenuCards.RouteMap.new(stage_def)
 		map.position = Vector2(653,322) - card.position
@@ -78,7 +124,11 @@ func setup(stage_def: Dictionary, tip: String) -> void:
 	if spans.size() == 1:
 		var percent := roundi((float(spans[0][1]) - float(spans[0][0])) * 100)
 		breakdown = "%d%% %s\n%d%% ASPHALT" % [percent, str(spans[0][2]).replace("_"," ").to_upper(), 100-percent]
+	if _info.has("conditions") and not circuit:
+		breakdown = str(_info.conditions).to_upper()
 	_ticket("SURFACE" if circuit else "CONDITIONS", breakdown, 465)
+	if _confirm:
+		return
 	var note := _text("PACENOTE TIP\n" + tip + "\n— Co-driver", Rect2(144,543,176,150), 20)
 	note.size = Vector2(169,150)
 	note.rotation = -0.13
@@ -96,27 +146,29 @@ func setup(stage_def: Dictionary, tip: String) -> void:
 
 func _stage_photo(def: Dictionary) -> void:
 	var photo := Polygon2D.new()
-	var preview := SubViewport.new()
-	preview.size = Vector2i(720, 420)
-	preview.own_world_3d = true
-	preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	add_child(preview)
-	var demo := Race.new()
-	preview.add_child(demo)
-	var index := Catalog.stages().find(def)
-	demo.setup(index, Game.Mode.RACE, [{"name":"Preview", "car":Game.car_index, "skill":0.95, "player":false}], true, Game.race_tod())
-	demo.start_hero()
-	demo._hero_loop = 1
-	demo._hero_restart()
-	photo.texture = preview.get_texture()
+	_photo = photo
+	if _confirm:
+		photo.texture = _photo_tex if _photo_tex != null else Catalog.stage_preview(def)   # the confirmation screen feeds its own live picture
+	else:
+		var preview := SubViewport.new()
+		preview.size = Vector2i(720, 420)
+		preview.own_world_3d = true
+		preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		add_child(preview)
+		var demo := Race.new()
+		preview.add_child(demo)
+		var index := Catalog.stages().find(def)
+		demo.setup(index, Game.Mode.RACE, [{"name":"Preview", "car":Game.car_index, "skill":0.95, "player":false}], true, Game.race_tod())
+		demo.start_hero()
+		demo._hero_loop = 1
+		demo._hero_restart()
+		photo.texture = preview.get_texture()
 	if not photo.texture:
 		photo.free()
+		_photo = null
 		return
 	photo.polygon = PackedVector2Array([Vector2(284,281),Vector2(838,249),Vector2(838,262),Vector2(639,271),Vector2(649,416),Vector2(848,405),Vector2(839,263),Vector2(852,255),Vector2(865,557),Vector2(333,587),Vector2(325,519),Vector2(292,523)])
-	var uv := PackedVector2Array()
-	for pt in photo.polygon:
-		uv.append((pt - Vector2(284,249)) / Vector2(581,338) * photo.texture.get_size())
-	photo.uv = uv
+	photo.uv = _photo_uv(photo.texture.get_size())
 	page.add_child(photo)
 
 
@@ -156,5 +208,7 @@ func _fit() -> void:
 
 
 func set_progress(value: float) -> void:
+	if progress == null or car.texture == null:
+		return
 	car.position = Vector2(lerpf(458,900,value)-car.size.x*0.5, 620)
 	progress.text = "FOLDING THE TRACK… %d%%" % roundi(value*100)

@@ -2007,14 +2007,16 @@ func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> voi
 	var items: Array = []
 	for e: Dictionary in entries:
 		var sd: Dictionary = e.sd
-		var item := {"title": e.title, "title_size": 21 if bool(e.reverse) else 25, "size": Vector2(260, 280), "badge": STAGE_BADGES.get(e.loc_id, ""),
+		# No text over the preview: only a small sticker for circuits and for reversed stages.
+		var stickers: Array[String] = []
+		if circuits:
+			stickers.append("Circuit")
+		if bool(e.reverse):
+			stickers.append("Reverse")
+		var item := {"title": str(sd.name), "title_size": 25, "size": Vector2(260, 280), "badge": " · ".join(stickers),
 			"image": Catalog.stage_preview(e.preview)}
 		if circuits:
 			item["route"] = sd
-		else:
-			var best := Game.best_time(int(e.record_stage))
-			if best > 0.0:
-				item["best"] = "BEST: " + Game.fmt_time(best)
 		items.append(item)
 	# Open on the entry that matches the current stage; a given focus is a location (or circuit) number.
 	var start := 0
@@ -2207,7 +2209,7 @@ func _toggle_button(title: String, on: bool, on_toggle: Callable) -> Button:
 	return b
 
 
-## Stage / circuit confirmation: the stage art and a one-line summary with a big Start button, quick picks for
+## Stage / circuit confirmation: the loading screen's dossier page (live preview in the photo) with a big Start button, for
 ## common setups, and a Customise drawer (Course, Conditions, Rivals tabs) for everything else.
 func _stage_details(location: int, reverse := false) -> void:
 	var routes := Catalog.VARIANTS.size()
@@ -2224,83 +2226,35 @@ func _stage_details(location: int, reverse := false) -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(root)
-	var art := TextureRect.new()
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(art)
-	var fade := TextureRect.new()
-	var gt := GradientTexture2D.new()
-	var gr := Gradient.new()
-	gr.colors = PackedColorArray([Color(0.1, 0.05, 0.02, 0.0), Color(0.1, 0.05, 0.02, 0.0), Color(0.1, 0.05, 0.02, 0.82)])
-	gr.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
-	gt.gradient = gr
-	gt.fill_from = Vector2(0, 0)
-	gt.fill_to = Vector2(0, 1)
-	gt.width = 4
-	gt.height = 256
-	fade.texture = gt
-	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	fade.stretch_mode = TextureRect.STRETCH_SCALE
-	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(fade)
-
-	var title := PaperTheme.tag(str(sd.name) + (" (Reverse)" if reverse and not circuit else ""), 34)
-	title.position = Vector2(36, 24)
-	root.add_child(title)
+	var dossier := LoadingDossier.new()
+	root.add_child(dossier)
+	var place := func(c: Control, r: Rect2):
+		# Position by the dossier page's own coordinates (1360 x 765), so controls track the paper at any screen size.
+		c.anchor_left = r.position.x / 1360.0
+		c.anchor_right = (r.position.x + r.size.x) / 1360.0
+		c.anchor_top = r.position.y / 765.0
+		c.anchor_bottom = (r.position.y + r.size.y) / 765.0
+		c.offset_left = 0
+		c.offset_right = 0
+		c.offset_top = 0
+		c.offset_bottom = 0
+		c.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		c.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var customise := _button("Customise", func(): pass, 0)
-	customise.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	customise.offset_left = -236
-	customise.offset_right = -36
-	customise.offset_top = 24
-	customise.offset_bottom = 82
+	place.call(customise, Rect2(1004, 600, 168, 70))
+	customise.add_theme_font_size_override("font_size", 22)
 	root.add_child(customise)
-
-	# Quick picks.
-	var picks: Array = []
-	if ai_race:
-		picks = [
-			{"n": "Fair fight", "d": "Medium AI, your class, 5 rivals", "set": {"time": -1, "weather": -1, "moves": false}, "ai": {"ai_difficulty": 1, "opponents": 5, "same_class": true}},
-			{"n": "Dawn run", "d": "Dawn into day, dry", "set": {"time": 3, "weather": 0, "moves": true}},
-			{"n": "Night in the rain", "d": "Night, rain, Hard AI", "set": {"time": 2, "weather": 1, "moves": false}, "ai": {"ai_difficulty": 2}},
-		]
-	else:
-		picks = [
-			{"n": "Dawn run", "d": "Dawn into day, dry", "set": {"time": 3, "weather": 0, "moves": true}},
-			{"n": "Night run", "d": "Night, dry", "set": {"time": 2, "weather": 0, "moves": false}},
-			{"n": "Wet and grey", "d": "Rain, default light", "set": {"time": -1, "weather": 1, "moves": false}},
-		]
-	var picks_box := VBoxContainer.new()
-	picks_box.position = Vector2(36, 104)
-	picks_box.custom_minimum_size.x = 330
-	picks_box.add_theme_constant_override("separation", 10)
-	root.add_child(picks_box)
-	var picks_cap := Label.new()
-	picks_cap.text = "QUICK PICKS"
-	picks_cap.add_theme_font_size_override("font_size", 15)
-	picks_cap.add_theme_color_override("font_color", Color("#fff2d1"))
-	picks_cap.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.02, 0.9))
-	picks_cap.add_theme_constant_override("outline_size", 5)
-	picks_box.add_child(picks_cap)
 	var pick_buttons: Array = []
 
 	# Summary chips and the bottom bar.
-	var chips := HBoxContainer.new()
-	chips.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	chips.offset_left = 36
-	chips.offset_right = -36
-	chips.offset_top = -168
-	chips.offset_bottom = -112
-	chips.add_theme_constant_override("separation", 10)
+	var chips := VBoxContainer.new()   # on the yellow sticky note
+	place.call(chips, Rect2(142, 522, 186, 186))
+	chips.add_theme_constant_override("separation", 5)
+	chips.alignment = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(chips)
-	var bar := HBoxContainer.new()
-	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	bar.offset_left = 36
-	bar.offset_right = -36
-	bar.offset_top = -94
-	bar.offset_bottom = -22
+	var bar := Control.new()   # Back and Start, placed on the page
+	bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bar)
 
 	# Drawer.
@@ -2357,10 +2311,15 @@ func _stage_details(location: int, reverse := false) -> void:
 		return String(Catalog.weather(sd.weather).label) if int(selection.weather) < 0 else String(Catalog.WEATHER_NAMES[int(selection.weather)])
 
 	var summary_chips: Array = []
+	var live := {"sig": "", "tex": null}   # the live preview picture and the settings it was built for
+	var cur_sig := func() -> String:
+		return "%d_%d_%d" % [stage_index.call(), int(selection.time), int(selection.weather)]
 	var fn := {}   # forward-declared callables: a dictionary is captured by reference, a local Callable by value
 	var refresh_bg := func():
-		art.texture = Catalog.stage_preview(Catalog.stages()[stage_index.call()])
+		var stage_def: Dictionary = Catalog.stages()[stage_index.call()]
 		var mode: int = int(sd.get("tod", 0)) if int(selection.time) < 0 else int(selection.time)
+		var wx_label: String = weather_text.call()
+		dossier.update_page(stage_def, {"laps": int(selection.laps), "conditions": "%s\n%s" % [look_text.call(), wx_label]})
 		var tint := Color.WHITE
 		match mode:
 			1: tint = Color(1.0, 0.82, 0.72)
@@ -2371,7 +2330,9 @@ func _stage_details(location: int, reverse := false) -> void:
 			tint = tint * Color(0.82, 0.88, 0.94)
 		elif wx == 2:
 			tint = tint * Color(0.94, 0.96, 1.0)
-		art.modulate = tint
+		dossier.set_photo_tint(tint)
+		if live.tex != null and String(live.sig) == String(cur_sig.call()):
+			dossier.set_photo(live.tex)
 	var refresh_chips := func():
 		for c in chips.get_children():
 			c.queue_free()
@@ -2387,8 +2348,9 @@ func _stage_details(location: int, reverse := false) -> void:
 		for d in defs:
 			var chip := _button(String(d[0]), func():
 				fn.open.call(String(d[1])), 0)
-			chip.custom_minimum_size.y = 48
-			chip.add_theme_font_size_override("font_size", 21)
+			chip.custom_minimum_size.y = 38
+			chip.add_theme_font_size_override("font_size", 15)
+			chip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			chips.add_child(chip)
 			summary_chips.append(chip)
 	var refresh_all := func():
@@ -2396,40 +2358,6 @@ func _stage_details(location: int, reverse := false) -> void:
 		refresh_chips.call()
 		if bool(ui.open):
 			fn.rebuild.call()
-
-	# Quick pick buttons.
-	for p: Dictionary in picks:
-		var pb := _button("", func():
-			for k: String in p["set"]:
-				selection[k] = p["set"][k]
-			if p.has("ai"):
-				for k: String in p["ai"]:
-					Settings.set_value(k, p["ai"][k])
-			refresh_all.call()
-			if fn.has("hero"):
-				fn.hero.call(), 0)
-		pb.custom_minimum_size = Vector2(330, 78)
-		var inner := VBoxContainer.new()
-		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		inner.offset_left = 16
-		inner.offset_right = -12
-		inner.alignment = BoxContainer.ALIGNMENT_CENTER
-		inner.add_theme_constant_override("separation", 0)
-		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var pn := Label.new()
-		pn.text = String(p["n"])
-		pn.add_theme_font_size_override("font_size", 25)
-		pn.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		inner.add_child(pn)
-		var pd := Label.new()
-		pd.text = String(p["d"])
-		pd.add_theme_font_size_override("font_size", 16)
-		pd.add_theme_color_override("font_color", Color("#6a543e"))
-		pd.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		inner.add_child(pd)
-		pb.add_child(inner)
-		picks_box.add_child(pb)
-		pick_buttons.append(pb)
 
 	# Drawer body builders.
 	var course_tab := func():
@@ -2545,32 +2473,47 @@ func _stage_details(location: int, reverse := false) -> void:
 
 	# Live background: build the stage behind the screen, then fade the still image out. Rebuilt when the drawer
 	# closes with different distance, time of day or weather.
-	var live := {"sig": ""}
 	var loading_tag := PaperTheme.tag("Loading live preview…", 18)
 	loading_tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	loading_tag.offset_top = 30
+	loading_tag.offset_top = 6
 	loading_tag.visible = false
 	root.add_child(loading_tag)
+	# The live preview renders into a small viewport that fills the photo on the page.
+	var svp := SubViewport.new()
+	svp.size = Vector2i(768, 446)
+	svp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(svp)
+	svp.tree_exiting.connect(func():
+		# Hand the camera back to the preview race so the menus behind keep working.
+		for c in svp.get_children():
+			if c is Camera3D and is_instance_valid(race) and not race.is_queued_for_deletion():
+				c.reparent(race, false)
+				c.make_current())
 	fn.hero = func():
 		if Settings.fx_level() < 1:
 			return
-		var sig := "%d_%d_%d" % [stage_index.call(), int(selection.time), int(selection.weather)]
+		var sig: String = cur_sig.call()
 		if sig == String(live.sig):
 			return
 		live.sig = sig
+		live.tex = null
 		loading_tag.visible = true
-		var show := create_tween()
-		show.tween_property(art, "self_modulate:a", 1.0, 0.15)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		if not is_instance_valid(root):
 			return
+		for c in svp.get_children():
+			svp.remove_child(c)
+			c.queue_free()
 		_hero_start(stage_index.call(), int(selection.time), int(selection.weather))
 		if not is_instance_valid(root):
 			return
+		if race != null and race.camera != null:
+			race.camera.reparent(svp, false)
+			race.camera.make_current()
+			live.tex = svp.get_texture()
+			dossier.set_photo(live.tex)
 		loading_tag.visible = false
-		var hide := create_tween()
-		hide.tween_property(art, "self_modulate:a", 0.0, 0.7)
 
 	# Open / close.
 	var set_drawer := func(open: bool):
@@ -2591,7 +2534,7 @@ func _stage_details(location: int, reverse := false) -> void:
 		fn.focus_closed.call()
 		fn.hero.call()
 	fn.focus_closed = func():
-		var rows: Array = [pick_buttons, summary_chips, _focus_controls(bar), [customise]]
+		var rows: Array = [summary_chips, [customise], _focus_controls(bar)]
 		_focus_rows(rows.filter(func(r): return not r.is_empty()), _focus_controls(bar)[-1])
 
 	customise.pressed.connect(func():
@@ -2610,10 +2553,8 @@ func _stage_details(location: int, reverse := false) -> void:
 			close_drawer.call()
 		else:
 			back_to_carousel.call(), 0)
+	place.call(back, Rect2(16, 14, 150, 56))
 	bar.add_child(back)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.add_child(spacer)
 	var start := _button("Start run" if Game.mode == Game.Mode.TIME_TRIAL else "Start race", func():
 		Game.stage_index = stage_index.call()
 		if circuit:
@@ -2627,8 +2568,8 @@ func _stage_details(location: int, reverse := false) -> void:
 		else:
 			Game.show_ghost = bool(selection.ghost)
 		_start_race(), 300, true)
-	start.custom_minimum_size.y = 72
-	start.add_theme_font_size_override("font_size", 32)
+	place.call(start, Rect2(458, 628, 450, 80))
+	start.add_theme_font_size_override("font_size", 34)
 	bar.add_child(start)
 	_back = func():
 		if bool(ui.open):
@@ -3649,7 +3590,7 @@ func _results_back() -> void:
 	if Game.mode == Game.Mode.CHAMPIONSHIP:
 		_title()
 	else:
-		_stage_select()
+		_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false)))
 
 
 func _tt_results(r: Dictionary) -> void:
@@ -3750,7 +3691,7 @@ func _tt_results(r: Dictionary) -> void:
 		_start_race(), 220))
 	bar.add_child(_button("Stages", func():
 		await _start_attract(Game.stage_index)
-		_stage_select(), 180))
+		_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false))), 180))
 	bar.add_child(_button("Menu", func():
 		await _start_attract(Game.stage_index)
 		_title(), 160))
@@ -3792,7 +3733,7 @@ func _race_results(r: Dictionary) -> void:
 	bar.add_child(retry)
 	bar.add_child(_button("Stages", func():
 		await _start_attract(Game.stage_index)
-		_stage_select(), 180))
+		_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false))), 180))
 	bar.add_child(_button("Menu", func():
 		await _start_attract(Game.stage_index)
 		_title(), 160))
@@ -4355,7 +4296,7 @@ func _run_shot() -> void:
 		match view:
 			"title": _title()
 			"cars": _car_select()
-			"stages": _stage_select()
+			"stages": _stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false)))
 			"events": _event_type()
 			"carousel": _stage_carousel(false, int(_shot.get("stage", 0)))
 			"circuits": _stage_carousel(true)

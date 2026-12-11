@@ -48,6 +48,8 @@ var _fade: Tween
 var _voice_id := ""
 var _saved_voice := ""
 var _saved_detail := 0
+var _last_take := {}                     # call key -> index of the take last played
+var _last_any_take := -1                 # the take index used for the previous call of any key (varies the wording)
 var _streams := {}                       # call key -> {stream, gain_db}
 
 
@@ -147,7 +149,13 @@ func _load_voice() -> void:
 			voice = "george"
 			path = clip_path(voice, key)
 		if ResourceLoader.exists(path, "AudioStream"):
-			_streams[key] = {"stream": load(path), "gain_db": clip_gain_db(voice, key)}
+			# Other takes of the same call (key_2.ogg, key_3.ogg ...) so a phrase is not heard on every corner.
+			var takes: Array = [load(path)]
+			for n in range(2, 7):
+				var alt := path.replace(".ogg", "_%d.ogg" % n)
+				if ResourceLoader.exists(alt, "AudioStream"):
+					takes.append(load(alt))
+			_streams[key] = {"stream": takes[0], "takes": takes, "gain_db": clip_gain_db(voice, key)}
 
 
 ## Re-aim after the car is moved (respawn, recovery, lap line). Never interrupts a clip that is
@@ -197,10 +205,27 @@ func call_ahead(station: float, speed: float) -> void:
 	var clip: Dictionary = _streams[key]
 	if _fade:
 		_fade.kill()
-	stream = clip.stream
+	stream = _pick_take(key, clip)
 	volume_db = linear_to_db(volume) + float(clip.gain_db)
 	play()
 	call_started.emit(key, station, index)
+
+
+## One of the takes for this call, never the one just used for it, and rarely the same tip twice running.
+func _pick_take(key: String, clip: Dictionary) -> AudioStream:
+	var takes: Array = clip.get("takes", [clip.stream])
+	if takes.size() <= 1:
+		return clip.stream
+	var options: Array = []
+	for i in takes.size():
+		if i != int(_last_take.get(key, -1)) and i != _last_any_take:
+			options.append(i)
+	if options.is_empty():
+		options = range(takes.size())
+	var chosen: int = options.pick_random()
+	_last_take[key] = chosen
+	_last_any_take = chosen
+	return takes[chosen]
 
 
 func _key(note: Dictionary) -> String:
