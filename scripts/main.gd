@@ -3382,6 +3382,7 @@ func _settings() -> void:
 				Haptics.impulse(0.6, 0.12), "%d%%", 100.0))
 			list.add_child(_choice("Phone vibration (when no controller)", ["Off", "On"], 1 if Settings.g("phone_vibration") else 0, func(i): Settings.set_value("phone_vibration", i == 1)))
 			list.add_child(_button("Test vibration", func(): Haptics.impulse(0.8, 0.25)))
+			list.add_child(_choice("Sound set", ["Original", "New (realistic)"], int(Settings.g("sound_set")), func(i): Settings.set_value("sound_set", i)))
 			list.add_child(_slider("Master volume", 0.0, 1.0, 0.05, float(Settings.g("master_vol")), func(v): Settings.set_value("master_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Effects volume", 0.0, 1.0, 0.05, float(Settings.g("sfx_vol")), func(v): Settings.set_value("sfx_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Engine volume", 0.0, 1.0, 0.05, float(Settings.g("engine_vol")), func(v): Settings.set_value("engine_vol", v), "%d%%", 100.0))

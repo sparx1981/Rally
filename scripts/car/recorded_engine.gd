@@ -12,6 +12,17 @@ const FAMILIES := {
 ## truck) a sub-octave layer of the same engine so it rumbles.
 const GAIN_MUL := {"truck": 1.75, "suv": 1.35, "buggy": 1.3}
 const PITCH_MUL := {"truck": 0.8, "suv": 0.9}
+## "New" sound set (audio/el/engine): every body style picks one of nine engine voices and a pitch offset, so most cars sound different.
+const EL_STYLE := {
+	"classic": ["classic", 1.0], "mini": ["mini", 1.0], "escort": ["mini", 0.9], "estate": ["diesel", 1.1],
+	"stratos": ["v6", 1.08], "groupb_rwd": ["grpb", 0.95], "quattro": ["five", 1.0], "t16": ["grpb", 1.0],
+	"groups": ["grpb", 1.12], "integrale": ["boxer", 1.12], "gt4": ["boxer", 0.92], "impreza": ["boxer", 1.0],
+	"evo": ["five", 1.16], "wrc": ["boxer", 1.06], "rally2": ["mini", 1.15], "rally1": ["grpb", 0.88],
+	"suv": ["diesel", 0.9], "truck": ["diesel", 0.78], "buggy": ["bug", 1.18], "beetle": ["bug", 0.95],
+	"e36": ["classic", 1.12], "capri": ["v6", 0.86], "cossie": ["five", 1.06], "pikes": ["v8", 1.14],
+	"berlinette": ["mini", 0.88], "gtv6": ["v6", 1.0], "m1": ["classic", 1.2], "r5": ["mini", 1.08],
+	"sixr4": ["v6", 1.12], "celica": ["mini", 1.22], "patrol": ["diesel", 0.84],
+}
 const BUS := &"Engine"
 static var _loops := {}
 
@@ -27,11 +38,19 @@ var _sub: Array[Node] = []
 func _init(parent: Node, style: String, with_coast: bool, exhaust_position := Vector3.ZERO) -> void:
 	_with_coast = with_coast
 	var family: String = FAMILIES.get(style, "turbo")
+	var el_pitch := 1.0
+	if use_el():
+		var e: Array = EL_STYLE.get(style, ["five", 1.0])
+		family = "el/engine/" + String(e[0])
+		el_pitch = float(e[1])
 	var trial := trial_family()
 	if trial != "":
 		family = trial   # a private test bank replaces every car's engine
 	_gain_mul = float(GAIN_MUL.get(style, 1.0))
 	_pitch_mul = float(PITCH_MUL.get(style, 1.0))
+	if family.begins_with("el/"):
+		_gain_mul = 1.0
+		_pitch_mul = el_pitch
 	_trial = trial != ""
 	var states := ["power", "coast"] if with_coast else ["power"]
 	for state: String in states:
@@ -48,12 +67,12 @@ func _init(parent: Node, style: String, with_coast: bool, exhaust_position := Ve
 				voice = exhaust
 			voice.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 			voice.bus = &"EngineTest" if trial != "" else BUS
-			voice.stream = loop_from_file("%s_%s_%d.wav" % [family, state, band])
+			voice.stream = loop_from_file("%s_%s_%d.%s" % [family, state, band, "ogg" if family.begins_with("el/") else "wav"])
 			voice.volume_db = -80.0
 			parent.add_child(voice)
 			_voices.append(voice)
 	_levels.resize(_voices.size())
-	if style == "truck":
+	if style == "truck" and not family.begins_with("el/"):
 		# Sub-octave rumble: the two lowest bands again, an octave down.
 		for band in [0, 1, 2]:
 			var sub: Node
@@ -100,7 +119,17 @@ static func has_trial_engines() -> bool:
 	return ResourceLoader.exists("res://audio/trial/celica_power_0.wav") or ResourceLoader.exists("res://audio/trial/ds3_power_0.wav")
 
 
-static func loop_from_file(file: String) -> AudioStreamWAV:
+static func use_el() -> bool:
+	return int(Settings.g("sound_set")) == 1 and ResourceLoader.exists("res://audio/el/engine/classic_power_0.ogg")
+
+
+static func loop_from_file(file: String) -> AudioStream:
+	if file.begins_with("el/"):
+		if not _loops.has(file):
+			var ogg := (load("res://audio/" + file) as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
+			ogg.loop = true
+			_loops[file] = ogg
+		return _loops[file]
 	if not _loops.has(file):
 		var path := ("res://audio/%s" % file) if file.begins_with("trial/") else ("res://audio/recorded/" + file)
 		var sample := load(path) as AudioStreamWAV

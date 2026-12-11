@@ -67,7 +67,7 @@ var _srng := RandomNumberGenerator.new()   # synthesis thread only
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.seed = 77
-	Settings.changed.connect(func(key): if key == "engine_set" and _engine_voice != null and _engine_style != "": engine_start(_engine_style))
+	Settings.changed.connect(_on_setting)
 	_streams["impact"] = IMPACT_OGG
 	_streams["land"] = LAND_OGG
 	_streams["roll_wet"] = RecordedEngine.loop_from_file("wet_roll.wav")
@@ -102,6 +102,13 @@ func _ready() -> void:
 	get_viewport().gui_focus_changed.connect(func(_c): _ui(UI_FOCUS, -20.0))
 	# Synthesis takes a moment on phones: do it off the main thread.
 	_synthesis_task = WorkerThreadPool.add_task(_synth_all)
+
+
+func _on_setting(key: String) -> void:
+	if key == "sound_set":
+		_apply_sound_set()
+	if (key == "engine_set" or key == "sound_set") and _engine_voice != null and _engine_style != "":
+		engine_start(_engine_style)
 
 
 func _exit_tree() -> void:
@@ -147,8 +154,49 @@ func _synth_done(out: Dictionary) -> void:
 	for k in out.keys():
 		_streams[k] = out[k]
 	_ready_synth = true
+	_apply_sound_set()
 	if _pending_amb != "":
 		set_ambience(_pending_amb)
+
+
+## "New" sound set: swaps in the ElevenLabs-made tyre, weather and impact sounds (audio/el/sfx); "Original" restores the old ones.
+const EL_STREAMS := {"roll_tarmac": "roll_tarmac", "roll_snow": "roll_snow", "roll_dirt": "roll_dirt", "roll_wet": "roll_wet",
+	"rain": "rain", "wind": "wind", "land": "land", "impact": "crash", "gear": "gear"}
+const EL_LOOPED := ["roll_tarmac", "roll_snow", "roll_dirt", "roll_wet", "rain", "wind"]
+var _orig_streams := {}
+var _orig_players := {}
+
+
+func _el_ogg(file: String, looped: bool) -> AudioStream:
+	var path := "res://audio/el/sfx/%s.ogg" % file
+	if not ResourceLoader.exists(path):
+		return null
+	var st := (load(path) as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
+	st.loop = looped
+	return st
+
+
+func _apply_sound_set() -> void:
+	var on := int(Settings.g("sound_set")) == 1
+	for k: String in EL_STREAMS:
+		if not _streams.has(k):
+			continue
+		if not _orig_streams.has(k):
+			_orig_streams[k] = _streams[k]
+		var st: AudioStream = _el_ogg(EL_STREAMS[k], k in EL_LOOPED) if on else null
+		_streams[k] = st if st != null else _orig_streams[k]
+	var players := {"skid": [_skid, "skid_tarmac"], "gravel_roll": [_gravel_roll, "roll_gravel"]}
+	for key: String in players:
+		var pl: AudioStreamPlayer = players[key][0]
+		if pl == null:
+			continue
+		if not _orig_players.has(key):
+			_orig_players[key] = pl.stream
+		var st2: AudioStream = _el_ogg(players[key][1], true) if on else null
+		var playing := pl.playing
+		pl.stream = st2 if st2 != null else _orig_players[key]
+		if playing:
+			pl.play()
 
 
 func _looping_player(src: AudioStream, bus: String) -> AudioStreamPlayer:
@@ -444,7 +492,8 @@ func set_ambience(kind: String) -> void:
 	else:
 		var st: AudioStreamOggVorbis = AMBIENCE_OGG.duplicate()
 		st.loop = true
-		_amb.stream = st
+		var el_amb := _el_ogg("amb_meadow", true) if int(Settings.g("sound_set")) == 1 else null
+		_amb.stream = el_amb if el_amb != null else st
 		_amb.volume_db = -14.0
 		_amb.play()
 
