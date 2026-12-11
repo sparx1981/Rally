@@ -2,13 +2,14 @@ class_name PaperTheme
 extends RefCounted
 ## Cream card UI with dark-ink cut edges and a soft warm drop shadow (never grey).
 
-const CREAM := Color("#f3e9d6")
-const CREAM_HI := Color("#f8dca4")
-const CREAM_DOWN := Color("#ecc683")
-const INK := Color("#3a2a1c")
-const EDGE := Color("#5a3a22")
+const CREAM := Color("#f7f0e0")
+const CREAM_HI := Color("#fff8e8")
+const CREAM_DOWN := Color("#e8d9b8")
+const INK := Color("#2c2018")
+const EDGE := Color("#7d5a38")
+const BEVEL := Color("#d2bf94")
 const SHADOW := Color(0.23, 0.13, 0.05, 0.35)
-const ACCENT := Color("#c8553d")
+const ACCENT := Color("#d33a2a")
 
 static var _theme: Theme
 
@@ -30,12 +31,14 @@ static func box(bg: Color, border := EDGE, bw := 3, radius := 8, shadow := 6) ->
 	return s
 
 
+## The UI face: Roboto Condensed bold, like the printed labels on the mock-ups.
 static func font() -> Font:
-	var f := SystemFont.new()
-	f.font_names = PackedStringArray(["Noto Serif", "Georgia", "DejaVu Serif", "Liberation Serif", "serif"])
-	f.font_weight = 600
-	f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-	return f
+	return PaperCraft.font("cond", 700)
+
+
+## A button face: a cream piece of paper with a hand-cut edge and a soft warm drop shadow.
+static func card(bg: Color, border := Color("#c4aa78"), radius := 10, shadow := 6) -> PaperBox:
+	return PaperBox.make(bg, border, {"radius": radius, "shadow": float(shadow) / 6.0 * 0.9, "edge_w": 1.6, "amp": 0.9, "step": 9.0})
 
 
 static func get_theme() -> Theme:
@@ -43,17 +46,13 @@ static func get_theme() -> Theme:
 		return _theme
 	var t := Theme.new()
 	t.default_font = font()
-	t.default_font_size = 26
-	var normal := box(CREAM)
-	var hover := box(CREAM_HI)
-	var pressed := box(CREAM_DOWN, EDGE, 3, 8, 2)
-	var focus := box(Color(0, 0, 0, 0), ACCENT, 4, 10, 0)
-	focus.draw_center = false
-	focus.expand_margin_left = 4
-	focus.expand_margin_right = 4
-	focus.expand_margin_top = 4
-	focus.expand_margin_bottom = 4
-	var disabled := box(Color("#e2dacb"), Color("#9a8a78"))
+	t.default_font_size = 28
+	var normal := card(CREAM)
+	var hover := card(CREAM_HI)
+	var pressed := card(CREAM_DOWN, Color("#c4aa78"), 10, 1)
+	var focus := PaperBox.make(Color(0, 0, 0, 0), ACCENT, {"edge_w": 4.0, "radius": 10.0})
+	focus.ring = true
+	var disabled := card(Color("#e6dccb"), Color("#c9bba3"), 10, 0)
 	for cls in ["Button", "OptionButton", "CheckButton"]:
 		t.set_stylebox("normal", cls, normal)
 		t.set_stylebox("hover", cls, hover)
@@ -68,8 +67,8 @@ static func get_theme() -> Theme:
 		t.set_color("font_hover_pressed_color", cls, INK)
 		t.set_color("font_disabled_color", cls, Color("#8a7a68"))
 	t.set_color("font_color", "Label", INK)
-	t.set_stylebox("panel", "PanelContainer", box(CREAM, EDGE, 3, 10, 8))
-	t.set_stylebox("panel", "Panel", box(CREAM, EDGE, 3, 10, 8))
+	t.set_stylebox("panel", "PanelContainer", box(CREAM, BEVEL, 3, 12, 8))
+	t.set_stylebox("panel", "Panel", box(CREAM, BEVEL, 3, 12, 8))
 	# Drop-down lists (OptionButton pop-ups): a cream paper sheet with ink-cut rows and a warm highlight.
 	var sheet := box(CREAM, EDGE, 3, 10, 10)
 	sheet.content_margin_left = 8
@@ -90,22 +89,29 @@ static func get_theme() -> Theme:
 	t.set_color("font_color", "PopupMenu", INK)
 	t.set_color("font_hover_color", "PopupMenu", INK)
 	t.set_color("font_separator_color", "PopupMenu", ACCENT)
-	t.set_font_size("font_size", "PopupMenu", 26)
+	t.set_font_size("font_size", "PopupMenu", 28)
 	t.set_font_size("font_separator_size", "PopupMenu", 20)
 	t.set_constant("v_separation", "PopupMenu", 14)
 	t.set_constant("item_start_padding", "PopupMenu", 10)
 	t.set_constant("item_end_padding", "PopupMenu", 10)
+	# A cardboard channel with a darker, pressed-in lower edge; the part already travelled is a deeper kraft.
 	var track_sb := StyleBoxFlat.new()
-	track_sb.bg_color = Color("#c9b08a")
-	track_sb.set_corner_radius_all(4)
-	track_sb.content_margin_top = 4
-	track_sb.content_margin_bottom = 4
+	track_sb.bg_color = Color("#d9bf93")
+	track_sb.set_corner_radius_all(9)
+	track_sb.border_color = EDGE
+	track_sb.set_border_width_all(3)
+	track_sb.content_margin_top = 8
+	track_sb.content_margin_bottom = 8
+	track_sb.anti_aliasing = true
 	t.set_stylebox("slider", "HSlider", track_sb)
 	var fill := StyleBoxFlat.new()
-	fill.bg_color = ACCENT
-	fill.set_corner_radius_all(4)
-	fill.content_margin_top = 4
-	fill.content_margin_bottom = 4
+	fill.bg_color = Color("#b98c5a")
+	fill.set_corner_radius_all(9)
+	fill.border_color = EDGE
+	fill.set_border_width_all(3)
+	fill.content_margin_top = 8
+	fill.content_margin_bottom = 8
+	fill.anti_aliasing = true
 	t.set_stylebox("grabber_area", "HSlider", fill)
 	t.set_stylebox("grabber_area_highlight", "HSlider", fill)
 	var sfocus := focus.duplicate()
@@ -117,19 +123,32 @@ static func get_theme() -> Theme:
 
 
 static func _knob(c: Color) -> Texture2D:
-	var img := Image.create(30, 30, false, Image.FORMAT_RGBA8)
+	var n := 40
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	for y in 30:
-		for x in 30:
-			var d := Vector2(x - 14.5, y - 14.5).length()
-			if d < 14.0:
-				img.set_pixel(x, y, EDGE if d > 11.0 else c)
+	var mid := (n - 1) * 0.5
+	for y in n:
+		for x in n:
+			var d := Vector2(x - mid, y - mid).length()
+			if d < mid + 0.5:
+				var col := c
+				if d > mid - 3.0:
+					col = EDGE
+				elif d < 5.0:
+					col = c.darkened(0.14)
+				elif int(d) % 4 == 0:
+					col = c.darkened(0.07)
+				img.set_pixel(x, y, col)
 	return ImageTexture.create_from_image(img)
 
 
+## A label on a paper tag. Large text (titles) becomes a torn-paper plate taped to cardboard, small text a
+## cream chip.
 static func tag(text: String, size := 26, bg := CREAM) -> PanelContainer:
+	if size >= 30:
+		return plate(text, size)
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", box(bg, EDGE, 3, 8, 5))
+	p.add_theme_stylebox_override("panel", card(bg, Color("#c4aa78"), 8, 4))
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
@@ -138,4 +157,47 @@ static func tag(text: String, size := 26, bg := CREAM) -> PanelContainer:
 	p.add_child(l)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+
+## A big heading on a torn-paper plate: heavy condensed capitals in dark ink.
+static func plate(text: String, size := 40) -> PaperPlate:
+	var p := PaperPlate.new()
+	p.seed_v = absi(text.hash()) % 100000
+	var l := Label.new()
+	l.text = text.to_upper()
+	l.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", PaperCraft.INK)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(l)
+	return p
+
+
+## A strip of masking tape with text on it. `red_first` sets the first word in red (the "SELECT" in
+## "SELECT EVENT TYPE"); `hand` uses the handwritten face for tips and co-driver notes.
+static func strip(text: String, size := 22, red_first := false, hand := false) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := PaperBox.make(Color("#efe2bd"), Color(PaperCraft.KRAFT_LIGHT, 0.95), {"radius": 2.0, "amp": 1.6, "step": 8.0, "shadow": 0.7, "light": 0.5, "margins": Vector4(18, 6, 18, 8), "seed": absi(text.hash()) % 9000})
+	p.add_theme_stylebox_override("panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(h)
+	var words := text.split(" ", false, 1) if red_first else PackedStringArray([text])
+	for i in words.size():
+		var l := Label.new()
+		l.text = words[i].to_upper() if red_first else words[i]
+		l.add_theme_font_size_override("font_size", size)
+		if hand:
+			l.add_theme_font_override("font", PaperCraft.font("hand", 600))
+			l.add_theme_font_size_override("font_size", size + 6)
+		else:
+			l.add_theme_font_override("font", PaperCraft.font("cond", 800 if red_first else 600))
+		l.add_theme_color_override("font_color", PaperCraft.RED if red_first and i == 0 else PaperCraft.INK)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(l)
 	return p

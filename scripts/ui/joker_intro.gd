@@ -22,7 +22,10 @@ const END_T := 22.0
 var _t := 0.0
 var _title: Label
 var _body: Label
-var _next: Button
+var _next: PaperButton
+var _prev: PaperButton
+var _kicker: Label
+var _dots: Control
 var _font: Font
 
 
@@ -31,8 +34,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	theme = PaperTheme.get_theme()
 	_font = PaperTheme.font()
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 10, 8))
+	var card := PaperSheet.new(18)
+	card.deco = PaperSheet.Deco.TAPE
 	add_child(card)
 	card.anchor_left = 0.5
 	card.anchor_right = 1.0
@@ -40,31 +43,53 @@ func _ready() -> void:
 	card.anchor_bottom = 0.5
 	card.offset_left = 20
 	card.offset_right = -40
-	card.offset_top = -150
-	card.offset_bottom = 150
+	card.offset_top = -190
+	card.offset_bottom = 190
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 12)
+	col.add_theme_constant_override("separation", 10)
 	card.add_child(col)
+	_kicker = Label.new()
+	_kicker.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	_kicker.add_theme_font_size_override("font_size", 24)
+	_kicker.add_theme_color_override("font_color", PaperCraft.RED)
+	col.add_child(_kicker)
 	_title = Label.new()
-	_title.add_theme_font_size_override("font_size", 36)
-	_title.add_theme_color_override("font_color", PaperTheme.ACCENT)
+	_title.add_theme_font_override("font", PaperCraft.font("stencil", 400))
+	_title.add_theme_font_size_override("font_size", 44)
+	_title.add_theme_color_override("font_color", PaperCraft.INK)
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_title)
 	_body = Label.new()
+	_body.add_theme_font_override("font", PaperCraft.font("body", 500))
 	_body.add_theme_font_size_override("font_size", 24)
-	_body.add_theme_color_override("font_color", PaperTheme.INK)
+	_body.add_theme_color_override("font_color", PaperCraft.INK)
 	_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body.custom_minimum_size.x = 440
 	col.add_child(_body)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(spacer)
+	_dots = Control.new()
+	_dots.custom_minimum_size = Vector2(0, 26)
+	_dots.draw.connect(_draw_dots)
+	col.add_child(_dots)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_END
 	row.add_theme_constant_override("separation", 12)
 	col.add_child(row)
-	var skip := Button.new()
-	skip.text = "Skip"
+	var skip := PaperButton.new()
+	skip.text = "SKIP"
+	skip.custom_minimum_size.x = 120
 	skip.pressed.connect(_finish)
 	row.add_child(skip)
-	_next = Button.new()
-	_next.text = "Next"
+	_prev = PaperButton.new()
+	_prev.text = "BACK"
+	_prev.pressed.connect(_back_step)
+	row.add_child(_prev)
+	_next = PaperButton.new()
+	_next.text = "NEXT"
+	_next.primary = true
+	_next.custom_minimum_size.x = 190
 	_next.pressed.connect(_advance)
 	row.add_child(_next)
 	_set_step(0)
@@ -79,9 +104,27 @@ func _step_index() -> int:
 
 
 func _set_step(i: int) -> void:
-	_title.text = String(STEPS[i]["title"])
+	_title.text = String(STEPS[i]["title"]).to_upper()
 	_body.text = String(STEPS[i]["body"])
-	_next.text = "Let's race" if i == STEPS.size() - 1 else "Next"
+	_kicker.text = "RALLYCROSS 101  \u00b7  %d OF %d" % [i + 1, STEPS.size()]
+	_next.text = "LET'S RACE" if i == STEPS.size() - 1 else "NEXT"
+	_prev.visible = i > 0
+	_dots.queue_redraw()
+
+
+func _back_step() -> void:
+	var i := _step_index()
+	if i <= 0:
+		return
+	Sfx.click()
+	_t = float(STEPS[i - 1]["t"]) + 0.01
+
+
+func _draw_dots() -> void:
+	var cur := _step_index()
+	for k in STEPS.size():
+		var c := Vector2(14.0 + 26.0 * k, 13.0)
+		_dots.draw_circle(c, 8.0 if k == cur else 6.0, PaperCraft.RED if k == cur else PaperCraft.KRAFT)
 
 
 func _advance() -> void:
@@ -100,7 +143,7 @@ func _finish() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	var i := _step_index()
-	if _title.text != String(STEPS[i]["title"]):
+	if _title.text != String(STEPS[i]["title"]).to_upper():
 		_set_step(i)
 	if _t > END_T + 4.0:
 		_t = float(STEPS[STEPS.size() - 1]["t"]) + 0.5   # hold on the last step until the player continues

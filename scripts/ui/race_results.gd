@@ -67,11 +67,14 @@ func setup(r: Dictionary, info := {}) -> RaceResults:
 	_podium.setup(rows, pos)
 	add_child(_podium)
 
+	var sheet := PaperSheet.new(14)
+	sheet.deco = PaperSheet.Deco.BINDER
+	sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sheet.size_flags_stretch_ratio = 1.15
+	add_child(sheet)
 	var right := VBoxContainer.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.size_flags_stretch_ratio = 1.15
-	right.add_theme_constant_override("separation", 10)
-	add_child(right)
+	right.add_theme_constant_override("separation", 8)
+	sheet.add_child(right)
 	right.add_child(_header())
 	right.add_child(_classification())
 	_confetti = _make_confetti()
@@ -170,7 +173,7 @@ func _strip(i: int, r: Dictionary, max_gap: float) -> Control:
 	var you: bool = r["player"]
 	var panel := PanelContainer.new()
 	var bg := Color("#f0cf6a") if you else PaperTheme.CREAM
-	panel.add_theme_stylebox_override("panel", PaperTheme.box(bg, PaperTheme.ACCENT if you else PaperTheme.EDGE, 4 if you else 2, 6, 3))
+	panel.add_theme_stylebox_override("panel", PaperBox.make(bg, PaperTheme.ACCENT if you else Color("#b99a66"), {"radius": 3.0, "amp": 1.0, "step": 10.0, "shadow": 0.7, "light": 0.5, "edge_w": 3.0 if you else 1.5, "margins": Vector4(10, 3, 14, 3)}))
 	panel.custom_minimum_size.y = 40
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
@@ -179,7 +182,7 @@ func _strip(i: int, r: Dictionary, max_gap: float) -> Control:
 	var pos_box := Panel.new()
 	pos_box.custom_minimum_size = Vector2(34, 30)
 	var pc: Color = medal[i] if i < 3 else Color("#e6d9bf")
-	pos_box.add_theme_stylebox_override("panel", PaperTheme.box(pc, PaperTheme.EDGE, 2, 5, 0))
+	pos_box.add_theme_stylebox_override("panel", PaperBox.make(pc, Color("#8a6a42"), {"radius": 3.0, "amp": 0.7, "step": 8.0, "shadow": 0.0, "light": 0.8, "edge_w": 1.5, "margins": Vector4(0, 0, 0, 0)}))
 	var pl := Label.new()
 	pl.text = str(i + 1)
 	pl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -456,8 +459,9 @@ class Podium:
 			draw_rect(Rect2(x + 6.0, y + 6.0, bw + depth, h), Color(0.23, 0.13, 0.05, 0.22))
 			draw_colored_polygon(PackedVector2Array([Vector2(x + bw, y), Vector2(x + bw + depth, y - 10.0), Vector2(x + bw + depth, y + h - 10.0), Vector2(x + bw, y + h)]), col.darkened(0.22))
 			draw_colored_polygon(PackedVector2Array([Vector2(x, y), Vector2(x + depth, y - 10.0), Vector2(x + bw + depth, y - 10.0), Vector2(x + bw, y)]), col.lightened(0.28))
-			draw_rect(front, col)
-			draw_rect(front, edge, false, 3.0)
+			draw_set_transform(shake + front.position, 0.0, Vector2.ONE)
+			PaperCraft.draw_ops(self, PaperCraft.ops_for(front.size, {"fill": col, "edge": edge, "edge_w": 2.5, "seed": 60 + place, "radius": 2.0, "amp": 1.4, "step": 14.0, "shadow": 0.0, "light": 0.9, "crumple": true}))
+			draw_set_transform(shake, 0.0, Vector2.ONE)
 			draw_polyline(PackedVector2Array([Vector2(x + bw, y), Vector2(x + bw + depth, y - 10.0), Vector2(x + bw + depth, y + h - 10.0), Vector2(x + bw, y + h)]), edge, 3.0)
 			draw_polyline(PackedVector2Array([Vector2(x, y), Vector2(x + depth, y - 10.0), Vector2(x + bw + depth, y - 10.0)]), edge, 3.0)
 			var nsz := int(clampf(h * 0.55, 20.0, 84.0))

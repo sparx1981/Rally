@@ -112,13 +112,13 @@ class Card:
 		focus_mode = Control.FOCUS_ALL
 		custom_minimum_size = o.get("size", Vector2(300, 300))
 		size = custom_minimum_size
-		add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 8, 6))
-		add_theme_stylebox_override("hover", PaperTheme.box(PaperTheme.CREAM_HI, PaperTheme.EDGE, 3, 8, 6))
-		add_theme_stylebox_override("pressed", PaperTheme.box(PaperTheme.CREAM_DOWN, PaperTheme.EDGE, 3, 8, 2))
+		# A card is a sheet of paper mounted on cardboard: kraft backing normally, red backing when it is selected.
+		_set_backing(PaperCraft.KRAFT)
+		add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		var margin := MarginContainer.new()
 		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		for side in ["left", "right", "top", "bottom"]:
-			margin.add_theme_constant_override("margin_" + side, 12 if side != "bottom" else 26)
+			margin.add_theme_constant_override("margin_" + side, 22 if side != "bottom" else 38)
 		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(margin)
 		var v := VBoxContainer.new()
@@ -126,24 +126,25 @@ class Card:
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		margin.add_child(v)
 		var title := Label.new()
-		title.text = str(o.get("title", ""))
+		title.text = str(o.get("title", "")).to_upper()
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		title.add_theme_font_size_override("font_size", int(o.get("title_size", 28)))
-		title.add_theme_color_override("font_color", PaperTheme.EDGE)
+		title.add_theme_font_override("font", PaperCraft.font("stencil") if int(o.get("title_size", 28)) >= 40 else PaperCraft.font("cond", 800))
+		title.add_theme_color_override("font_color", PaperTheme.INK)
 		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(title)
 		if o.get("image") != null:
 			var frame := PanelContainer.new()
-			frame.add_theme_stylebox_override("panel", PaperTheme.box(Color("#d8c8a8"), PaperTheme.EDGE, 3, 5, 0))
+			frame.add_theme_stylebox_override("panel", PaperTheme.box(Color("#fbf6ea"), PaperCraft.SHEET_EDGE, 3, 3, 0))
 			frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			frame.clip_contents = true
 			var fs: StyleBoxFlat = frame.get_theme_stylebox("panel")
-			fs.content_margin_left = 3
-			fs.content_margin_right = 3
-			fs.content_margin_top = 3
-			fs.content_margin_bottom = 3
+			fs.content_margin_left = 6
+			fs.content_margin_right = 6
+			fs.content_margin_top = 6
+			fs.content_margin_bottom = 6
 			v.add_child(frame)
 			var img := TextureRect.new()
 			img.texture = o.image
@@ -151,23 +152,26 @@ class Card:
 			img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			img.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			frame.add_child(img)
+			var tapes := TapedCorners.new()
+			tapes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			frame.add_child(tapes)
 			if str(o.get("badge", "")) != "":
 				var badge := Label.new()
-				badge.text = str(o.badge)
-				badge.add_theme_font_size_override("font_size", 13)
-				badge.add_theme_color_override("font_color", Color("#efe3c8"))
-				var bs := StyleBoxFlat.new()
-				bs.bg_color = Color(0.25, 0.17, 0.1, 0.78)
-				bs.set_corner_radius_all(3)
+				badge.text = str(o.badge).to_upper()
+				badge.add_theme_font_size_override("font_size", 14)
+				badge.add_theme_font_override("font", PaperCraft.font("cond", 800))
+				badge.add_theme_color_override("font_color", Color(0.45, 0.3, 0.16, 0.9))
+				var bs := PaperCraft.rounded(Color(1, 1, 1, 0.0), 3, Color(0.45, 0.3, 0.16, 0.8), 2, 0)
 				bs.content_margin_left = 8
 				bs.content_margin_right = 8
-				bs.content_margin_top = 2
-				bs.content_margin_bottom = 3
+				bs.content_margin_top = 1
+				bs.content_margin_bottom = 2
 				badge.add_theme_stylebox_override("normal", bs)
-				badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-				badge.offset_left = 8
-				badge.offset_top = -30
-				badge.offset_bottom = -8
+				badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+				badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+				badge.offset_right = -14
+				badge.offset_top = 22
+				badge.rotation = deg_to_rad(-2.0)
 				badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 				frame.add_child(badge)
 			if str(o.get("best", "")) != "":
@@ -194,7 +198,8 @@ class Card:
 			var sub := Label.new()
 			sub.text = str(o.sub)
 			sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			sub.add_theme_font_size_override("font_size", int(o.get("sub_size", 20)))
+			sub.add_theme_font_size_override("font_size", int(o.get("sub_size", 20)) + 2)
+			sub.add_theme_font_override("font", PaperCraft.font("body", 500))
 			sub.add_theme_color_override("font_color", PaperTheme.INK)
 			sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -229,11 +234,22 @@ class Card:
 			holder.reset_size()
 			holder.position = Vector2(size.x - holder.size.x - 6, size.y - 22)
 
+	## The card is a sheet of paper mounted on cardboard: kraft backing normally, red when it is selected.
+	func _set_backing(c: Color) -> void:
+		var base := {"backing": c, "backing_w": 9.0, "radius": 8.0, "amp": 1.6, "step": 18.0, "shadow": 1.2, "light": 0.8, "crumple": true, "fold": 32.0, "margins": Vector4(0, 0, 0, 0)}
+		add_theme_stylebox_override("normal", PaperBox.make(PaperTheme.CREAM, PaperCraft.SHEET_EDGE, base))
+		add_theme_stylebox_override("hover", PaperBox.make(PaperTheme.CREAM_HI, PaperCraft.SHEET_EDGE, base))
+		var down := base.duplicate()
+		down["shadow"] = 0.3
+		add_theme_stylebox_override("pressed", PaperBox.make(PaperTheme.CREAM_DOWN, PaperCraft.SHEET_EDGE, down))
+
 	func _on_focus() -> void:
+		_set_backing(PaperCraft.RED)
 		refresh_tear()
 		_lift(1.0)
 
 	func _on_unfocus() -> void:
+		_set_backing(PaperCraft.KRAFT)
 		refresh_tear()
 		_lift(0.0)
 
@@ -247,6 +263,15 @@ class Card:
 		_focus_t.tween_property(self, "scale", base_scale * (1.05 if on > 0.5 else 1.0), 0.14)
 
 
+## Two strips of tape across the top corners of the picture it sits on.
+class TapedCorners:
+	extends Control
+
+	func _draw() -> void:
+		PaperCraft.tape(self, Vector2(10, 8), -0.6, 56.0, 20.0)
+		PaperCraft.tape(self, Vector2(size.x - 10, 8), 0.6, 56.0, 20.0)
+
+
 ## Cards that slide past a centre point; the focused one is large. Left/right (and the shoulder
 ## buttons) move through them, tapping a side card brings it to the centre.
 class Carousel:
@@ -256,6 +281,7 @@ class Carousel:
 	var cards: Array[Card] = []
 	var selected := 0
 	var _pos := 0.0
+	var _target := 0.0
 	var big := Vector2(340, 330)
 	var small := Vector2(220, 250)
 	var _press_x := 0.0
@@ -274,10 +300,12 @@ class Carousel:
 			cards.append(c)
 		selected = clampi(start, 0, cards.size() - 1)
 		_pos = float(selected)
+		_target = _pos
 		_layout()
 
 	func _on_card_focus(i: int) -> void:
 		selected = i
+		_target += _wrap(float(i) - _target)
 		moved.emit(i)
 
 	func _on_card_pressed(i: int) -> void:
@@ -288,12 +316,17 @@ class Carousel:
 		else:
 			chosen.emit(i)
 
+	## The signed distance round the ring, in cards, so the carousel always turns the short way (and loops).
+	func _wrap(d: float) -> float:
+		var n := float(cards.size())
+		return fposmod(d + n * 0.5, n) - n * 0.5
+
 	func select(i: int) -> void:
-		i = clampi(i, 0, cards.size() - 1)
+		i = posmod(i, cards.size())
 		cards[i].grab_focus()
 
 	func _process(delta: float) -> void:
-		_pos = lerpf(_pos, float(selected), clampf(delta * 11.0, 0.0, 1.0))
+		_pos = lerpf(_pos, _target, clampf(delta * 11.0, 0.0, 1.0))
 		_layout()
 
 	## Swipes are read at viewport level so they work wherever the finger lands, including on top of a card
@@ -326,7 +359,7 @@ class Carousel:
 		var cx := size.x * 0.5
 		var cy := size.y * 0.5
 		for i in cards.size():
-			var d := float(i) - _pos
+			var d := _wrap(float(i) - _pos)
 			var t := clampf(1.0 - absf(d), 0.0, 1.0)
 			var sz := small.lerp(big, t)
 			var dist := absf(d) * 340.0 if absf(d) <= 1.0 else 340.0 + (absf(d) - 1.0) * 255.0
@@ -360,6 +393,6 @@ class Dots:
 			var sb := StyleBoxFlat.new()
 			sb.set_corner_radius_all(9)
 			sb.set_border_width_all(2)
-			sb.border_color = PaperTheme.EDGE
-			sb.bg_color = PaperTheme.ACCENT if i == page else PaperTheme.CREAM
+			sb.border_color = PaperCraft.RED_DARK if i == page else PaperCraft.KRAFT_DARK
+			sb.bg_color = PaperTheme.ACCENT if i == page else PaperCraft.KRAFT_LIGHT
 			_dots[i].add_theme_stylebox_override("panel", sb)
