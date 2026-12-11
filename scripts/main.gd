@@ -234,22 +234,15 @@ func _hero_hold(seconds: float) -> void:
 func _hero_tap(sky: Control) -> void:
 	if DisplayServer.get_name() == "headless" or _shot.has("path"):
 		return
-	var prompt := Label.new()
-	prompt.text = "TAP TO START"
-	prompt.add_theme_font_override("font", PaperTheme.font())
-	prompt.add_theme_font_size_override("font_size", 30)
-	prompt.add_theme_color_override("font_color", Color("#fff3dc"))
-	prompt.add_theme_color_override("font_outline_color", Color(0.18, 0.06, 0.1, 0.9))
-	prompt.add_theme_constant_override("outline_size", 8)
-	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var prompt := PaperPieces.Ribbon.new("\u00bb  TAP TO START  \u00ab")
 	prompt.anchor_left = 0.5
 	prompt.anchor_right = 0.5
 	prompt.anchor_top = 1.0
 	prompt.anchor_bottom = 1.0
-	prompt.offset_left = -240
-	prompt.offset_right = 240
-	prompt.offset_top = -110
-	prompt.offset_bottom = -60
+	prompt.offset_left = -280
+	prompt.offset_right = 280
+	prompt.offset_top = -190
+	prompt.offset_bottom = -108
 	sky.add_child(prompt)
 	var tw := prompt.create_tween().set_loops()
 	tw.tween_property(prompt, "modulate:a", 0.35, 0.9).set_trans(Tween.TRANS_SINE)
@@ -270,161 +263,144 @@ func _hero_tap(sky: Control) -> void:
 	await out.finished
 
 
-## Loading screen: a cut-paper sunrise or sunset, the stage name in large type, a preview card and a tip.
+## Loading screen. At start-up: the splash art, a "folding" note and a TAP TO START ribbon. Before a race: a blueprint
+## clipboard with the stage picture, the stage records and conditions on tan cards, a co-driver tip on a sticky note
+## and a progress strip with a little paper car.
 func _loading_stage(sdef: Dictionary, startup := false) -> void:
 	_clear_menu()
 	var tod_i := Game.race_tod()
 	if tod_i < 0:
 		tod_i = int(sdef.get("tod", 0))
-	var sunrise := (int(sdef.get("seed", 0)) % 2 == 0 or tod_i == Catalog.DAWN) and tod_i != 1
 	var sky := TextureRect.new()
 	sky.texture = preload("res://ui/boot.png") if startup else preload("res://ui/loading_hero.png")
 	sky.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	sky.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(sky)
-	_hero_life(sky, startup)
-	var ver := Label.new()
-	ver.text = "v%s" % str(ProjectSettings.get_setting("application/config/version", "?"))
-	ver.add_theme_font_override("font", PaperTheme.font())
-	ver.add_theme_font_size_override("font_size", 20)
-	ver.add_theme_color_override("font_color", Color("#fff3dc"))
-	ver.add_theme_color_override("font_outline_color", Color(0.18, 0.06, 0.1, 0.85))
-	ver.add_theme_constant_override("outline_size", 5)
-	ver.anchor_left = 1.0
-	ver.anchor_right = 1.0
-	ver.anchor_top = 1.0
-	ver.anchor_bottom = 1.0
-	ver.offset_left = -170
-	ver.offset_right = -24
-	ver.offset_top = -52
-	ver.offset_bottom = -20
-	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if not startup:
+		_hero_life(sky, false)
+	var ver := PaperTheme.strip("v%s" % str(ProjectSettings.get_setting("application/config/version", "?")), 20)
+	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ver.offset_right = -32
+	ver.offset_bottom = -26
+	ver.rotation = deg_to_rad(-1.5)
 	sky.add_child(ver)
 	if startup:
-		var boot_wait := Label.new()
-		boot_wait.text = "Folding the paper…"
-		boot_wait.add_theme_font_override("font", PaperTheme.font())
-		boot_wait.add_theme_font_size_override("font_size", 22)
-		boot_wait.add_theme_color_override("font_color", Color("#fff3dc"))
-		boot_wait.add_theme_color_override("font_outline_color", Color(0.18, 0.06, 0.1, 0.85))
-		boot_wait.add_theme_constant_override("outline_size", 6)
-		boot_wait.anchor_left = 0.0
-		boot_wait.anchor_top = 1.0
-		boot_wait.anchor_bottom = 1.0
-		boot_wait.offset_left = 56
-		boot_wait.offset_top = -64
-		boot_wait.offset_bottom = -28
+		var boot_wait := PaperTheme.strip("Folding the paper…", 22)
+		boot_wait.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+		boot_wait.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		boot_wait.offset_left = 32
+		boot_wait.offset_bottom = -26
+		boot_wait.rotation = deg_to_rad(1.0)
 		sky.add_child(boot_wait)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		await get_tree().process_frame
 		await _hero_tap(sky)
 		return
-	var scrim := TextureRect.new()
-	var gr := Gradient.new()
-	gr.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
-	gr.colors = PackedColorArray([Color(0.08, 0.04, 0.12, 0.0), Color(0.08, 0.04, 0.12, 0.35), Color(0.08, 0.04, 0.12, 0.88)])
-	var gt := GradientTexture2D.new()
-	gt.gradient = gr
-	gt.fill_from = Vector2(0, 0.0)
-	gt.fill_to = Vector2(0, 1.0)
-	scrim.texture = gt
-	scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	scrim.anchor_top = 0.35
-	scrim.offset_top = 0
-	sky.add_child(scrim)
-	var font := PaperTheme.font()
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 6)
-	left.anchor_left = 0.0
-	left.anchor_top = 1.0
-	left.anchor_right = 0.62
-	left.anchor_bottom = 1.0
-	left.offset_left = 56
-	left.offset_bottom = -52
-	left.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	sky.add_child(left)
-	var over := Label.new()
-	over.text = "PAPER RALLY  ·  %s" % ("NOW FOLDING" if startup else ("RALLYCROSS CIRCUIT" if sdef.get("circuit", false) else "RALLY STAGE"))
-	over.add_theme_font_override("font", font)
-	over.add_theme_font_size_override("font_size", 20)
-	over.add_theme_color_override("font_color", Color("#ffd9a8"))
-	left.add_child(over)
-	var title := Label.new()
-	title.text = String(sdef["name"])
-	title.add_theme_font_override("font", font)
-	title.add_theme_font_size_override("font_size", 76)
-	title.add_theme_color_override("font_color", Color("#fff6e4"))
-	title.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.12, 0.9))
-	title.add_theme_constant_override("outline_size", 8)
-	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
-	title.add_theme_constant_override("shadow_offset_x", 3)
-	title.add_theme_constant_override("shadow_offset_y", 4)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(title)
-	if not startup:
-		var sub := Label.new()
-		sub.text = String(sdef["variant_name"])
-		sub.add_theme_font_override("font", font)
-		sub.add_theme_font_size_override("font_size", 32)
-		sub.add_theme_color_override("font_color", Color("#ffc08a"))
-		sub.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.12, 0.9))
-		sub.add_theme_constant_override("outline_size", 5)
-		left.add_child(sub)
-		var chips := HBoxContainer.new()
-		chips.add_theme_constant_override("separation", 10)
-		var distance := "%d laps" % Game.circuit_laps if sdef.get("circuit", false) else "%.1f km" % (float(sdef["length"]) / 1000.0)
-		for txt in [distance, Catalog.weather(sdef["weather"])["label"], Catalog.TOD_NAMES[clampi(tod_i, 0, Catalog.TOD_NAMES.size() - 1)]]:
-			chips.add_child(PaperTheme.tag(String(txt), 22))
-		left.add_child(chips)
-		var tip := PanelContainer.new()
-		tip.add_theme_stylebox_override("panel", PaperTheme.box(Color(0.1, 0.05, 0.14, 0.62), Color("#ffd9a8"), 1, 8, 0))
-		tip.custom_minimum_size = Vector2(620, 0)
-		var tip_text := Label.new()
-		tip_text.text = "TIP   " + String(TIPS.pick_random())
-		tip_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		tip_text.add_theme_font_size_override("font_size", 20)
-		tip_text.add_theme_color_override("font_color", Color("#fff1da"))
-		tip.add_child(tip_text)
-		left.add_child(tip)
-	if not startup:
-		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 6, 10))
-		var pic := TextureRect.new()
-		pic.texture = Catalog.stage_preview(sdef)
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		pic.custom_minimum_size = Vector2(380, 228)
-		card.add_child(pic)
-		card.anchor_left = 1.0
-		card.anchor_right = 1.0
-		card.anchor_top = 0.0
-		card.anchor_bottom = 0.0
-		card.offset_left = -440
-		card.offset_right = -56
-		card.offset_top = 56
-		card.offset_bottom = 296
-		card.rotation = deg_to_rad(-1.6)
-		sky.add_child(card)
-	var wait := Label.new()
-	wait.text = "Folding the course…"
-	wait.add_theme_font_size_override("font_size", 18)
-	wait.add_theme_color_override("font_color", Color("#ffd9a8"))
-	wait.anchor_left = 1.0
-	wait.anchor_right = 1.0
-	wait.anchor_top = 1.0
-	wait.anchor_bottom = 1.0
-	wait.offset_left = -300
-	wait.offset_right = -56
-	wait.offset_top = -64
-	wait.offset_bottom = -30
-	wait.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	sky.add_child(wait)
+	# A warm paper veil so the cards read clearly over the picture.
+	var veil := ColorRect.new()
+	veil.color = Color(0.96, 0.9, 0.78, 0.32)
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sky.add_child(veil)
+	var circuit: bool = sdef.get("circuit", false)
+	var mc := MarginContainer.new()
+	mc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side_name in ["left", "right", "top", "bottom"]:
+		mc.add_theme_constant_override("margin_" + side_name, 32)
+	sky.add_child(mc)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	mc.add_child(col)
+	# Heading: a small caps line, the big stage-name plate and a tape strip with the facts.
+	var kicker := "ROUND %d OF %d" % [Game.champ_round + 1, Game.champ_total_rounds()] if Game.mode == Game.Mode.CHAMPIONSHIP else ("LOADING CIRCUIT" if circuit else "LOADING STAGE")
+	var kl := Label.new()
+	kl.text = kicker
+	kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	kl.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	kl.add_theme_font_size_override("font_size", 26)
+	kl.add_theme_color_override("font_color", PaperCraft.INK)
+	col.add_child(kl)
+	var plate := PaperTheme.plate(String(sdef["name"]), 60)
+	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(plate)
+	var distance := "%d laps" % Game.circuit_laps if circuit else "%.1f km" % (float(sdef["length"]) / 1000.0)
+	var facts := " • ".join([("Rallycross" if circuit else "Rally stage"), String(sdef["variant_name"]), distance])
+	var fs := PaperTheme.strip(facts, 26)
+	fs.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(fs)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 14
+	col.add_child(gap)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 26)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(row)
+	# Left: the blueprint clipboard with the stage picture taped on.
+	var board := PaperSheet.new(18)
+	board.deco = PaperSheet.Deco.BINDER
+	board.sheet_color = Color("#2f6db5")
+	board.sheet_edge = Color("#1f4d86")
+	board.grid = 34.0
+	board.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var pic_frame := PanelContainer.new()
+	pic_frame.add_theme_stylebox_override("panel", PaperTheme.box(Color("#fbf6ea"), PaperCraft.SHEET_EDGE, 3, 3, 6))
+	var pic := TextureRect.new()
+	pic.texture = Catalog.stage_preview(sdef)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pic.custom_minimum_size = Vector2(420, 180)
+	pic_frame.add_child(pic)
+	var tapes := MenuCards.TapedCorners.new()
+	tapes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic_frame.add_child(tapes)
+	board.add_child(pic_frame)
+	row.add_child(board)
+	# Right: records and conditions.
+	var side := VBoxContainer.new()
+	side.add_theme_constant_override("separation", 12)
+	side.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var best := Game.best_time(Game.stage_index)
+	var rec: Array = ["Best time: " + (Game.fmt_time(best) if best > 0.0 else "--:--.--")]
+	side.add_child(PaperPieces.note_card("Stage records", rec))
+	var cond: Array = []
+	if circuit:
+		cond.append("Number of laps: %d" % Game.circuit_laps)
+	cond.append("Weather: " + String(Catalog.weather(sdef["weather"])["label"]))
+	cond.append("Time of day: " + String(Catalog.TOD_NAMES[clampi(tod_i, 0, Catalog.TOD_NAMES.size() - 1)]))
+	cond.append("Weather changes: " + ("Yes" if bool(Settings.g("weather_turns")) else "No"))
+	cond.append("Time changes: " + ("Yes" if Game.race_moves() else "No"))
+	if Game.mode == Game.Mode.TIME_TRIAL:
+		cond.append("Ghost: " + ("On" if Game.show_ghost else "Off"))
+	side.add_child(PaperPieces.note_card("Race conditions", cond))
+	row.add_child(side)
+	# Bottom: the co-driver's tip and the progress strip.
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 30)
+	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(bottom)
+	var tipcard := PaperPieces.sticky("Pacenote tip:", String(TIPS.pick_random()), "Co-driver", 24)
+	tipcard.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bottom.add_child(tipcard)
+	var prog := PaperPieces.Progress.new()
+	prog.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prog.label = "FOLDING THE COURSE… 0%"
+	bottom.add_child(prog)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	await _hero_hold(2.4)
+	# The strip follows the time the screen is held for; the real build starts when it ends.
+	var hold := 2.4
+	var tw := create_tween()
+	tw.tween_method(func(v: float):
+		prog.value = v
+		prog.label = "FOLDING THE COURSE… %d%%" % int(v * 100.0), 0.0, 1.0, hold)
+	await _hero_hold(hold)
+	tw.kill()
 	await get_tree().process_frame
 
 
@@ -829,16 +805,7 @@ func _page(title: String, back: Callable, plain_title := false) -> Dictionary:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 16)
 	v.add_child(top)
-	if plain_title:
-		var heading := Label.new()
-		heading.text = title
-		heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		heading.add_theme_font_size_override("font_size", 37)
-		heading.add_theme_color_override("font_outline_color", Color("#eee4d4"))
-		heading.add_theme_constant_override("outline_size", 3)
-		top.add_child(heading)
-	else:
-		top.add_child(PaperTheme.tag(title, 34))
+	top.add_child(PaperTheme.plate(title, 40 if plain_title else 34))
 	var content := VBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 12)
@@ -855,9 +822,10 @@ func _page(title: String, back: Callable, plain_title := false) -> Dictionary:
 	return {"top": top, "content": content, "bar": bar}
 
 
-func _button(text: String, cb: Callable, min_w := 0.0) -> Button:
-	var b := Button.new()
-	b.text = text
+func _button(text: String, cb: Callable, min_w := 0.0, primary := false) -> Button:
+	var b := PaperButton.new()
+	b.text = text.to_upper()
+	b.primary = primary
 	b.focus_mode = Control.FOCUS_ALL
 	if min_w > 0.0:
 		b.custom_minimum_size.x = min_w
@@ -1231,13 +1199,14 @@ func _navigation_tip(noun: String) -> String:
 
 
 func _tip_tag(text: String, bar: HBoxContainer) -> void:
-	var tag := PaperTheme.tag(text, 18)
+	var tag := PaperTheme.strip(text, 18, false, true)
 	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tag.rotation = deg_to_rad(-1.0)
 	bar.add_child(tag)
 
 
 func _subtitle(content: VBoxContainer, text: String) -> void:
-	var sub := PaperTheme.tag(text, 22)
+	var sub := PaperTheme.strip(text, 24, true)
 	sub.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	content.add_child(sub)
 
@@ -2102,11 +2071,13 @@ func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> voi
 func _arrow_button(glyph: String, shoulder: String) -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var b := Button.new()
+	var b := PaperButton.new()
 	b.text = glyph
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(56, 56)
-	b.add_theme_font_size_override("font_size", 28)
+	b.custom_minimum_size = Vector2(64, 72)
+	b.add_theme_font_size_override("font_size", 34)
+	for st in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(st, PaperTheme.box(PaperTheme.CREAM, PaperCraft.KRAFT, 6, 14, 6))
 	box.add_child(b)
 	if MenuCards.controller_present():
 		var tab := PaperTheme.tag(shoulder, 15)
@@ -2661,7 +2632,7 @@ func _stage_details(location: int, reverse := false) -> void:
 			Game.ai_contact = bool(selection.contact)
 		else:
 			Game.show_ghost = bool(selection.ghost)
-		_start_race(), 300)
+		_start_race(), 300, true)
 	start.custom_minimum_size.y = 72
 	start.add_theme_font_size_override("font_size", 32)
 	bar.add_child(start)
@@ -3064,7 +3035,7 @@ func _champ_intro() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(spacer)
-	var start := _button("Start stage", _start_race, 300)
+	var start := _button("Start stage", _start_race, 300, true)
 	start.custom_minimum_size.y = 72
 	start.add_theme_font_size_override("font_size", 32)
 	bar.add_child(start)
@@ -3295,15 +3266,19 @@ func _settings() -> void:
 		var b := _button(tabs[i], func():
 			_settings_tab = idx
 			_settings())
-		if i == _settings_tab:
-			b.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
+		(b as PaperButton).active = i == _settings_tab
 		top.add_child(b)
 		tab_btns.append(b)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	(pg["content"] as VBoxContainer).add_child(scroll)
+	var sheet := PaperSheet.new(18)
+	sheet.deco = PaperSheet.Deco.CLIP
+	sheet.crease = true
+	sheet.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sheet.add_child(scroll)
+	(pg["content"] as VBoxContainer).add_child(sheet)
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 10)
@@ -3327,8 +3302,7 @@ func _settings() -> void:
 				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				b.clip_text = true
 				b.add_theme_font_size_override("font_size", 17)
-				if p == cur:
-					b.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
+				(b as PaperButton).primary = p == cur
 				chip_row.add_child(b)
 			# "Custom" lights up by itself when the options below no longer match a preset; tapping it changes nothing.
 			var cb := _button("Custom", func(): pass, 0)
@@ -3340,15 +3314,12 @@ func _settings() -> void:
 			var chip_names: Array = ["low", "medium", "high", "ultra", "custom"]
 			var paint_presets := func(_key = ""):
 				var now: String = Settings.g("preset")
-				preset_lbl.text = "Quality preset (%s)" % now.capitalize()
+				preset_lbl.text = ("Quality preset (%s)" % now.capitalize()).to_upper()
 				for ci in chip_row.get_child_count():
 					var chb := chip_row.get_child(ci) as Button
 					if chb == null:
 						continue
-					if str(chip_names[ci]) == now:
-						chb.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
-					else:
-						chb.remove_theme_stylebox_override("normal")
+					(chb as PaperButton).primary = str(chip_names[ci]) == now
 			paint_presets.call()
 			Settings.changed.connect(paint_presets)
 			chip_row.tree_exiting.connect(func(): Settings.changed.disconnect(paint_presets))
@@ -3485,9 +3456,9 @@ func _settings() -> void:
 
 func _label(t: String, w := 420.0) -> Label:
 	var l := Label.new()
-	l.text = t
+	l.text = t.to_upper()
 	l.custom_minimum_size.x = w
-	l.add_theme_font_size_override("font_size", 23)
+	l.add_theme_font_size_override("font_size", 27)
 	return l
 
 
@@ -3523,9 +3494,17 @@ func _note(t: String) -> Label:
 	var l := Label.new()
 	l.text = t
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size", 18)
-	l.add_theme_color_override("font_color", Color("#6a543e"))
+	l.add_theme_font_override("font", PaperCraft.font("body", 500, true))
+	l.add_theme_font_size_override("font_size", 20)
+	l.add_theme_color_override("font_color", Color("#4d3a26"))
 	l.custom_minimum_size.x = 600
+	# A strip of masking-tape paper with a ragged feel: warm beige, a hair of kraft border.
+	var tape := PaperCraft.rounded(Color("#ecdfba"), 3, Color(PaperCraft.KRAFT_LIGHT, 0.8), 1, 0)
+	tape.content_margin_left = 18
+	tape.content_margin_right = 18
+	tape.content_margin_top = 6
+	tape.content_margin_bottom = 8
+	l.add_theme_stylebox_override("normal", tape)
 	return l
 
 
@@ -3574,13 +3553,14 @@ func _choice(label: String, options: Array, current: int, on_change: Callable) -
 	row.add_theme_constant_override("separation", 12)
 	row.add_child(_label(label))
 	var state := {"i": clampi(current, 0, options.size() - 1)}
-	var b := Button.new()
-	b.custom_minimum_size.x = 430
+	var b := PaperButton.new()
+	b.custom_minimum_size.x = 520
 	b.focus_mode = Control.FOCUS_ALL
-	b.text = "<  %s  >" % options[state["i"]]
+	b.chevrons = true
+	b.text = str(options[state["i"]]).to_upper()
 	var change := func(d: int):
 		state["i"] = (state["i"] + d + options.size()) % options.size()
-		b.text = "<  %s  >" % options[state["i"]]
+		b.text = str(options[state["i"]]).to_upper()
 		Sfx.toggle()
 		on_change.call(state["i"])
 	# Touch / mouse: the "<" end steps back, the ">" end (and the middle) steps forward. Keys and pad: left / right
@@ -3620,7 +3600,8 @@ func _slider(label: String, mn: float, mx: float, stp: float, value: float, on_c
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(s)
 	var vl := Label.new()
-	vl.custom_minimum_size.x = 90
+	vl.custom_minimum_size.x = 110
+	vl.add_theme_font_size_override("font_size", 26)
 	vl.text = fmt % (value * mul)
 	row.add_child(vl)
 	s.value_changed.connect(func(v):
@@ -3666,18 +3647,93 @@ func _tt_results(r: Dictionary) -> void:
 	var pg := _page("Stage complete", Callable())
 	_back = _results_back
 	var content: VBoxContainer = pg["content"]
-	var sd: Dictionary = Catalog.stages()[int(r["stage"])]
-	content.add_child(PaperTheme.tag(Catalog.stage_title(int(r["stage"])), 30))
-	content.add_child(PaperTheme.tag("Time  %s%s" % [Game.fmt_time(r["player_time"]), "   NEW RECORD!" if record else ""], 40))
-	var medal_names := ["GOLD", "SILVER", "BRONZE", "No medal"]
-	var medal_cols := [Color("#f0cf6a"), Color("#dfe2e6"), Color("#d9a070"), PaperTheme.CREAM]
 	var mi := int(r["medal"])
-	content.add_child(PaperTheme.tag(medal_names[mi], 36, medal_cols[mi]))
 	var m: Array = r["medals"]
-	content.add_child(PaperTheme.tag("Gold %s   Silver %s   Bronze %s" % [Game.fmt_time(m[0]), Game.fmt_time(m[1]), Game.fmt_time(m[2])], 20))
-	content.add_child(PaperTheme.tag("Best  %s" % Game.fmt_time(Game.best_time(int(r["stage"]))), 22))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 40)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_child(row)
+	# Left: the rosette for the medal earned.
+	var medal_box := VBoxContainer.new()
+	medal_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	medal_box.add_child(PaperPieces.Medal.new(mi))
+	var medal_name: String = ["GOLD MEDAL", "SILVER MEDAL", "BRONZE MEDAL", "NO MEDAL"][mi]
+	var mn := PaperTheme.strip(medal_name, 28)
+	mn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	medal_box.add_child(mn)
+	row.add_child(medal_box)
+	# Right: the clipboard with the result.
+	var sheet := PaperSheet.new(18)
+	sheet.deco = PaperSheet.Deco.CLIP
+	sheet.custom_minimum_size = Vector2(760, 0)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	sheet.add_child(col)
+	var head := Label.new()
+	head.text = Catalog.stage_title(int(r["stage"])).to_upper()
+	head.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	head.add_theme_font_size_override("font_size", 40)
+	head.add_theme_color_override("font_color", PaperCraft.INK)
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(head)
+	var kick := Label.new()
+	kick.text = "STAGE TIME"
+	kick.add_theme_font_override("font", PaperCraft.font("cond", 700))
+	kick.add_theme_font_size_override("font_size", 24)
+	kick.add_theme_color_override("font_color", PaperCraft.RED)
+	col.add_child(kick)
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 24)
+	var tl := Label.new()
+	tl.text = Game.fmt_time(r["player_time"])
+	tl.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	tl.add_theme_font_size_override("font_size", 84)
+	tl.add_theme_color_override("font_color", PaperCraft.INK)
+	trow.add_child(tl)
+	if record:
+		trow.add_child(PaperPieces.stamp("New record", 32))
+	col.add_child(trow)
+	var tiers: Array = ["Gold", "Silver", "Bronze"]
+	var tier_cols: Array = [Color("#e6bb45"), Color("#c3c9d1"), Color("#c98a55")]
+	for i in 3:
+		var note := PanelContainer.new()
+		var nsb := PaperCraft.rounded(Color("#efe0bd"), 5, Color("#c8a974"), 2, 4)
+		nsb.content_margin_left = 16
+		nsb.content_margin_right = 16
+		nsb.content_margin_top = 6
+		nsb.content_margin_bottom = 6
+		note.add_theme_stylebox_override("panel", nsb)
+		var nr := HBoxContainer.new()
+		nr.add_theme_constant_override("separation", 14)
+		var dot := ColorRect.new()
+		dot.color = tier_cols[i]
+		dot.custom_minimum_size = Vector2(26, 26)
+		nr.add_child(dot)
+		var nl := Label.new()
+		nl.text = "%s: %s" % [tiers[i].to_upper(), Game.fmt_time(m[i])]
+		nl.add_theme_font_override("font", PaperCraft.font("cond", 700))
+		nl.add_theme_font_size_override("font_size", 28)
+		nl.add_theme_color_override("font_color", PaperCraft.INK)
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nr.add_child(nl)
+		if mi <= i:
+			var ok := Label.new()
+			ok.text = "\u2713 ACHIEVED"
+			ok.add_theme_font_override("font", PaperCraft.font("cond", 800))
+			ok.add_theme_font_size_override("font_size", 24)
+			ok.add_theme_color_override("font_color", Color("#2e7d32"))
+			nr.add_child(ok)
+		note.add_child(nr)
+		col.add_child(note)
+	var pb := Label.new()
+	pb.text = "PERSONAL BEST: %s" % Game.fmt_time(Game.best_time(int(r["stage"])))
+	pb.add_theme_font_override("font", PaperCraft.font("cond", 700))
+	pb.add_theme_font_size_override("font_size", 28)
+	pb.add_theme_color_override("font_color", PaperCraft.INK)
+	col.add_child(pb)
+	row.add_child(sheet)
 	var bar: HBoxContainer = pg["bar"]
-	var retry := _button("Retry", _start_race, 180)
+	var retry := _button("Retry", _start_race, 180, true)
 	bar.add_child(retry)
 	bar.add_child(_button("Next stage", func():
 		Game.stage_index = (Game.stage_index + 1) % Catalog.stages().size()
@@ -3722,7 +3778,7 @@ func _race_results(r: Dictionary) -> void:
 	var content: VBoxContainer = pg["content"]
 	content.add_child(RaceResults.new().setup(r))
 	var bar: HBoxContainer = pg["bar"]
-	var retry := _button("Race again", _start_race, 220)
+	var retry := _button("Race again", _start_race, 220, true)
 	bar.add_child(retry)
 	bar.add_child(_button("Stages", func():
 		await _start_attract(Game.stage_index)
