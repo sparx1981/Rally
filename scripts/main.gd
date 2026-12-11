@@ -272,13 +272,13 @@ func _loading_stage(sdef: Dictionary, startup := false) -> void:
 	if tod_i < 0:
 		tod_i = int(sdef.get("tod", 0))
 	var sky := TextureRect.new()
-	sky.texture = preload("res://ui/boot.png") if startup else preload("res://ui/loading_hero.png")
+	sky.texture = preload("res://ui/boot.png") if startup else Catalog.stage_preview(sdef)
 	sky.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	sky.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(sky)
-	if not startup:
-		_hero_life(sky, false)
+	if not startup and sky.texture == null:
+		sky.texture = preload("res://ui/loading_hero.png")
 	var ver := PaperTheme.strip("v%s" % str(ProjectSettings.get_setting("application/config/version", "?")), 20)
 	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -300,112 +300,21 @@ func _loading_stage(sdef: Dictionary, startup := false) -> void:
 		await get_tree().process_frame
 		await _hero_tap(sky)
 		return
-	# A warm paper veil so the cards read clearly over the picture.
-	var veil := ColorRect.new()
-	veil.color = Color(0.96, 0.9, 0.78, 0.32)
-	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sky.add_child(veil)
-	var circuit: bool = sdef.get("circuit", false)
-	var mc := MarginContainer.new()
-	mc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side_name in ["left", "right", "top", "bottom"]:
-		mc.add_theme_constant_override("margin_" + side_name, 32)
-	sky.add_child(mc)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	mc.add_child(col)
-	# Heading: a small caps line, the big stage-name plate and a tape strip with the facts.
-	var kicker := "ROUND %d OF %d" % [Game.champ_round + 1, Game.champ_total_rounds()] if Game.mode == Game.Mode.CHAMPIONSHIP else ("LOADING CIRCUIT" if circuit else "LOADING STAGE")
-	var kl := Label.new()
-	kl.text = kicker
-	kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	kl.add_theme_font_override("font", PaperCraft.font("cond", 800))
-	kl.add_theme_font_size_override("font_size", 26)
-	kl.add_theme_color_override("font_color", PaperCraft.INK)
-	col.add_child(kl)
-	var plate := PaperTheme.plate(String(sdef["name"]), 60)
-	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	col.add_child(plate)
-	var distance := "%d laps" % Game.circuit_laps if circuit else "%.1f km" % (float(sdef["length"]) / 1000.0)
-	var fact_list: Array = [("Rallycross" if circuit else "Rally stage")]
-	var surf_name := str(sdef.get("rx", {}).get("surface", "")).replace("_", " ") if circuit else ""
-	var variant_text := String(sdef["variant_name"])
-	for extra: String in [surf_name, variant_text, distance]:
-		if extra != "" and not fact_list.any(func(f: String) -> bool: return f.to_lower() == extra.to_lower()):
-			fact_list.append(extra)
-	var facts := " • ".join(fact_list)
-	var fs := PaperTheme.strip(facts, 26)
-	fs.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	col.add_child(fs)
-	var gap := Control.new()
-	gap.custom_minimum_size.y = 14
-	col.add_child(gap)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 26)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(row)
-	# Left: the blueprint clipboard with the stage picture taped on.
-	var board := PaperSheet.new(18)
-	board.deco = PaperSheet.Deco.BINDER
-	board.sheet_color = Color("#2f6db5")
-	board.sheet_edge = Color("#1f4d86")
-	board.grid = 34.0
-	board.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var pic_frame := PanelContainer.new()
-	pic_frame.add_theme_stylebox_override("panel", PaperTheme.box(Color("#fbf6ea"), PaperCraft.SHEET_EDGE, 3, 3, 6))
-	var pic := TextureRect.new()
-	pic.texture = Catalog.stage_preview(sdef)
-	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	pic.custom_minimum_size = Vector2(420, 180)
-	pic_frame.add_child(pic)
-	var tapes := MenuCards.TapedCorners.new()
-	tapes.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pic_frame.add_child(tapes)
-	board.add_child(pic_frame)
-	row.add_child(board)
-	# Right: records and conditions.
-	var side := VBoxContainer.new()
-	side.add_theme_constant_override("separation", 12)
-	side.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var best := Game.best_time(Game.stage_index)
-	var rec: Array = ["Best time: " + (Game.fmt_time(best) if best > 0.0 else "--:--.--")]
-	side.add_child(PaperPieces.note_card("Stage records", rec))
-	var cond: Array = []
-	if circuit:
-		cond.append("Number of laps: %d" % Game.circuit_laps)
-	cond.append("Weather: " + String(Catalog.weather(sdef["weather"])["label"]))
-	cond.append("Time of day: " + String(Catalog.TOD_NAMES[clampi(tod_i, 0, Catalog.TOD_NAMES.size() - 1)]))
-	cond.append("Weather changes: " + ("Yes" if bool(Settings.g("weather_turns")) else "No"))
-	cond.append("Time changes: " + ("Yes" if Game.race_moves() else "No"))
-	if Game.mode == Game.Mode.TIME_TRIAL:
-		cond.append("Ghost: " + ("On" if Game.show_ghost else "Off"))
-	side.add_child(PaperPieces.note_card("Race conditions", cond))
-	row.add_child(side)
-	# Bottom: the co-driver's tip and the progress strip.
-	var bottom := HBoxContainer.new()
-	bottom.add_theme_constant_override("separation", 30)
-	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_child(bottom)
-	var tipcard := PaperPieces.sticky("Pacenote tip:", String(TIPS.pick_random()), "Co-driver", 24)
-	tipcard.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bottom.add_child(tipcard)
-	var prog := PaperPieces.Progress.new()
-	prog.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	prog.label = "FOLDING THE COURSE… 0%"
-	bottom.add_child(prog)
+	var dossier := LoadingDossier.new()
+	sky.add_child(dossier)
+	dossier.setup(sdef, String(TIPS.pick_random()))
+
 	await get_tree().process_frame
 	await get_tree().process_frame
 	# The strip follows the time the screen is held for; the real build starts when it ends.
 	var hold := 2.4
 	var tw := create_tween()
 	tw.tween_method(func(v: float):
-		prog.value = v
-		prog.label = "FOLDING THE COURSE… %d%%" % int(v * 100.0), 0.0, 1.0, hold)
-	await _hero_hold(hold)
+		dossier.set_progress(v), 0.0, 1.0, hold)
+	if _shot.get("view", "") == "loading":
+		await get_tree().create_timer(hold * 0.68).timeout
+	else:
+		await _hero_hold(hold)
 	tw.kill()
 	await get_tree().process_frame
 
@@ -792,9 +701,17 @@ func _center_box() -> VBoxContainer:
 
 
 ## A full-screen menu page: title tag, a content area and a bottom bar.
-func _page(title: String, back: Callable, plain_title := false) -> Dictionary:
+func _page(title: String, back: Callable, plain_title := false, scenery: Texture2D = null) -> Dictionary:
 	_clear_menu()
 	_back = back
+	if scenery:
+		var landscape := TextureRect.new()
+		landscape.texture = scenery
+		landscape.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		landscape.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		landscape.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		menu.add_child(landscape)
+		landscape.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var shade := ColorRect.new()
 	shade.color = Color(0.23, 0.13, 0.05, 0.18)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -811,7 +728,27 @@ func _page(title: String, back: Callable, plain_title := false) -> Dictionary:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 16)
 	v.add_child(top)
-	top.add_child(PaperTheme.plate(title, 40 if plain_title else 34))
+	if title in ["Stage complete", "Race result"]:
+		var trials := title == "Stage complete"
+		var heading := TextureRect.new()
+		heading.texture = preload("res://ui/stage_complete_heading.png") if trials else preload("res://ui/race_result_heading.png")
+		heading.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		heading.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		heading.custom_minimum_size = Vector2(435, 95)
+		var grouping := VBoxContainer.new()
+		grouping.add_theme_constant_override("separation", -8)
+		grouping.add_child(heading)
+		var stage: Dictionary = Catalog.stages()[Game.stage_index]
+		var subtitle := PaperTheme.strip("Time trial • " + str(stage.variant_name) if trials else str(stage.variant_name) + " • " + Game.mode_name(), 20)
+		subtitle.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		grouping.add_child(subtitle)
+		var heading_space := Control.new()
+		heading_space.custom_minimum_size = Vector2(435, 52)
+		heading_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top.add_child(heading_space)
+		heading_space.add_child(grouping)
+	else:
+		top.add_child(PaperTheme.plate(title, 40 if plain_title else 34))
 	var content := VBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 12)
@@ -857,26 +794,27 @@ func _title() -> void:
 	_paused = false
 	_clear_menu()
 	_back = _quit_prompt if not OS.has_feature("web") else Callable()
+	var backdrop := TextureRect.new()
+	backdrop.texture = preload("res://ui/title_desert.jpg")
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_SCALE
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var mc := MarginContainer.new()
 	mc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mc.add_theme_constant_override("margin_left", 48)
-	mc.add_theme_constant_override("margin_top", 36)
+	mc.add_theme_constant_override("margin_top", roundi(menu.size.y * 0.455))
 	mc.add_theme_constant_override("margin_bottom", 36)
 	menu.add_child(mc)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
 	v.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	mc.add_child(v)
-	var logo := PaperTheme.plate("PAPER\nRALLY", 64)
-	logo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	v.add_child(logo)
-	var sub := PaperTheme.tag("A CUT-AND-FOLD RALLY GAME", 22)
-	sub.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	v.add_child(sub)
 	# The menu tray: dark corrugated cardboard; the selected item is a folded crimson ribbon.
 	var tray := PanelContainer.new()
 	tray.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	tray.add_theme_stylebox_override("panel", PaperBox.make(Color("#4a3b2c"), Color("#2c2018"), {"radius": 8.0, "shadow": 1.2, "light": 0.5, "margins": Vector4(18, 16, 18, 16)}))
+	tray.add_theme_stylebox_override("panel", PaperBox.make(Color("#4a3b2c"), Color("#2c2018"), {"radius": 8.0, "shadow": 1.2, "light": 0.5, "margins": Vector4(6, 5, 6, 5)}))
 	v.add_child(tray)
 	var tv := VBoxContainer.new()
 	tv.add_theme_constant_override("separation", 6)
@@ -888,10 +826,10 @@ func _title() -> void:
 	if not OS.has_feature("web"):
 		items.append(["Quit", _quit_prompt])
 	var ribbon := PaperBox.make(PaperCraft.RED, PaperCraft.RED_DARK, {"radius": 6.0, "fold": 16.0, "flap": Color("#f08a74"), "shadow": 0.5, "light": 0.8})
-	var plain := PaperBox.make(Color(0, 0, 0, 0), Color(0, 0, 0, 0), {"radius": 6.0, "shadow": 0.0, "edge_w": 0.0})
+	var plain := PaperTheme.card(PaperTheme.CREAM, PaperTheme.EDGE, 3, 1)
 	for it: Array in items:
 		var tb := _button(String(it[0]), it[1], 340)
-		tb.custom_minimum_size.y = 52
+		tb.custom_minimum_size.y = 46
 		tb.add_theme_stylebox_override("normal", plain)
 		tb.add_theme_stylebox_override("pressed", ribbon)
 		tb.add_theme_stylebox_override("hover", ribbon)
@@ -899,7 +837,8 @@ func _title() -> void:
 		tb.add_theme_stylebox_override("focus", ribbon)
 		for cn in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 			tb.add_theme_color_override(cn, Color("#f7f0e0"))
-		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tb.add_theme_color_override("font_color", PaperTheme.INK)
+		tb.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tb.add_theme_constant_override("h_separation", 20)
 		tb.add_theme_font_size_override("font_size", 30)
 		tv.add_child(tb)
@@ -948,12 +887,12 @@ func _car_select() -> void:
 	iv.add_theme_constant_override("separation", 2)
 	info.add_child(iv)
 	var name_wrap := PanelContainer.new()
-	name_wrap.add_theme_stylebox_override("panel", PaperBox.make(PaperCraft.RED, PaperCraft.RED_DARK, {"radius": 3.0, "shadow": 0.5, "margins": Vector4(16, 4, 16, 6)}))
+	name_wrap.add_theme_stylebox_override("panel", PaperBox.make(PaperTheme.CREAM, PaperTheme.EDGE, {"radius": 3.0, "shadow": 0.5, "margins": Vector4(16, 4, 16, 6)}))
 	iv.add_child(name_wrap)
 	var name_l := Label.new()
 	name_l.add_theme_font_override("font", PaperCraft.font("cond", 900))
 	name_l.add_theme_font_size_override("font_size", 34)
-	name_l.add_theme_color_override("font_color", Color("#fff6e8"))
+	name_l.add_theme_color_override("font_color", PaperTheme.INK)
 	name_wrap.add_child(name_l)
 	var desc_wrap := PanelContainer.new()
 	desc_wrap.add_theme_stylebox_override("panel", PaperBox.make(Color("#efe2bd"), PaperCraft.KRAFT_LIGHT, {"radius": 2.0, "shadow": 0.6, "margins": Vector4(12, 4, 12, 6)}))
@@ -1268,9 +1207,9 @@ func _event_type() -> void:
 	var arena_index := Catalog.locations().size() * Catalog.VARIANTS.size()
 	var defs := [
 		{"title": "STAGES", "sub": "Point-to-point rally routes with unique terrain challenges.",
-			"image": Catalog.stage_preview(Catalog.stages()[1]), "circuits": false},
+			"image": preload("res://ui/event_stages.jpg"), "circuits": false},
 		{"title": "CIRCUITS", "sub": "Closed-loop rallycross with mixed-surface challenges.",
-			"image": Catalog.stage_preview(Catalog.stages()[arena_index]), "circuits": true},
+			"image": preload("res://ui/event_circuits.jpg"), "circuits": true},
 	]
 	var cards: Array = []
 	for d in defs:
@@ -1762,7 +1701,8 @@ func _autotest_view(back: Callable, exported := "") -> void:
 			gl.add_theme_color_override("font_color", PaperTheme.ACCENT)
 			pick_list.add_child(gl)
 		var tb := _button(str(entry["name"]), func(): pass, 0)
-		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tb.add_theme_color_override("font_color", PaperTheme.INK)
+		tb.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tb.clip_text = true
 		tb.custom_minimum_size.y = 54
 		tb.add_theme_font_size_override("font_size", 22)
@@ -2060,7 +2000,9 @@ func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> voi
 		var sd: Dictionary = e.sd
 		var item := {"title": e.title, "title_size": 21 if bool(e.reverse) else 25, "size": Vector2(260, 280), "badge": STAGE_BADGES.get(e.loc_id, ""),
 			"image": Catalog.stage_preview(e.preview)}
-		if not circuits:
+		if circuits:
+			item["route"] = sd
+		else:
 			var best := Game.best_time(int(e.record_stage))
 			if best > 0.0:
 				item["best"] = "BEST: " + Game.fmt_time(best)
@@ -3300,7 +3242,11 @@ func _log_view(back: Callable) -> void:
 
 
 func _settings() -> void:
-	var pg := _page("Settings", func(): _settings_return.call(), true)
+	var pg := _page("Settings", func(): _settings_return.call(), true, preload("res://ui/previews/pinewood.png"))
+	var margins := (pg.top as Control).get_parent().get_parent() as MarginContainer
+	var inset := maxi(36, roundi((menu.size.x - 1180.0) * 0.5))
+	margins.add_theme_constant_override("margin_left", inset)
+	margins.add_theme_constant_override("margin_right", inset)
 	menu.set_meta("tabs", true)
 	var top: HBoxContainer = pg["top"]
 	var tabs := ["Graphics", "Controls", "Audio & Haptics", "Debug"]
@@ -3692,7 +3638,7 @@ func _results_back() -> void:
 
 func _tt_results(r: Dictionary) -> void:
 	var record := Game.submit_time(int(r["stage"]), float(r["player_time"]))
-	var pg := _page("Stage complete", Callable())
+	var pg := _page("Stage complete", Callable(), false, Catalog.stage_preview(Catalog.stages()[int(r.stage)]))
 	_back = _results_back
 	var content: VBoxContainer = pg["content"]
 	var mi := int(r["medal"])
@@ -3742,19 +3688,22 @@ func _tt_results(r: Dictionary) -> void:
 		trow.add_child(PaperPieces.stamp("New record", 32))
 	col.add_child(trow)
 	var tiers: Array = ["Gold", "Silver", "Bronze"]
+	var targets := HBoxContainer.new()
+	targets.add_theme_constant_override("separation", 10)
+	col.add_child(targets)
 	var tier_cols: Array = [Color("#e6bb45"), Color("#c3c9d1"), Color("#c98a55")]
 	for i in 3:
 		var note := PanelContainer.new()
 		var nsb := PaperBox.make(Color("#efe0bd"), Color("#b99a66"), {"radius": 3.0, "amp": 1.1, "step": 10.0, "shadow": 0.8, "light": 0.6, "margins": Vector4(16, 6, 16, 6)})
 		note.add_theme_stylebox_override("panel", nsb)
-		var nr := HBoxContainer.new()
-		nr.add_theme_constant_override("separation", 14)
+		var nr := VBoxContainer.new()
+		nr.add_theme_constant_override("separation", 4)
 		var dot := ColorRect.new()
 		dot.color = tier_cols[i]
 		dot.custom_minimum_size = Vector2(26, 26)
 		nr.add_child(dot)
 		var nl := Label.new()
-		nl.text = "%s: %s" % [tiers[i].to_upper(), Game.fmt_time(m[i])]
+		nl.text = "%s\n%s" % [tiers[i].to_upper(), Game.fmt_time(m[i])]
 		nl.add_theme_font_override("font", PaperCraft.font("cond", 700))
 		nl.add_theme_font_size_override("font_size", 28)
 		nl.add_theme_color_override("font_color", PaperCraft.INK)
@@ -3768,7 +3717,8 @@ func _tt_results(r: Dictionary) -> void:
 			ok.add_theme_color_override("font_color", Color("#2e7d32"))
 			nr.add_child(ok)
 		note.add_child(nr)
-		col.add_child(note)
+		note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		targets.add_child(note)
 	var pb := Label.new()
 	pb.text = "PERSONAL BEST: %s" % Game.fmt_time(Game.best_time(int(r["stage"])))
 	pb.add_theme_font_override("font", PaperCraft.font("cond", 700))
@@ -3817,7 +3767,7 @@ func _results_table(parent: Control, rows: Array, with_points: bool) -> void:
 
 
 func _race_results(r: Dictionary) -> void:
-	var pg := _page("Race result", Callable())
+	var pg := _page("Race result", Callable(), false, Catalog.stage_preview(Catalog.stages()[int(r.stage)]))
 	_back = _results_back
 	var content: VBoxContainer = pg["content"]
 	content.add_child(RaceResults.new().setup(r))

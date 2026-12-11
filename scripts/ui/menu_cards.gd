@@ -91,6 +91,37 @@ static func pop_in(node: Control, delay: float) -> void:
 	t.tween_property(node, "rotation", 0.0, 0.5).set_delay(delay).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+## Route inked on the same paper as the circuit selection cards.
+class RouteMap extends Control:
+	var line := PackedVector2Array()
+	var bounds := Rect2()
+
+	func _init(stage: Dictionary) -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if stage.has("rx"):
+			line = RxBuilder.trace(stage.rx.verts, 1.0)
+		else:
+			var track := Track.new()
+			track.build_stage_route(stage, "")
+			line = track.pts
+		bounds = Rect2(line[0], Vector2.ZERO)
+		for pt in line:
+			bounds = bounds.expand(pt)
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color("#efdfba"))
+		draw_texture_rect(PaperCraft.fibre_tex(), Rect2(Vector2.ZERO, size), true, Color(1,1,1,0.24))
+		var factor := minf((size.x - 28) / maxf(bounds.size.x, 1), (size.y - 28) / maxf(bounds.size.y, 1))
+		if factor <= 0:
+			return
+		var points := PackedVector2Array()
+		for pt in line:
+			points.append((pt - bounds.get_center()) * factor + size * 0.5)
+		draw_polyline(points, Color("#65503d"), 5.0, true)
+		draw_polyline(points, Color("#b59971"), 2.0, true)
+		draw_circle(points[0], 4.0, PaperCraft.RED)
+
+
 ## A big paper card (button). opts: title, desc, image (Texture2D), badge, best, size, title_size, desc_size.
 class Card:
 	extends Button
@@ -133,6 +164,11 @@ class Card:
 		title.add_theme_color_override("font_color", PaperTheme.INK)
 		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if o.has("route"):
+			title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			title.max_lines_visible = 2
+			title.custom_minimum_size.y = 60
+			title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		v.add_child(title)
 		if o.get("image") != null:
 			var frame := PanelContainer.new()
@@ -151,7 +187,11 @@ class Card:
 			img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			img.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			frame.add_child(img)
+			if o.has("route"):
+				img.free()
+				frame.add_child(RouteMap.new(o.route))
+			else:
+				frame.add_child(img)
 			var tapes := TapedCorners.new()
 			tapes.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			frame.add_child(tapes)
@@ -296,7 +336,9 @@ class Carousel:
 			c.index = i
 			c.pressed.connect(_on_card_pressed.bind(i))
 			c.focus_entered.connect(_on_card_focus.bind(i))
-			add_child(c)
+			var plane := Node2D.new()
+			add_child(plane)
+			plane.add_child(c)
 			cards.append(c)
 		selected = clampi(start, 0, cards.size() - 1)
 		_pos = float(selected)
@@ -362,11 +404,19 @@ class Carousel:
 			var d := _wrap(float(i) - _pos)
 			var t := clampf(1.0 - absf(d), 0.0, 1.0)
 			var sz := small.lerp(big, t)
-			var dist := absf(d) * 340.0 if absf(d) <= 1.0 else 340.0 + (absf(d) - 1.0) * 255.0
+			var dist := absf(d) * 266.0 if absf(d) <= 1.0 else 266.0 + (absf(d) - 1.0) * 216.0
 			var c := cards[i]
 			c.size = sz
-			c.position = Vector2(cx + signf(d) * dist - sz.x * 0.5, cy - sz.y * 0.5 + (1.0 - t) * 10.0)
-			c.z_index = 2 if t > 0.5 else 0
+			c.pivot_offset = sz * 0.5
+			# Outer cards turn inward. Compress their face and slope the top edge
+			# toward the centre while keeping their vertical edges upright.
+			var turn := clampf(d, -1.8, 1.8)
+			var face_width := 1.0 - minf(absf(turn) * 0.085, 0.16)
+			var center := Vector2(cx + signf(d) * dist, cy + (1.0 - t) * 10.0)
+			var plane := c.get_parent() as Node2D
+			plane.transform = Transform2D(Vector2(face_width, -0.035 * turn), Vector2.DOWN, center)
+			plane.z_index = 2 if t > 0.5 else 0
+			c.position = -sz * 0.5
 			c.base_alpha = lerpf(0.82, 1.0, t)
 			if c.tear and is_instance_valid(c.tear):
 				c.tear.position = Vector2(sz.x - c.tear.size.x - 6, sz.y - 22)

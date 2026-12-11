@@ -1,0 +1,136 @@
+class_name LoadingDossier
+extends Control
+
+const PAGE := Vector2(1360, 765)
+const INK := Color("#302319")
+var page := Control.new()
+var car := TextureRect.new()
+var progress: Label
+
+
+func setup(stage_def: Dictionary, tip: String) -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(page)
+	page.size = PAGE
+	resized.connect(_fit)
+	_fit()
+	var stock := TextureRect.new()
+	stock.texture = preload("res://ui/loading_dossier.jpg")
+	stock.size = PAGE
+	page.add_child(stock)
+	var circuit := bool(stage_def.get("circuit", false))
+	var bauxite := str(stage_def.get("preview_id", stage_def.id)) == "bauxite"
+	var number := Catalog.stages().find(stage_def)
+	var stage_no := Game.champ_round + 1 if Game.mode == Game.Mode.CHAMPIONSHIP else number + 1
+	_text("LOADING STAGE %02d" % stage_no, Rect2(479, 38, 400, 56), 35)
+	if bauxite and not stage_def.get("reverse", false):
+		var title := TextureRect.new()
+		title.texture = preload("res://ui/loading_bauxite_type.jpg")
+		title.position = Vector2(310, 98)
+		page.add_child(title)
+	else:
+		var nameplate := _text(str(stage_def.name).to_upper(), Rect2(292, 83, 764, 99), 67)
+		nameplate.add_theme_font_override("font", preload("res://assets/fonts/SairaStencilOne.ttf"))
+		nameplate.add_theme_color_override("font_color", Color("#f7e9c9"))
+		nameplate.add_theme_color_override("font_outline_color", Color("#8f3124"))
+		nameplate.add_theme_constant_override("outline_size", 8)
+		var face := nameplate.get_theme_font("font")
+		var fs := 67
+		while face.get_string_size(nameplate.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 735 and fs > 24:
+			fs -= 1
+		nameplate.add_theme_font_size_override("font_size", fs)
+	var spans: Array = stage_def.get("rx", {}).get("surf", [])
+	var surface := str(stage_def.get("surface", Catalog.weather(stage_def.weather).label)).replace("_", " ")
+	if circuit:
+		surface = "Asphalt"
+		if not spans.is_empty():
+			surface = str(spans[0][2]).replace("_", " ") + " & asphalt"
+	_text("%s • %s • %.2f KM" % ["RALLYCROSS" if circuit else "RALLY STAGE", surface.to_upper(), float(stage_def.length) / 1000], Rect2(388,174,585,46), 24)
+	if not bauxite:
+		_stage_photo(stage_def)
+	_text("TRACK ROUTE", Rect2(650,267,184,30), 22)
+	_text("%d LAPS%s" % [Game.circuit_laps, " • JOKER LAP" if stage_def.get("rx", {}).has("joker") else ""] if circuit else str(stage_def.variant_name).to_upper(), Rect2(648,294,189,25), 16)
+	if circuit:
+		var map := MenuCards.RouteMap.new(stage_def)
+		map.position = Vector2(653,322)
+		map.size = Vector2(182,76)
+		page.add_child(map)
+	else:
+		_text("%.2f KM" % (float(stage_def.length) / 1000), Rect2(652,325,182,65), 30)
+	var model := Car.new()
+	var environment := Stage.new()
+	environment.wx = Catalog.weather(stage_def.weather)
+	model.stage = environment
+	model.stats = Catalog.cars()[Game.car_index]
+	var track := Track.new()
+	track.build_stage_route(stage_def, environment.wx.kind)
+	var ideal := track.ideal_time(Car.BASE_MU * float(model.stats.grip) * environment.grip() * 0.95, model.profile_braking() * 0.85, model.profile_acceleration() * 0.75, model.top_speed())
+	model.free()
+	environment.free()
+	_ticket("GOLD TARGET", Game.fmt_time(ideal * 1.06), 319)
+	var best := Game.best_time(number)
+	_ticket("BEST TIME", Game.fmt_time(best) if best > 0 else "--:--.--", 393)
+	var breakdown := surface.to_upper()
+	if spans.size() == 1:
+		var percent := roundi((float(spans[0][1]) - float(spans[0][0])) * 100)
+		breakdown = "%d%% %s\n%d%% ASPHALT" % [percent, str(spans[0][2]).replace("_"," ").to_upper(), 100-percent]
+	_ticket("SURFACE" if circuit else "CONDITIONS", breakdown, 465)
+	var note := _text("PACENOTE TIP\n" + tip + "\n— Co-driver", Rect2(144,543,176,150), 20)
+	note.size = Vector2(169,150)
+	note.rotation = -0.13
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_override("font", PaperCraft.font("hand", 700))
+	note.size = Vector2(169,150)
+	car.texture = load("res://ui/car_profiles/%s.png" % str(Catalog.cars()[Game.car_index].id))
+	car.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	car.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	car.size = Vector2(95,49)
+	page.add_child(car)
+	progress = _text("", Rect2(464,688,434,39), 25)
+	set_progress(0)
+
+
+func _stage_photo(def: Dictionary) -> void:
+	var photo := Polygon2D.new()
+	photo.texture = Catalog.stage_preview(def)
+	if not photo.texture:
+		photo.free()
+		return
+	photo.polygon = PackedVector2Array([Vector2(284,281),Vector2(838,249),Vector2(838,262),Vector2(639,271),Vector2(649,416),Vector2(848,405),Vector2(839,263),Vector2(852,255),Vector2(865,557),Vector2(333,587),Vector2(325,519),Vector2(292,523)])
+	var uv := PackedVector2Array()
+	for pt in photo.polygon:
+		uv.append((pt - Vector2(284,249)) / Vector2(581,338) * photo.texture.get_size())
+	photo.uv = uv
+	page.add_child(photo)
+
+
+func _ticket(caption: String, value: String, y: float) -> void:
+	_text(caption, Rect2(929,y,174,29), 20, HORIZONTAL_ALIGNMENT_LEFT)
+	var entry := _text(value, Rect2(929,y+26,179,43), 24, HORIZONTAL_ALIGNMENT_LEFT)
+	entry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func _text(value: String, area: Rect2, fs: int, align := HORIZONTAL_ALIGNMENT_CENTER) -> Label:
+	var l := Label.new()
+	l.text = value
+	l.position = area.position
+	l.size = area.size
+	l.horizontal_alignment = align
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	l.add_theme_font_size_override("font_size", fs)
+	l.add_theme_color_override("font_color", INK)
+	page.add_child(l)
+	return l
+
+
+func _fit() -> void:
+	var factor := minf(size.x/PAGE.x, size.y/PAGE.y)
+	page.scale = Vector2.ONE * factor
+	page.position = (size - PAGE * factor) * 0.5
+
+
+func set_progress(value: float) -> void:
+	car.position = Vector2(lerpf(458,900,value)-car.size.x*0.5, 620)
+	progress.text = "FOLDING THE TRACK… %d%%" % roundi(value*100)

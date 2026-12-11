@@ -68,9 +68,9 @@ func setup(r: Dictionary, info := {}) -> RaceResults:
 	add_child(_podium)
 
 	var sheet := PaperSheet.new(14)
-	sheet.deco = PaperSheet.Deco.BINDER
+	sheet.deco = PaperSheet.Deco.CLIP
 	sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sheet.size_flags_stretch_ratio = 1.15
+	sheet.size_flags_stretch_ratio = 1.05
 	add_child(sheet)
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override("separation", 8)
@@ -109,19 +109,28 @@ func _header() -> Control:
 	facts.alignment = BoxContainer.ALIGNMENT_CENTER
 	facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	facts.add_theme_constant_override("separation", 4)
-	box.add_child(facts)
+	var slip := PanelContainer.new()
+	slip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slip.add_theme_stylebox_override("panel", PaperBox.make(PaperTheme.CREAM_HI, PaperCraft.SHEET_EDGE, {"radius": 2, "fold": 16, "amp": 1.8, "shadow": 0.7, "crumple": true}))
+	box.add_child(slip)
+	slip.add_child(facts)
 	var kicker := Label.new()
 	kicker.text = "YOUR TIME" if not champ.has("earned") else "STAGE TIME"
 	kicker.add_theme_font_size_override("font_size", 16)
 	kicker.add_theme_color_override("font_color", PaperTheme.ACCENT)
+	kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	kicker.add_theme_font_size_override("font_size", 23)
 	facts.add_child(kicker)
 	_time_label = Label.new()
 	var my_time: float = float(rows[pos - 1]["time"])
 	_time_label.text = Game.fmt_time(0.0)
-	_time_label.add_theme_font_size_override("font_size", 52)
+	_time_label.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	_time_label.add_theme_font_size_override("font_size", 56)
 	_time_label.add_theme_color_override("font_color", PaperTheme.INK)
+	_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	facts.add_child(_time_label)
 	var gap := Label.new()
+	gap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	gap.add_theme_font_size_override("font_size", 20)
 	gap.add_theme_color_override("font_color", PaperTheme.INK)
 	if pos == 1:
@@ -410,6 +419,7 @@ class Podium:
 	extends Control
 	var top: Array = []
 	var you_row := {}
+	var profiles := {}
 	var you_pos := 1
 	var rise: Array = [0.0, 0.0, 0.0]   # indexed by place - 1
 	var drop := 0.0
@@ -422,6 +432,9 @@ class Podium:
 		clip_contents = true
 		top = all_rows.slice(0, mini(3, all_rows.size()))
 		you_pos = player_pos
+		for row: Dictionary in top + [all_rows[player_pos - 1]]:
+			var id: String = Catalog.cars()[int(row.car)].id
+			profiles[id] = load("res://ui/car_profiles/%s.png" % id)
 		if player_pos > 3:
 			you_row = all_rows[player_pos - 1]
 
@@ -479,23 +492,10 @@ class Podium:
 		var d := (1.0 - drop) * -150.0
 		var f := Vector2(foot.x, foot.y + d)
 		var car: Dictionary = Catalog.cars()[maxi(int(row["car"]), 0)]
-		var body: Color = car["body"]
-		var acc: Color = car["accent"]
 		var edge := PaperTheme.EDGE
-		# wheels
-		for wx in [-26.0, 26.0]:
-			draw_circle(f + Vector2(wx, -9.0), 10.0, edge)
-			draw_circle(f + Vector2(wx, -9.0), 4.0, Color("#e6d9bf"))
-		# lower body and cabin
-		var lower := PackedVector2Array([f + Vector2(-46, -10), f + Vector2(-44, -24), f + Vector2(44, -24), f + Vector2(47, -10)])
-		draw_colored_polygon(lower, body)
-		draw_polyline(PackedVector2Array([lower[0], lower[1], lower[2], lower[3], lower[0]]), edge, 2.5)
-		var cabin := PackedVector2Array([f + Vector2(-24, -24), f + Vector2(-14, -40), f + Vector2(18, -40), f + Vector2(32, -24)])
-		draw_colored_polygon(cabin, body.lightened(0.12))
-		draw_polyline(PackedVector2Array([cabin[0], cabin[1], cabin[2], cabin[3]]), edge, 2.5)
-		draw_colored_polygon(PackedVector2Array([f + Vector2(-17, -26), f + Vector2(-10, -37), f + Vector2(-1, -37), f + Vector2(-1, -26)]), Color("#2a3a4a"))
-		draw_colored_polygon(PackedVector2Array([f + Vector2(3, -26), f + Vector2(3, -37), f + Vector2(15, -37), f + Vector2(25, -26)]), Color("#2a3a4a"))
-		draw_line(f + Vector2(-44, -17), f + Vector2(46, -17), acc, 3.0)
+		var tex: Texture2D = profiles[car.id]
+		var extent := tex.get_size() * minf(120.0 / tex.get_width(), 51.0 / tex.get_height())
+		draw_texture_rect(tex, Rect2(f - Vector2(extent.x * 0.5, extent.y), extent), false)
 		# name flag
 		var name := String(row["name"]) if tag == "" else "YOU  " + tag
 		if you and tag == "":

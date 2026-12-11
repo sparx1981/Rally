@@ -213,8 +213,8 @@ static func _corner_pts(pts: PackedVector2Array, c: Vector2, r: float, a0: float
 
 ## The outline of a paper piece: softly rounded corners, a hand-cut wobble along the edges and, with `fold` > 0,
 ## the bottom-right corner cut away (where a folded flap goes).
-static func paper_outline(rect: Rect2, _seed_v: int, radius: float, _amp: float, _step: float, fold: float) -> PackedVector2Array:
-	# Crisp die-cut: straight edges and 45-degree chamfered corners (no wobble).
+static func paper_outline(rect: Rect2, seed_v: int, radius: float, amp: float, step: float, fold: float) -> PackedVector2Array:
+	# Keep the corner folds, then roughen the long cuts between them.
 	var pts := PackedVector2Array()
 	var c := clampf(radius * 1.15, 0.0, minf(rect.size.x, rect.size.y) * 0.3)
 	var f := minf(fold, minf(rect.size.x, rect.size.y) * 0.45)
@@ -237,7 +237,17 @@ static func paper_outline(rect: Rect2, _seed_v: int, radius: float, _amp: float,
 	if c > 0.5:
 		pts.append(Vector2(x0, y1 - c))
 	pts.append(Vector2(x0, y0 + c))
-	return pts
+	if minf(rect.size.x, rect.size.y) < 15 or amp <= 0:
+		return pts
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var rough := PackedVector2Array()
+	for i in pts.size():
+		var a := pts[i]
+		var b := pts[(i + 1) % pts.size()]
+		if a.distance_squared_to(b) > 0.01:
+			_edge_pts(rough, rng, a, b, (b - a).normalized().orthogonal(), amp * 0.8, step)
+	return rough
 
 
 static func _side_pt(rect: Rect2, side: int, t: float) -> Vector2:
@@ -289,6 +299,13 @@ static func paper_ops(rect: Rect2, o: Dictionary) -> Array:
 		var bc: Color = o["backing"]
 		ops.append({"k": "poly", "pts": outer, "cols": _shade(outer, rect, bc, light)})
 		ops.append({"k": "line", "pts": outer + PackedVector2Array([outer[0]]), "col": bc.darkened(0.3), "w": 2.0})
+		var flutes := PackedVector2Array()
+		for x in range(12, int(rect.size.x) - 12, 2):
+			var wave := 0.5 + 0.5 * cos(float(x) * TAU / 11.0)
+			flutes.append(Vector2(x, rect.end.y - 2.5 - wave * 3.8))
+		if flutes.size() > 1:
+			ops.append({"k": "line", "pts": flutes, "col": Color("#694c33"), "w": 3.0})
+			ops.append({"k": "line", "pts": flutes, "col": Color("#d4ae7a"), "w": 1.3})
 		var bw: float = o.get("backing_w", 8.0)
 		paper_rect = rect.grow(-bw)
 		paper_pts = paper_outline(paper_rect, seed_v + 5, maxf(radius - 2.0, 1.0), amp, step, fold)

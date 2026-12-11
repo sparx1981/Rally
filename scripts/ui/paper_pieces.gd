@@ -31,6 +31,7 @@ class Ribbon:
 ## The cardboard progress strip: a little paper car drives along a dashed road as `value` goes 0 to 1.
 class Progress:
 	extends Control
+	var profile: Texture2D = load("res://ui/car_profiles/%s.png" % Catalog.cars()[Game.car_index].id)
 	var value := 0.0:
 		set(v):
 			value = clampf(v, 0.0, 1.0)
@@ -59,13 +60,8 @@ class Progress:
 		draw_circle(Vector2(x1, y), 7.0, PaperCraft.INK)
 		var cx := lerpf(x0 + 36.0, x1 - 36.0, value)
 		# a folded-card rally car, nose to the right
-		draw_set_transform(Vector2(cx, y - 12.0), 0.0, Vector2.ONE)
-		draw_colored_polygon(PackedVector2Array([Vector2(-32, 10), Vector2(-30, -6), Vector2(-14, -16), Vector2(8, -16), Vector2(22, -4), Vector2(34, 0), Vector2(34, 10)]), Color("#f6f1e6"))
-		draw_polyline(PackedVector2Array([Vector2(-32, 10), Vector2(-30, -6), Vector2(-14, -16), Vector2(8, -16), Vector2(22, -4), Vector2(34, 0), Vector2(34, 10), Vector2(-32, 10)]), PaperCraft.INK, 2.0, true)
-		draw_rect(Rect2(-30, 0, 62, 4), PaperCraft.RED)
-		draw_circle(Vector2(-16, 12), 7.0, PaperCraft.INK)
-		draw_circle(Vector2(20, 12), 7.0, PaperCraft.INK)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var extent := profile.get_size() * minf(84.0 / profile.get_width(), 34.0 / profile.get_height())
+		draw_texture_rect(profile, Rect2(Vector2(cx - extent.x * 0.5, y - extent.y), extent), false)
 		var f := PaperCraft.font("cond", 800)
 		var s := f.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, 28)
 		draw_string(f, Vector2((size.x - s.x) * 0.5, inner.end.y - 12.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, PaperCraft.INK)
