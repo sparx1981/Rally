@@ -1584,6 +1584,8 @@ func _crack_screen(x: float, strength: float) -> void:
 	var u := clampf(0.5 + x / (half_wid * 2.0) * 0.8 + rng.randf_range(-0.05, 0.05), 0.12, 0.88)
 	var v := clampf(rng.randf_range(0.3, 0.65) + (strength - 10.0) * 0.01, 0.2, 0.8)
 	_screen_hits.append(Vector3(u, v, strength))
+	if is_player:
+		Sfx.glass_crack()
 	if _screen_cracks:
 		_screen_cracks.set_hits(_screen_hits)
 

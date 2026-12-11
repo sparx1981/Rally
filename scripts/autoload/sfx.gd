@@ -60,6 +60,19 @@ var _pebble_t := 0.0
 var _pop_cd := 0.0
 var _amb_env := ""
 var _skid_winter := false
+var _amb_kind := ""
+var _amb3: AudioStreamPlayer          # stadium announcer murmur
+var _cab_rain: AudioStreamPlayer      # rain on the roof, heard only from the cockpit
+var _cab_wipers: AudioStreamPlayer
+var _squeal: AudioStreamPlayer
+var _squeal_k := 0.0
+var _squeal_target := 0.0
+var _cab_k := 0.0
+var _thunder_t := 30.0
+var _hb_prev_hand := 0.0
+var _bump_cd := 0.0
+var _shutter_cd := 0.0
+var _was_codriver := false
 var _el_pops: Array[AudioStream] = []
 var _recent_load := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -473,6 +486,11 @@ func set_engine(rpm: float, throttle: float, in_cockpit := false, co_driver_spea
 	_rpm = rpm
 	_thr = throttle
 	_in_cockpit = in_cockpit
+	if co_driver_speaking != _was_codriver:
+		_was_codriver = co_driver_speaking
+		var hs := _el_once("headset_on" if co_driver_speaking else "headset_off")
+		if hs != null and _engine_voice != null:
+			_play_stream(hs, -14.0)
 	_co_driver_speaking = co_driver_speaking
 
 
@@ -551,6 +569,10 @@ func _mix_surface(delta: float) -> void:
 
 func set_ambience(kind: String, env := "") -> void:
 	_amb2.stop()
+	if _amb3 != null:
+		_amb3.stop()
+	_amb_kind = kind
+	_thunder_t = _rng.randf_range(20.0, 50.0)
 	_amb_env = env
 	if not _ready_synth and kind != "":
 		_pending_amb = kind
@@ -586,10 +608,114 @@ func set_ambience(kind: String, env := "") -> void:
 				_amb2.stream = c
 				_amb2.volume_db = -13.0
 				_amb2.play()
+			var an := _el_ogg("announcer", true)
+			if an != null:
+				if _amb3 == null:
+					_amb3 = AudioStreamPlayer.new()
+					_amb3.bus = "SFX"
+					add_child(_amb3)
+				_amb3.stream = an
+				_amb3.volume_db = -22.0
+				_amb3.play()
+
+
+func _loop_player(file: String) -> AudioStreamPlayer:
+	var st := _el_ogg(file, true)
+	if st == null:
+		return null
+	var pl := AudioStreamPlayer.new()
+	pl.bus = "SFX"
+	pl.stream = st
+	pl.volume_db = -80.0
+	add_child(pl)
+	pl.play()
+	return pl
+
+
+## New-sound-set extras that run every frame: thunder in the rain, rain and wipers inside the cabin, brake squeal.
+func _el_extras(delta: float) -> void:
+	_bump_cd -= delta
+	_shutter_cd -= delta
+	if int(Settings.g("sound_set")) != 1 or _engine_voice == null:
+		if _cab_rain != null:
+			_cab_rain.volume_db = -80.0
+			_cab_wipers.volume_db = -80.0
+		if _squeal != null:
+			_squeal.volume_db = -80.0
+		return
+	var raining := _amb_kind == "rain"
+	if raining:
+		_thunder_t -= delta
+		if _thunder_t <= 0.0:
+			_thunder_t = _rng.randf_range(30.0, 80.0)
+			var th := _el_once("thunder")
+			if th != null:
+				_play_stream(th, _rng.randf_range(-20.0, -13.0), _rng.randf_range(0.85, 1.1))
+		if _cab_rain == null:
+			_cab_rain = _loop_player("rain_roof")
+			_cab_wipers = _loop_player("wipers")
+		_cab_k = move_toward(_cab_k, _interior_mix, delta * 3.0)
+		if _cab_rain != null:
+			_cab_rain.volume_db = linear_to_db(maxf(0.0001, _cab_k * 0.5))
+			_cab_wipers.volume_db = linear_to_db(maxf(0.0001, _cab_k * 0.28))
+	elif _cab_rain != null:
+		_cab_k = 0.0
+		_cab_rain.volume_db = -80.0
+		_cab_wipers.volume_db = -80.0
+	if _squeal == null and _squeal_target > 0.01:
+		_squeal = _loop_player("brake_squeal")
+	if _squeal != null:
+		_squeal_k = move_toward(_squeal_k, _squeal_target, delta * (8.0 if _squeal_target > _squeal_k else 4.0))
+		_squeal.volume_db = linear_to_db(maxf(0.0001, _squeal_k * 0.32)) - 3.0 * _voice_duck
+		_squeal.pitch_scale = 0.9 + _squeal_k * 0.2
+
+
+## Called by the race each frame: hard braking at speed makes the discs squeal.
+func set_brake(amount: float, speed: float) -> void:
+	_squeal_target = smoothstep(0.55, 1.0, amount) * smoothstep(8.0, 22.0, speed)
+
+
+func handbrake_pull(level: float) -> void:
+	if level > 0.5 and _hb_prev_hand <= 0.5:
+		var st := _el_once("handbrake")
+		if st != null:
+			_play_stream(st, -8.0, _rng.randf_range(0.95, 1.05))
+	_hb_prev_hand = level
+
+
+func car_bump(k: float) -> void:
+	if _bump_cd > 0.0:
+		return
+	var st := _el_once("car_bump")
+	if st != null:
+		_bump_cd = 0.3
+		_play_stream(st, linear_to_db(clampf(k, 0.2, 1.0)) - 3.0, _rng.randf_range(0.92, 1.08))
+
+
+func glass_crack() -> void:
+	var st := _el_once("glass_crack")
+	if st != null:
+		_play_stream(st, -5.0, _rng.randf_range(0.95, 1.05))
+
+
+func pass_by(speed: float) -> void:
+	var st := _el_once("pass_whoosh")
+	if st != null:
+		_play_stream(st, linear_to_db(clampf(speed / 40.0, 0.25, 0.9)) - 6.0, _rng.randf_range(0.9, 1.1))
+
+
+func shutter(db := -16.0) -> void:
+	if _shutter_cd > 0.0:
+		return
+	var st := _el_once("shutter")
+	if st != null:
+		_shutter_cd = 0.4
+		_play_stream(st, db, _rng.randf_range(0.95, 1.1))
 
 
 func _process(delta: float) -> void:
 	_music_tick(delta)
+	_el_extras(delta)
 	if _engine_voice == null:
 		return
 	if int(Settings.g("engine_set")) > 0:

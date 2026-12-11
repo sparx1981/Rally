@@ -473,7 +473,11 @@ func _process(delta: float) -> void:
 	for cf in _crowd_flashes:
 		# Two quick pops close together, then a long wait, like a real camera crowd.
 		var cph := fmod(t * float(cf[1]) + float(cf[2]), 4.0)
-		(cf[0] as Node3D).visible = cph < 0.07 or (cph > 0.19 and cph < 0.25)
+		var lit := cph < 0.07 or (cph > 0.19 and cph < 0.25)
+		var cfn := cf[0] as Node3D
+		if lit and not cfn.visible and cfn.is_inside_tree() and cfn.global_position.distance_to(_focus) < 40.0:
+			Sfx.shutter(-18.0)
+		cfn.visible = lit
 	for a in _anim:
 		var n: Node3D = a.node
 		if not is_instance_valid(n):
