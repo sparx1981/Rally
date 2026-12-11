@@ -18,16 +18,11 @@ func _init() -> void:
 
 func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
-	var back := PaperCraft.torn(r.grow(7.0), seed_v + 11, 3.2, 20.0)
-	var shadow := PackedVector2Array()
-	for p in back:
-		shadow.append(p + Vector2(4, 7))
-	draw_colored_polygon(shadow, PaperCraft.SHADOW)
-	draw_colored_polygon(back, PaperCraft.KRAFT)
-	draw_polyline(back + PackedVector2Array([back[0]]), PaperCraft.KRAFT_DARK, 2.0, true)
-	var sheet := PaperCraft.torn(r.grow(-2.0), seed_v, 2.4, 16.0)
-	draw_colored_polygon(sheet, PaperCraft.SHEET)
-	draw_polyline(sheet + PackedVector2Array([sheet[0]]), PaperCraft.SHEET_EDGE, 1.5, true)
+	PaperCraft.draw_ops(self, PaperCraft.ops_for(r.size, {"fill": PaperCraft.KRAFT, "edge": PaperCraft.KRAFT_DARK, "edge_w": 2.0, "seed": seed_v + 11, "radius": 3.0, "amp": 3.0, "step": 18.0, "shadow": 1.4, "light": 1.0, "crumple": true}))
+	var sheet_rect := r.grow(-9.0)
+	draw_set_transform_matrix(Transform2D(-0.012, r.get_center()) * Transform2D(0.0, -sheet_rect.size * 0.5))
+	PaperCraft.draw_ops(self, PaperCraft.ops_for(sheet_rect.size, {"fill": PaperCraft.SHEET, "edge": PaperCraft.SHEET_EDGE, "seed": seed_v, "radius": 2.0, "amp": 2.2, "step": 15.0, "shadow": 0.9, "light": 0.5, "fold": 20.0}))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 	if taped:
 		PaperCraft.tape(self, Vector2(18, 10), -0.5)
 		PaperCraft.tape(self, Vector2(size.x - 20, size.y - 8), -0.45)

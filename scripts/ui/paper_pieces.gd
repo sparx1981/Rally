@@ -41,13 +41,17 @@ class Progress:
 		custom_minimum_size = Vector2(760, 92)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	func _inner_sheet(inner: Rect2) -> void:
+		draw_set_transform(inner.position, 0.0, Vector2.ONE)
+		PaperCraft.draw_ops(self, PaperCraft.ops_for(inner.size, {"fill": PaperCraft.SHEET, "edge": PaperCraft.SHEET_EDGE, "seed": 43, "radius": 4.0, "amp": 1.2, "step": 12.0, "shadow": 0.2, "light": 0.4}))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		draw_style_box(PaperCraft.rounded(PaperCraft.KRAFT, 12, PaperCraft.KRAFT_DARK, 3, 10), r)
-		draw_texture_rect(PaperCraft.kraft_tex(), r.grow(-4.0), true, Color(1, 1, 1, 0.5))
-		var inner := r.grow(-10.0)
-		draw_style_box(PaperCraft.rounded(PaperCraft.SHEET, 6, PaperCraft.SHEET_EDGE, 2, 0), inner)
-		var y := inner.position.y + 30.0
+		PaperCraft.draw_ops(self, PaperCraft.ops_for(r.size, {"fill": PaperCraft.KRAFT, "edge": PaperCraft.KRAFT_DARK, "edge_w": 2.5, "seed": 41, "radius": 8.0, "amp": 2.0, "step": 18.0, "shadow": 1.3, "light": 1.0, "crumple": true}))
+		var inner := r.grow(-12.0)
+		_inner_sheet(inner)
+		var y := inner.position.y + 24.0
 		var x0 := inner.position.x + 22.0
 		var x1 := inner.end.x - 22.0
 		draw_dashed_line(Vector2(x0, y), Vector2(x1, y), Color(PaperCraft.INK, 0.8), 3.0, 12.0)
@@ -63,18 +67,14 @@ class Progress:
 		draw_circle(Vector2(20, 12), 7.0, PaperCraft.INK)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		var f := PaperCraft.font("cond", 800)
-		var s := f.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, 30)
-		draw_string(f, Vector2((size.x - s.x) * 0.5, inner.end.y - 14.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, PaperCraft.INK)
+		var s := f.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, 28)
+		draw_string(f, Vector2((size.x - s.x) * 0.5, inner.end.y - 12.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, PaperCraft.INK)
 
 
 ## A yellow sticky note in handwriting, tilted and taped on.
 static func sticky(title: String, body: String, signature := "", fs := 30) -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := PaperCraft.rounded(Color("#f7e585"), 2, Color("#d9bf4c"), 1, 8)
-	sb.content_margin_left = 22
-	sb.content_margin_right = 22
-	sb.content_margin_top = 18
-	sb.content_margin_bottom = 16
+	var sb := PaperBox.make(Color("#f7e585"), Color("#d9bf4c"), {"radius": 2.0, "amp": 1.0, "step": 16.0, "shadow": 1.2, "light": 0.6, "fold": 26.0, "flap": Color("#e6cf5c"), "crumple": true, "margins": Vector4(22, 18, 22, 16)})
 	p.add_theme_stylebox_override("panel", sb)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var v := VBoxContainer.new()
@@ -109,11 +109,7 @@ static func sticky(title: String, body: String, signature := "", fs := 30) -> Pa
 ## A tan card with a bold heading and `lines` of "LABEL: value" below: the records and conditions notes.
 static func note_card(heading: String, lines: Array) -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := PaperCraft.rounded(Color("#e8d5ac"), 6, Color("#c8a974"), 2, 8)
-	sb.content_margin_left = 22
-	sb.content_margin_right = 22
-	sb.content_margin_top = 10
-	sb.content_margin_bottom = 12
+	var sb := PaperBox.make(Color("#ead9b2"), Color("#b99a66"), {"radius": 3.0, "amp": 1.3, "step": 12.0, "shadow": 1.0, "light": 0.7, "fold": 20.0, "crumple": true, "margins": Vector4(22, 10, 22, 12)})
 	p.add_theme_stylebox_override("panel", sb)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var v := VBoxContainer.new()

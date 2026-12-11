@@ -2060,7 +2060,7 @@ func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> voi
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pg.bar.add_child(spacer)
 	_tip_tag(_navigation_tip("circuits" if circuits else "stages"), pg.bar)
-	_focus_rows([carousel.cards, _focus_controls(pg.bar)], carousel.cards[start])
+	_focus_rows([carousel.cards, _focus_controls(pg.bar)], carousel.cards[start], true)
 	await get_tree().process_frame
 	for i in carousel.cards.size():
 		if absi(i - start) <= 2:
@@ -2673,7 +2673,7 @@ func _stage_options(parent: VBoxContainer, title: String, options: Array, active
 
 ## Link physical rows in display order. Vertical movement crosses to the nearest
 ## column and a short final row stays reachable from every column above it.
-func _focus_rows(rows: Array, initial: Control) -> void:
+func _focus_rows(rows: Array, initial: Control, loop_first := false) -> void:
 	await get_tree().process_frame
 	if not is_instance_valid(initial) or not initial.is_inside_tree():
 		return
@@ -2684,8 +2684,9 @@ func _focus_rows(rows: Array, initial: Control) -> void:
 		var row: Array = rows[row_index]
 		for column in row.size():
 			var button: Control = row[column]
-			button.focus_neighbor_left = button.get_path_to(row[maxi(0, column - 1)])
-			button.focus_neighbor_right = button.get_path_to(row[mini(row.size() - 1, column + 1)])
+			var wrap_row := loop_first and row_index == 0   # a carousel loops round
+			button.focus_neighbor_left = button.get_path_to(row[posmod(column - 1, row.size()) if wrap_row else maxi(0, column - 1)])
+			button.focus_neighbor_right = button.get_path_to(row[(column + 1) % row.size() if wrap_row else mini(row.size() - 1, column + 1)])
 			button.focus_neighbor_top = button.get_path_to(_nearest_column(button, rows[maxi(0, row_index - 1)]) if row_index > 0 else button)
 			button.focus_neighbor_bottom = button.get_path_to(_nearest_column(button, rows[mini(rows.size() - 1, row_index + 1)]) if row_index + 1 < rows.size() else button)
 			var index := order.find(button)
@@ -2765,7 +2766,7 @@ func _series_select() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pg.bar.add_child(spacer)
 	_tip_tag("Points per stage: 10 - 8 - 6 - 4 - 2 - 1", pg.bar)
-	_focus_rows([carousel.cards, _focus_controls(pg.bar)], carousel.cards[carousel.selected])
+	_focus_rows([carousel.cards, _focus_controls(pg.bar)], carousel.cards[carousel.selected], true)
 	await get_tree().process_frame
 	for i in carousel.cards.size():
 		if absi(i - carousel.selected) <= 2:
@@ -3697,11 +3698,7 @@ func _tt_results(r: Dictionary) -> void:
 	var tier_cols: Array = [Color("#e6bb45"), Color("#c3c9d1"), Color("#c98a55")]
 	for i in 3:
 		var note := PanelContainer.new()
-		var nsb := PaperCraft.rounded(Color("#efe0bd"), 5, Color("#c8a974"), 2, 4)
-		nsb.content_margin_left = 16
-		nsb.content_margin_right = 16
-		nsb.content_margin_top = 6
-		nsb.content_margin_bottom = 6
+		var nsb := PaperBox.make(Color("#efe0bd"), Color("#b99a66"), {"radius": 3.0, "amp": 1.1, "step": 10.0, "shadow": 0.8, "light": 0.6, "margins": Vector4(16, 6, 16, 6)})
 		note.add_theme_stylebox_override("panel", nsb)
 		var nr := HBoxContainer.new()
 		nr.add_theme_constant_override("separation", 14)

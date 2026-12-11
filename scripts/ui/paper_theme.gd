@@ -36,14 +36,9 @@ static func font() -> Font:
 	return PaperCraft.font("cond", 700)
 
 
-## A button face: cream card with a pale bevel line and a soft warm drop shadow.
-static func card(bg: Color, border := BEVEL, radius := 10, shadow := 6) -> StyleBoxFlat:
-	var s := box(bg, border, 2, radius, shadow)
-	s.content_margin_left = 22
-	s.content_margin_right = 22
-	s.content_margin_top = 8
-	s.content_margin_bottom = 10
-	return s
+## A button face: a cream piece of paper with a hand-cut edge and a soft warm drop shadow.
+static func card(bg: Color, border := Color("#c4aa78"), radius := 10, shadow := 6) -> PaperBox:
+	return PaperBox.make(bg, border, {"radius": radius, "shadow": float(shadow) / 6.0 * 0.9, "edge_w": 1.6, "amp": 0.9, "step": 9.0})
 
 
 static func get_theme() -> Theme:
@@ -54,13 +49,9 @@ static func get_theme() -> Theme:
 	t.default_font_size = 28
 	var normal := card(CREAM)
 	var hover := card(CREAM_HI)
-	var pressed := card(CREAM_DOWN, BEVEL, 10, 2)
-	var focus := box(Color(0, 0, 0, 0), ACCENT, 4, 12, 0)
-	focus.draw_center = false
-	focus.expand_margin_left = 4
-	focus.expand_margin_right = 4
-	focus.expand_margin_top = 4
-	focus.expand_margin_bottom = 4
+	var pressed := card(CREAM_DOWN, Color("#c4aa78"), 10, 1)
+	var focus := PaperBox.make(Color(0, 0, 0, 0), ACCENT, {"edge_w": 4.0, "radius": 10.0})
+	focus.ring = true
 	var disabled := card(Color("#e6dccb"), Color("#c9bba3"), 10, 0)
 	for cls in ["Button", "OptionButton", "CheckButton"]:
 		t.set_stylebox("normal", cls, normal)
@@ -157,7 +148,7 @@ static func tag(text: String, size := 26, bg := CREAM) -> PanelContainer:
 	if size >= 30:
 		return plate(text, size)
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", card(bg, BEVEL, 8, 4))
+	p.add_theme_stylebox_override("panel", card(bg, Color("#c4aa78"), 8, 4))
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
@@ -189,11 +180,7 @@ static func plate(text: String, size := 40) -> PaperPlate:
 ## "SELECT EVENT TYPE"); `hand` uses the handwritten face for tips and co-driver notes.
 static func strip(text: String, size := 22, red_first := false, hand := false) -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := PaperCraft.rounded(Color("#efe2bd"), 3, Color(PaperCraft.KRAFT_LIGHT, 0.9), 1, 4)
-	sb.content_margin_left = 18
-	sb.content_margin_right = 18
-	sb.content_margin_top = 6
-	sb.content_margin_bottom = 8
+	var sb := PaperBox.make(Color("#efe2bd"), Color(PaperCraft.KRAFT_LIGHT, 0.95), {"radius": 2.0, "amp": 1.6, "step": 8.0, "shadow": 0.7, "light": 0.5, "margins": Vector4(18, 6, 18, 8), "seed": absi(text.hash()) % 9000})
 	p.add_theme_stylebox_override("panel", sb)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var h := HBoxContainer.new()

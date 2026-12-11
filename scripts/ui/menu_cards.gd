@@ -113,17 +113,12 @@ class Card:
 		custom_minimum_size = o.get("size", Vector2(300, 300))
 		size = custom_minimum_size
 		# A card is a sheet of paper mounted on cardboard: kraft backing normally, red backing when it is selected.
-		var normal := PaperTheme.box(PaperTheme.CREAM, PaperCraft.KRAFT, 8, 8, 8)
-		var focus := PaperTheme.box(PaperTheme.CREAM, PaperCraft.RED, 8, 8, 10)
-		focus.draw_center = false
-		add_theme_stylebox_override("normal", normal)
-		add_theme_stylebox_override("hover", PaperTheme.box(PaperTheme.CREAM_HI, PaperCraft.KRAFT_LIGHT, 8, 8, 8))
-		add_theme_stylebox_override("pressed", PaperTheme.box(PaperTheme.CREAM_DOWN, PaperCraft.KRAFT, 8, 8, 2))
-		add_theme_stylebox_override("focus", focus)
+		_set_backing(PaperCraft.KRAFT)
+		add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		var margin := MarginContainer.new()
 		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		for side in ["left", "right", "top", "bottom"]:
-			margin.add_theme_constant_override("margin_" + side, 12 if side != "bottom" else 26)
+			margin.add_theme_constant_override("margin_" + side, 22 if side != "bottom" else 38)
 		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(margin)
 		var v := VBoxContainer.new()
@@ -239,11 +234,22 @@ class Card:
 			holder.reset_size()
 			holder.position = Vector2(size.x - holder.size.x - 6, size.y - 22)
 
+	## The card is a sheet of paper mounted on cardboard: kraft backing normally, red when it is selected.
+	func _set_backing(c: Color) -> void:
+		var base := {"backing": c, "backing_w": 9.0, "radius": 8.0, "amp": 1.6, "step": 18.0, "shadow": 1.2, "light": 0.8, "crumple": true, "fold": 32.0, "margins": Vector4(0, 0, 0, 0)}
+		add_theme_stylebox_override("normal", PaperBox.make(PaperTheme.CREAM, PaperCraft.SHEET_EDGE, base))
+		add_theme_stylebox_override("hover", PaperBox.make(PaperTheme.CREAM_HI, PaperCraft.SHEET_EDGE, base))
+		var down := base.duplicate()
+		down["shadow"] = 0.3
+		add_theme_stylebox_override("pressed", PaperBox.make(PaperTheme.CREAM_DOWN, PaperCraft.SHEET_EDGE, down))
+
 	func _on_focus() -> void:
+		_set_backing(PaperCraft.RED)
 		refresh_tear()
 		_lift(1.0)
 
 	func _on_unfocus() -> void:
+		_set_backing(PaperCraft.KRAFT)
 		refresh_tear()
 		_lift(0.0)
 
@@ -275,6 +281,7 @@ class Carousel:
 	var cards: Array[Card] = []
 	var selected := 0
 	var _pos := 0.0
+	var _target := 0.0
 	var big := Vector2(340, 330)
 	var small := Vector2(220, 250)
 	var _press_x := 0.0
@@ -293,10 +300,12 @@ class Carousel:
 			cards.append(c)
 		selected = clampi(start, 0, cards.size() - 1)
 		_pos = float(selected)
+		_target = _pos
 		_layout()
 
 	func _on_card_focus(i: int) -> void:
 		selected = i
+		_target += _wrap(float(i) - _target)
 		moved.emit(i)
 
 	func _on_card_pressed(i: int) -> void:
@@ -307,12 +316,17 @@ class Carousel:
 		else:
 			chosen.emit(i)
 
+	## The signed distance round the ring, in cards, so the carousel always turns the short way (and loops).
+	func _wrap(d: float) -> float:
+		var n := float(cards.size())
+		return fposmod(d + n * 0.5, n) - n * 0.5
+
 	func select(i: int) -> void:
-		i = clampi(i, 0, cards.size() - 1)
+		i = posmod(i, cards.size())
 		cards[i].grab_focus()
 
 	func _process(delta: float) -> void:
-		_pos = lerpf(_pos, float(selected), clampf(delta * 11.0, 0.0, 1.0))
+		_pos = lerpf(_pos, _target, clampf(delta * 11.0, 0.0, 1.0))
 		_layout()
 
 	## Swipes are read at viewport level so they work wherever the finger lands, including on top of a card
@@ -345,7 +359,7 @@ class Carousel:
 		var cx := size.x * 0.5
 		var cy := size.y * 0.5
 		for i in cards.size():
-			var d := float(i) - _pos
+			var d := _wrap(float(i) - _pos)
 			var t := clampf(1.0 - absf(d), 0.0, 1.0)
 			var sz := small.lerp(big, t)
 			var dist := absf(d) * 340.0 if absf(d) <= 1.0 else 340.0 + (absf(d) - 1.0) * 255.0

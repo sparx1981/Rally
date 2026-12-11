@@ -180,3 +180,175 @@ static func binder_clip(ci: CanvasItem, center: Vector2, w := 108.0) -> void:
 	ci.draw_arc(center + Vector2(w * 0.34, 0), w * 0.12, PI, TAU, 12, Color("#b9bec4"), 4.0, true)
 	ci.draw_colored_polygon(body, Color("#1d1a18"))
 	ci.draw_line(center + Vector2(-w * 0.44, 6), center + Vector2(w * 0.44, 6), Color(1, 1, 1, 0.14), 3.0)
+
+
+# --- Paper pieces: hand-cut outlines, peeled corners, crumple creases and layered shadows ------------------
+
+static var _ops_cache := {}
+
+
+static func _push(pts: PackedVector2Array, p: Vector2) -> void:
+	if pts.size() == 0 or pts[pts.size() - 1].distance_to(p) > 0.6:
+		pts.append(p)
+
+
+static func _edge_pts(pts: PackedVector2Array, rng: RandomNumberGenerator, a: Vector2, b: Vector2, nrm: Vector2, amp: float, step: float) -> void:
+	var n := maxi(1, int(a.distance_to(b) / maxf(step, 4.0)))
+	for k in n:
+		var off := rng.randf_range(-amp, amp) if k > 0 else 0.0
+		_push(pts, a.lerp(b, float(k) / n) + nrm * off)
+
+
+static func _corner_pts(pts: PackedVector2Array, c: Vector2, r: float, a0: float, a1: float) -> void:
+	if r < 1.0:
+		_push(pts, c)
+		return
+	for i in 6:
+		var a: float = lerpf(a0, a1, float(i) / 5.0)
+		_push(pts, c + Vector2(cos(a), sin(a)) * r)
+
+
+## The outline of a paper piece: softly rounded corners, a hand-cut wobble along the edges and, with `fold` > 0,
+## the bottom-right corner cut away (where a folded flap goes).
+static func paper_outline(rect: Rect2, seed_v: int, radius: float, amp: float, step: float, fold: float) -> PackedVector2Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var pts := PackedVector2Array()
+	var r := clampf(radius, 0.0, minf(rect.size.x, rect.size.y) * 0.5)
+	var f := minf(fold, minf(rect.size.x, rect.size.y) * 0.45)
+	var x0 := rect.position.x
+	var y0 := rect.position.y
+	var x1 := rect.end.x
+	var y1 := rect.end.y
+	_edge_pts(pts, rng, Vector2(x0 + r, y0), Vector2(x1 - r, y0), Vector2(0, -1), amp, step)
+	_corner_pts(pts, Vector2(x1 - r, y0 + r), r, -PI * 0.5, 0.0)
+	if f > 1.0:
+		_edge_pts(pts, rng, Vector2(x1, y0 + r), Vector2(x1, y1 - f), Vector2(1, 0), amp, step)
+		_push(pts, Vector2(x1, y1 - f))
+		_push(pts, Vector2(x1 - f, y1))
+		_edge_pts(pts, rng, Vector2(x1 - f, y1), Vector2(x0 + r, y1), Vector2(0, 1), amp, step)
+	else:
+		_edge_pts(pts, rng, Vector2(x1, y0 + r), Vector2(x1, y1 - r), Vector2(1, 0), amp, step)
+		_corner_pts(pts, Vector2(x1 - r, y1 - r), r, 0.0, PI * 0.5)
+		_edge_pts(pts, rng, Vector2(x1 - r, y1), Vector2(x0 + r, y1), Vector2(0, 1), amp, step)
+	_corner_pts(pts, Vector2(x0 + r, y1 - r), r, PI * 0.5, PI)
+	_edge_pts(pts, rng, Vector2(x0, y1 - r), Vector2(x0, y0 + r), Vector2(-1, 0), amp, step)
+	_corner_pts(pts, Vector2(x0 + r, y0 + r), r, PI, PI * 1.5)
+	return pts
+
+
+static func _side_pt(rect: Rect2, side: int, t: float) -> Vector2:
+	match side:
+		0: return Vector2(rect.position.x + rect.size.x * t, rect.position.y)
+		1: return Vector2(rect.end.x, rect.position.y + rect.size.y * t)
+		2: return Vector2(rect.position.x + rect.size.x * t, rect.end.y)
+	return Vector2(rect.position.x, rect.position.y + rect.size.y * t)
+
+
+static func _shade(pts: PackedVector2Array, rect: Rect2, base: Color, light: float) -> PackedColorArray:
+	var cols := PackedColorArray()
+	var hi := base.lightened(0.07 * light)
+	var lo := base.darkened(0.10 * light)
+	for p in pts:
+		var t := clampf(((p.x - rect.position.x) / maxf(rect.size.x, 1.0) + (p.y - rect.position.y) / maxf(rect.size.y, 1.0)) * 0.5, 0.0, 1.0)
+		cols.append(hi.lerp(lo, t))
+	return cols
+
+
+## The drawing instructions for one paper piece. `o` keys (all optional): fill, edge, edge_w, seed, radius, amp, step,
+## fold (peeled corner size), flap (colour of the peeled flap), shadow (0 to 1.5), light (0 to 1), crumple, backing
+## (a second colour showing as a border around the paper) and backing_w.
+static func paper_ops(rect: Rect2, o: Dictionary) -> Array:
+	var seed_v: int = int(o.get("seed", 1))
+	var fill: Color = o.get("fill", SHEET)
+	var edge: Color = o.get("edge", SHEET_EDGE)
+	var edge_w: float = o.get("edge_w", 1.5)
+	var radius: float = o.get("radius", 6.0)
+	var amp: float = o.get("amp", 1.2)
+	var step: float = o.get("step", 12.0)
+	var fold: float = o.get("fold", 0.0)
+	var shadow: float = o.get("shadow", 0.8)
+	var light: float = o.get("light", 0.7)
+	var has_back: bool = o.has("backing")
+	var ops: Array = []
+	var outer := paper_outline(rect, seed_v, radius, amp * (1.5 if has_back else 1.0), step, 0.0 if has_back else fold)
+	# soft, layered shadow
+	if shadow > 0.0:
+		for k in 3:
+			var grown := Geometry2D.offset_polygon(outer, float(k) * 1.8, Geometry2D.JOIN_ROUND)
+			if grown.size() > 0:
+				var sp: PackedVector2Array = grown[0]
+				var off := Vector2(2.5, 4.0) * (0.7 + 0.35 * float(k))
+				for i in sp.size():
+					sp[i] += off
+				ops.append({"k": "poly", "pts": sp, "cols": PackedColorArray([Color(0.23, 0.13, 0.05, 0.15 * shadow)])})
+	var paper_rect := rect
+	var paper_pts := outer
+	if has_back:
+		var bc: Color = o["backing"]
+		ops.append({"k": "poly", "pts": outer, "cols": _shade(outer, rect, bc, light)})
+		ops.append({"k": "line", "pts": outer + PackedVector2Array([outer[0]]), "col": bc.darkened(0.3), "w": 2.0})
+		var bw: float = o.get("backing_w", 8.0)
+		paper_rect = rect.grow(-bw)
+		paper_pts = paper_outline(paper_rect, seed_v + 5, maxf(radius - 2.0, 1.0), amp, step, fold)
+	ops.append({"k": "poly", "pts": paper_pts, "cols": _shade(paper_pts, paper_rect, fill, light)})
+	if o.get("crumple", false) and paper_rect.size.x > 90.0 and paper_rect.size.y > 60.0:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_v * 31 + 7
+		var inset := paper_rect.grow(-maxf(radius, 6.0))
+		var n := clampi(int(paper_rect.size.x * paper_rect.size.y / 40000.0) + 3, 3, 8)
+		for i in n:
+			var s1 := rng.randi() % 4
+			var s2 := (s1 + 1 + rng.randi() % 3) % 4
+			var a := _side_pt(inset, s1, rng.randf_range(0.08, 0.92))
+			var b := _side_pt(inset, s2, rng.randf_range(0.08, 0.92))
+			if i < 2:
+				ops.append({"k": "poly", "pts": PackedVector2Array([_side_pt(inset, 0, rng.randf()), a, b]), "cols": PackedColorArray([Color(1, 1, 1, 0.07) if i == 0 else Color(0.3, 0.18, 0.08, 0.045)])})
+			ops.append({"k": "seg", "a": a, "b": b, "col": Color(0.3, 0.18, 0.08, 0.075), "w": 1.4})
+			ops.append({"k": "seg", "a": a + Vector2(1.4, 1.4), "b": b + Vector2(1.4, 1.4), "col": Color(1, 1, 1, 0.22), "w": 1.4})
+	ops.append({"k": "line", "pts": paper_pts + PackedVector2Array([paper_pts[0]]), "col": edge, "w": edge_w})
+	if fold > 1.0:
+		var f := minf(fold, minf(paper_rect.size.x, paper_rect.size.y) * 0.45)
+		var A := Vector2(paper_rect.end.x - f, paper_rect.end.y)
+		var B := Vector2(paper_rect.end.x, paper_rect.end.y - f)
+		var C := Vector2(paper_rect.end.x - f, paper_rect.end.y - f)
+		var flap: Color = o.get("flap", fill.darkened(0.1))
+		ops.append({"k": "poly", "pts": PackedVector2Array([A + Vector2(-3, 2), B + Vector2(2, -3), C + Vector2(-3, -3)]), "cols": PackedColorArray([Color(0.2, 0.1, 0.03, 0.22)])})
+		ops.append({"k": "poly", "pts": PackedVector2Array([A, B, C]), "cols": PackedColorArray([flap.lightened(0.05), flap.lightened(0.05), flap.darkened(0.14)])})
+		ops.append({"k": "line", "pts": PackedVector2Array([A, C, B]), "col": Color(edge, 0.8), "w": 1.2})
+	return ops
+
+
+static func ops_for(rect_size: Vector2, o: Dictionary) -> Array:
+	var key := "%d,%d,%d" % [int(rect_size.x), int(rect_size.y), o.hash()]
+	if _ops_cache.has(key):
+		return _ops_cache[key]
+	if _ops_cache.size() > 600:
+		_ops_cache.clear()
+	var ops := paper_ops(Rect2(Vector2.ZERO, rect_size), o)
+	_ops_cache[key] = ops
+	return ops
+
+
+## Draw ops from `paper_ops` onto a control (at its current transform).
+static func draw_ops(ci: CanvasItem, ops: Array) -> void:
+	for op in ops:
+		match op["k"]:
+			"poly":
+				ci.draw_polygon(op["pts"], op["cols"])
+			"line":
+				ci.draw_polyline(op["pts"], op["col"], op["w"], true)
+			"seg":
+				ci.draw_line(op["a"], op["b"], op["col"], op["w"], true)
+
+
+## The same ops on a raw canvas item (used by the PaperBox stylebox).
+static func draw_ops_rid(rid: RID, ops: Array) -> void:
+	for op in ops:
+		match op["k"]:
+			"poly":
+				RenderingServer.canvas_item_add_polygon(rid, op["pts"], op["cols"])
+			"line":
+				RenderingServer.canvas_item_add_polyline(rid, op["pts"], PackedColorArray([op["col"]]), op["w"], true)
+			"seg":
+				RenderingServer.canvas_item_add_line(rid, op["a"], op["b"], op["col"], op["w"], true)

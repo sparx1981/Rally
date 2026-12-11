@@ -29,10 +29,6 @@ class Deco extends Control:
 			return
 		var w := size.x
 		var h := size.y
-		if btn.primary:
-			var flap := minf(24.0, h * 0.5)
-			draw_colored_polygon(PackedVector2Array([Vector2(w - flap - 3, 3), Vector2(w - 3, flap + 3), Vector2(w - flap - 3, flap + 3)]), Color("#f08a74"))
-			draw_polyline(PackedVector2Array([Vector2(w - flap - 3, 3), Vector2(w - flap - 3, flap + 3), Vector2(w - 3, flap + 3)]), PaperCraft.RED_DARK, 1.5, true)
 		if btn.chevrons:
 			var c := PaperCraft.INK
 			var cy := h * 0.5
@@ -61,15 +57,19 @@ func _restyle() -> void:
 		return   # plain buttons keep the theme (and any style the caller set)
 	_styled = primary or active
 	if primary:
-		add_theme_stylebox_override("normal", PaperTheme.box(PaperCraft.RED, PaperCraft.RED_DARK, 2, 10, 6))
-		add_theme_stylebox_override("hover", PaperTheme.box(PaperCraft.RED.lightened(0.12), PaperCraft.RED_DARK, 2, 10, 6))
-		add_theme_stylebox_override("pressed", PaperTheme.box(PaperCraft.RED.darkened(0.1), PaperCraft.RED_DARK, 2, 10, 2))
-		add_theme_stylebox_override("hover_pressed", PaperTheme.box(PaperCraft.RED.darkened(0.1), PaperCraft.RED_DARK, 2, 10, 2))
+		var po := {"fold": 20.0, "flap": Color("#f08a74"), "radius": 9.0, "edge_w": 2.0, "amp": 0.9, "step": 9.0, "light": 0.8}
+		add_theme_stylebox_override("normal", PaperBox.make(PaperCraft.RED, PaperCraft.RED_DARK, po))
+		add_theme_stylebox_override("hover", PaperBox.make(PaperCraft.RED.lightened(0.12), PaperCraft.RED_DARK, po))
+		var pd := po.duplicate()
+		pd["shadow"] = 0.2
+		add_theme_stylebox_override("pressed", PaperBox.make(PaperCraft.RED.darkened(0.1), PaperCraft.RED_DARK, pd))
+		add_theme_stylebox_override("hover_pressed", PaperBox.make(PaperCraft.RED.darkened(0.1), PaperCraft.RED_DARK, pd))
 		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 			add_theme_color_override(c, Color("#fff6e8"))
 	elif active:
-		add_theme_stylebox_override("normal", PaperTheme.box(PaperCraft.SHEET, PaperCraft.RED, 3, 10, 6))
-		add_theme_stylebox_override("hover", PaperTheme.box(PaperCraft.SHEET, PaperCraft.RED, 3, 10, 6))
+		var ao := {"radius": 9.0, "edge_w": 3.0, "amp": 0.9, "step": 9.0, "fold": 14.0}
+		add_theme_stylebox_override("normal", PaperBox.make(PaperCraft.SHEET, PaperCraft.RED, ao))
+		add_theme_stylebox_override("hover", PaperBox.make(PaperCraft.SHEET, PaperCraft.RED, ao))
 		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			add_theme_color_override(c, PaperCraft.RED_DARK)
 	else:

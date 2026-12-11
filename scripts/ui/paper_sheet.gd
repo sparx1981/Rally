@@ -11,6 +11,8 @@ var deco := Deco.TAPE:
 		set_pad(_pad)
 var _pad := 26.0
 var crease := false
+var stack := true
+var fold := 30.0
 var frame := 16.0
 var sheet_color := PaperCraft.SHEET
 var sheet_edge := PaperCraft.SHEET_EDGE
@@ -18,6 +20,7 @@ var grid := 0.0   # blueprint grid spacing in pixels; 0 = plain paper
 
 
 func _init(pad := 26.0) -> void:
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	set_pad(pad)
 
@@ -32,17 +35,31 @@ func set_pad(pad: float) -> void:
 	add_theme_stylebox_override("panel", e)
 
 
+func _draw_piece(rect: Rect2, angle: float, o: Dictionary) -> void:
+	draw_set_transform_matrix(Transform2D(angle, rect.get_center()) * Transform2D(0.0, -rect.size * 0.5))
+	PaperCraft.draw_ops(self, PaperCraft.ops_for(rect.size, o))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
 func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
-	var board := PaperCraft.rounded(PaperCraft.KRAFT, 16, PaperCraft.KRAFT_DARK, 3, 16)
-	draw_style_box(board, r)
-	draw_texture_rect(PaperCraft.kraft_tex(), r.grow(-5.0), true, Color(1, 1, 1, 0.5))
-	PaperCraft.zigzag(self, Rect2(r.position + Vector2(12, 5), Vector2(r.size.x - 24, 0)), Color(PaperCraft.KRAFT_DARK, 0.45))
-	PaperCraft.zigzag(self, Rect2(r.position + Vector2(12, r.size.y - 12), Vector2(r.size.x - 24, 0)), Color(PaperCraft.KRAFT_DARK, 0.45))
+	# the cardboard board, with a soft shadow and a ragged cut edge
+	_draw_piece(r, 0.0, {"fill": PaperCraft.KRAFT, "edge": PaperCraft.KRAFT_DARK, "edge_w": 3.0, "seed": 5, "radius": 12.0, "amp": 2.2, "step": 22.0, "shadow": 1.5, "light": 1.0, "crumple": true})
+	draw_texture_rect(PaperCraft.kraft_tex(), r.grow(-7.0), true, Color(1, 1, 1, 0.35))
+	PaperCraft.zigzag(self, Rect2(r.position + Vector2(14, 6), Vector2(r.size.x - 28, 0)), Color(PaperCraft.KRAFT_DARK, 0.4))
+	PaperCraft.zigzag(self, Rect2(r.position + Vector2(14, r.size.y - 12), Vector2(r.size.x - 28, 0)), Color(PaperCraft.KRAFT_DARK, 0.4))
 	var inner := r.grow(-frame)
-	var sheet := PaperCraft.rounded(sheet_color, 5, sheet_edge, 2, 5)
-	draw_style_box(sheet, inner)
-	draw_texture_rect(PaperCraft.fibre_tex(), inner.grow(-2.0), true, Color(1, 1, 1, 0.55 if grid <= 0.0 else 0.12))
+	# a couple of loose sheets underneath, slightly out of square
+	if stack and inner.size.x > 260.0:
+		_draw_piece(inner.grow(-2.0), 0.011, {"fill": sheet_color.darkened(0.06), "edge": sheet_edge, "seed": 21, "radius": 3.0, "amp": 1.8, "step": 14.0, "shadow": 0.5, "light": 0.4})
+		_draw_piece(inner.grow(-1.0), -0.008, {"fill": sheet_color.darkened(0.03), "edge": sheet_edge, "seed": 33, "radius": 3.0, "amp": 1.8, "step": 14.0, "shadow": 0.5, "light": 0.4})
+	_draw_piece(inner, 0.0, {"fill": sheet_color, "edge": sheet_edge, "edge_w": 1.6, "seed": 9, "radius": 3.0, "amp": 1.5, "step": 13.0, "shadow": 0.7, "light": 0.5, "crumple": true, "fold": fold, "flap": sheet_color.darkened(0.08)})
+	var fibre := PaperCraft.fibre_tex()
+	var tex_pts := PaperCraft.paper_outline(inner.grow(-4.0), 9, 3.0, 0.0, 40.0, fold)
+	var uvs := PackedVector2Array()
+	for tp in tex_pts:
+		uvs.append(tp / Vector2(fibre.get_size()))
+	draw_colored_polygon(tex_pts, Color(1, 1, 1, 0.32 if grid <= 0.0 else 0.08), uvs, fibre)
 	if grid > 0.0:
 		var gc := Color(1, 1, 1, 0.16)
 		var gx := inner.position.x + grid
@@ -67,6 +84,6 @@ func _draw() -> void:
 			PaperCraft.tape(self, Vector2(34, 30), -0.7)
 			PaperCraft.tape(self, Vector2(size.x - 36, 30), 0.7)
 			if deco == Deco.CLIP:
-				PaperCraft.paperclip(self, Vector2(size.x * 0.5 - 15.0, inner.position.y - 20.0), 1.2)
+				PaperCraft.paperclip(self, Vector2(size.x * 0.5 - 12.0, inner.position.y - 26.0), 0.92)
 		Deco.BINDER:
 			PaperCraft.binder_clip(self, Vector2(size.x * 0.5, -14.0))
