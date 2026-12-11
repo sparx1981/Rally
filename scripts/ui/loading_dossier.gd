@@ -6,6 +6,7 @@ const INK := Color("#302319")
 var page := Control.new()
 var car := TextureRect.new()
 var progress: Label
+var _ticket_group: Control
 
 
 func setup(stage_def: Dictionary, tip: String) -> void:
@@ -49,15 +50,18 @@ func setup(stage_def: Dictionary, tip: String) -> void:
 	_text("%s • %s • %.2f KM" % ["RALLYCROSS" if circuit else "RALLY STAGE", surface.to_upper(), float(stage_def.length) / 1000], Rect2(388,174,585,46), 24)
 	if not bauxite:
 		_stage_photo(stage_def)
-	_text("TRACK ROUTE", Rect2(650,267,184,30), 22)
-	_text("%d LAPS%s" % [Game.circuit_laps, " • JOKER LAP" if stage_def.get("rx", {}).has("joker") else ""] if circuit else str(stage_def.variant_name).to_upper(), Rect2(648,294,189,25), 16)
+	# The route card and the records ticket are tilted on the page, so their text sits in a matching rotated group.
+	var card := _group(Vector2(744, 338), -0.03)
+	_text("TRACK ROUTE", Rect2(650,267,184,30), 22, HORIZONTAL_ALIGNMENT_CENTER, card)
+	_text("%d LAPS%s" % [Game.circuit_laps, " • JOKER LAP" if stage_def.get("rx", {}).has("joker") else ""] if circuit else str(stage_def.variant_name).to_upper(), Rect2(648,294,189,25), 16, HORIZONTAL_ALIGNMENT_CENTER, card)
 	if circuit:
 		var map := MenuCards.RouteMap.new(stage_def)
-		map.position = Vector2(653,322)
+		map.position = Vector2(653,322) - card.position
 		map.size = Vector2(182,76)
-		page.add_child(map)
+		card.add_child(map)
 	else:
-		_text("%.2f KM" % (float(stage_def.length) / 1000), Rect2(652,325,182,65), 30)
+		_text("%.2f KM" % (float(stage_def.length) / 1000), Rect2(652,325,182,65), 30, HORIZONTAL_ALIGNMENT_CENTER, card)
+	_ticket_group = _group(Vector2(1016, 410), 0.062)
 	var model := Car.new()
 	var environment := Stage.new()
 	environment.wx = Catalog.weather(stage_def.weather)
@@ -105,30 +109,39 @@ func _stage_photo(def: Dictionary) -> void:
 	page.add_child(photo)
 
 
+func _group(center: Vector2, rot: float) -> Control:
+	var g := Control.new()
+	g.position = center
+	g.rotation = rot
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(g)
+	return g
+
+
 func _ticket(caption: String, value: String, y: float) -> void:
-	_text(caption, Rect2(929,y,174,29), 20, HORIZONTAL_ALIGNMENT_LEFT)
-	var entry := _text(value, Rect2(929,y+26,179,43), 24, HORIZONTAL_ALIGNMENT_LEFT)
+	_text(caption, Rect2(929,y,174,29), 20, HORIZONTAL_ALIGNMENT_LEFT, _ticket_group)
+	var entry := _text(value, Rect2(929,y+26,179,43), 24, HORIZONTAL_ALIGNMENT_LEFT, _ticket_group)
 	entry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
-func _text(value: String, area: Rect2, fs: int, align := HORIZONTAL_ALIGNMENT_CENTER) -> Label:
+func _text(value: String, area: Rect2, fs: int, align := HORIZONTAL_ALIGNMENT_CENTER, parent: Control = null) -> Label:
 	var l := Label.new()
 	l.text = value
-	l.position = area.position
+	l.position = area.position - (parent.position if parent != null else Vector2.ZERO)
 	l.size = area.size
 	l.horizontal_alignment = align
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.add_theme_font_override("font", PaperCraft.font("cond", 800))
 	l.add_theme_font_size_override("font_size", fs)
 	l.add_theme_color_override("font_color", INK)
-	page.add_child(l)
+	(parent if parent != null else page).add_child(l)
 	return l
 
 
 func _fit() -> void:
-	var factor := minf(size.x/PAGE.x, size.y/PAGE.y)
-	page.scale = Vector2.ONE * factor
-	page.position = (size - PAGE * factor) * 0.5
+	# The page fills the whole screen width (no side bands); wide screens stretch the art a little sideways.
+	page.scale = Vector2(size.x / PAGE.x, size.y / PAGE.y)
+	page.position = Vector2.ZERO
 
 
 func set_progress(value: float) -> void:

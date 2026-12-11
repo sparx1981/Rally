@@ -15,13 +15,13 @@ const PITCH_MUL := {"truck": 0.8, "suv": 0.9}
 ## "New" sound set (audio/el/engine): every body style picks one of nine engine voices and a pitch offset, so most cars sound different.
 const EL_STYLE := {
 	"classic": ["classic", 1.0], "mini": ["mini", 1.0], "escort": ["mini", 0.9], "estate": ["diesel", 1.1],
-	"stratos": ["v6", 1.08], "groupb_rwd": ["grpb", 0.95], "quattro": ["five", 1.0], "t16": ["grpb", 1.0],
+	"stratos": ["stratos", 1.0], "groupb_rwd": ["strega", 1.0], "quattro": ["tempest", 1.0], "t16": ["lince", 1.0],
 	"groups": ["grpb", 1.12], "integrale": ["boxer", 1.12], "gt4": ["boxer", 0.92], "impreza": ["boxer", 1.0],
-	"evo": ["five", 1.16], "wrc": ["boxer", 1.06], "rally2": ["mini", 1.15], "rally1": ["grpb", 0.88],
-	"suv": ["diesel", 0.9], "truck": ["diesel", 0.78], "buggy": ["bug", 1.18], "beetle": ["bug", 0.95],
+	"evo": ["five", 1.16], "wrc": ["wrc", 1.0], "rally2": ["rally2", 1.0], "rally1": ["grpb", 0.88],
+	"suv": ["diesel", 0.9], "truck": ["diesel", 0.78], "buggy": ["buggy", 1.0], "beetle": ["bug", 0.95],
 	"e36": ["classic", 1.12], "capri": ["v6", 0.86], "cossie": ["five", 1.06], "pikes": ["v8", 1.14],
-	"berlinette": ["mini", 0.88], "gtv6": ["v6", 1.0], "m1": ["classic", 1.2], "r5": ["mini", 1.08],
-	"sixr4": ["v6", 1.12], "celica": ["mini", 1.22], "patrol": ["diesel", 0.84],
+	"berlinette": ["stratos", 0.9], "gtv6": ["v6", 1.0], "m1": ["classic", 1.2], "r5": ["rook", 1.0],
+	"sixr4": ["marmot", 1.0], "celica": ["mini", 1.22], "patrol": ["diesel", 0.84],
 }
 const BUS := &"Engine"
 static var _loops := {}

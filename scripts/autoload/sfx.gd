@@ -58,6 +58,8 @@ var _scrub_target := 0.0
 var _scrub_kind := ""
 var _pebble_t := 0.0
 var _pop_cd := 0.0
+var _amb_env := ""
+var _el_pops: Array[AudioStream] = []
 var _recent_load := 0.0
 var _rng := RandomNumberGenerator.new()
 var _synthesis_task := -1
@@ -216,6 +218,20 @@ func exhaust_pop(gain_db := 0.0) -> void:
 	var pop_vol := float(Settings.g("pop_vol"))   # exhaust pop volume (Audio settings); 0 = silent
 	if pop_vol <= 0.001:
 		return
+	if int(Settings.g("sound_set")) == 1 and int(Settings.g("pop_set")) == 0:
+		if _el_pops.is_empty():
+			for i in 6:
+				var ps := _el_ogg("pop_%d" % i, false)
+				if ps != null:
+					_el_pops.append(ps)
+		if not _el_pops.is_empty():
+			var q := _pool[_pool_i]
+			_pool_i = (_pool_i + 1) % _pool.size()
+			q.stream = _el_pops[_rng.randi_range(0, _el_pops.size() - 1)]
+			q.volume_db = -3.0 - _interior_mix * 3.0 + gain_db + linear_to_db(pop_vol)
+			q.pitch_scale = _rng.randf_range(0.93, 1.06)
+			q.play()
+			return
 	var use_trial := int(Settings.g("pop_set")) == 1 and _streams.has("pop_es_0")
 	var stream_name := ("pop_es_%d" % _rng.randi_range(0, 4)) if use_trial else ("pop_%d" % _rng.randi_range(0, 2))
 	play(stream_name, -4.5 - _interior_mix * 3.0 + gain_db + (4.0 if use_trial else 0.0) + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
@@ -476,8 +492,9 @@ func _mix_surface(delta: float) -> void:
 		_pebble_t = _rng.randf_range(0.13, 0.38) / maxf(k, 0.2)
 
 
-func set_ambience(kind: String) -> void:
+func set_ambience(kind: String, env := "") -> void:
 	_amb2.stop()
+	_amb_env = env
 	if not _ready_synth and kind != "":
 		_pending_amb = kind
 		return
@@ -496,6 +513,22 @@ func set_ambience(kind: String) -> void:
 		_amb.stream = el_amb if el_amb != null else st
 		_amb.volume_db = -14.0
 		_amb.play()
+	# Place-specific beds from the new sound set: desert and forest replace the meadow bed, and the stadium
+	# adds a crowd murmur on the second player so the engine and weather stay audible over it.
+	if int(Settings.g("sound_set")) == 1:
+		var bed := {"desert": "amb_desert", "forest": "amb_forest"}.get(_amb_env, "") as String
+		if bed != "" and kind != "rain" and kind != "snow":
+			var b := _el_ogg(bed, true)
+			if b != null:
+				_amb.stream = b
+				_amb.volume_db = -12.0
+				_amb.play()
+		if _amb_env == "stadium":
+			var c := _el_ogg("crowd", true)
+			if c != null:
+				_amb2.stream = c
+				_amb2.volume_db = -13.0
+				_amb2.play()
 
 
 func _process(delta: float) -> void:

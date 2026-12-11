@@ -6,6 +6,9 @@ signal changed(key: String)
 
 const PATH := "user://settings.cfg"
 
+const AUDIO_KEYS := ["master_vol", "sfx_vol", "engine_vol", "pop_vol", "pop_set", "engine_set", "sound_set", "engine_depth", "engine_bark", "engine_pitch", "lift_flutter", "music_vol", "road_vol", "popup_vol", "haptics", "haptic_strength", "phone_vibration"]
+const GRAPHICS_EXTRA := ["fps", "show_fps", "season", "supersample", "speed_fx", "glass_fx", "backlit", "motes", "light_halos", "popups"]
+var _defaults := {}
 const GRAPHICS_KEYS := ["render_scale", "shadows", "tilt_shift", "density", "draw_distance", "msaa", "particles", "paper_detail", "relief", "glow", "depth_fx", "car_gloss", "film_look", "ink_lines", "edge_sheen"]
 
 const PRESETS := {
@@ -34,6 +37,7 @@ var data := {
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_defaults = data.duplicate(true)
 	_setup_buses()
 	_setup_input()
 	load_settings()
@@ -87,6 +91,19 @@ func android_shadow_level() -> int:
 	if v is bool:
 		return 2 if v else 0
 	return int(v)
+
+
+## Puts the given settings back to their shipped defaults (the Default buttons in Settings).
+func reset_keys(keys: Array, graphics := false) -> void:
+	for k: String in keys:
+		if _defaults.has(k):
+			data[k] = _defaults[k]
+	if graphics:
+		apply_preset("low" if OS.has_feature("android") else "medium")
+	save_settings()
+	apply()
+	for k: String in keys:
+		changed.emit(k)
 
 
 func g(key: String) -> Variant:
