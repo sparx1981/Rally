@@ -36,6 +36,10 @@ var pos := Vector2.ZERO
 var h := 0.0
 var vel := Vector2.ZERO
 var yaw_rate := 0.0
+## Dune buggy only: 0..1 how far the inside wheels are off the ground in a corner taken too hard, and which side it leans to.
+var lean := 0.0
+var _lean_dir := 0.0
+var _lean_vis := 0.0
 var throttle := 0.0
 var brake := 0.0
 var steer := 0.0
@@ -1703,6 +1707,10 @@ func speed() -> float:
 	return vel.length()
 
 
+func _is_buggy() -> bool:
+	return str(stats["style"]) == "buggy"
+
+
 func top_speed() -> float:
 	return BASE_TOP * float(stats["top"])
 
@@ -1947,7 +1955,7 @@ func step(dt: float) -> void:
 		air_time += dt
 		# Air drag on the horizontal speed, and stronger gravity on long flights.
 		vel *= 1.0 - 0.12 * dt
-		vy -= GRAVITY * dt * (1.0 if air_time < 0.8 else 1.8)
+		vy -= GRAVITY * dt * (1.0 if air_time < 0.8 else 1.8) * (0.72 if _is_buggy() else 1.0)
 		y += vy * dt
 		if y <= gh:
 			var hit_v := ground_vy - vy
@@ -1966,7 +1974,7 @@ func step(dt: float) -> void:
 			airborne = true
 			air_time = 0.0
 			# Cap the launch so ramps and crests give a short, controlled hop, never a fling.
-			vy = minf(vy, RX_LAUNCH_VY if track.rx else MAX_LAUNCH_VY)
+			vy = minf(vy, (RX_LAUNCH_VY if track.rx else MAX_LAUNCH_VY) * (1.2 if _is_buggy() else 1.0))
 			vy -= GRAVITY * dt
 			y += vy * dt
 		else:
@@ -2032,6 +2040,19 @@ func step(dt: float) -> void:
 		var downhill := -track.nrm[track_i] * 9.0 * clampf(track.bank_slope(track_i), -0.25, 0.25)
 		vt += downhill.dot(r) * dt
 		vl += downhill.dot(f) * dt
+	if _is_buggy():
+		# Light and narrow: corner too hard and the inside wheels lift. The tyres lose some bite and the car scrubs speed
+		# until you ease the steering or the throttle, and it settles back down.
+		var used := absf(lateral_force.x + lateral_force.y)
+		var cap := maxf(lateral_capacity.x + lateral_capacity.y, 1.0)
+		var want := smoothstep(0.80, 0.97, used / cap) * smoothstep(5.0, 9.0, used) if grounded > 0.0 else 0.0
+		lean = move_toward(lean, want, dt * (4.0 if want > lean else 2.2))
+		if used > 1.0:
+			_lean_dir = signf(lateral_force.x + lateral_force.y)
+		lateral_capacity *= 1.0 - 0.2 * lean
+		vl *= 1.0 - 0.25 * lean * dt
+	else:
+		lean = 0.0
 	var lateral_wish := vt / dt
 	var applied_front := clampf(lateral_wish * front_weight, -lateral_capacity.x, lateral_capacity.x)
 	var applied_rear := clampf(lateral_wish - applied_front, -lateral_capacity.y, lateral_capacity.y)
@@ -2140,6 +2161,8 @@ func _sync_visual(delta: float) -> void:
 	rotation = Vector3(_slope, h, 0.0)
 	# Body on its springs: small roll and pitch about the axle line, plus compression on landings.
 	var pose := _previous_pose.lerp(_suspension_pose, render_fraction)
+	_lean_vis = lerpf(_lean_vis, lean * _lean_dir * 0.34, clampf(delta * 12.0, 0.0, 1.0))
+	pose.z += _lean_vis
 	var pivot := Vector3(0, wheel_r, 0)
 	var bb := Basis.from_euler(Vector3(pose.y, 0.0, pose.z))
 	_body.transform = Transform3D(bb, pivot - bb * pivot + Vector3(0, pose.x, 0))

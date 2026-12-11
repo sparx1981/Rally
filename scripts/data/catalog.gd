@@ -40,7 +40,7 @@ static func cars() -> Array:
 			C.call("otter", "Otter Estate", "Fun / Estate", "estate", "fwd", "#d9a441", "#7a3b3b", "#efe3c8", 0.92, 0.92, 1.04, 1.02, 0.4, "A family estate with a rally heart. Very stable."),
 			C.call("badger", "Badger 4x4", "Off-road 4x4", "suv", "awd", "#5f7f4a", "#e08a3a", "#2f3a2a", 0.9, 0.86, 1.1, 0.9, 0.9, "Heavy cross-country 4x4. Ignores rough ground."),
 			C.call("mule", "Mule Trophy", "Off-road Truck", "truck", "awd", "#e8b04a", "#2b2b2b", "#c8553d", 0.96, 0.9, 1.0, 0.88, 1.0, "Long-travel desert trophy truck. Flies over anything."),
-			C.call("sandhopper", "Sandhopper", "Dune Buggy", "buggy", "rwd", "#e2763a", "#2b2b2b", "#e8c05a", 0.9, 1.1, 1.0, 1.15, 0.95, "Open tube-frame dune buggy. Tiny, twitchy and unstoppable off-road."),
+			C.call("sandhopper", "Sandhopper", "Dune Buggy", "buggy", "rwd", "#e2763a", "#2b2b2b", "#e8c05a", 1.02, 1.3, 1.07, 1.15, 0.95, "Open tube-frame dune buggy. Tiny, twitchy and unstoppable off-road. Light enough to fly, and it will lift a wheel if you throw it into a corner too hard."),
 			# Added from the reference audit: look-alikes with made-up names and liveries.
 			C.call("scarab", "Scarab 1300", "1960s Rear-engine", "beetle", "rwd", "#3a9a86", "#efe3c8", "#c8553d", 0.8, 0.8, 0.94, 1.1, 0.3, "A round little rear-engined bug with a ducktail lid. Light at the front, so steer with the throttle."),
 			C.call("alder", "Alder 328", "1990s Touring", "e36", "rwd", "#e8a33a", "#efe3c8", "#2b2b2b", 0.98, 1.0, 1.0, 1.04, 0.25, "A crisp touring coupe with quad lamps. Neutral until you ask too much of the rear."),
