@@ -221,7 +221,7 @@ static func circuits() -> Array:
 			"joker": {"f0": 0.838, "f1": 0.962, "side": "inner", "surf": "granite", "w": 10.0, "out": 10.0, "cap": 13.2, "delta": 5.0},
 			"jumps": [{"f": 0.80, "kind": "table", "h": 1.5, "len": 24.0}], "barrier": [[0, 1, "tyre"]], "kerbs": []},
 		{"id": "champions_stadium", "name": "Race of Champions Stadium", "kit": "S", "stadium": true,
-			"racers": 2, "laps": 3, "length": 1930.0, "weather": "dry_day",
+			"racers": 6, "laps": 3, "length": 1930.0, "weather": "dry_day",
 			"desc": "A stadium duel through four tunnels. Cross the infield flyover and wind back through the underpass on the same lap.",
 			"verts": [[-152,-85,16],[157,-85,24],[157,82,27],[-150,82,18],[-150,44,18],
 				[-59,44,24],[-26,29,20],[10,34,14],[53,-4,14],[117,-4,15],[117,45,17],
@@ -234,7 +234,7 @@ static func circuits() -> Array:
 			"bank": [[0.137,0.176,0.10],[0.218,0.257,0.11],[0.383,0.425,0.12],[0.54,0.584,0.10],[0.823,0.86,0.09]],
 			"tunnels": [[0.033,0.069],[0.281,0.32],[0.645,0.666],[0.9,0.924]],
 			"truss_bridges": [0.196,0.437],
-			"jumps": [{"f":0.108,"kind":"table","h":1.25,"len":28},{"f":0.50,"kind":"lip","h":1.3,"len":30},{"f":0.764,"kind":"lip","h":1.2,"len":28},{"f":0.945,"kind":"table","h":1.2,"len":28}],
+			"jumps": [{"f":0.108,"kind":"table","h":1.25,"len":28},{"f":0.36,"kind":"lip","h":1.3,"len":30},{"f":0.764,"kind":"lip","h":1.2,"len":28},{"f":0.945,"kind":"table","h":1.2,"len":28}],
 			"barrier": [[0,1,"armco"]], "kerbs": [[0.146,0.167],[0.385,0.418],[0.546,0.574],[0.691,0.719],[0.83,0.855]]},
 	]
 

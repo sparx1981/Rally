@@ -507,14 +507,16 @@ func _process(delta: float) -> void:
 			"flag":
 				# Cars passing stir the flags: wave harder and faster within 22 m.
 				var near := 1.0 - clampf(n.global_position.distance_to(_focus) / 22.0, 0.0, 1.0)
-				n.rotation.z = sin(t * (5.0 + 5.0 * near) + a.phase) * (0.12 + 0.4 * near)
-				n.scale.x = 1.0 + (0.1 + 0.25 * near) * sin(t * 9.0 + a.phase)
+				n.rotation.z = sin(t * (5.0 + 5.0 * near) + a.phase) * (0.035 + 0.08 * near)
+				n.scale.x = 1.0 + (0.025 + 0.05 * near) * sin(t * 9.0 + a.phase)
 
 
 # --- helpers ---------------------------------------------------------------------------------------
 
 ## Point beside the road at station s: clear of the road AND of any Joker lane on that side, plus offset.
 func _at(s: float, side: float, offset: float) -> Dictionary:
+	if track.circuit:
+		s = fposmod(s, track.length)
 	var i := track.index_at(s)
 	var reach := track.road_half_width(s)
 	var band := track.joker_band(s)
@@ -764,6 +766,10 @@ func _control_tower_paper(b: PaperKit.Builder, xf: Transform3D) -> void:
 
 func _paddock(b: PaperKit.Builder) -> void:
 	var pt := _at(-70.0, 1.0, 38.0)
+	if def.get("rx", {}).get("stadium", false):
+		var outside := track.bounds().end + Vector2(65, 65)
+		pt.p = outside
+		pt.y = track.terrain.height(outside)
 	var xf := _frame(pt)
 	# Hauler: cab and long trailer in team colours.
 	b.box(Vector3(0, 1.9, 0), Vector3(2.5, 3.8, 14.0), xf, Color("#efe3c8"), Color("#d8ccb0"))
@@ -884,7 +890,7 @@ func _stadium_bowl() -> void:
 	for pt in track.pts:
 		bounds = bounds.expand(pt)
 	var center := bounds.get_center()
-	var half := bounds.size * 0.5 + Vector2(32, 32)
+	var half := bounds.size * 0.5 + Vector2(46, 46)
 	var ring := PackedVector2Array()
 	var normals := PackedVector2Array()
 	for corner in 4:
@@ -950,6 +956,36 @@ func _stadium_bowl() -> void:
 		stand.material_override = material
 		add_child(stand)
 
+	# Roof-mounted banks face into the arena from the upper seating ring.
+	var roof_lamps := PaperKit.Builder.new(771)
+	for k in 20:
+		var ri := k * ring.size() / 20
+		var xy := ring[ri] + normals[ri] * 15.0
+		var pos := Vector3(xy.x, base_y + 18.0, xy.y)
+		var facing := (Vector3(center.x, base_y, center.y) - pos).normalized()
+		var xf := Transform3D(Basis.looking_at(facing, Vector3.UP), pos)
+		roof_lamps.box(pos, Vector3(5, 1.2, 0.4), Transform3D(xf.basis), Color("#414950"))
+		for j in 6:
+			var lamp := MeshInstance3D.new()
+			var lens := BoxMesh.new()
+			lens.size = Vector3(0.6, 0.65, 0.12)
+			lamp.mesh = lens
+			lamp.material_override = _lamp_mat
+			add_child(lamp)
+			lamp.transform = xf.translated_local(Vector3((j - 2.5) * 0.78, 0, -0.3))
+		if night:
+			var light := SpotLight3D.new()
+			add_child(light)
+			light.transform = xf
+			light.light_energy = 0.65
+			light.spot_range = 115
+			light.spot_angle = 62
+			light.spot_attenuation = 1.3
+	var roofs := MeshInstance3D.new()
+	roofs.mesh = roof_lamps.mesh()
+	roofs.material_override = material
+	add_child(roofs)
+
 	# Camera flashes from the crowd: tiny, sharp pops of white scattered over the stands, much busier at night.
 	for spot in flash_spots:
 		var fh := LightHalo.make(Color("#fffaf0"), 3.4 if night else 2.2, 1.0)
@@ -977,7 +1013,7 @@ func _bleachers(b: PaperKit.Builder, station: float) -> void:
 
 func _floodlights(b: PaperKit.Builder) -> void:
 	var stadium: bool = bool(def.get("rx", {}).get("stadium", false))
-	var n := 12 if stadium else (6 if def.has("rx") else 3)
+	var n := 24 if stadium else (6 if def.has("rx") else 3)
 	for k in n:
 		var s := track.length * (float(k) + 0.5) / n
 		var fside := 1.0 if k % 2 == 0 else -1.0

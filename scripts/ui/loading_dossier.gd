@@ -47,8 +47,7 @@ func setup(stage_def: Dictionary, tip: String) -> void:
 		if not spans.is_empty():
 			surface = str(spans[0][2]).replace("_", " ") + " & asphalt"
 	_text("%s • %s • %.2f KM" % ["RALLYCROSS" if circuit else "RALLY STAGE", surface.to_upper(), float(stage_def.length) / 1000], Rect2(388,174,585,46), 24)
-	if not bauxite:
-		_stage_photo(stage_def)
+	_stage_photo(stage_def)
 	_text("TRACK ROUTE", Rect2(650,267,184,30), 22)
 	_text("%d LAPS%s" % [Game.circuit_laps, " • JOKER LAP" if stage_def.get("rx", {}).has("joker") else ""] if circuit else str(stage_def.variant_name).to_upper(), Rect2(648,294,189,25), 16)
 	if circuit:
@@ -93,7 +92,19 @@ func setup(stage_def: Dictionary, tip: String) -> void:
 
 func _stage_photo(def: Dictionary) -> void:
 	var photo := Polygon2D.new()
-	photo.texture = Catalog.stage_preview(def)
+	var preview := SubViewport.new()
+	preview.size = Vector2i(720, 420)
+	preview.own_world_3d = true
+	preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(preview)
+	var demo := Race.new()
+	preview.add_child(demo)
+	var index := Catalog.stages().find(def)
+	demo.setup(index, Game.Mode.RACE, [{"name":"Preview", "car":Game.car_index, "skill":0.95, "player":false}], true, Game.race_tod())
+	demo.start_hero()
+	demo._hero_loop = 1
+	demo._hero_restart()
+	photo.texture = preview.get_texture()
 	if not photo.texture:
 		photo.free()
 		return

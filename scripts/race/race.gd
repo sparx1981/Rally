@@ -98,7 +98,7 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 			cdef = Catalog.livery(cdef, int(e["livery"]))
 		car.setup(cdef, i + 1, stage, stage.car_material() if car.is_player else stage.rival_material())
 		var row := i / 2
-		var gap := 12.5 if tr.circuit else 8.0
+		var gap := 19.0 if tr.circuit else 12.0
 		var lane := 2.7 if tr.circuit else 2.2
 		var lat := 0.0 if n == 1 else (-lane if i % 2 == 0 else lane)
 		# Circuit grids are staggered: the left column sits half a row behind the right one.

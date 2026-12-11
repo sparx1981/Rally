@@ -48,7 +48,7 @@ func apply(level: int) -> void:
 	if level <= 0 and not ink:
 		return
 	var sh := Shader.new()
-	sh.code = SHADER.code.replace("//DEFINES", ("#define FX_DOF\n" if level >= 2 else "") + ("#define FX_INK\n" if ink else ""))
+	sh.code = SHADER.code.replace("//DEFINES", ("#define FX_DOF\n" if level >= 2 and not OS.has_feature("android") else "") + ("#define FX_INK\n" if ink else ""))
 	_mat = ShaderMaterial.new()
 	_mat.shader = sh
 	_mat.render_priority = -127   # before the transparent things, so particles, glass and glows stay crisp on top

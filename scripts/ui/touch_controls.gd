@@ -109,9 +109,9 @@ func _draw() -> void:
 		var face := Rect2(r.position + (Vector2(0, 3) if on else Vector2.ZERO), r.size)
 		var outline := _chamfer(face, cc)
 		var under := _chamfer(Rect2(face.position + down, face.size), cc)
-		draw_colored_polygon(under, Color("#8c6d46", 0.85))
-		draw_colored_polygon(outline, Color("#efe3c8", 0.9) if on else Color("#f7f0e0", 0.82))
-		draw_polyline(outline + PackedVector2Array([outline[0]]), Color("#2c2018", 0.9), 2.5, true)
+		draw_colored_polygon(under, Color("#8c6d46", 0.18 if k != "pause" else 0.85))
+		draw_colored_polygon(outline, Color("#efe3c8", 0.5) if on else Color("#f7f0e0", 0.20 if k != "pause" else 0.82))
+		draw_polyline(outline + PackedVector2Array([outline[0]]), Color("#2c2018", 0.55 if k != "pause" else 0.9), 2.5, true)
 		var txt: String = labels[k]
 		var fs := int(r.size.y * (0.42 if txt.length() <= 2 else 0.24))
 		var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)

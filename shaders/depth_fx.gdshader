@@ -11,7 +11,7 @@ shader_type spatial;
 // water, road decals and glass that render afterwards, including multisampled pixel edges.
 render_mode unshaded, depth_test_disabled, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled, blend_mix;
 #else
-render_mode unshaded, depth_test_disabled, cull_disabled, fog_disabled, shadows_disabled, blend_mix;
+render_mode unshaded, depth_test_disabled, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled, blend_mix;
 #endif
 uniform sampler2D dtex : hint_depth_texture, filter_nearest;
 #ifdef FX_DOF

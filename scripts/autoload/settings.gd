@@ -148,6 +148,10 @@ func apply() -> void:
 	if vp:
 		vp.scaling_3d_scale = scale_override if scale_override < 1.0 else supersample_factor()   # render resolution is locked at 100%: any lower value made the game crash or go black on the test phone
 		var m: int = int(data["msaa"])
+		# Use a single depth sample for the mobile depth effects to avoid
+		# the reported stale silhouettes during multisampled depth resolves.
+		if OS.has_feature("android") and (int(data["depth_fx"]) > 0 or bool(data["ink_lines"])):
+			m = 0
 		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][clampi(m, 0, 2)]
 	Engine.max_fps = int(data["fps"])
 	var sh: int = int(data["shadows"])

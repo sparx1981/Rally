@@ -100,6 +100,7 @@ var _particles: CPUParticles3D
 var _wind_leaves: CPUParticles3D
 var leaf_litter: LeafLitter
 var birds: Birds
+var _tunnel_heads := PackedVector3Array()
 var _tunnel_roofs: Array[MeshInstance3D] = []
 var _stacked_deck: MeshInstance3D
 var _stacked_road: MeshInstance3D
@@ -460,10 +461,16 @@ func _make_lights() -> void:
 
 ## How strongly street or track lamps light a spot on the ground (0 = not at all), for the cars passing under them.
 func street_light_at(p: Vector3) -> Vector4:
+	var tunnel_best := Vector4.ZERO
+	for head in _tunnel_heads:
+		var delta := head - p
+		var intensity := (1.0 - smoothstep(2.0, 10.0, Vector2(delta.x, delta.z).length())) * (1.0 - smoothstep(4.0, 6.0, absf(delta.y)))
+		if intensity > tunnel_best.w:
+			tunnel_best = Vector4(head.x, head.y, head.z, intensity * 0.75)
 	if _lamp_level <= 0.3:
-		return Vector4.ZERO
+		return tunnel_best
 	_cache_lamp_heads()
-	var best := Vector4.ZERO
+	var best := tunnel_best
 	for head in _head_cache:
 		var vertical := head.y - p.y
 		if vertical <= 0.0 or vertical >= 15.0:
@@ -1077,15 +1084,14 @@ func _surface_strip(s0: float, s1: float, col: Color, kind: String) -> void:
 			var f1 := clampf(d1 / 30.0, 0.0, 1.0)
 			var cm0 := PaperKit.lin(col, f0)
 			var cm1 := PaperKit.lin(col, f1)
-			var gm0 := PaperKit.lin(col.darkened(0.09), f0)
-			var gm1 := PaperKit.lin(col.darkened(0.09), f1)
-			var hw0 := track.road_half_width(track.dist[k]) - 0.15
-			var hw1 := track.road_half_width(track.dist[k + 1]) - 0.15
-			# edge, groove, centre, groove, edge
-			var stops := [-1.0, -0.42, -0.30, 0.30, 0.42, 1.0]
-			var cols0 := [cm0, gm0, cm0, gm0, cm0]
-			var cols1 := [cm1, gm1, cm1, gm1, cm1]
-			for q in 5:
+			var hw0 := track.road_half_width(track.dist[k])
+			var hw1 := track.road_half_width(track.dist[k + 1])
+			# Match the road's full-width triangles exactly. Subdividing a twisted,
+			# banked quad created intersecting planes and moving grey islands.
+			var stops := [-1.0, 1.0]
+			var cols0 := [cm0]
+			var cols1 := [cm1]
+			for q in 1:
 				var a0 := _road_point(k, stops[q] * hw0, 0.045)
 				var a1 := _road_point(k + 1, stops[q] * hw1, 0.045)
 				var b0 := _road_point(k, stops[q + 1] * hw0, 0.045)
@@ -2285,6 +2291,10 @@ func _make_barriers() -> void:
 				var p1 := track.pts[i1] + track.nrm[i1] * lat1
 				var y0 := track.surface_height(p0, k, lat0) - 0.065
 				var y1 := track.surface_height(p1, k2, lat1) - 0.065
+				if track.rx and armco:
+					# Armco protects the road edge, including beside excavated drops.
+					y0 = track.road_h(k) + lat0 * track.bank_at(k) - 0.065
+					y1 = track.road_h(k2) + lat1 * track.bank_at(k2) - 0.065
 				if kind == "hedge":
 					var along3 := Vector3(p1.x - p0.x, y1 - y0, p1.y - p0.y)
 					var seg_len := along3.length()
@@ -4383,7 +4393,32 @@ func _make_tunnel_span(extent: Dictionary) -> void:
 			for side: float in [-1, 1]:
 				var xy := p + lateral * side * (mouth - 0.20)
 				var lamp := Vector3(xy.x, y + 2.9, xy.y)
-				walls.box(lamp, Vector3(0.35, 0.14, 0.42), Transform3D.IDENTITY, Color("#e4b86e"), Color(-1, 0, 0), true)
+				var lens := MeshInstance3D.new()
+				var lens_mesh := BoxMesh.new()
+				lens_mesh.size = Vector3(0.35,0.14,0.42)
+				lens.mesh = lens_mesh
+				var glow := StandardMaterial3D.new()
+				glow.albedo_color = Color("#ffe6b6")
+				glow.emission_enabled = true
+				glow.emission = Color("#ffe0a0")
+				glow.emission_energy_multiplier = 1.2
+				lens.material_override = glow
+				lens.position = lamp
+				add_child(lens)
+				_tunnel_heads.append(lamp)
+			var light := OmniLight3D.new()
+			light.name = "TunnelLamp"
+			light.position = Vector3(p.x, y + 3.5, p.y)
+			light.light_color = Color("#ffe4b6")
+			light.light_energy = 0.85
+			light.omni_range = 12.0
+			light.omni_attenuation = 1.3
+			light.shadow_enabled = false
+			add_child(light)
+		if (i - first) % 12 == 6:
+			for side: float in [-1, 1]:
+				var xy := p + lateral * side * (mouth - 0.3)
+				_sponsor_board(walls, Vector3(xy.x, y + 1.85, xy.y), -lateral * side, Pieces.SPONSORS[(i / 12) % Pieces.SPONSORS.size()], 1.6)
 		past = ring
 	var lining := MeshInstance3D.new()
 	lining.name = "TunnelPortalsAndWalls"
@@ -4436,6 +4471,8 @@ func _make_gorge_outcrops() -> void:
 
 
 func _make_circuit_stands() -> void:
+	if def.get("rx", {}).get("stadium", false):
+		return
 	var b := PaperKit.Builder.new(47)
 	for station: float in [16.0, 47.0]:
 		var i := track.index_at(station)

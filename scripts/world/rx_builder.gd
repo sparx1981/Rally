@@ -171,7 +171,6 @@ static func build(track: Track, def: Dictionary) -> void:
 			for k in range(-rad, rad + 1):
 				acc += src[posmod(i + k, n)]
 			track.elev[i] = acc / float(rad * 2 + 1)
-	_find_crossing(track)
 	# Surfaces: tarmac everywhere, loose sectors on top, the Joker lane last.
 	track.patches_unsorted = true
 	_add_patch(track, 0.0, length, -99.0, 99.0, "tarmac")
@@ -197,6 +196,7 @@ static func build(track: Track, def: Dictionary) -> void:
 		_add_covered_bridge(track, float(rx.bridge.f) * length)
 	if int(rx.get("tchicane", 0)) > 0:
 		_add_tyre_chicane(track)
+	_find_crossing(track, (0 if bool(rx.get("reverse", false)) else 1) if bool(rx.get("stadium", false)) else -1)
 	_build_barriers(track, rx)
 	# The lap line must not carry a step in the road: make the end of the lap meet the start.
 	var last := n - 1
@@ -245,7 +245,7 @@ static func _add_patch(track: Track, s0: float, s1: float, lat0: float, lat1: fl
 
 
 ## First place the line crosses itself: the second pass becomes the upper deck.
-static func _find_crossing(track: Track) -> void:
+static func _find_crossing(track: Track, upper_first := -1) -> void:
 	var n := track.pts.size()
 	var skip := 60
 	var found := false
@@ -270,12 +270,12 @@ static func _find_crossing(track: Track) -> void:
 	if not found:
 		return
 	var length := track.length
-	if track.elev[lower] > track.elev[upper]:
+	if upper_first == 1 or (upper_first == -1 and track.elev[lower] > track.elev[upper]):
 		# Driven the other way round, the higher road is met first: the bridge belongs to whichever pass is physically higher.
 		var tmp := lower
 		lower = upper
 		upper = tmp
-	var diff: float = track.elev[upper] - track.elev[lower]
+	var diff: float = track.road_h(track.dist[upper]) - track.road_h(track.dist[lower])
 	if diff < BRIDGE_CLEARANCE:
 		var add := BRIDGE_CLEARANCE - diff
 		for i in n:

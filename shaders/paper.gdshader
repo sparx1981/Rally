@@ -92,8 +92,8 @@ void vertex() {
 		float away = smoothstep(0.08, 0.75, abs(VERTEX.x));
 		float gust = 0.7 + 0.3 * sin(TIME * 0.8 + fph);
 		float wave = sin(VERTEX.y * 4.2 - TIME * (6.0 + 3.0 * gust) + fph) * 0.10 + sin(VERTEX.y * 9.0 - TIME * 11.0 + fph * 2.0) * 0.035;
-		VERTEX.z += wave * away * flutter * gust;
-		VERTEX.x += (sin(TIME * 3.0 + fph) * 0.04 - 0.05) * away * flutter * (VERTEX.y / 3.0);   // the free edge streams back and bobs
+		VERTEX.z += wave * away * flutter * gust * 0.3;
+		VERTEX.x += (sin(TIME * 3.0 + fph) * 0.04 - 0.05) * away * flutter * 0.3 * (VERTEX.y / 3.0);   // the free edge streams back and bobs
 	}
 #endif
 #ifndef NOSWAY
@@ -123,8 +123,8 @@ void vertex() {
 #endif
 		}
 #endif
-		VERTEX.x += gust * 0.011 * h * h * sway;
-		VERTEX.z += sin(TIME * 1.2 + ph * 1.3) * 0.006 * h * h * sway;
+		VERTEX.x += gust * 0.004 * h * h * sway;
+		VERTEX.z += sin(TIME * 1.2 + ph * 1.3) * 0.002 * h * h * sway;
 	}
 #endif
 #endif

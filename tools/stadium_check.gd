@@ -12,7 +12,7 @@ func _ready() -> void:
 		stage.build(def)
 		var tr := stage.track
 		var jumps := tr.features.filter(func(f): return f.type == "jump")
-		var ok := tr.tunnels.size() == 4 and tr.bridges.size() == 3 and jumps.size() == 2
+		var ok := tr.tunnels.size() == 4 and tr.bridges.size() == 3 and jumps.size() == 4
 		ok = ok and tr.pts[0].distance_to(tr.pts[-1]) < 0.1 and maxf(absf(Array(tr.banks).min()), absf(Array(tr.banks).max())) >= 0.09 and stage._tunnel_roofs.size() == 4
 		var crossing := tr.stacked_crossing
 		if crossing.is_empty():
