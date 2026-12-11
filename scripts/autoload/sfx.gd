@@ -58,6 +58,22 @@ var _scrub_target := 0.0
 var _scrub_kind := ""
 var _pebble_t := 0.0
 var _pop_cd := 0.0
+var _amb_env := ""
+var _skid_winter := false
+var _amb_kind := ""
+var _amb3: AudioStreamPlayer          # stadium announcer murmur
+var _cab_rain: AudioStreamPlayer      # rain on the roof, heard only from the cockpit
+var _cab_wipers: AudioStreamPlayer
+var _squeal: AudioStreamPlayer
+var _squeal_k := 0.0
+var _squeal_target := 0.0
+var _cab_k := 0.0
+var _thunder_t := 30.0
+var _hb_prev_hand := 0.0
+var _bump_cd := 0.0
+var _shutter_cd := 0.0
+var _was_codriver := false
+var _el_pops: Array[AudioStream] = []
 var _recent_load := 0.0
 var _rng := RandomNumberGenerator.new()
 var _synthesis_task := -1
@@ -67,7 +83,7 @@ var _srng := RandomNumberGenerator.new()   # synthesis thread only
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.seed = 77
-	Settings.changed.connect(func(key): if key == "engine_set" and _engine_voice != null and _engine_style != "": engine_start(_engine_style))
+	Settings.changed.connect(_on_setting)
 	_streams["impact"] = IMPACT_OGG
 	_streams["land"] = LAND_OGG
 	_streams["roll_wet"] = RecordedEngine.loop_from_file("wet_roll.wav")
@@ -102,6 +118,13 @@ func _ready() -> void:
 	get_viewport().gui_focus_changed.connect(func(_c): _ui(UI_FOCUS, -20.0))
 	# Synthesis takes a moment on phones: do it off the main thread.
 	_synthesis_task = WorkerThreadPool.add_task(_synth_all)
+
+
+func _on_setting(key: String) -> void:
+	if key == "sound_set":
+		_apply_sound_set()
+	if (key == "engine_set" or key == "sound_set") and _engine_voice != null and _engine_style != "":
+		engine_start(_engine_style)
 
 
 func _exit_tree() -> void:
@@ -147,8 +170,80 @@ func _synth_done(out: Dictionary) -> void:
 	for k in out.keys():
 		_streams[k] = out[k]
 	_ready_synth = true
+	_apply_sound_set()
 	if _pending_amb != "":
 		set_ambience(_pending_amb)
+
+
+## "New" sound set: swaps in the ElevenLabs-made tyre, weather and impact sounds (audio/el/sfx); "Original" restores the old ones.
+const EL_STREAMS := {"roll_tarmac": "roll_tarmac", "roll_snow": "roll_snow", "roll_dirt": "roll_dirt", "roll_wet": "roll_wet",
+	"rain": "rain", "wind": "wind", "land": "land", "impact": "crash", "gear": "gear",
+	"roll_grass": "roll_grass", "roll_sand": "roll_sand", "roll_ice": "roll_ice", "roll_cobble": "roll_cobble", "roll_bridge": "roll_bridge",
+	"splash": "splash_small", "splash_big": "splash_big", "turbo_flutter": "turbo", "cheer": "cheer", "tock": "beep", "go": "go", "finish": "finish"}
+const EL_LOOPED := ["roll_tarmac", "roll_snow", "roll_dirt", "roll_wet", "rain", "wind", "roll_grass", "roll_sand", "roll_ice", "roll_cobble", "roll_bridge"]
+var _orig_streams := {}
+var _orig_players := {}
+
+
+func _el_ogg(file: String, looped: bool) -> AudioStream:
+	var path := "res://audio/el/sfx/%s.ogg" % file
+	if not ResourceLoader.exists(path):
+		return null
+	var st := (load(path) as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
+	st.loop = looped
+	return st
+
+
+var _el_cache := {}
+
+## One-shot from the new sound set; null when the set is off or the file is missing.
+func _el_once(file: String) -> AudioStream:
+	if int(Settings.g("sound_set")) != 1:
+		return null
+	if not _el_cache.has(file):
+		_el_cache[file] = _el_ogg(file, false)
+	return _el_cache[file]
+
+
+func _play_stream(st: AudioStream, db: float, pitch := 1.0) -> void:
+	var p := _pool[_pool_i]
+	_pool_i = (_pool_i + 1) % _pool.size()
+	p.stream = st
+	p.volume_db = db
+	p.pitch_scale = pitch
+	p.play()
+
+
+## A hit on a specific roadside object ("hay", "tyre", "cone", "barrier", "fence") with its own sound; falls back to the generic impact.
+func hit(kind: String, k: float) -> void:
+	var st := _el_once("hit_" + kind)
+	if st == null:
+		impact(k, true)
+		return
+	_play_stream(st, linear_to_db(clampf(k, 0.2, 1.0)) - 2.0, _rng.randf_range(0.92, 1.08))
+
+
+func _apply_sound_set() -> void:
+	var on := int(Settings.g("sound_set")) == 1
+	for k: String in EL_STREAMS:
+		if not _streams.has(k):
+			continue
+		if not _orig_streams.has(k):
+			_orig_streams[k] = _streams[k]
+		var st: AudioStream = _el_ogg(EL_STREAMS[k], k in EL_LOOPED) if on else null
+		_streams[k] = st if st != null else _orig_streams[k]
+	var players := {"skid": [_skid, "skid_tarmac"], "gravel_roll": [_gravel_roll, "roll_gravel"], "gravel_scrub": [_gravel_scrub, "skid_gravel"]}
+	for key: String in players:
+		var pl: AudioStreamPlayer = players[key][0]
+		if pl == null:
+			continue
+		if not _orig_players.has(key):
+			_orig_players[key] = pl.stream
+		var st2: AudioStream = _el_ogg(players[key][1], true) if on else null
+		var playing := pl.playing
+		pl.stream = st2 if st2 != null else _orig_players[key]
+		if playing:
+			pl.play()
 
 
 func _looping_player(src: AudioStream, bus: String) -> AudioStreamPlayer:
@@ -168,12 +263,30 @@ func exhaust_pop(gain_db := 0.0) -> void:
 	var pop_vol := float(Settings.g("pop_vol"))   # exhaust pop volume (Audio settings); 0 = silent
 	if pop_vol <= 0.001:
 		return
+	if _antilag and _rng.randf() < 0.22 and _el_once("antilag") != null:
+		_play_stream(_el_once("antilag"), -4.0 + linear_to_db(pop_vol), _rng.randf_range(0.95, 1.05))
+		return
+	if int(Settings.g("sound_set")) == 1 and int(Settings.g("pop_set")) == 0:
+		if _el_pops.is_empty():
+			for i in 6:
+				var ps := _el_ogg("pop_%d" % i, false)
+				if ps != null:
+					_el_pops.append(ps)
+		if not _el_pops.is_empty():
+			var q := _pool[_pool_i]
+			_pool_i = (_pool_i + 1) % _pool.size()
+			q.stream = _el_pops[_rng.randi_range(0, _el_pops.size() - 1)]
+			q.volume_db = -3.0 - _interior_mix * 3.0 + gain_db + linear_to_db(pop_vol)
+			q.pitch_scale = _rng.randf_range(0.93, 1.06)
+			q.play()
+			return
 	var use_trial := int(Settings.g("pop_set")) == 1 and _streams.has("pop_es_0")
 	var stream_name := ("pop_es_%d" % _rng.randi_range(0, 4)) if use_trial else ("pop_%d" % _rng.randi_range(0, 2))
 	play(stream_name, -4.5 - _interior_mix * 3.0 + gain_db + (4.0 if use_trial else 0.0) + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
 
 
 ## Menu / loading-screen music (a private test track in audio/trial; absent in the public repo, then nothing plays).
+const MUSIC_OGG := "res://audio/music/menu_music.ogg"   # the shipped menu track (ElevenLabs Music), looped
 const MUSIC_PATH := "res://audio/trial/menu_music.mp3"
 var _music: AudioStreamPlayer
 var _music_wanted := false
@@ -182,7 +295,7 @@ var _music_gain := 0.0   # 0..1, eased toward the wanted state every frame so a 
 
 
 static func has_music() -> bool:
-	return ResourceLoader.exists(MUSIC_PATH)
+	return ResourceLoader.exists(MUSIC_OGG) or ResourceLoader.exists(MUSIC_PATH)
 
 
 func music_on(on: bool) -> void:
@@ -198,9 +311,14 @@ func _music_tick(delta: float) -> void:
 			return
 		_music = AudioStreamPlayer.new()
 		_music.bus = "Music"
-		var st := load(MUSIC_PATH) as AudioStreamMP3
-		st.loop = true
-		_music.stream = st
+		if ResourceLoader.exists(MUSIC_OGG):
+			var ost := (load(MUSIC_OGG) as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
+			ost.loop = true
+			_music.stream = ost
+		else:
+			var st := load(MUSIC_PATH) as AudioStreamMP3
+			st.loop = true
+			_music.stream = st
 		_music.volume_db = -60.0
 		add_child(_music)
 	_music_gain = move_toward(_music_gain, 1.0 if want else 0.0, delta / (1.5 if want else 0.8))
@@ -288,6 +406,10 @@ func impact(k: float, paper := false) -> void:
 	play("thud", linear_to_db(clampf(k, 0.15, 1.0)) - 4.0, _rng.randf_range(0.9, 1.1))
 	if paper:
 		play("crunch", linear_to_db(clampf(k, 0.2, 1.0)) - 6.0, _rng.randf_range(0.9, 1.2))
+	elif k > 0.4:
+		var bar := _el_once("hit_barrier")
+		if bar != null:
+			_play_stream(bar, linear_to_db(clampf(k, 0.2, 1.0)) - 5.0, _rng.randf_range(0.95, 1.05))
 
 
 func land(k: float) -> void:
@@ -297,6 +419,10 @@ func land(k: float) -> void:
 
 
 func suspension(load: float) -> void:
+	var bt := _el_once("bottom")
+	if bt != null:
+		_play_stream(bt, linear_to_db(clampf(load, 0.1, 0.5)) - 3.0, _rng.randf_range(0.95, 1.1))
+		return
 	play("thud", linear_to_db(clampf(load, 0.1, 0.5)) - 7.0, 1.18)
 
 
@@ -313,6 +439,9 @@ func engine_start(style: String) -> void:
 	if _engine_voice:
 		_engine_voice.stop()
 	_engine_voice = RecordedEngine.new(self, style, true)
+	var starter := _el_once("engine_start")
+	if starter != null:
+		_play_stream(starter, -9.0)
 	_antilag = style in ANTILAG_STYLES
 	_turbo_style = RecordedEngine.FAMILIES.get(style, "turbo") == "turbo" or _antilag
 	_prev_thr = 0.0
@@ -340,6 +469,9 @@ func engine_start(style: String) -> void:
 
 func engine_stop() -> void:
 	if _engine_voice:
+		var stopper := _el_once("engine_stop")
+		if stopper != null:
+			_play_stream(stopper, -10.0)
 		_engine_voice.stop()
 	_engine_voice = null
 	_in_cockpit = false
@@ -360,6 +492,11 @@ func set_engine(rpm: float, throttle: float, in_cockpit := false, co_driver_spea
 	_rpm = rpm
 	_thr = throttle
 	_in_cockpit = in_cockpit
+	if co_driver_speaking != _was_codriver:
+		_was_codriver = co_driver_speaking
+		var hs := _el_once("headset_on" if co_driver_speaking else "headset_off")
+		if hs != null and _engine_voice != null:
+			_play_stream(hs, -14.0)
 	_co_driver_speaking = co_driver_speaking
 
 
@@ -417,6 +554,14 @@ func _mix_surface(delta: float) -> void:
 		pl.pitch_scale = 0.8 + k * 0.4
 	_scrub = move_toward(_scrub, _scrub_target, delta * (14.0 if _scrub_target > _scrub else 6.0))
 	var winter := _scrub_kind == "snow"
+	if winter != _skid_winter and int(Settings.g("sound_set")) == 1:
+		_skid_winter = winter
+		var alt := _el_ogg("skid_snow" if winter else "skid_tarmac", true)
+		if alt != null:
+			var was := _skid.playing
+			_skid.stream = alt
+			if was:
+				_skid.play()
 	var tyre_gain := _scrub * (1.0 - _gravel_mix) * (0.26 if winter else 0.95)
 	_skid.volume_db = linear_to_db(maxf(0.0001, tyre_gain)) - tyre_duck
 	_skid.pitch_scale = (0.72 if winter else 0.84) + _scrub * 0.28
@@ -428,8 +573,13 @@ func _mix_surface(delta: float) -> void:
 		_pebble_t = _rng.randf_range(0.13, 0.38) / maxf(k, 0.2)
 
 
-func set_ambience(kind: String) -> void:
+func set_ambience(kind: String, env := "") -> void:
 	_amb2.stop()
+	if _amb3 != null:
+		_amb3.stop()
+	_amb_kind = kind
+	_thunder_t = _rng.randf_range(20.0, 50.0)
+	_amb_env = env
 	if not _ready_synth and kind != "":
 		_pending_amb = kind
 		return
@@ -444,13 +594,134 @@ func set_ambience(kind: String) -> void:
 	else:
 		var st: AudioStreamOggVorbis = AMBIENCE_OGG.duplicate()
 		st.loop = true
-		_amb.stream = st
+		var el_amb := _el_ogg("amb_meadow", true) if int(Settings.g("sound_set")) == 1 else null
+		_amb.stream = el_amb if el_amb != null else st
 		_amb.volume_db = -14.0
 		_amb.play()
+	# Place-specific beds from the new sound set: desert and forest replace the meadow bed, and the stadium
+	# adds a crowd murmur on the second player so the engine and weather stay audible over it.
+	if int(Settings.g("sound_set")) == 1:
+		var bed := {"desert": "amb_desert", "forest": "amb_forest"}.get(_amb_env, "") as String
+		if bed != "" and kind != "rain" and kind != "snow":
+			var b := _el_ogg(bed, true)
+			if b != null:
+				_amb.stream = b
+				_amb.volume_db = -12.0
+				_amb.play()
+		if _amb_env == "stadium":
+			var c := _el_ogg("crowd", true)
+			if c != null:
+				_amb2.stream = c
+				_amb2.volume_db = -13.0
+				_amb2.play()
+			var an := _el_ogg("announcer", true)
+			if an != null:
+				if _amb3 == null:
+					_amb3 = AudioStreamPlayer.new()
+					_amb3.bus = "SFX"
+					add_child(_amb3)
+				_amb3.stream = an
+				_amb3.volume_db = -22.0
+				_amb3.play()
+
+
+func _loop_player(file: String) -> AudioStreamPlayer:
+	var st := _el_ogg(file, true)
+	if st == null:
+		return null
+	var pl := AudioStreamPlayer.new()
+	pl.bus = "SFX"
+	pl.stream = st
+	pl.volume_db = -80.0
+	add_child(pl)
+	pl.play()
+	return pl
+
+
+## New-sound-set extras that run every frame: thunder in the rain, rain and wipers inside the cabin, brake squeal.
+func _el_extras(delta: float) -> void:
+	_bump_cd -= delta
+	_shutter_cd -= delta
+	if int(Settings.g("sound_set")) != 1 or _engine_voice == null:
+		if _cab_rain != null:
+			_cab_rain.volume_db = -80.0
+			_cab_wipers.volume_db = -80.0
+		if _squeal != null:
+			_squeal.volume_db = -80.0
+		return
+	var raining := _amb_kind == "rain"
+	if raining:
+		_thunder_t -= delta
+		if _thunder_t <= 0.0:
+			_thunder_t = _rng.randf_range(30.0, 80.0)
+			var th := _el_once("thunder")
+			if th != null:
+				_play_stream(th, _rng.randf_range(-20.0, -13.0), _rng.randf_range(0.85, 1.1))
+		if _cab_rain == null:
+			_cab_rain = _loop_player("rain_roof")
+			_cab_wipers = _loop_player("wipers")
+		_cab_k = move_toward(_cab_k, _interior_mix, delta * 3.0)
+		if _cab_rain != null:
+			_cab_rain.volume_db = linear_to_db(maxf(0.0001, _cab_k * 0.5))
+			_cab_wipers.volume_db = linear_to_db(maxf(0.0001, _cab_k * 0.28))
+	elif _cab_rain != null:
+		_cab_k = 0.0
+		_cab_rain.volume_db = -80.0
+		_cab_wipers.volume_db = -80.0
+	if _squeal == null and _squeal_target > 0.01:
+		_squeal = _loop_player("brake_squeal")
+	if _squeal != null:
+		_squeal_k = move_toward(_squeal_k, _squeal_target, delta * (8.0 if _squeal_target > _squeal_k else 4.0))
+		_squeal.volume_db = linear_to_db(maxf(0.0001, _squeal_k * 0.32)) - 3.0 * _voice_duck
+		_squeal.pitch_scale = 0.9 + _squeal_k * 0.2
+
+
+## Called by the race each frame: hard braking at speed makes the discs squeal.
+func set_brake(amount: float, speed: float) -> void:
+	_squeal_target = smoothstep(0.55, 1.0, amount) * smoothstep(8.0, 22.0, speed)
+
+
+func handbrake_pull(level: float) -> void:
+	if level > 0.5 and _hb_prev_hand <= 0.5:
+		var st := _el_once("handbrake")
+		if st != null:
+			_play_stream(st, -8.0, _rng.randf_range(0.95, 1.05))
+	_hb_prev_hand = level
+
+
+func car_bump(k: float) -> void:
+	if _bump_cd > 0.0:
+		return
+	var st := _el_once("car_bump")
+	if st != null:
+		_bump_cd = 0.3
+		_play_stream(st, linear_to_db(clampf(k, 0.2, 1.0)) - 3.0, _rng.randf_range(0.92, 1.08))
+
+
+func glass_crack() -> void:
+	var st := _el_once("glass_crack")
+	if st != null:
+		_play_stream(st, -5.0, _rng.randf_range(0.95, 1.05))
+
+
+func pass_by(speed: float) -> void:
+	var st := _el_once("pass_whoosh")
+	if st != null:
+		_play_stream(st, linear_to_db(clampf(speed / 40.0, 0.25, 0.9)) - 6.0, _rng.randf_range(0.9, 1.1))
+
+
+func shutter(db := -16.0) -> void:
+	if _shutter_cd > 0.0:
+		return
+	var st := _el_once("shutter")
+	if st != null:
+		_shutter_cd = 0.4
+		_play_stream(st, db, _rng.randf_range(0.95, 1.1))
 
 
 func _process(delta: float) -> void:
 	_music_tick(delta)
+	_el_extras(delta)
 	if _engine_voice == null:
 		return
 	if int(Settings.g("engine_set")) > 0:

@@ -277,6 +277,15 @@ func _loading_stage(sdef: Dictionary, startup := false) -> void:
 	sky.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(sky)
+	if startup and menu.size.y > 0.0:
+		# Wide screens crop the splash art top and bottom: crop mostly from the bottom so the PAPER RALLY logo stays whole.
+		var full := sky.texture.get_size()
+		var want_h := minf(full.y, full.x * menu.size.y / menu.size.x)
+		var top := (full.y - want_h) * 0.0
+		var atlas := AtlasTexture.new()
+		atlas.atlas = sky.texture
+		atlas.region = Rect2(0.0, top, full.x, want_h)
+		sky.texture = atlas
 	if not startup and sky.texture == null:
 		sky.texture = preload("res://ui/loading_hero.png")
 	var ver := PaperTheme.strip("v%s" % str(ProjectSettings.get_setting("application/config/version", "?")), 20)
@@ -3356,6 +3365,9 @@ func _settings() -> void:
 			list.add_child(_note("Density and draw distance apply from the next stage you load."))
 			list.add_child(_aligned_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings())))
 			list.add_child(_aligned_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui()))
+			list.add_child(_aligned_button("Default (reset graphics)", func():
+				Settings.reset_keys(Settings.GRAPHICS_KEYS + Settings.GRAPHICS_EXTRA, true)
+				_settings()))
 		1:
 			list.add_child(_choice("On-screen controls", ["Auto (hide with controller)", "Always show", "Off"], int(Settings.g("touch_controls")), func(i): Settings.set_value("touch_controls", i)))
 			list.add_child(_choice("Touch steering", ["Buttons", "Tilt the phone"], int(Settings.g("touch_mode")), func(i): Settings.set_value("touch_mode", i)))
@@ -3382,6 +3394,7 @@ func _settings() -> void:
 				Haptics.impulse(0.6, 0.12), "%d%%", 100.0))
 			list.add_child(_choice("Phone vibration (when no controller)", ["Off", "On"], 1 if Settings.g("phone_vibration") else 0, func(i): Settings.set_value("phone_vibration", i == 1)))
 			list.add_child(_button("Test vibration", func(): Haptics.impulse(0.8, 0.25)))
+			list.add_child(_choice("Sound set", ["Original", "New (realistic)"], int(Settings.g("sound_set")), func(i): Settings.set_value("sound_set", i)))
 			list.add_child(_slider("Master volume", 0.0, 1.0, 0.05, float(Settings.g("master_vol")), func(v): Settings.set_value("master_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Effects volume", 0.0, 1.0, 0.05, float(Settings.g("sfx_vol")), func(v): Settings.set_value("sfx_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Engine volume", 0.0, 1.0, 0.05, float(Settings.g("engine_vol")), func(v): Settings.set_value("engine_vol", v), "%d%%", 100.0))
@@ -3423,6 +3436,9 @@ func _settings() -> void:
 				list.add_child(_slider("Co-driver volume", 0.0, 1.0, 0.05, float(Settings.g("codriver_volume")), func(v): Settings.set_value("codriver_volume", v), "%d%%", 100.0))
 			if ResourceLoader.exists(Race.CROSSING_AUDIO_SCRIPT):
 				list.add_child(_choice("Crossing sounds", ["Off", "On"], int(Settings.g("crossing_audio")), func(i): Settings.set_value("crossing_audio", i == 1)))
+			list.add_child(_aligned_button("Default (reset audio & haptics)", func():
+				Settings.reset_keys(Settings.AUDIO_KEYS)
+				_settings()))
 		3:
 			list.add_child(_note("Tools for finding and reporting problems."))
 			list.add_child(_button("Automatic test (benchmark and crash hunt)", func(): _autotest_view(func(): _settings()), 520))

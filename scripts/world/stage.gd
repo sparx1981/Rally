@@ -3374,7 +3374,15 @@ func _make_weather(rebuild := false) -> void:
 	weather_fx = Node3D.new()
 	add_child(weather_fx)
 	var kind: String = wx["particles"]
-	Sfx.set_ambience(kind)
+	var amb_env := ""
+	var amb_id := str(def.get("loc_id", ""))
+	if track.circuit and bool(def.get("rx", {}).get("stadium", false)):
+		amb_env = "stadium"
+	elif amb_id in ["canyon", "arena"] or str(def.get("id", "")).begins_with("sandstone"):
+		amb_env = "desert"
+	elif amb_id in ["pinewood", "moor", "taiga", "lakes", "autumn"]:
+		amb_env = "forest"
+	Sfx.set_ambience(kind, amb_env)
 	if def.get("leaves", false) and not rebuild:
 		_make_leaves()
 		leaf_litter = LeafLitter.new()

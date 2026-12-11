@@ -14,6 +14,8 @@ const VIEWS := [
 	{"name": "Cockpit", "dist": 0.0, "pitch": 0.0, "fov": 70.0, "lead": 0.0},
 	{"name": "Close chase", "dist": 13.0, "pitch": 24.0, "fov": 40.0, "lead": 4.0, "aim_up": 2.0},
 ]
+## The order the change-view button steps through: from inside the car, out to the furthest chase.
+const CYCLE := [4, 3, 1, 5, 0, 2]   # Cockpit, Bonnet, Low chase, Close chase, Chase, Far chase
 const BONNET := 3
 const COCKPIT := 4
 const LOW := 1

@@ -244,7 +244,8 @@ func set_overlay_visible(v: bool) -> void:
 
 
 func cycle_camera() -> void:
-	var v := (ChaseCamera.VIEWS.size() + camera.view_index() + 1) % ChaseCamera.VIEWS.size()
+	var pos: int = ChaseCamera.CYCLE.find(camera.view_index())
+	var v: int = ChaseCamera.CYCLE[(pos + 1) % ChaseCamera.CYCLE.size()]   # an unknown view (-1) starts at the first one
 	Settings.set_value("camera", v)
 	Sfx.toggle()
 	if hud:
@@ -1007,6 +1008,8 @@ func _apply_contact(c: Car, n: Vector2, cp: Vector2, other_vel: Vector2, other: 
 	# A hit never leaves a car faster than it was going (or than the other car was going).
 	c.vel = c.vel.limit_length(maxf(pre_a, pre_b * 0.6))
 	if other:
+		if (c.is_player or other.is_player) and j > 1.2:
+			Sfx.car_bump(clampf(j / 7.0, 0.2, 1.0))
 		other.vel -= n * j
 		other.yaw_rate = clampf(other.yaw_rate - clampf(j * cb / INERTIA * 0.6, -MAX_YAW_KICK, MAX_YAW_KICK), -2.5, 2.5)
 		other.vel = other.vel.limit_length(maxf(pre_b, pre_a * 0.6))
@@ -1053,7 +1056,7 @@ func _collide() -> void:
 			if knocked > 0:
 				c.vel *= pow(0.985, knocked)
 				if c == player:
-					Sfx.impact(0.2, true)
+					Sfx.hit("cone", 0.45)
 					Haptics.impulse(0.15, 0.05)
 	for c in cars:
 		if stage.track.on_stacked_span(c.s) and c.y > stage.track.terrain.height(c.pos) + 2.0:
@@ -1077,7 +1080,8 @@ func _collide() -> void:
 					_debris(Vector3(op.x, c.y + 0.5, op.y), 8.0)
 					if c == player:
 						Haptics.impulse(0.25 + (1.0 - keep) * 1.2, 0.06 + (1.0 - keep) * 0.2)
-						Sfx.impact(0.25 + (1.0 - keep), true)
+						var prop_kind := str(o[5]) if o.size() > 5 else ""
+						Sfx.hit("hay" if prop_kind in ["bale", "snowbank", "tent", "cactus"] else ("fence" if prop_kind in ["crates", "logs"] else "hay"), 0.25 + (1.0 - keep))
 				continue
 			var d := op - c.pos
 			var lx := clampf(d.dot(r), -c.half_wid, c.half_wid)
@@ -1107,6 +1111,8 @@ func _collide() -> void:
 				if hit > 3.0 and stage.rx_props and float(_tyre_cool.get(c, 0.0)) <= 0.0:
 					_tyre_cool[c] = 0.5
 					stage.rx_props.knock_tyres(op, n, hit * 0.8, c.y)
+					if c == player:
+						Sfx.hit("tyre", clampf(hit / 10.0, 0.3, 1.0))
 				hit *= 0.5
 			_touched[c] = true
 			_on_impact(c, hit, closest, true)
@@ -1226,6 +1232,7 @@ func _on_impact(c: Car, strength: float, at: Vector2 = Vector2.INF, paper := fal
 
 
 var _cheered := {}
+var _pass_prev := {}
 var _celebrated := false
 var _tyre_cool := {}   # car -> seconds before it can knock more tyres off a wall
 var _wall_time := {}   # car -> seconds pinned against a wall at low speed
@@ -1397,6 +1404,18 @@ func _feedback(dt: float) -> void:
 	var locked := maxf(p.handbrake * 0.74, smoothstep(0.72, 1.0, p.service_brake) * 0.50)
 	var scrub := maxf(sideways, locked) * smoothstep(2.0, 13.0, grounded_speed)
 	Sfx.set_skid(scrub, surf)
+	Sfx.set_brake(p.service_brake, grounded_speed)
+	Sfx.handbrake_pull(p.handbrake)
+	for oc in cars:
+		if oc == p or oc.is_player:
+			continue
+		var rel := oc.pos - p.pos
+		var along := rel.dot(p.fwd())
+		var side := absf(rel.dot(p.right_axis()))
+		var prev_along: float = float(_pass_prev.get(oc, along))
+		_pass_prev[oc] = along
+		if side < 6.0 and signf(along) != signf(prev_along) and absf(along) < 8.0 and (oc.vel - p.vel).length() > 8.0:
+			Sfx.pass_by((oc.vel - p.vel).length())
 	# Tyre-on-surface layers: each wheel adds its share to the sound of what it is rolling on.
 	var mix := {}
 	if supported > 0.001:
