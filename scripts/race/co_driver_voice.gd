@@ -18,6 +18,16 @@ const VOICE_NAMES := {
 	"nick": "Nick",
 	"stephane": "Stephane",
 }
+## Designed voices with two levels of detail: audio/codriver/<id>/simple/ and audio/codriver/<id>/detailed/.
+## Simple calls say "easy left", "hard right" and so on; Detailed calls say the number and extra detail.
+const PACK_NAMES := {
+	"ellis": "Ellis (British)",
+	"imogen": "Imogen (British)",
+	"dale": "Dale (American)",
+	"matilda": "Matilda (Australian)",
+	"hayden": "Hayden (Canadian)",
+}
+const DETAIL_NAMES := ["Simple", "Detailed"]
 const LEAD_SECONDS := [0.0, 1.25, 2.05, 2.85]
 const COMBINED_HAZARDS := ["jump", "crest", "splash", "chicane", "ice", "tunnel", "underpass", "bridge"]
 ## Calls are level-matched to this mean level, but never louder than the peak ceiling.
@@ -37,18 +47,36 @@ var _quiet_until := 0
 var _fade: Tween
 var _voice_id := ""
 var _saved_voice := ""
+var _saved_detail := 0
 var _streams := {}                       # call key -> {stream, gain_db}
 
 
-static func clip_path(voice: String, call: String) -> String:
+static func detail_folder() -> String:
+	return "detailed" if int(Settings.g("codriver_detail")) == 1 else "simple"
+
+
+static func clip_path(voice: String, call: String, detail := "") -> String:
+	if voice in PACK_NAMES:
+		return CLIP_DIRECTORY + voice + "/" + (detail if detail != "" else detail_folder()) + "/" + call + ".ogg"
 	var folder := "" if voice == "george" else voice + "/"
 	return CLIP_DIRECTORY + folder + call + ".ogg"
+
+
+## Every voice id with a recording, the original voices first, then the designed packs.
+static func all_voice_names() -> Dictionary:
+	var names := VOICE_NAMES.duplicate()
+	names.merge(PACK_NAMES)
+	return names
 
 
 static func available_voices() -> Array[String]:
 	var voices: Array[String] = []
 	for voice: String in VOICE_NAMES:
 		if ResourceLoader.exists(clip_path(voice, "left1"), "AudioStream"):
+			voices.append(voice)
+	for voice: String in PACK_NAMES:
+		# a pack is listed once it has recordings; calls it lacks fall back to the original voice
+		if ResourceLoader.exists(clip_path(voice, "left3", "simple"), "AudioStream") or ResourceLoader.exists(clip_path(voice, "left3", "detailed"), "AudioStream"):
 			voices.append(voice)
 	return voices
 
@@ -108,6 +136,7 @@ func _load_voice() -> void:
 	var voices := available_voices()
 	_voice_id = selected_voice(voices)
 	_saved_voice = str(Settings.g("codriver_voice"))
+	_saved_detail = int(Settings.g("codriver_detail"))
 	_streams.clear()
 	for key in _plan_key:
 		if _streams.has(key):
@@ -156,7 +185,7 @@ func call_ahead(station: float, speed: float) -> void:
 	var lead := clampf(speed * LEAD_SECONDS[timing] + 8.0, 16.0, 110.0)
 	if float(note.s0) - station > lead:
 		return
-	if str(Settings.g("codriver_voice")) != _saved_voice:
+	if str(Settings.g("codriver_voice")) != _saved_voice or int(Settings.g("codriver_detail")) != _saved_detail:
 		_load_voice()
 	var index := _cursor
 	var key := _plan_key[index]

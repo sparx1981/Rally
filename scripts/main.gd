@@ -3446,13 +3446,17 @@ func _settings() -> void:
 				var voice_script := load(Race.CO_DRIVER_SCRIPT)
 				var voices: Array[String] = voice_script.available_voices()
 				var voice_names: Array = ["Off"]
-				voice_names.append_array(voices.map(func(id): return voice_script.VOICE_NAMES[id]))
+				var all_names: Dictionary = voice_script.all_voice_names()
+				voice_names.append_array(voices.map(func(id): return all_names[id]))
 				var voice_index := (voices.find(voice_script.selected_voice(voices)) + 1) if Settings.g("codriver_on") else 0
 				list.add_child(_choice("Co-driver voice", voice_names, voice_index,
 					func(i):
 						Settings.set_value("codriver_on", i > 0)
 						if i > 0:
 							Settings.set_value("codriver_voice", voices[i - 1])))
+				if voices.any(func(id): return id in voice_script.PACK_NAMES):
+					list.add_child(_choice("Co-driver call detail", voice_script.DETAIL_NAMES, int(Settings.g("codriver_detail")),
+						func(i): Settings.set_value("codriver_detail", i)))
 				list.add_child(_choice("Co-driver voice timing", ["Off", "Late", "Normal", "Early"], int(Settings.g("codriver_timing")),
 					func(i): Settings.set_value("codriver_timing", i)))
 				list.add_child(_slider("Co-driver volume", 0.0, 1.0, 0.05, float(Settings.g("codriver_volume")), func(v): Settings.set_value("codriver_volume", v), "%d%%", 100.0))
