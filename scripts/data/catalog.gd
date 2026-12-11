@@ -54,6 +54,13 @@ static func cars() -> Array:
 			C.call("marmot", "Marmot 6R", "1980s Group B", "sixr4", "awd", "#e83a2d", "#efe3c8", "#2b3a8a", 1.04, 1.1, 1.0, 1.1, 0.3, "A stubby four-wheel-drive brick with a big rear wing and a thumping V6."),
 			C.call("celeste", "Celeste GT-4", "1990s Group A", "celica", "awd", "#efe3c8", "#2f8a3a", "#c8302d", 1.02, 1.04, 1.02, 1.0, 0.35, "A sleek four-wheel-drive coupe-hatch with a bonnet scoop and a tall wing."),
 			C.call("drover", "Drover 60", "Off-road 4x4", "patrol", "awd", "#3a3a3d", "#d9a441", "#c8553d", 0.88, 0.84, 1.1, 0.88, 0.9, "A tall expedition wagon on big tyres. Slow to turn, impossible to stop."),
+			C.call("apex", "Apex C1", "Concept", "concept_apex", "awd", "#edf0ec", "#b43429", "#c44330", 1.48, 1.39, 1.2, 1.02, 0.45, "Long pointed nose, low teardrop canopy and exposed front double wishbones. Digital instruments and high-speed all-wheel drive."),
+			C.call("halo", "Halo C2", "Concept", "concept_halo", "awd", "#edf0ec", "#b43429", "#c44330", 1.44, 1.43, 1.22, 1.07, 0.45, "Rounded endurance canopy, broad front wing and enclosed rear haunches. Digital instruments and high-speed all-wheel drive."),
+			C.call("aurelia", "Aurelia C3", "Concept", "concept_aurelia", "awd", "#edf0ec", "#b43429", "#c44330", 1.52, 1.42, 1.24, 1.0, 0.45, "Competition prototype with roof intake, dorsal fin and twin-plane rear aero. Digital instruments and high-speed all-wheel drive."),
+			C.call("relay", "Relay C4", "Concept", "concept_relay", "awd", "#edf0ec", "#b43429", "#c44330", 1.4, 1.37, 1.18, 1.05, 0.45, "Retro-future two-seat racer with oval intake and long sculpted rear body. Digital instruments and high-speed all-wheel drive."),
+			C.call("wedge", "Wedge C5", "Concept", "concept_wedge", "awd", "#edf0ec", "#b43429", "#c44330", 1.46, 1.46, 1.19, 1.1, 0.45, "Compact open-tail prototype with exposed engine and inboard pushrod suspension. Digital instruments and high-speed all-wheel drive."),
+			C.call("scorpion", "Scorpion XT", "Dune Buggy", "scorpion", "awd", "#e8edee", "#efa72c", "#282c31", 1.04, 1.28, 1.08, 1.12, 0.98, "Armoured desert buggy with exposed long-travel suspension, orange trailing-arm guards and beadlock wheels."),
+			C.call("jackrabbit", "Jackrabbit RX", "Dune Buggy", "sandrail", "rwd", "#3ea6a0", "#e0a63a", "#e9e5d6", 1.03, 1.32, 1.05, 1.18, 0.96, "Lightweight sand rail with an open cage, narrow nose and twin rear cooling fans. Agile Sandhopper-class handling."),
 		]
 		for c in _cars:
 			c["gold_wheels"] = c["id"] == "nimbus"
@@ -467,12 +474,13 @@ static func lighting(weather_id: String, tod: int) -> Dictionary:
 
 
 ## Racing classes for "same class" grids, by era and pace.
-const CLASS_NAMES := ["Heritage", "Groups", "Elite", "Off-road"]
+const CLASS_NAMES := ["Heritage", "Groups", "Elite", "Off-road", "Concept"]
 const CAR_CLASS := {
 	"ventura": 0, "scarab": 0, "pip": 0, "comet": 0, "otter": 0, "verbena": 0, "gazelle": 0, "stiletto": 0,
 	"gallo": 1, "alder": 1, "cormorant": 1, "mirage": 1, "strega": 1, "rook": 1, "halcyon": 1, "quadra": 1, "celeste": 1, "marten": 1, "fennec": 1,
 	"marmot": 2, "lince": 2, "nimbus": 2, "lynx": 2, "tempest": 2, "wraith": 2, "summit": 2, "vortex": 2,
-	"drover": 3, "badger": 3, "mule": 3, "sandhopper": 3,
+	"drover": 3, "badger": 3, "mule": 3, "sandhopper": 3, "scorpion": 3, "jackrabbit": 3,
+	"apex": 4, "halo": 4, "aurelia": 4, "relay": 4, "wedge": 4,
 }
 
 
@@ -514,6 +522,9 @@ const PACE_TIME := {
 	"verbena": 169.9,
 	"vortex": 154.8,
 	"wraith": 159.1,
+	# Provisional estimates pending timed handling runs.
+	"apex": 145.0, "halo": 145.0, "aurelia": 145.0, "relay": 145.0, "wedge": 145.0,
+	"scorpion": 168.4, "jackrabbit": 168.4,
 }
 
 

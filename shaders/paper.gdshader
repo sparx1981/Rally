@@ -341,7 +341,7 @@ void fragment() {
 	if (finish_k > 0.0) {
 		float cell_id = floor(UV2.x - 1.5);
 		vec2 offset = vec2(mod(cell_id, 8.0), floor(cell_id / 8.0));
-		vec2 mapped = (offset + clamp(UV, vec2(0.003), vec2(0.997))) / vec2(8.0, 4.0);
+		vec2 mapped = (offset + clamp(UV, vec2(0.003), vec2(0.997))) / vec2(8.0, 8.0);
 		vec3 baked = abs(cell_id - 11.0) < 0.25 ? texture(marten_finish_maps, UV).rgb : texture(fleet_finish_maps, mapped, car_detail_bias).rgb;
 		float cavity = 1.0 - baked.r;
 		float edge = smoothstep(0.57, 0.83, baked.g);
@@ -366,8 +366,8 @@ void fragment() {
 	if (has_detail && COLOR.a > 0.5 && mk != 4.0) {
 		// Baked masks (SubCraft) in place of the procedural spray below: mud and splash heaviest at the back, where the chase camera looks.
 		float cell_i = floor(UV2.x - 1.5);
-		vec2 cell = vec2(mod(cell_i, 8.0), floor(cell_i / 8.0));   // atlas: 8 x 4 cells (GRID_X, GRID_Y in tools/subcraft/build_car_detail.py)
-		vec4 dm = texture(car_detail_tex, (cell + clamp(UV, vec2(0.004), vec2(0.996))) * vec2(0.125, 0.25), car_detail_bias);
+		vec2 cell = vec2(mod(cell_i, 8.0), floor(cell_i / 8.0));   // atlas: 8 x 8 cells (GRID_X, GRID_Y in tools/subcraft/build_car_detail.py)
+		vec4 dm = texture(car_detail_tex, (cell + clamp(UV, vec2(0.004), vec2(0.996))) * vec2(0.125, 0.125), car_detail_bias);
 		float lum_d = dot(c, vec3(0.3, 0.55, 0.15));
 		float rear_d = 0.55 + 0.45 * smoothstep(-1.0, 1.0, -obj_pos.z * 0.5);
 		float tyre_k = mk > 4.5 ? 1.0 : 0.0;   // tyres take mud and dust like the body (mud caked in the tread)

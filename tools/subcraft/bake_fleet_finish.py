@@ -34,7 +34,7 @@ def export_batch(cars, filename):
                     uv = array(doc, binary, attrs["TEXCOORD_0"])
                     uv[:, 0] = (slot % 2 + uv[:, 0]) / 2
                     uv[:, 1] = 1 - (slot // 2 + uv[:, 1]) / 2
-                    faces = array(doc, binary, prim["indices"]).reshape(-1, 3) + count + 1
+                    faces = array(doc, binary, prim["indices"]).astype(np.int64).reshape(-1, 3) + count + 1
                     np.savetxt(out, pos, fmt="v %.6f %.6f %.6f")
                     np.savetxt(out, uv, fmt="vt %.7f %.7f")
                     np.savetxt(out, np.repeat(faces, 2, axis=1), fmt="f %d/%d %d/%d %d/%d")
@@ -77,7 +77,7 @@ def main():
     opts.scratch.mkdir(parents=True, exist_ok=True)
     folder = Path(__file__).resolve().parents[2] / "assets/cars"
     cars = sorted((json.loads(p.read_text())["detail_cell"], p.with_suffix(".glb")) for p in folder.glob("*.json") if p.with_suffix(".glb").exists())
-    atlas = Image.new("RGB", (4096, 2048), (255, 128, 128))
+    atlas = Image.new("RGB", (4096, 4096), (255, 128, 128))
     for index in range(0, len(cars), 4):
         batch = cars[index:index+4]
         obj = opts.scratch / f"batch-{index}.obj"

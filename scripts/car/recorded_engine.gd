@@ -14,6 +14,9 @@ const GAIN_MUL := {"truck": 1.75, "suv": 1.35, "buggy": 1.3}
 const PITCH_MUL := {"truck": 0.8, "suv": 0.9}
 ## "New" sound set (audio/el/engine): every body style picks one of nine engine voices and a pitch offset, so most cars sound different.
 const EL_STYLE := {
+	"concept_apex": ["v8", 1.12], "concept_halo": ["v6", 1.18], "concept_aurelia": ["v8", 1.22],
+	"concept_relay": ["v6", 1.05], "concept_wedge": ["v8", 1.16],
+	"scorpion": ["buggy", 0.93], "sandrail": ["buggy", 1.08],
 	"classic": ["classic", 1.0], "mini": ["mini", 1.0], "escort": ["mini", 0.9], "estate": ["diesel", 1.1],
 	"stratos": ["stratos", 1.0], "groupb_rwd": ["strega", 1.0], "quattro": ["tempest", 1.0], "t16": ["lince", 1.0],
 	"groups": ["grpb", 1.12], "integrale": ["boxer", 1.12], "gt4": ["boxer", 0.92], "impreza": ["boxer", 1.0],

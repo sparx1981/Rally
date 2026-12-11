@@ -1,281 +1,65 @@
 [
  {
-  "id": "alder",
-  "tris_before": 19310,
-  "tris_after": 13842,
-  "verts_before": 57930,
-  "verts_after": 24727,
-  "bytes_before": 3841760,
-  "bytes_after": 732540
+  "id": "apex",
+  "tris_before": 30166,
+  "tris_after": 27086,
+  "verts_before": 90490,
+  "verts_after": 50067,
+  "bytes_before": 6020428,
+  "bytes_after": 1954820
  },
  {
-  "id": "badger",
-  "tris_before": 20756,
-  "tris_after": 15300,
-  "verts_before": 62268,
-  "verts_after": 26245,
-  "bytes_before": 4127732,
-  "bytes_after": 869124
+  "id": "aurelia",
+  "tris_before": 30228,
+  "tris_after": 27148,
+  "verts_before": 90676,
+  "verts_after": 50134,
+  "bytes_before": 6032708,
+  "bytes_after": 1957932
  },
  {
-  "id": "celeste",
-  "tris_before": 19574,
-  "tris_after": 14170,
-  "verts_before": 58722,
-  "verts_after": 25481,
-  "bytes_before": 3894040,
-  "bytes_after": 769648
+  "id": "halo",
+  "tris_before": 30166,
+  "tris_after": 27086,
+  "verts_before": 90490,
+  "verts_after": 50064,
+  "bytes_before": 6020428,
+  "bytes_after": 1954596
  },
  {
-  "id": "comet",
-  "tris_before": 19474,
-  "tris_after": 14134,
-  "verts_before": 58422,
-  "verts_after": 25439,
-  "bytes_before": 3874052,
-  "bytes_after": 773892
+  "id": "jackrabbit",
+  "tris_before": 38872,
+  "tris_after": 32744,
+  "verts_before": 116608,
+  "verts_after": 59822,
+  "bytes_before": 7746964,
+  "bytes_after": 1869776
  },
  {
-  "id": "cormorant",
-  "tris_before": 20640,
-  "tris_after": 15244,
-  "verts_before": 61920,
-  "verts_after": 26986,
-  "bytes_before": 4105116,
-  "bytes_after": 860496
+  "id": "relay",
+  "tris_before": 30898,
+  "tris_after": 27738,
+  "verts_before": 92686,
+  "verts_after": 51067,
+  "bytes_before": 6165356,
+  "bytes_after": 2018244
  },
  {
-  "id": "drover",
-  "tris_before": 20382,
-  "tris_after": 14926,
-  "verts_before": 61146,
-  "verts_after": 26851,
-  "bytes_before": 4053768,
-  "bytes_after": 839760
+  "id": "scorpion",
+  "tris_before": 42380,
+  "tris_after": 36252,
+  "verts_before": 127132,
+  "verts_after": 64013,
+  "bytes_before": 8441548,
+  "bytes_after": 2118676
  },
  {
-  "id": "fennec",
-  "tris_before": 19552,
-  "tris_after": 13872,
-  "verts_before": 58656,
-  "verts_after": 24644,
-  "bytes_before": 3889668,
-  "bytes_after": 730160
- },
- {
-  "id": "gallo",
-  "tris_before": 20762,
-  "tris_after": 15306,
-  "verts_before": 62286,
-  "verts_after": 27129,
-  "bytes_before": 4129260,
-  "bytes_after": 869124
- },
- {
-  "id": "gazelle",
-  "tris_before": 19404,
-  "tris_after": 14012,
-  "verts_before": 58204,
-  "verts_after": 25067,
-  "bytes_before": 3900816,
-  "bytes_after": 754116
- },
- {
-  "id": "halcyon",
-  "tris_before": 20568,
-  "tris_after": 15036,
-  "verts_before": 61704,
-  "verts_after": 26584,
-  "bytes_before": 4090856,
-  "bytes_after": 809276
- },
- {
-  "id": "lince",
-  "tris_before": 20474,
-  "tris_after": 15066,
-  "verts_before": 61422,
-  "verts_after": 26819,
-  "bytes_before": 4072184,
-  "bytes_after": 851596
- },
- {
-  "id": "lynx",
-  "tris_before": 20464,
-  "tris_after": 14864,
-  "verts_before": 61392,
-  "verts_after": 26159,
-  "bytes_before": 4070260,
-  "bytes_after": 792560
- },
- {
-  "id": "marmot",
-  "tris_before": 20330,
-  "tris_after": 14930,
-  "verts_before": 60982,
-  "verts_after": 26412,
-  "bytes_before": 4084160,
-  "bytes_after": 826052
- },
- {
-  "id": "marten",
-  "tris_before": 20582,
-  "tris_after": 14626,
-  "verts_before": 61738,
-  "verts_after": 26129,
-  "bytes_before": 4133992,
-  "bytes_after": 783872
- },
- {
-  "id": "mirage",
-  "tris_before": 19692,
-  "tris_after": 14164,
-  "verts_before": 59068,
-  "verts_after": 24865,
-  "bytes_before": 3957740,
-  "bytes_after": 748652
- },
- {
-  "id": "mule",
-  "tris_before": 20952,
-  "tris_after": 15548,
-  "verts_before": 62856,
-  "verts_after": 28090,
-  "bytes_before": 4166708,
-  "bytes_after": 902796
- },
- {
-  "id": "nimbus",
-  "tris_before": 20704,
-  "tris_after": 15316,
-  "verts_before": 62112,
-  "verts_after": 26856,
-  "bytes_before": 4117712,
-  "bytes_after": 846516
- },
- {
-  "id": "otter",
-  "tris_before": 20220,
-  "tris_after": 14896,
-  "verts_before": 60660,
-  "verts_after": 26763,
-  "bytes_before": 4019988,
-  "bytes_after": 841812
- },
- {
-  "id": "pip",
-  "tris_before": 19834,
-  "tris_after": 14426,
-  "verts_before": 59502,
-  "verts_after": 28787,
-  "bytes_before": 3945268,
-  "bytes_after": 789608
- },
- {
-  "id": "quadra",
-  "tris_before": 19888,
-  "tris_after": 14480,
-  "verts_before": 59664,
-  "verts_after": 25950,
-  "bytes_before": 3956040,
-  "bytes_after": 801792
- },
- {
-  "id": "rook",
-  "tris_before": 20416,
-  "tris_after": 15028,
-  "verts_before": 61248,
-  "verts_after": 26779,
-  "bytes_before": 4060704,
-  "bytes_after": 844436
- },
- {
-  "id": "sandhopper",
-  "tris_before": 15274,
-  "tris_after": 10182,
-  "verts_before": 45822,
-  "verts_after": 20334,
-  "bytes_before": 3034112,
-  "bytes_after": 461776
- },
- {
-  "id": "scarab",
-  "tris_before": 18734,
-  "tris_after": 13386,
-  "verts_before": 56194,
-  "verts_after": 24034,
-  "bytes_before": 3769840,
-  "bytes_after": 700724
- },
- {
-  "id": "stiletto",
-  "tris_before": 19716,
-  "tris_after": 14180,
-  "verts_before": 59148,
-  "verts_after": 24910,
-  "bytes_before": 3922256,
-  "bytes_after": 729640
- },
- {
-  "id": "strega",
-  "tris_before": 19818,
-  "tris_after": 14426,
-  "verts_before": 59454,
-  "verts_after": 25572,
-  "bytes_before": 3942340,
-  "bytes_after": 788616
- },
- {
-  "id": "summit",
-  "tris_before": 19430,
-  "tris_after": 13910,
-  "verts_before": 58282,
-  "verts_after": 24906,
-  "bytes_before": 3905940,
-  "bytes_after": 745388
- },
- {
-  "id": "tempest",
-  "tris_before": 20556,
-  "tris_after": 15216,
-  "verts_before": 61668,
-  "verts_after": 27161,
-  "bytes_before": 4088468,
-  "bytes_after": 868148
- },
- {
-  "id": "ventura",
-  "tris_before": 20072,
-  "tris_after": 14468,
-  "verts_before": 60208,
-  "verts_after": 25564,
-  "bytes_before": 4033164,
-  "bytes_after": 714800
- },
- {
-  "id": "verbena",
-  "tris_before": 19616,
-  "tris_after": 14284,
-  "verts_before": 58840,
-  "verts_after": 25525,
-  "bytes_before": 3940876,
-  "bytes_after": 776632
- },
- {
-  "id": "vortex",
-  "tris_before": 20600,
-  "tris_after": 14648,
-  "verts_before": 61800,
-  "verts_after": 26324,
-  "bytes_before": 4099044,
-  "bytes_after": 796236
- },
- {
-  "id": "wraith",
-  "tris_before": 20348,
-  "tris_after": 14372,
-  "verts_before": 61036,
-  "verts_after": 25819,
-  "bytes_before": 4087792,
-  "bytes_after": 770672
+  "id": "wedge",
+  "tris_before": 29692,
+  "tris_after": 26612,
+  "verts_before": 89068,
+  "verts_after": 49367,
+  "bytes_before": 5926580,
+  "bytes_after": 1916980
  }
 ]

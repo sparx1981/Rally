@@ -1629,7 +1629,7 @@ func cockpit(show: bool) -> void:
 	if not _cockpit.is_empty():
 		_cockpit["root"].visible = show
 	# The open buggy's cage, exposed wheels and nose are visible from its seat.
-	var exterior_visible: bool = not show or stats["style"] == "buggy"
+	var exterior_visible: bool = not show or stats["style"] in ["buggy", "scorpion", "sandrail"]
 	for part in _exterior_meshes:
 		if is_instance_valid(part) and part.get_parent() == _body:
 			part.visible = exterior_visible
@@ -1710,7 +1710,7 @@ func speed() -> float:
 
 
 func _is_buggy() -> bool:
-	return str(stats["style"]) == "buggy"
+	return str(stats["style"]) in ["buggy", "scorpion", "sandrail"]
 
 
 func top_speed() -> float:
@@ -2210,6 +2210,9 @@ func _sync_visual(delta: float) -> void:
 			gear_readout.text = str(gear) if gear > 0 else "R"
 			var speed_readout: Label3D = _cockpit["speed_readout"]
 			speed_readout.text = str(roundi(speed() * (DISPLAY_MPH if int(Settings.g("units")) == 1 else DISPLAY_KPH)))
+		var rpm_readout: Label3D = _cockpit.get("rpm_readout")
+		if rpm_readout:
+			rpm_readout.text = "%04d RPM  AWD" % roundi(acoustic_rpm)
 		var trip_display: Label3D = _cockpit["trip_display"]
 		var distance := floori(maxf(s, 0.0) / 10.0)
 		if trip_display and distance != _trip_centikm:
