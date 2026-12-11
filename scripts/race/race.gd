@@ -1054,7 +1054,7 @@ func _collide() -> void:
 			if knocked > 0:
 				c.vel *= pow(0.985, knocked)
 				if c == player:
-					Sfx.impact(0.2, true)
+					Sfx.hit("cone", 0.45)
 					Haptics.impulse(0.15, 0.05)
 	for c in cars:
 		if stage.track.on_stacked_span(c.s) and c.y > stage.track.terrain.height(c.pos) + 2.0:
@@ -1078,7 +1078,8 @@ func _collide() -> void:
 					_debris(Vector3(op.x, c.y + 0.5, op.y), 8.0)
 					if c == player:
 						Haptics.impulse(0.25 + (1.0 - keep) * 1.2, 0.06 + (1.0 - keep) * 0.2)
-						Sfx.impact(0.25 + (1.0 - keep), true)
+						var prop_kind := str(o[5]) if o.size() > 5 else ""
+						Sfx.hit("hay" if prop_kind in ["bale", "snowbank", "tent", "cactus"] else ("fence" if prop_kind in ["crates", "logs"] else "hay"), 0.25 + (1.0 - keep))
 				continue
 			var d := op - c.pos
 			var lx := clampf(d.dot(r), -c.half_wid, c.half_wid)
@@ -1108,6 +1109,8 @@ func _collide() -> void:
 				if hit > 3.0 and stage.rx_props and float(_tyre_cool.get(c, 0.0)) <= 0.0:
 					_tyre_cool[c] = 0.5
 					stage.rx_props.knock_tyres(op, n, hit * 0.8, c.y)
+					if c == player:
+						Sfx.hit("tyre", clampf(hit / 10.0, 0.3, 1.0))
 				hit *= 0.5
 			_touched[c] = true
 			_on_impact(c, hit, closest, true)
