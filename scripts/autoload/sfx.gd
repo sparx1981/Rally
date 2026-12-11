@@ -286,6 +286,7 @@ func exhaust_pop(gain_db := 0.0) -> void:
 
 
 ## Menu / loading-screen music (a private test track in audio/trial; absent in the public repo, then nothing plays).
+const MUSIC_OGG := "res://audio/music/menu_music.ogg"   # the shipped menu track (ElevenLabs Music), looped
 const MUSIC_PATH := "res://audio/trial/menu_music.mp3"
 var _music: AudioStreamPlayer
 var _music_wanted := false
@@ -294,7 +295,7 @@ var _music_gain := 0.0   # 0..1, eased toward the wanted state every frame so a 
 
 
 static func has_music() -> bool:
-	return ResourceLoader.exists(MUSIC_PATH)
+	return ResourceLoader.exists(MUSIC_OGG) or ResourceLoader.exists(MUSIC_PATH)
 
 
 func music_on(on: bool) -> void:
@@ -310,9 +311,14 @@ func _music_tick(delta: float) -> void:
 			return
 		_music = AudioStreamPlayer.new()
 		_music.bus = "Music"
-		var st := load(MUSIC_PATH) as AudioStreamMP3
-		st.loop = true
-		_music.stream = st
+		if ResourceLoader.exists(MUSIC_OGG):
+			var ost := (load(MUSIC_OGG) as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
+			ost.loop = true
+			_music.stream = ost
+		else:
+			var st := load(MUSIC_PATH) as AudioStreamMP3
+			st.loop = true
+			_music.stream = st
 		_music.volume_db = -60.0
 		add_child(_music)
 	_music_gain = move_toward(_music_gain, 1.0 if want else 0.0, delta / (1.5 if want else 0.8))
