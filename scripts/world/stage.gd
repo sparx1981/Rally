@@ -3685,6 +3685,8 @@ func _sync_car_mat() -> void:
 		_cockpit_mat.set_shader_parameter("cockpit_flat", 1.0)
 		_cockpit_mat.set_shader_parameter("car_finish", 0.0)
 		_cockpit_mat.set_shader_parameter("rim", 0.3 if Settings.fx_level() >= 1 else 0.0)   # edge light barely lifts the interior
+		if _cockpit_mat.has_meta("hopper_finish"):
+			_copy_params(_cockpit_mat.get_meta("hopper_finish"), _cockpit_mat)
 
 
 ## Crowds near the action jump and wave for a couple of seconds (jumps, splashes).

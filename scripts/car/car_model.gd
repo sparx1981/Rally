@@ -1745,6 +1745,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var dark := Color("#3a3430")
 	var b := PaperKit.Builder.new(21)
 	var I := Transform3D()
+	var hopper: bool = car.get("id", "") == "sandhopper"
 	var dash_z := minf(head.z + 0.55, float(P["cab_f"]) - 0.20)
 	var trip_display: Label3D
 	var dash: Array = [0.0, 0, "#13232b", "#262c32"] if style.begins_with("concept_") else DASHBOARDS.get(style, DASHBOARDS["evo"])
@@ -2015,14 +2016,14 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		b.box(Vector3(0, floor_y + 0.12, head.z + 0.05), Vector3(0.05, 0.05, 0.06), I, ink)
 		# Per-car character: seat covers and shells, door cards and fascia details by era (see Interior).
 		Interior.apply(b, style, car, {"head": head, "top_y": top_y, "floor_y": floor_y, "hx": hx, "W": W, "dash_z": dash_z})
-	else:
+	elif not hopper:
 		b.box(Vector3(0, head.y - 0.32, head.z + 0.73), Vector3(W * 0.48, 0.14, 0.13), I, panel)
 		for side: float in [-1.0, 1.0]:
 			b.box(Vector3(side * W * 0.19, head.y - 0.46, head.z + 0.74), Vector3(0.045, 0.26, 0.05), I, dark)
 	# Rev dial on the dash.
 	var dial_pos := tach_at
 	if style in ["buggy", "scorpion", "sandrail"]:
-		dial_pos = Vector3(head.x, head.y - 0.20, head.z + 0.66)
+		dial_pos = Vector3(head.x, head.y - 0.20, head.z + (0.59 if hopper else 0.66))
 	var dial_face := Transform3D((Basis(Vector3.RIGHT, -0.5) * Basis(Vector3.UP, PI)).scaled(Vector3.ONE * dial_scale), dial_pos)
 	if not style.begins_with("concept_"):
 		b.card(PaperKit.circle(0.09, 0, 0, 16), dial_face, face_color, {"thick": 0.01, "edge": 0.012, "lip": 0.0})
@@ -2041,7 +2042,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		root.add_child(gear_readout)
 		root.add_child(speed_readout)
 	# Light lenses sit on a dark backing strip. All lit lenses share a single draw call.
-	var strip := dial_pos + Vector3(0.08, 0.077, -0.037) * dial_scale
+	var strip := Vector3(0, 1.368, .531) if hopper else dial_pos + Vector3(0.08, 0.077, -0.037) * dial_scale
 	var leds := MultiMesh.new()
 	leds.transform_format = MultiMesh.TRANSFORM_3D
 	leds.use_colors = true
@@ -2096,8 +2097,9 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	shift_halo_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(shift_halo_node)
 	# Warning lamps under the dials: oil, battery, handbrake, check, high beam, indicator. They sit dim until they are lit.
-	var warn_base := strip + Vector3(0.0, 0.0, -0.001)
-	b.box(warn_base + Vector3(0, 0, 0.010), Vector3(0.40, 0.027, 0.012) * dial_scale, I, dark)
+	var warn_base := Vector3(0, 1.091, .659) if hopper else strip + Vector3(0.0, 0.0, -0.001)
+	if not hopper:
+		b.box(warn_base + Vector3(0, 0, 0.010), Vector3(0.40, 0.027, 0.012) * dial_scale, I, dark)
 	var warn_cols := [Color("#ff3b30"), Color("#ff3b30"), Color("#ff3b30"), Color("#ffb020"), Color("#3f8cff"), Color("#4fd45e")]
 	var warns := MultiMesh.new()
 	warns.transform_format = MultiMesh.TRANSFORM_3D
@@ -2114,6 +2116,8 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	warn_halos.instance_count = 6
 	for i in 6:
 		var wat := warn_base + Vector3((-0.115 - 0.030 * (i - 3) if i >= 3 else 0.115 + 0.030 * (2 - i)) * dial_scale, 0, -0.004)
+		if hopper:
+			wat.x = (i - 2.5) * .029
 		warns.set_instance_transform(i, Transform3D(Basis(), wat))
 		warns.set_instance_color(i, (warn_cols[i] as Color) * 0.10)
 		warn_halos.set_instance_transform(i, Transform3D(Basis(), wat + Vector3(0, 0, -0.008)))
@@ -2163,25 +2167,26 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	root.add_child(warn_halo_node)
 	# Trim and materials: a rivetted strip across the dash (wood on the classics, brushed aluminium elsewhere), a contrast
 	# stitch line along the soft-touch top, and two round louvred vents either side of the console.
-	var wood_trim := style in ["classic", "estate", "capri", "beetle", "berlinette", "escort"]
-	var trim_c := Color("#b0663f") if wood_trim else Color("#b9bdc1")
-	if style in ["mini","truck","suv","patrol"]:
-		trim_c = body_c
-	b.box(Vector3(0, top_y - 0.02, dash_z - 0.146), Vector3(W * 0.78, 0.024, 0.010), I, trim_c)
-	if not wood_trim:
-		for k in 11:
-			b.box(Vector3(-W * 0.36 + k * W * 0.072, top_y - 0.02, dash_z - 0.153), Vector3(0.008, 0.008, 0.004), I, Color("#6e7378"))
-	for k in 16:
-		b.box(Vector3(-W * 0.34 + k * W * 0.045, top_y + 0.091, dash_z - 0.098), Vector3(0.022, 0.003, 0.004), I, Color("#e8dcc0"))
-	for vx: float in [-0.135, 0.135]:
-		var vc := Vector3(vx, top_y + 0.015, dash_z - 0.148)
-		for a in 8:
-			var ang := float(a) * TAU / 8.0
-			b.box(Vector3.ZERO, Vector3(0.03, 0.011, 0.012), Transform3D(Basis(Vector3.BACK, ang + PI * 0.5), vc + Vector3(cos(ang), sin(ang), 0.0) * 0.036), Color("#2a2624"))
-		b.box(vc, Vector3(0.062, 0.062, 0.006), I, Color("#1c1a19"))
-		for slat in 4:
-			b.box(vc + Vector3(0, (slat - 1.5) * 0.015, -0.006), Vector3(0.062, 0.006, 0.008), I, Color("#7d776c"))
-		b.box(vc + Vector3(0, 0, -0.010), Vector3(0.006, 0.062, 0.006), I, Color("#4a463f"))
+	if not hopper:
+		var wood_trim := style in ["classic", "estate", "capri", "beetle", "berlinette", "escort"]
+		var trim_c := Color("#b0663f") if wood_trim else Color("#b9bdc1")
+		if style in ["mini","truck","suv","patrol"]:
+			trim_c = body_c
+		b.box(Vector3(0, top_y - 0.02, dash_z - 0.146), Vector3(W * 0.78, 0.024, 0.010), I, trim_c)
+		if not wood_trim:
+			for k in 11:
+				b.box(Vector3(-W * 0.36 + k * W * 0.072, top_y - 0.02, dash_z - 0.153), Vector3(0.008, 0.008, 0.004), I, Color("#6e7378"))
+		for k in 16:
+			b.box(Vector3(-W * 0.34 + k * W * 0.045, top_y + 0.091, dash_z - 0.098), Vector3(0.022, 0.003, 0.004), I, Color("#e8dcc0"))
+		for vx: float in [-0.135, 0.135]:
+			var vc := Vector3(vx, top_y + 0.015, dash_z - 0.148)
+			for a in 8:
+				var ang := float(a) * TAU / 8.0
+				b.box(Vector3.ZERO, Vector3(0.03, 0.011, 0.012), Transform3D(Basis(Vector3.BACK, ang + PI * 0.5), vc + Vector3(cos(ang), sin(ang), 0.0) * 0.036), Color("#2a2624"))
+			b.box(vc, Vector3(0.062, 0.062, 0.006), I, Color("#1c1a19"))
+			for slat in 4:
+				b.box(vc + Vector3(0, (slat - 1.5) * 0.015, -0.006), Vector3(0.062, 0.006, 0.008), I, Color("#7d776c"))
+			b.box(vc + Vector3(0, 0, -0.010), Vector3(0.006, 0.062, 0.006), I, Color("#4a463f"))
 	var bar := MultiMeshInstance3D.new()
 	bar.multimesh = leds
 	bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2254,36 +2259,41 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	column_mi.mesh = column.mesh()
 	column_mi.material_override = mat
 	root.add_child(column_mi)
-	# The rim is one continuous swept tube (a ring of mitred sections), so it has no gaps at the joints.
-	var rim_pts: Array[Vector3] = []
-	for i in 48:
-		var a := Vector2.from_angle(TAU*i/48.)*rim_r
-		if flat_bottom:
-			a.y = maxf(a.y, -rim_r * 0.72)
-		rim_pts.append(Vector3(a.x, a.y, 0.0))
-	_tube_loop(wb, rim_pts, thickness, rim_col)
-	if look.get("ring", false):   # chrome horn ring inside a wooden rim
-		for i in 32:
-			var a2 := Vector2.from_angle(TAU*i/32.)*rim_r*0.82
-			var z2 := Vector2.from_angle(TAU*(i+1)/32.)*rim_r*0.82
-			Coachwork.rod(wb,Vector3(a2.x,a2.y,0),Vector3(z2.x,z2.y,0),.003,Color("#cfd2d4"))
-	var hub: Color = look["hub"]
-	wb.card(PaperKit.circle(.035,0,0,16),face,hub,{"thick":.032})
-	for angle: float in look["spokes"]:
-		var spoke := face * Transform3D(Basis(Vector3.BACK,angle),Vector3(0,0,.004))
-		wb.card(PackedVector2Array([Vector2(-.022,.02),Vector2(.022,.02),Vector2(.013,rim_r-.002),Vector2(-.013,rim_r-.002)]),spoke,hub,{"thick":.012,"lip":.0})
-		if look.get("drilled", false):
-			for hole in 3:
-				wb.card(PaperKit.circle(.006,0,.07+hole*.026,8),spoke.translated_local(Vector3.BACK*.008),dark,{"thick":.002,"lip":.0})
-	if look.get("paddles", false):   # shift paddles behind the rim
-		for ps: float in [-1.0, 1.0]:
-			wb.box(Vector3(ps * 0.11, 0.07, 0.03), Vector3(0.022, 0.075, 0.008), I, Color("#8d9094"))
-	wb.box(Vector3(0, rim_r - 0.002, 0.018), Vector3(0.029, 0.036, 0.024), face, car["accent"])   # top-centre marker
-	var wmi := MeshInstance3D.new()
-	wmi.mesh = wb.mesh()
-	wmi.material_override = mat
-	wheel.add_child(wmi)
+	if not hopper:
+		# The rim is one continuous swept tube (a ring of mitred sections), so it has no gaps at the joints.
+		var rim_pts: Array[Vector3] = []
+		for i in 48:
+			var a := Vector2.from_angle(TAU*i/48.)*rim_r
+			if flat_bottom:
+				a.y = maxf(a.y, -rim_r * 0.72)
+			rim_pts.append(Vector3(a.x, a.y, 0.0))
+		_tube_loop(wb, rim_pts, thickness, rim_col)
+		if look.get("ring", false):   # chrome horn ring inside a wooden rim
+			for i in 32:
+				var a2 := Vector2.from_angle(TAU*i/32.)*rim_r*0.82
+				var z2 := Vector2.from_angle(TAU*(i+1)/32.)*rim_r*0.82
+				Coachwork.rod(wb,Vector3(a2.x,a2.y,0),Vector3(z2.x,z2.y,0),.003,Color("#cfd2d4"))
+		var hub: Color = look["hub"]
+		wb.card(PaperKit.circle(.035,0,0,16),face,hub,{"thick":.032})
+		for angle: float in look["spokes"]:
+			var spoke := face * Transform3D(Basis(Vector3.BACK,angle),Vector3(0,0,.004))
+			wb.card(PackedVector2Array([Vector2(-.022,.02),Vector2(.022,.02),Vector2(.013,rim_r-.002),Vector2(-.013,rim_r-.002)]),spoke,hub,{"thick":.012,"lip":.0})
+			if look.get("drilled", false):
+				for hole in 3:
+					wb.card(PaperKit.circle(.006,0,.07+hole*.026,8),spoke.translated_local(Vector3.BACK*.008),dark,{"thick":.002,"lip":.0})
+		if look.get("paddles", false):   # shift paddles behind the rim
+			for ps: float in [-1.0, 1.0]:
+				wb.box(Vector3(ps * 0.11, 0.07, 0.03), Vector3(0.022, 0.075, 0.008), I, Color("#8d9094"))
+		wb.box(Vector3(0, rim_r - 0.002, 0.018), Vector3(0.029, 0.036, 0.024), face, car["accent"])   # top-centre marker
+		var wmi := MeshInstance3D.new()
+		wmi.mesh = wb.mesh()
+		wmi.material_override = mat
+		wheel.add_child(wmi)
 	root.add_child(wheel)
+	if hopper:
+		var kit := preload("res://scripts/car/sandhopper_kit.gd").new()
+		root.add_child(kit)
+		kit.setup(wheel, mat)
 	var rig := _build_rig(root, head, rim_r, mat)
 	var needle := Node3D.new()
 	needle.position = dial_pos + Vector3(0, 0, -0.012)

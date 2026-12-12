@@ -4,6 +4,11 @@
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_back;
 //DEFINES
+#ifdef HOPPER
+uniform sampler2D hopper_color : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D hopper_detail : filter_linear_mipmap, repeat_disable;
+uniform float hopper_relief = 0.0;
+#endif
 
 uniform vec3 leak : source_color = vec3(0.627, 0.376, 0.172);
 uniform float wrap = 0.3;
@@ -136,6 +141,21 @@ void vertex() {
 
 void fragment() {
 	vec3 c = COLOR.rgb;
+#ifdef HOPPER
+	vec4 finish_color = texture(hopper_color, UV);
+	// Keep the steering index stripe sharp when tiny islands reach the last mips.
+	c = mix(c, finish_color.rgb, 0.78);
+	float metal_mask = 0.0;
+	if (hopper_relief > 0.0) {
+		vec4 detail = texture(hopper_detail, UV);
+		NORMAL_MAP = vec3(detail.rg, 1.0);
+		NORMAL_MAP_DEPTH = hopper_relief;
+		metal_mask = detail.b;
+		c *= mix(0.91, 1.0, detail.a);
+	} else {
+		NORMAL_MAP = vec3(0.5, 0.5, 1.0);
+	}
+#else
 #ifndef L4
 	if (craft_finish_strength > 0.0 && COLOR.a > 0.5) {
 		vec3 n = abs(obj_n);
@@ -144,6 +164,7 @@ void fragment() {
 		vec4 finish = texture(craft_finish, uv * craft_finish_scale);
 		c *= 1.0 + ((finish.b - 0.5) * 1.5 + (finish.a - 0.5) * 0.28) * craft_finish_strength;
 	}
+#endif
 #endif
 #ifndef L4
 	if (fibre_amount > 0.0) {
@@ -416,7 +437,15 @@ void fragment() {
 	c *= 1.0 - 0.52 * ao_k * ao_amount;   // baked creases, eaves and wall bases
 	c *= mix(vec3(1.0), wear_tint, step(0.3, COLOR.a) * step(COLOR.a, 0.5));   // weathering takes the stage's tint
 	ALBEDO = c;
+#ifdef HOPPER
+	ROUGHNESS = finish_color.a;
+	// The paper shader is diffuse. A soft grazing highlight separates brushed
+	// hardware from matte fabric without replacing the game's wrap lighting.
+	float edge = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.0);
+	ALBEDO += vec3(0.86, 0.91, 1.0) * (1.0 - ROUGHNESS) * (0.025 + 0.19 * metal_mask) * edge;
+#else
 	ROUGHNESS = 1.0;
+#endif
 	SPECULAR = 0.0;
 	float g = COLOR.a < 0.3 ? 1.0 - COLOR.a / 0.3 : 0.0;   // vertex alpha under 0.3 = a lit pane (alpha 0.55 to 1 carries baked occlusion)
 	EMISSION = c * glow_color * g * (0.35 + glow);
