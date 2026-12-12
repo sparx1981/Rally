@@ -7,7 +7,7 @@ signal changed(key: String)
 const PATH := "user://settings.cfg"
 
 const AUDIO_KEYS := ["master_vol", "sfx_vol", "engine_vol", "pop_vol", "pop_set", "engine_set", "sound_set", "engine_depth", "engine_bark", "engine_pitch", "lift_flutter", "music_vol", "road_vol", "popup_vol", "haptics", "haptic_strength", "phone_vibration"]
-const GRAPHICS_EXTRA := ["fps", "show_fps", "season", "supersample", "speed_fx", "glass_fx", "backlit", "motes", "light_halos", "popups"]
+const GRAPHICS_EXTRA := ["fps", "show_fps", "season", "supersample", "speed_fx", "glass_fx", "backlit", "motes", "light_halos", "popups", "cockpit_fov"]
 var _defaults := {}
 const GRAPHICS_KEYS := ["render_scale", "shadows", "tilt_shift", "density", "draw_distance", "msaa", "particles", "paper_detail", "relief", "glow", "depth_fx", "car_gloss", "film_look", "ink_lines", "edge_sheen"]
 

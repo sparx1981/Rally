@@ -40,6 +40,8 @@ var yaw_rate := 0.0
 var lean := 0.0
 var _lean_dir := 0.0
 var _lean_vis := 0.0
+## True while the bonnet or cockpit camera is riding on the body (set by the race): the buggy's lean is toned right down there.
+var mounted_view := false
 var throttle := 0.0
 var brake := 0.0
 var steer := 0.0
@@ -2163,7 +2165,8 @@ func _sync_visual(delta: float) -> void:
 	rotation = Vector3(_slope, h, 0.0)
 	# Body on its springs: small roll and pitch about the axle line, plus compression on landings.
 	var pose := _previous_pose.lerp(_suspension_pose, render_fraction)
-	_lean_vis = lerpf(_lean_vis, lean * _lean_dir * 0.34, clampf(delta * 12.0, 0.0, 1.0))
+	# The cockpit and bonnet cameras ride on the body, so the full roll tips the whole view: keep it to a hint there.
+	_lean_vis = lerpf(_lean_vis, lean * _lean_dir * (0.08 if mounted_view else 0.34), clampf(delta * 12.0, 0.0, 1.0))
 	pose.z += _lean_vis
 	var pivot := Vector3(0, wheel_r, 0)
 	var bb := Basis.from_euler(Vector3(pose.y, 0.0, pose.z))
