@@ -3613,7 +3613,8 @@ func variant_material(swaying: bool, edge: float, cloth := false, building := fa
 	var windy := 1.0 + (1.2 if kind() == "rain" else 0.0)
 	vm.set_shader_parameter("sway", windy if swaying and Settings.fx_level() >= 1 else 0.0)
 	vm.set_shader_parameter("edge_dark", edge if Settings.fx_level() >= 1 else 0.0)
-	vm.set_shader_parameter("flutter", windy if cloth and Settings.fx_level() >= 1 else 0.0)
+	var flag_wind := 0.32 if kind() == "rain" else 0.22
+	vm.set_shader_parameter("flutter", flag_wind if cloth and Settings.fx_level() >= 1 else 0.0)
 	vm.set_shader_parameter("building", 1.0 if building else 0.0)   # only buildings get brick, roof tiles and plank relief
 	return vm
 
@@ -4487,6 +4488,10 @@ func _make_circuit_stands() -> void:
 		var p := track.pts[i] - track.nrm[i] * (track.width * 0.5 + 8.0)
 		var xf := Transform3D(Basis(Vector3.UP, track.heading_at(i) - PI * 0.5),
 			Vector3(p.x, track.terrain.height(p) - 0.35, p.y))
+		var stand_basis := (xf.basis * Basis(Vector3.UP, PI)) * Basis.from_scale(Vector3.ONE * 0.96)
+		var stand_xf := Transform3D(stand_basis, xf * Vector3(0.0, 0.0, 2.25))
+		if PropLib.place(self, "grandstand", stand_xf, paper_mat) != null:
+			continue
 		var frame := Color("#736456")
 		b.box(Vector3(0, 0.45, 0), Vector3(24.0, 1.8, 6.8), xf, frame)
 		for tier in 5:
@@ -4509,8 +4514,11 @@ func _make_circuit_stands() -> void:
 			b.box(Vector3(x, 2.65, -2.8), Vector3(0.21, 6.0, 0.24), xf, frame)
 		b.box(Vector3(0, 5.64, -0.38), Vector3(24.8, 0.20, 6.3), xf, Color("#a64b37"))
 		b.box(Vector3(0, 5.43, 2.7), Vector3(24.8, 0.35, 0.19), xf, Color("#e6c68e"))
+	var fallback := b.mesh()
+	if fallback.get_surface_count() == 0:
+		return
 	var stand := MeshInstance3D.new()
-	stand.mesh = b.mesh()
+	stand.mesh = fallback
 	stand.material_override = paper_mat
 	add_child(stand)
 	_crowd.append([stand, 1.0, randf() * TAU, true])

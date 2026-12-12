@@ -301,12 +301,21 @@ class Prop:
         me.materials.append(mat)
         for p in me.polygons:
             p.use_smooth = False
+        textured = self.name == "grandstand" or self.name.startswith("stadium_row_")
+        if textured:
+            # Pack isolated panel islands for SubCraft's AO and curvature bake.
+            bpy.context.view_layer.objects.active = ob
+            ob.select_set(True)
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.select_all(action="SELECT")
+            bpy.ops.uv.smart_project(island_margin=0.003)
+            bpy.ops.object.mode_set(mode="OBJECT")
         path = os.path.join(out_dir, self.name + ".glb")
         bpy.ops.object.select_all(action="DESELECT")
         ob.select_set(True)
         bpy.ops.export_scene.gltf(
             filepath=path, export_format="GLB", export_vertex_color="ACTIVE", export_tangents=False,
-            export_normals=True, export_texcoords=False, export_cameras=False, export_lights=False,
+            export_normals=True, export_texcoords=textured, export_cameras=False, export_lights=False,
             export_yup=True, export_image_format="NONE", export_materials="EXPORT", use_selection=True)
         tris = sum(len(p.vertices) - 2 for p in me.polygons)
         print("%-22s %5d tris  %7d bytes" % (self.name, tris, os.path.getsize(path)))
@@ -429,59 +438,107 @@ def control_tower():
     return p
 
 
-def grandstand():
-    p = Prop("grandstand")
-    W = 14.0
-    tiers = 6
-    conc = "#b6b9bd"
-    cols = ["#c8553d", "#3f6fa8", "#e8b04a", "#2f8a8a"]
-    skin = ["#e0b08c", "#c98f6a", "#8a5a3c", "#f0cdaa"]
-    shirt = ["#d94a3a", "#2f6fb0", "#f0c43c", "#3a9a5a", "#e8e8e8", "#7a3a8a"]
-    # raked concrete terrace with riser faces
-    for t in range(tiers):
-        y = 0.45 + t * 0.55
-        z = t * 0.95
-        p.box((0, y - 0.2, z + 0.1), (W, y + 0.4, 0.95), conc)
-        p.box((0, y + 0.22, z), (W, 0.06, 0.95), "#a2a5a9")
-        for s in range(14):
-            sx = -6.5 + s
-            if (t + s) % 7 == 3:
-                continue
-            c = cols[(t + s) % 4]
-            p.box((sx, y + 0.46, z + 0.18), (0.62, 0.08, 0.5), c)         # seat
-            p.box((sx, y + 0.78, z + 0.42), (0.62, 0.55, 0.07), c)        # back
-            if (t * 5 + s * 3) % 4 != 0:  # spectator
-                k = (t * 7 + s * 3)
-                p.box((sx, y + 0.96, z + 0.2), (0.34, 0.5, 0.26), shirt[k % 6])
-                p.box((sx, y + 1.36, z + 0.2), (0.22, 0.24, 0.22), skin[k % 4])
-    # stepped aisles: a pale strip on every tier plus a handrail along the slope
-    for aisle in (-3.5, 3.5):
-        for t in range(tiers):
-            p.box((aisle, 0.45 + t * 0.55 + 0.25, t * 0.95 + 0.1), (0.9, 0.06, 0.95), "#d6d4cc")
-        p.beam((aisle + 0.5, 1.0, -0.3), (aisle + 0.5, 4.3, 5.4), 0.06, "#6a6e74")
-    # side wall + front fascia with sponsor boards
-    for sx in (-W / 2 - 0.1, W / 2 + 0.1):
-        p.box((sx, 1.6, 2.6), (0.2, 3.2, 5.8), "#9a9da1")
-    p.box((0, 0.5, -0.6), (W, 1.0, 0.2), "#3f5f8a")
-    for k in range(7):
-        p.box((-6.0 + k * 2.0, 0.55, -0.72), (1.7, 0.6, 0.04), ["#e8b04a", "#e9e6dc", "#c8553d"][k % 3])
-    p.box((0, 1.15, -0.7), (W, 0.1, 0.35), "#d8d8d4")
-    # roof on posts with trusses
-    top = 5.2
-    for sx in (-W / 2, -W / 4, 0, W / 4, W / 2):
-        p.box((sx, top / 2 + 1.4, 6.0), (0.22, top + 2.8, 0.22), "#6a6e74")
-        p.beam((sx, top + 2.5, 6.2), (sx, top + 3.4, -0.4), 0.1, "#6a6e74")
-    p.box((0, top + 3.3, 2.9), (W + 1.0, 0.1, 7.6), "#c8c4b8", xf=Matrix.Rotation(0.12, 3, "X"))
-    p.box((0, top + 3.0, 2.9), (W + 0.6, 0.08, 7.2), "#8a4a3a", xf=Matrix.Rotation(0.12, 3, "X"))
-    p.box((0, top + 3.55, -0.7), (W + 1.0, 0.45, 0.12), "#c8553d")
-    # bunting flags along the roof front
-    for k in range(15):
-        p.box((-7.0 + k * 1.0, top + 3.1, -0.75), (0.3, 0.3, 0.02), ["#e8b04a", "#3f6fa8", "#c8553d"][k % 3])
+def stadium_seat(p, x, y, z, color):
+    """Folded seat pan, tilted back and two steel brackets."""
+    p.box((x, y + .38, z), (.49, .075, .42), color)
+    p.rot((x, y + .66, z + .23), (.49, .49, .075), color, "X", .13)
+    for side in (-1, 1):
+        p.box((x + side * .16, y + .17, z + .10), (.045, .34, .17), "#59616a")
+
+
+def seated_fan(p, x, y, z, outfit, pose):
+    coat, trousers, skin, hair = outfit
+    p.box((x, y + .66, z), (.34, .42, .25), coat, top=Color_mix(coat, "#e3dad0", .16))
+    p.frustum((x, y + .84, z - .02), .089, .117, .13, 7, skin)
+    p.frustum((x, y + .97, z - .02), .117, .093, .095, 7, skin)
+    p.frustum((x, y + 1.049, z), .115, .083, .065, 7, hair)
+    if pose == 1:
+        p.box((x, y + 1.052, z - .116), (.18, .024, .155), hair)
+    for side in (-1, 1):
+        knee = (x + side * .09, y + .39, z - .31)
+        foot = (x + side * .12, y + .08, z - .36)
+        p.beam((x + side * .09, y + .46, z), knee, .12, trousers)
+        p.beam(knee, foot, .092, trousers)
+        p.box((foot[0], foot[1] - .023, foot[2] - .04), (.105, .075, .19), "#312c30")
+        shoulder = (x + side * .171, y + .775, z)
+        elbow = (x + side * .205, y + .59, z - .14)
+        hand = (x + side * .13, y + .55, z - .285)
+        if pose == 2 and side > 0:
+            elbow = (x + .29, y + .91, z - .08)
+            hand = (x + .30, y + 1.19, z - .12)
+        elif pose == 3:
+            hand = (x + side * .055, y + .80, z - .25)
+        p.beam(shoulder, elbow, .09, coat)
+        p.beam(elbow, hand, .072, coat)
+        p.box(hand, (.073, .077, .065), skin)
+    if pose == 3:
+        p.box((x, y + .80, z - .28), (.105, .063, .044), "#292d31")
+
+
+FAN_OUTFITS = (
+    ("#b34531", "#343946", "#c7936f", "#65412e"),
+    ("#b08c40", "#383741", "#9b664e", "#332523"),
+    ("#32627b", "#66635a", "#e1b892", "#e8b86b"),
+    ("#467969", "#3a4353", "#af7a52", "#2e3337"),
+    ("#b8aca2", "#353f43", "#704631", "#332925"),
+    ("#704c75", "#5a5047", "#dca784", "#533729"),
+)
+
+
+def stadium_row(variant):
+    p = Prop(f"stadium_row_{variant}")
+    for seat in range(5):
+        x = (seat - 2) * 1.03
+        color = ("#426982", "#7a4b47", "#87959e")[variant]
+        stadium_seat(p, x, 0, 0, color)
+        if seat == (variant * 2 + 1) % 5:
+            continue
+        outfit = FAN_OUTFITS[(seat * 5 + variant * 3) % len(FAN_OUTFITS)]
+        seated_fan(p, x, 0, -.03, outfit, (seat + variant) % 4)
     return p
 
 
-# ----------------------------------------------------------------------------------------------------------------
-# Building types. Origin = centre of the footprint on the ground, doors face -z. Two colourways each (suffix _0/_1).
+def grandstand():
+    p = Prop("grandstand")
+    width = 14.0
+    frame = "#495966"
+    concrete = "#a5a8a3"
+    for tier in range(6):
+        y = .48 + tier * .61
+        z = tier * .95
+        for side in (-1, 1):
+            p.box((side * 3.72, y * .5, z), (6.56, y, .95), concrete, top="#bcbcb0")
+            p.box((side * 3.72, y - .038, z - .485), (6.56, .075, .05), "#7d817f")
+        for step in range(2):
+            p.box((0, y - .31 + step * .31, z - .24 + step * .47), (.87, .10, .47), "#c7bdae")
+            p.box((0, y - .251 + step * .31, z - .44 + step * .47), (.84, .018, .066), "#dca849")
+        for seat in range(14):
+            x = (seat - 6.5) * .94
+            if abs(x) < .9:
+                continue
+            stadium_seat(p, x, y, z, ("#40647a", "#a0584a")[tier // 3])
+            key = tier * 7 + seat
+            if key % 5:
+                seated_fan(p, x, y, z - .04, FAN_OUTFITS[key % len(FAN_OUTFITS)], key % 4)
+        for x in (-6.89, -.47, .47, 6.89):
+            p.box((x, y + .42, z - .33), (.052, .87, .052), frame)
+    for x in (-6.89, -.47, .47, 6.89):
+        p.beam((x, 1.31, -.40), (x, 4.41, 4.44), .055, frame)
+    p.box((0, .31, -.58), (width, .62, .23), frame)
+    for bay in range(7):
+        p.box(((bay - 3) * 1.94, .32, -.71), (1.76, .44, .035),
+              ("#ad4c38", "#d5b579", "#466779")[bay % 3])
+    for x in (-6.8, -3.4, 0, 3.4, 6.8):
+        p.box((x, 3.34, 5.82), (.19, 6.68, .21), frame)
+        p.beam((x, 6.45, 5.86), (x, 6.94, -.86), .12, frame)
+        p.beam((x, 5.24, 5.83), (x, 6.88, 2.55), .087, frame)
+    for bay in range(14):
+        x = (bay - 6.5) * 1.05
+        p.rot((x, 6.78, 2.47), (1.045, .093, 7.0), "#a8b4b8", "X", .071)
+        p.rot((x - .50, 6.85, 2.47), (.031, .055, 7.02), "#677882", "X", .071)
+    p.box((0, 6.97, -.99), (14.72, .23, .12), "#974e3d")
+    return p
+
 
 def farmhouse(cw):
     wall, roof, door_c = [("#ece1c8", "#9a4f3a", "#4d7a8a"), ("#f4f1ea", "#4f5560", "#8a3a30")][cw]
@@ -846,6 +903,9 @@ BUILDERS = {
     "floodlight": floodlight,
     "control_tower": control_tower,
     "grandstand": grandstand,
+    "stadium_row_0": lambda: stadium_row(0),
+    "stadium_row_1": lambda: stadium_row(1),
+    "stadium_row_2": lambda: stadium_row(2),
     "tyre_stack_red": lambda: tyre_stack("tyre_stack_red", "#c93a30"),
     "tyre_stack_white": lambda: tyre_stack("tyre_stack_white", "#eee8dc"),
 }

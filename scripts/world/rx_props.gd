@@ -509,10 +509,9 @@ func _process(delta: float) -> void:
 			"rotor":
 				n.rotation.y += delta * 55.0 * float(a.get("dir", 1.0))
 			"flag":
-				# Cars passing stir the flags: wave harder and faster within 22 m.
 				var near := 1.0 - clampf(n.global_position.distance_to(_focus) / 22.0, 0.0, 1.0)
-				n.rotation.z = sin(t * (5.0 + 5.0 * near) + a.phase) * (0.035 + 0.08 * near)
-				n.scale.x = 1.0 + (0.025 + 0.05 * near) * sin(t * 9.0 + a.phase)
+				n.rotation.z = sin(t * 2.8 + a.phase) * (0.014 + 0.010 * near)
+				n.rotation.y = sin(t * 2.1 + a.phase) * (0.018 + 0.012 * near)
 
 
 # --- helpers ---------------------------------------------------------------------------------------
@@ -915,8 +914,13 @@ func _stadium_bowl() -> void:
 	var flash_cap := 120 if night else 30
 	var wall := Color("#455160")
 	var colors := [Color("#294d74"), Color("#a7bbc7"), Color("#b35443")]
+	var row_meshes: Array[ArrayMesh] = [
+		PropLib.mesh("stadium_row_0"), PropLib.mesh("stadium_row_1"), PropLib.mesh("stadium_row_2"),
+	]
+	var has_rows := row_meshes[0] != null and row_meshes[1] != null and row_meshes[2] != null
 	for i in ring.size():
 		var b := PaperKit.Builder.new(i)
+		var rows := [[], [], []]
 		var j := (i + 1) % ring.size()
 		var outward := Vector3(normals[i].x + normals[j].x, 0, normals[i].y + normals[j].y).normalized()
 		var count := maxi(1, ceili(ring[i].distance_to(ring[j]) / 11.0))
@@ -936,29 +940,75 @@ func _stadium_bowl() -> void:
 				var back_end := end + Vector3(nd.x, 0, nd.y) * 1.9
 				var rise := Vector3.UP * 1.25
 				b.quad(front - (Vector3.UP * 9 if tier == 0 else Vector3.ZERO), end - (Vector3.UP * 9 if tier == 0 else Vector3.ZERO), end + rise, front + rise, -outward, PaperKit.lin(wall))
+				if tier == 0:
+					# Vertical joints and a fascia give the tall apron a readable bay structure.
+					var joint := front - outward * 0.10
+					_beam(b, Transform3D.IDENTITY, joint - Vector3.UP * 8.8, joint + rise, 0.23, Color("#63727c"))
+					var fascia := Vector3.DOWN * 0.40 - outward * 0.12
+					_beam(b, Transform3D.IDENTITY, front + fascia, end + fascia, 0.28, Color("#778892"))
 				var stripe: Color = colors[(tier / 3 + bay / 3) % 3]
 				b.quad(front + rise, end + rise, back_end + rise, back + rise, Vector3.UP, PaperKit.lin(stripe))
-				for seat in maxi(1, int(front.distance_to(end) / 1.45)):
-					if (seat == 0 and bay % 2 == 0) or rng.randf() < 0.24:
-						continue
-					var u := (seat * 1.45 + 0.6) / maxf(front.distance_to(end), 1)
-					var at := front.lerp(end, u) + outward * 0.85 + rise + Vector3.UP * 0.38
-					var coat: Color = [Color("#594e48"), Color("#d9c8a4"), Color("#bf5548"), Color("#47617a")][rng.randi_range(0, 3)]
-					b.box(at, Vector3(0.48, 0.58, 0.37), Transform3D.IDENTITY, coat)
-					var skin := Color("#ba8666").lerp(Color("#795640"), rng.randf())
-					b.box(at + Vector3.UP * 0.4, Vector3(0.24, 0.24, 0.24), Transform3D.IDENTITY, skin)
-					if LightHalo.enabled() and tier >= 1 and tier <= 7 and flash_spots.size() < flash_cap and rng.randf() < 0.035:
-						flash_spots.append(at + Vector3.UP * 0.7 + outward * 0.3)
+				var tread := front + rise
+				var far_tread := end + rise
+				var lip := -outward * 0.035 + Vector3.DOWN * 0.08
+				_beam(b, Transform3D.IDENTITY, tread + lip, far_tread + lip, 0.15, Color("#62727c"))
+				if (bay + i) % 2 == 0:
+					# A stair aisle and handrail break up the terrace at each seating block.
+					var aisle := tread + (far_tread - tread).normalized() * 0.47
+					b.box(Vector3.ZERO, Vector3(0.78, 0.055, 1.87), Transform3D(Basis.looking_at(outward), aisle + outward * 0.935 + Vector3.UP * 0.04), Color("#9c9b8e"))
+					_beam(b, Transform3D.IDENTITY, aisle + Vector3.UP * 0.75, aisle + outward * 1.9 + Vector3.UP * 1.99, 0.065, Color("#83949a"))
+				if has_rows:
+					var span := front.distance_to(end)
+					var aisle_width := 1.0 if (bay + i) % 2 == 0 else 0.30
+					var modules := maxi(1, roundi((span - aisle_width) / 5.5))
+					var row_width := (span - aisle_width) / modules
+					var basis := Basis.looking_at(-outward, Vector3.UP) * Basis.from_scale(Vector3(row_width / 5.15, 1.0, 1.0))
+					for part in modules:
+						var u := (aisle_width + (part + 0.5) * row_width) / span
+						var at := tread.lerp(far_tread, u) + outward * 0.97
+						var variant := rng.randi_range(0, row_meshes.size() - 1)
+						rows[variant].append(Transform3D(basis, at))
+						if LightHalo.enabled() and tier >= 1 and tier <= 7 and flash_spots.size() < flash_cap and rng.randf() < 0.15:
+							flash_spots.append(at + Vector3.UP * 1.1)
+				else:
+					for seat in maxi(1, int(front.distance_to(end) / 1.45)):
+						if (seat == 0 and bay % 2 == 0) or rng.randf() < 0.24:
+							continue
+						var u := (seat * 1.45 + 0.6) / maxf(front.distance_to(end), 1)
+						var at := front.lerp(end, u) + outward * 0.85 + rise + Vector3.UP * 0.38
+						var coat: Color = [Color("#594e48"), Color("#d9c8a4"), Color("#bf5548"), Color("#47617a")][rng.randi_range(0, 3)]
+						b.box(at, Vector3(0.48, 0.58, 0.37), Transform3D.IDENTITY, coat)
+						var skin := Color("#ba8666").lerp(Color("#795640"), rng.randf())
+						b.box(at + Vector3.UP * 0.4, Vector3(0.24, 0.24, 0.24), Transform3D.IDENTITY, skin)
+						if LightHalo.enabled() and tier >= 1 and tier <= 7 and flash_spots.size() < flash_cap and rng.randf() < 0.035:
+							flash_spots.append(at + Vector3.UP * 0.7 + outward * 0.3)
 				if tier == 8:
 					b.quad(back, back_end, back_end - Vector3.UP * 18, back - Vector3.UP * 18, outward, PaperKit.lin(wall))
 					var roof := Vector3.UP * 5.8
 					b.slab(front + roof - outward * 7, end + roof - outward * 7, back_end + roof, back + roof, 0.3, Color("#95a3aa"))
 					b.box(back + roof * 0.5, Vector3(0.26, roof.y, 0.26), Transform3D.IDENTITY, wall)
+					_beam(b, Transform3D.IDENTITY, back + roof - Vector3.UP * 0.34, front + roof - outward * 7 - Vector3.UP * 0.34, 0.23, Color("#687b85"))
+					_beam(b, Transform3D.IDENTITY, front + roof - outward * 7, end + roof - outward * 7, 0.32, Color("#546776"))
 
 		var stand := MeshInstance3D.new()
 		stand.mesh = b.mesh()
 		stand.material_override = material
 		add_child(stand)
+
+		for variant in rows.size():
+			if rows[variant].is_empty():
+				continue
+			var instances := MultiMesh.new()
+			instances.transform_format = MultiMesh.TRANSFORM_3D
+			instances.mesh = row_meshes[variant]
+			instances.instance_count = rows[variant].size()
+			for slot in instances.instance_count:
+				instances.set_instance_transform(slot, rows[variant][slot])
+			var crowd := MultiMeshInstance3D.new()
+			crowd.multimesh = instances
+			crowd.material_override = material
+			crowd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(crowd)
 
 	# Roof-mounted banks face into the arena from the upper seating ring.
 	var roof_lamps := PaperKit.Builder.new(771)
