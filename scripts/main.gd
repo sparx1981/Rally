@@ -12,6 +12,7 @@ var menu_layer: CanvasLayer
 var menu: Control
 var _back: Callable = Callable()
 var _paused := false
+const SETTINGS_TABS := ["Graphics", "Controls", "Audio & Haptics", "Debug", "Help"]
 var _settings_tab := 0
 const OPP_CHOICES := [3, 5, 7, 9]
 const OPP_LABELS := ["3", "5", "7", "9"]
@@ -681,10 +682,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_resume()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_tab_next") and menu.has_meta("tabs"):
-		_settings_tab = (_settings_tab + 1) % 4
+		_settings_tab = wrapi(_settings_tab + 1, 0, SETTINGS_TABS.size())
 		_settings()
 	elif event.is_action_pressed("ui_tab_prev") and menu.has_meta("tabs"):
-		_settings_tab = (_settings_tab + 3) % 4
+		_settings_tab = wrapi(_settings_tab - 1, 0, SETTINGS_TABS.size())
 		_settings()
 
 
@@ -3199,11 +3200,10 @@ func _settings() -> void:
 	margins.add_theme_constant_override("margin_right", inset)
 	menu.set_meta("tabs", true)
 	var top: HBoxContainer = pg["top"]
-	var tabs := ["Graphics", "Controls", "Audio & Haptics", "Debug"]
 	var tab_btns: Array = []
-	for i in tabs.size():
+	for i in SETTINGS_TABS.size():
 		var idx := i
-		var b := _button(tabs[i], func():
+		var b := _button(SETTINGS_TABS[i], func():
 			_settings_tab = idx
 			_settings())
 		(b as PaperButton).active = i == _settings_tab
@@ -3266,12 +3266,9 @@ func _settings() -> void:
 			list.add_child(pr)
 			list.add_child(_choice("Pop-up scenery animation", ["Off (static, batched)", "On (unfolds as you drive)"], 1 if Settings.g("popups") else 0,
 				func(i): Settings.set_value("popups", i == 1)))
-			list.add_child(_note("Turn off to keep the paper look but stop scenery unfolding. Off also batches scenery into fewer draw calls."))
-			list.add_child(_note("Render resolution is fixed at 100% on phones (lower values made the game crash or go black on some)."))
 			if Settings.desktop_class_gpu():
 				list.add_child(_choice("Supersampling (PC graphics card)", ["Off", "1.25x", "1.5x", "2x"], [1.0, 1.25, 1.5, 2.0].find(float(Settings.g("supersample"))) if [1.0, 1.25, 1.5, 2.0].has(float(Settings.g("supersample"))) else 0,
 					func(i): Settings.set_value("supersample", [1.0, 1.25, 1.5, 2.0][i])))
-				list.add_child(_note("Draws the picture bigger than the window and shrinks it down for a sharper, smoother image. Heavy on the GPU: 1.5x is a good start on a PC, 2x for a fast card."))
 			list.add_child(_choice("Shadows", ["Off", "Low", "High"], int(Settings.g("shadows")), func(i): Settings.set_value("shadows", i)))
 			list.add_child(_choice("Tilt-shift lens blur", ["Off", "Low", "High"], int(Settings.g("tilt_shift")), func(i): Settings.set_value("tilt_shift", i)))
 			list.add_child(_choice("Anti-aliasing (MSAA)", ["Off", "2x", "4x"], int(Settings.g("msaa")), func(i): Settings.set_value("msaa", i)))
@@ -3281,22 +3278,14 @@ func _settings() -> void:
 			list.add_child(_choice("Paper fibre & grain detail", ["Off", "On"], 1 if Settings.g("paper_detail") else 0, func(i): Settings.set_value("paper_detail", i == 1)))
 			var fps_vals := [30, 60, 90, 120, 0]
 			list.add_child(_choice("Frame rate", ["30 fps", "60 fps", "90 fps", "120 fps", "Match display"], maxi(0, fps_vals.find(int(Settings.g("fps")))), func(i): Settings.set_value("fps", fps_vals[i])))
-			list.add_child(_note("Match display runs at your screen's full refresh rate (120 Hz on the Galaxy S26 Ultra if Motion smoothness is set to Adaptive). Higher rates use more battery."))
 			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
 			list.add_child(_choice("Surface relief", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
-			list.add_child(_note("Surface relief adds depth to roof tiles, brick, gravel, ploughed fields, rock beds and the cars' tyres and seats. It is on in the Ultra preset."))
 			list.add_child(_choice("Glow around bright lights", ["Off", "On"], 1 if Settings.g("glow") else 0, func(i): Settings.set_value("glow", i == 1)))
 			list.add_child(_choice("Depth effects (experimental)", ["Off", "Shading + haze", "Shading, haze + focus"], int(Settings.g("depth_fx")), func(i): Settings.set_value("depth_fx", i)))
-			list.add_child(_note("Uses the scene's depth for soft contact shading, a cool haze on distant scenery and, on the last setting, a depth-based focus blur instead of the tilt-shift. High and Ultra only; if the picture goes wrong or the game drops out, switch this off."))
 			list.add_child(_choice("Ink outlines & layer shadows (experimental)", ["Off", "On"], 1 if Settings.g("ink_lines") else 0, func(i): Settings.set_value("ink_lines", i == 1)))
-			list.add_child(_note("Draws a thin ink line round the nearer card where it overlaps a farther one, and a short drop shadow like stacked cut paper. Uses the scene's depth, so run Settings > Debug > Depth texture check first; High and Ultra only."))
 			list.add_child(_choice("Paper edge sheen", ["Off", "On"], 1 if Settings.g("edge_sheen") else 0, func(i): Settings.set_value("edge_sheen", i == 1)))
-			list.add_child(_note("Paper edge sheen puts a pale glint on the cut edges and bevels of cards that face the sun, nearby only. It is on in the Ultra preset."))
 			list.add_child(_choice("Film colour look", ["Off", "On"], 1 if Settings.g("film_look") else 0, func(i): Settings.set_value("film_look", i == 1)))
-			list.add_child(_note("Film colour look gives each weather and time of day its own colour grade (warm days, golden dusk, cool rain, blue night) and a film-style highlight roll-off. High and Ultra only."))
 			list.add_child(_choice("Car paint gloss (clear coat)", ["Off", "Subtle", "Full"], 0 if float(Settings.g("car_gloss")) < 0.2 else (1 if float(Settings.g("car_gloss")) < 0.75 else 2), func(i): Settings.set_value("car_gloss", [0.0, 0.5, 1.0][i])))
-			list.add_child(_note("Car paint gloss gives the cars a clear-coat sheen: a soft reflection of the sky on the bodywork and a bright band that slides along it. It is on (Full) in the Ultra preset. It only shows from the Medium preset up."))
-			list.add_child(_note("Glow softly blooms headlights, brake lights and other bright lights at dusk, dawn and night (not in full daylight). It is on in the Ultra preset."))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_slider("Cockpit field of view", 58, 90, 1, float(Settings.g("cockpit_fov")), func(v): Settings.set_value("cockpit_fov", v), "%d°", 1.0))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
@@ -3304,9 +3293,6 @@ func _settings() -> void:
 			list.add_child(_choice("Backlit paper", ["Off", "On"], 1 if Settings.g("backlit") else 0, func(i): Settings.set_value("backlit", i == 1)))
 			list.add_child(_choice("Drifting dust and pollen", ["Off", "On"], 1 if Settings.g("motes") else 0, func(i): Settings.set_value("motes", i == 1)))
 			list.add_child(_choice("Light glow (night)", ["Off", "On"], 1 if Settings.g("light_halos") else 0, func(i): Settings.set_value("light_halos", i == 1)))
-			list.add_child(_note("Density and draw distance apply from the next stage you load."))
-			list.add_child(_aligned_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings())))
-			list.add_child(_aligned_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui()))
 			list.add_child(_aligned_button("Default (reset graphics)", func():
 				Settings.reset_keys(Settings.GRAPHICS_KEYS + Settings.GRAPHICS_EXTRA, true)
 				_settings()))
@@ -3350,9 +3336,6 @@ func _settings() -> void:
 				list.add_child(_slider("Test engine pitch (lower = deeper)", 0.7, 1.1, 0.02, float(Settings.g("engine_pitch")), func(v): Settings.set_value("engine_pitch", v), "%d%%", 100.0))
 				list.add_child(_slider("Test engine throttle bark",0.0, 1.0, 0.05, float(Settings.g("engine_bark")), func(v): Settings.set_value("engine_bark", v), "%d%%", 100.0))
 			list.add_child(_slider("Turbo flutter on lift-off", 0.0, 1.0, 0.05, float(Settings.g("lift_flutter")), func(v): Settings.set_value("lift_flutter", v), "%d%%", 100.0))
-			_audio_test_label = _note("Engine test: plays idle, a full-throttle pull and lift-offs for about 38 s and saves a WAV, so the sound can be judged without a recording rig.")
-			list.add_child(_button("Record engine test (saves a WAV)", func(): _record_audio_test()))
-			list.add_child(_audio_test_label)
 			if Sfx.has_trial_pops():
 				list.add_child(_choice("Exhaust pop sound", ["Original", "Trial set (5 recorded)"], int(Settings.g("pop_set")), func(i):
 					Settings.set_value("pop_set", i)
@@ -3382,6 +3365,10 @@ func _settings() -> void:
 				_settings()))
 		3:
 			list.add_child(_note("Tools for finding and reporting problems."))
+			list.add_child(_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui()))
+			_audio_test_label = _note("Engine test: plays idle, a full-throttle pull and lift-offs for about 38 s and saves a WAV, so the sound can be judged without a recording rig.")
+			list.add_child(_button("Record engine test (saves a WAV)", func(): _record_audio_test()))
+			list.add_child(_audio_test_label)
 			list.add_child(_button("Automatic test (benchmark and crash hunt)", func(): _autotest_view(func(): _settings()), 520))
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
 			var depth_note := _note("")
@@ -3396,6 +3383,8 @@ func _settings() -> void:
 			list.add_child(_note("Checks whether the phone lets shaders read scene depth. Needed before fog, ambient occlusion or depth-of-field effects can be built. Result goes into the debug log."))
 			list.add_child(_choice("Debug panel (for bug reports)", ["Off", "On"], 1 if Settings.g("debug_hud") else 0, func(i): Settings.set_value("debug_hud", i == 1)))
 			list.add_child(_note("The debug panel shows car, track, sector, surface and speed in the corner of the race screen. Include it in screenshots when reporting a problem."))
+		4:
+			list.add_child(_aligned_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings())))
 	var rows: Array = [tab_btns]
 	for child in list.get_children():
 		var controls := _focus_controls(child)
@@ -3767,7 +3756,7 @@ func _parse_args() -> void:
 			Game.no_save = true
 			_shot["path"] = a.substr(7)
 		elif a.begins_with("--tab="):
-			_settings_tab = int(a.substr(6))   # dev: which settings tab a --view=settings shot opens on
+			_settings_tab = clampi(int(a.substr(6)), 0, SETTINGS_TABS.size() - 1)   # dev: which settings tab a --view=settings shot opens on
 		elif a.begins_with("--stage="):
 			_shot["stage"] = int(a.substr(8))
 		elif a.begins_with("--time="):

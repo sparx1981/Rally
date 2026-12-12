@@ -228,12 +228,32 @@ static func _build_buggy(b: PaperKit.Builder,p: Dictionary,car: Dictionary) -> v
 	for side: float in [-1,1]:
 		var face:=Transform3D(Basis(Vector3.UP,PI),Vector3(side*.27,1.03,-1.86))
 		b.card(PaperKit.circle(.20,0,0,24),face,DARK,{"thick":.06,"edge":.01})
-		for j in 7:
-			var xf:=face*Transform3D(Basis(Vector3.BACK,TAU*j/7),Vector3.ZERO)
-			b.box(Vector3(.095,0,.04),Vector3(.16,.048,.018),xf,METAL)
 		b.box(Vector3(side*.46,1.11,-2.06),Vector3(.21,.06,.025),I,Color("#d82e22"),Color(-1,0,0),true)
 		C.reflector(b,Vector3(side*.25,.81,2.25),.075,.075)
 	rod(b,Vector3(-.48,1.29,-1.45),Vector3(-.48,2.14,-1.45),.009,DARK)
+
+## The fixed housings are in the shell. Only the impellers turn.
+static func fan_rotors(body: Node3D, style: String, mat: Material) -> Array[Node3D]:
+	var rotors: Array[Node3D] = []
+	if style not in ["scorpion", "sandrail"]:
+		return rotors
+	var b := PaperKit.Builder.new()
+	b.card(PaperKit.circle(.044, 0, 0, 14), I, DARK, {"thick": .024, "lip": .002})
+	for blade in 7:
+		var xf := Transform3D(Basis(Vector3.BACK, TAU * blade / 7.0), Vector3.ZERO)
+		b.box(Vector3(.095, .012, 0), Vector3(.158, .042, .018), xf, METAL)
+	var mesh := b.mesh(true)
+	for side: float in [-1.0, 1.0]:
+		var rotor := Node3D.new()
+		rotor.transform = Transform3D(Basis(Vector3.UP, PI), Vector3(side * .27, 1.03, -1.903))
+		var blades := MeshInstance3D.new()
+		blades.mesh = mesh
+		blades.material_override = mat
+		rotor.add_child(blades)
+		body.add_child(rotor)
+		rotors.append(rotor)
+	return rotors
+
 
 static func prints(car: Dictionary, number: int) -> ArrayMesh:
 	var b := PaperKit.Builder.new(21)

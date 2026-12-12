@@ -494,6 +494,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 	var wheel_mesh := _flat_mesh((src.find_child("Wheel_0", true, false) as MeshInstance3D).mesh, true, cell)
 	var wheel_lod_src := src.find_child("Wheel_LOD1_0", true, false) as MeshInstance3D
 	var wheel_lod_mesh: ArrayMesh = _flat_mesh(wheel_lod_src.mesh, true) if wheel_lod_src != null else null
+	var open_wheels := has_open_wheels(String(car["style"]))
 	var wheels: Array = []
 	for i in 4:
 		var steer := Node3D.new()
@@ -517,6 +518,9 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 			wlod.rotation = wmi.rotation
 			wlod.visibility_range_begin = LOD_DISTANCE
 			spin.add_child(wlod)
+		if open_wheels:
+			var bound := wheel_mesh.get_aabb()
+			_add_inner_wheel(steer, spin, bound.size.x * .5, bound.size.y * .5, mat)
 		root.add_child(steer)
 		wheels.append(steer)
 	src.free()
@@ -531,7 +535,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 	var e: Array = meta["exhaust"]
 	return {"root": root, "body": body, "wheels": wheels, "length": float(meta["length"]), "width": float(meta["width"]), "wheel_r": float(meta["wheel_r"]),
 		"head": Vector3(h[0], h[1], maxf(float(h[2]), float(shape(String(meta["style"]))["cab_r"]) + SEAT_BACK_CLEARANCE)), "lamp": Vector3(l[0], l[1], l[2]), "exhaust": Vector3(e[0], e[1], e[2]), "style": String(meta["style"]),
-		"beam_mounts": beams, "rear_lenses": rear_lenses, "detach": detach, "glazing": panes, "flaps": flaps}
+		"beam_mounts": beams, "rear_lenses": rear_lenses, "detach": detach, "glazing": panes, "flaps": flaps, "fans": Concepts.fan_rotors(body, String(car["style"]), mat)}
 
 
 static func shape(style: String) -> Dictionary:
@@ -922,6 +926,7 @@ static func build(car: Dictionary, number: int, mat: Material, keep_detail := fa
 	var gold: bool = car.get("gold_wheels", false)
 	var wheel_mesh := _wheel_mesh(Color("#d9b24a") if gold else acc, wr, float(P.get("ww", 0.42 if style in ["buggy", "truck", "suv"] else 0.3)), style)
 	var wheel_lod_mesh: ArrayMesh = _lod_mesh(wheel_mesh, LOD_WHEEL_MIN_AREA) if lod_enabled and not keep_detail else null
+	var open_wheels := has_open_wheels(String(car["style"]))
 	var wheels: Array = []
 	var wx := W * 0.5 - 0.1 + (0.2 if style == "buggy" else float(P.get("axle_extra", 0.0)))
 	var wz := L * 0.5 - 0.8
@@ -946,6 +951,9 @@ static func build(car: Dictionary, number: int, mat: Material, keep_detail := fa
 			wlod.rotation = wmi.rotation
 			wlod.visibility_range_begin = LOD_DISTANCE
 			spin.add_child(wlod)
+		if open_wheels:
+			var bound := wheel_mesh.get_aabb()
+			_add_inner_wheel(steer, spin, bound.size.x * .5, bound.size.y * .5, mat)
 		root.add_child(steer)
 		wheels.append(steer)
 	# Driver's eyes: left seat, just behind the windscreen base, below the roof line.
@@ -953,7 +961,7 @@ static func build(car: Dictionary, number: int, mat: Material, keep_detail := fa
 	if style in ["buggy", "scorpion", "sandrail"]:
 		head = Vector3(0.0, y0 + 1.0, 0.0)
 	return {"root": root, "body": body, "wheels": wheels, "length": L, "width": W, "wheel_r": wr, "head": head,
-		"lamp": Vector3(0, y0 + float(P["nose"]) * 0.7, L * 0.5 + 0.1), "exhaust": Vector3(-W * 0.29, y0 + 0.03, -L * 0.5 - 0.12), "style": style, "beam_mounts": beams, "rear_lenses": rear_lenses, "detach": detach, "glazing": panes, "flaps": flap_nodes}
+		"lamp": Vector3(0, y0 + float(P["nose"]) * 0.7, L * 0.5 + 0.1), "exhaust": Vector3(-W * 0.29, y0 + 0.03, -L * 0.5 - 0.12), "style": style, "beam_mounts": beams, "rear_lenses": rear_lenses, "detach": detach, "glazing": panes, "flaps": flap_nodes, "fans": Concepts.fan_rotors(body, style, mat)}
 
 
 static var _glass: ShaderMaterial
@@ -1373,6 +1381,43 @@ static func _spare_wheel(b: PaperKit.Builder, mount: Transform3D, radius: float,
 
 
 ## Some cars print "Polymorphic Studio" in cream lettering around their tyre sidewalls (Blender-baked ring texture).
+static func has_open_wheels(style: String) -> bool:
+	return style == "buggy" or Concepts.handles(style)
+
+
+## The cabin sees the inboard barrel, brake rotor and hub. The caliper follows
+## suspension and steering while the rotor and rim spin with the tyre.
+static func _add_inner_wheel(steer: Node3D, spin: Node3D, half_width: float, radius: float, mat: Material) -> void:
+	var inward := -signf(steer.position.x)
+	var face := Transform3D(Basis(Vector3.UP, inward * PI * .5), Vector3(inward * half_width * .88, 0, 0))
+	var b := PaperKit.Builder.new()
+	var lip := PaperKit.lin(Color("#a4aaae"))
+	var barrel := PaperKit.lin(Color("#464c51"))
+	for segment in 24:
+		var u := Vector2.from_angle(TAU * segment / 24.0) * radius
+		var v := Vector2.from_angle(TAU * (segment + 1) / 24.0) * radius
+		b.quad(face * Vector3(u.x * .65, u.y * .65, 0), face * Vector3(v.x * .65, v.y * .65, 0),
+			face * Vector3(v.x * .57, v.y * .57, 0), face * Vector3(u.x * .57, u.y * .57, 0), Vector3.RIGHT * inward, lip)
+		b.quad(face * Vector3(u.x * .57, u.y * .57, 0), face * Vector3(v.x * .57, v.y * .57, 0),
+			face * Vector3(v.x * .57, v.y * .57, -.09), face * Vector3(u.x * .57, u.y * .57, -.09), face.basis * Vector3(-u.x-v.x, -u.y-v.y, 0).normalized(), barrel)
+	var disc := face.translated_local(Vector3.FORWARD * .030)
+	b.card(PaperKit.circle(radius * .49, 0, 0, 24), disc, Color("#93999c"), {"thick": .016, "lip": 0.0})
+	b.card(PaperKit.circle(radius * .22, 0, 0, 12), disc.translated_local(Vector3.BACK * .014), Color("#3e454c"), {"thick": .017, "lip": 0.0})
+	for lug in 5:
+		var at := Vector2.from_angle(TAU * lug / 5.0) * radius * .15
+		b.card(PaperKit.circle(radius * .027, at.x, at.y, 6), disc.translated_local(Vector3.BACK * .026), Color("#c4c0b4"), {"thick": .009, "lip": 0.0})
+	var hub := MeshInstance3D.new()
+	hub.mesh = b.mesh()
+	hub.material_override = mat
+	spin.add_child(hub)
+	var clamp_builder := PaperKit.Builder.new()
+	clamp_builder.box(Vector3(radius * .38, radius * .16, .018), Vector3(radius * .19, radius * .25, .055), disc, Color("#a54233"))
+	var caliper := MeshInstance3D.new()
+	caliper.mesh = clamp_builder.mesh()
+	caliper.material_override = mat
+	steer.add_child(caliper)
+
+
 static func _has_tyre_text(car: Dictionary) -> bool:
 	return Concepts.handles(str(car.get("style", ""))) or str(car.get("id", "")).hash() % 3 == 0
 

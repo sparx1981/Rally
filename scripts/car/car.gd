@@ -60,6 +60,8 @@ var _lever_t := 0.0   # seconds left of the hand-to-gear-lever reach
 var _transmission_ratio := 1.0
 var rpm := 900.0
 var acoustic_rpm := 900.0
+var _fan_speed := 0.0
+var _fan_angle := 0.0
 var finished := false
 var joker_taken := false   # rallycross: has used the Joker lane this race
 var lap := 0               # completed laps
@@ -1635,8 +1637,8 @@ func cockpit(show: bool) -> void:
 	for part in _exterior_meshes:
 		if is_instance_valid(part) and part.get_parent() == _body:
 			part.visible = exterior_visible
-	for wnode in _wheels:
-		(wnode as Node3D).visible = exterior_visible
+	for i in _wheels.size():
+		(_wheels[i] as Node3D).visible = exterior_visible or (i < 2 and CarModel.has_open_wheels(stats["style"]))
 
 
 ## Where the driver's eyes are (for the cockpit camera).
@@ -2171,6 +2173,14 @@ func _sync_visual(delta: float) -> void:
 	var pivot := Vector3(0, wheel_r, 0)
 	var bb := Basis.from_euler(Vector3(pose.y, 0.0, pose.z))
 	_body.transform = Transform3D(bb, pivot - bb * pivot + Vector3(0, pose.x, 0))
+	var fans: Array = _model["fans"]
+	if not fans.is_empty():
+		var engine_load := clampf((acoustic_rpm - 900.0) / 6700.0, 0.0, 1.0)
+		var effort := engine_load * .72 + (0.0 if frozen else throttle) * .28
+		_fan_speed = lerpf(_fan_speed, lerpf(3.0, 61.0, effort), 1.0 - exp(-delta * 2.8))
+		_fan_angle = fposmod(_fan_angle + _fan_speed * delta, TAU)
+		for i in fans.size():
+			(fans[i] as Node3D).rotation.z = _fan_angle * (1.0 if i == 0 else -1.0)
 	_spin += v_long * delta / wheel_r
 	if not _cockpit.is_empty() and _cockpit["root"].visible:
 		# The wheel eases toward the steering input (a hand turning it) instead of snapping with every input change.
