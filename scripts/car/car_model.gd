@@ -520,7 +520,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 			spin.add_child(wlod)
 		if open_wheels:
 			var bound := wheel_mesh.get_aabb()
-			_add_inner_wheel(steer, spin, bound.size.x * .5, bound.size.y * .5, mat)
+			_add_inner_wheel(steer, spin, bound.size.x * .5, bound.size.y * .5, mat, car["style"] == "buggy")
 		root.add_child(steer)
 		wheels.append(steer)
 	src.free()
@@ -953,7 +953,7 @@ static func build(car: Dictionary, number: int, mat: Material, keep_detail := fa
 			spin.add_child(wlod)
 		if open_wheels:
 			var bound := wheel_mesh.get_aabb()
-			_add_inner_wheel(steer, spin, bound.size.x * .5, bound.size.y * .5, mat)
+			_add_inner_wheel(steer, spin, bound.size.x * .5, bound.size.y * .5, mat, car["style"] == "buggy")
 		root.add_child(steer)
 		wheels.append(steer)
 	# Driver's eyes: left seat, just behind the windscreen base, below the roof line.
@@ -1387,9 +1387,9 @@ static func has_open_wheels(style: String) -> bool:
 
 ## The cabin sees the inboard barrel, brake rotor and hub. The caliper follows
 ## suspension and steering while the rotor and rim spin with the tyre.
-static func _add_inner_wheel(steer: Node3D, spin: Node3D, half_width: float, radius: float, mat: Material) -> void:
+static func _add_inner_wheel(steer: Node3D, spin: Node3D, half_width: float, radius: float, mat: Material, shallow_hub: bool) -> void:
 	var inward := -signf(steer.position.x)
-	var face := Transform3D(Basis(Vector3.UP, inward * PI * .5), Vector3(inward * half_width * .88, 0, 0))
+	var face := Transform3D(Basis(Vector3.UP, inward * PI * .5), Vector3(inward * half_width * (.96 if shallow_hub else .88), 0, 0))
 	var b := PaperKit.Builder.new()
 	var lip := PaperKit.lin(Color("#a4aaae"))
 	var barrel := PaperKit.lin(Color("#464c51"))
@@ -1400,8 +1400,14 @@ static func _add_inner_wheel(steer: Node3D, spin: Node3D, half_width: float, rad
 			face * Vector3(v.x * .57, v.y * .57, 0), face * Vector3(u.x * .57, u.y * .57, 0), Vector3.RIGHT * inward, lip)
 		b.quad(face * Vector3(u.x * .57, u.y * .57, 0), face * Vector3(v.x * .57, v.y * .57, 0),
 			face * Vector3(v.x * .57, v.y * .57, -.09), face * Vector3(u.x * .57, u.y * .57, -.09), face.basis * Vector3(-u.x-v.x, -u.y-v.y, 0).normalized(), barrel)
-	var disc := face.translated_local(Vector3.FORWARD * .030)
-	b.card(PaperKit.circle(radius * .49, 0, 0, 24), disc, Color("#93999c"), {"thick": .016, "lip": 0.0})
+	# The Sandhopper's wide open barrel needs a shallow backing hub. It
+	# closes the sightline through the tyre around the real brake disc.
+	var disc := face.translated_local(Vector3.FORWARD * (.012 if shallow_hub else .030))
+	if shallow_hub:
+		b.card(PaperKit.circle(radius * .60, 0, 0, 26), face.translated_local(Vector3.FORWARD * .051),
+			Color("#616970"), {"thick": .019, "edge": .004, "lip": 0.0})
+	b.card(PaperKit.circle(radius * (.515 if shallow_hub else .49), 0, 0, 24),
+		disc, Color("#adb4b6") if shallow_hub else Color("#93999c"), {"thick": .016, "lip": 0.0})
 	b.card(PaperKit.circle(radius * .22, 0, 0, 12), disc.translated_local(Vector3.BACK * .014), Color("#3e454c"), {"thick": .017, "lip": 0.0})
 	for lug in 5:
 		var at := Vector2.from_angle(TAU * lug / 5.0) * radius * .15
@@ -1647,8 +1653,15 @@ static func _palm_frame(forward: Vector3, inward: Vector3) -> Basis:
 	return Basis(across, forward, across.cross(forward))
 
 
-static func cockpit_eye(head: Vector3, wheel_p: Vector3) -> Transform3D:
+static func cockpit_eye(head: Vector3, wheel_p: Vector3, style := "") -> Transform3D:
 	var eye := head + Vector3(0.0, 0.018, -0.205)
+	if style.begins_with("concept_"):
+		# Pull the eye back and toward the centre of the canopy so the inner
+		# tyre faces clear the pillars and dashboard in both directions.
+		eye += Vector3(-head.x * .48, .055, -.025)
+	elif style == "buggy":
+		# See into the Sandhopper’s front rims over the steering wheel.
+		eye += Vector3(0.0, .085, -.09)
 	var wheel_pitch := atan2(eye.y - wheel_p.y, wheel_p.z - eye.z)
 	var pitch := clampf(wheel_pitch - deg_to_rad(23.0), 0.11, 0.34)
 	return Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -pitch), eye)
@@ -1741,7 +1754,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var digital := style.begins_with("concept_") or style in ["groups", "wrc", "rally1", "rally2"]
 	var gear_readout: Label3D
 	var speed_readout: Label3D
-	# Low roof prototypes need a smaller instrument pack to clear the sightline at 58°.
+	# Low roof prototypes need a smaller instrument pack to clear the sightline at 58Â°.
 	var dial_scale := clampf((cab_h - 0.42) * 1.8 + 0.66, 0.66, 1.0)
 	if style == "groups":
 		dial_scale *= 0.86
@@ -1774,6 +1787,9 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var back := outline[3].x - cab_r
 		var cc := Vector2((cab_r + cab_f) * 0.5, top_y + cab_h * 0.5)
 		var inset := _side_window(outline)
+		if style.begins_with("concept_"):
+			for corner in inset.size():
+				inset[corner] = inset[corner].lerp(outline[corner], .62)
 		for xs in [-1.0, 1.0]:
 			var x: float = xs * hx
 			var inward := Vector3(-xs, 0, 0)
@@ -2289,10 +2305,10 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		root.add_child(speed_pivot)
 	var rpm_readout: Label3D
 	if style.begins_with("concept_"):
-		var at := Vector3(head.x, dial_y + .02, dash_z - .095)
+		var at := Vector3(head.x, dial_y - .021, dash_z - .06)
 		var dashboard := MeshInstance3D.new()
 		var plate := BoxMesh.new()
-		plate.size = Vector3(.57,.205,.023)
+		plate.size = Vector3(.51,.195,.023)
 		dashboard.mesh = plate
 		dashboard.position = at
 		var screen_mat := StandardMaterial3D.new()
@@ -2300,10 +2316,10 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		screen_mat.roughness = .3
 		dashboard.material_override = screen_mat
 		root.add_child(dashboard)
-		speed_readout.position = at + Vector3(.14,-.008,-.020)
+		speed_readout.position = at + Vector3(.162,.012,-.020)
 		speed_readout.pixel_size = .0015
 		speed_readout.modulate = Color("#a9f3ef")
-		gear_readout.position = at + Vector3(-.19,-.008,-.020)
+		gear_readout.position = at + Vector3(-.162,-.008,-.020)
 		gear_readout.pixel_size = .0016
 		gear_readout.modulate = Color("#ffce70")
 		rpm_readout = Label3D.new()

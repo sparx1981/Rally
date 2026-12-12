@@ -1647,7 +1647,7 @@ func eye_transform() -> Transform3D:
 		var eye: Vector3 = _model["head"] + Vector3(0.0, 0.018, -0.205)
 		return global_transform * _body.transform * Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.16), eye)
 	var wheel_pos := (_cockpit["wheel"] as Node3D).position
-	return global_transform * _body.transform * CarModel.cockpit_eye(_model["head"], wheel_pos)
+	return global_transform * _body.transform * CarModel.cockpit_eye(_model["head"], wheel_pos, stats["style"])
 
 
 ## Bonnet camera mount: above the front of the bonnet, ahead of any lamp pod.

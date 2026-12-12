@@ -645,9 +645,15 @@ func _apply_wear_tint() -> void:
 
 
 ## Baked relief maps (tools/blender/make_relief.py): lit bumps on the road and the ground, Medium effects and up; parallax on High and Ultra.
+func _uses_tarmac_base() -> bool:
+	var rx: Dictionary = def.get("rx", {})
+	return str(def.get("loc_id", "")) in ["harbour", "alpine", "cliffs"] or (
+		track.rx and (bool(rx.get("stadium", false)) or rx.get("surface", "") == "tarmac"))
+
+
 func _apply_road_relief(on: float) -> void:
-	var tar: bool = str(def.get("loc_id", "")) in ["harbour", "alpine", "cliffs"] or track.rx and str(def.get("rx", {}).get("surface", "")) == "tarmac"
-	var rtex := "res://assets/textures/relief_tarmac.png" if tar else "res://assets/textures/relief_gravel.png"
+	var tar: bool = _uses_tarmac_base()
+	var rtex := "res://assets/textures/subcraft_fine_tarmac.png" if tar else "res://assets/textures/relief_gravel.png"
 	var have := on > 0.0 and ResourceLoader.exists(rtex) and not OS.get_cmdline_user_args().has("--norelieftex")
 	if have:
 		road_mat.set_shader_parameter("relief_tex", load(rtex))
@@ -672,7 +678,9 @@ func _apply_road_relief(on: float) -> void:
 	for pm in patch_mats:
 		# Each sector gets the relief of its own material: clods and cracks in mud, pebbles in gravel, grain on bare road.
 		var pk := int(pm.get_shader_parameter("kind"))
-		var ptex: String = ["relief_gravel", "subcraft_clay", "relief_mud", "", "relief_tarmac"][clampi(pk, 0, 4)]
+		var ptex: String = ["relief_gravel", "subcraft_clay", "relief_mud", "", "subcraft_fine_tarmac"][clampi(pk, 0, 4)]
+		if pm.has_meta("fine_gravel"):
+			ptex = "subcraft_fine_gravel"
 		var pstrength: float = [0.8, 0.95, 0.3, 0.0, 0.7][clampi(pk, 0, 4)]
 		pm.set_shader_parameter("mud_parallax", 1.0 if pk == 1 and Settings.fx_level() >= 2 else 0.0)
 		if on > 0.0 and ptex != "" and not OS.get_cmdline_user_args().has("--norelieftex") and ResourceLoader.exists("res://assets/textures/%s.png" % ptex):
@@ -707,7 +715,7 @@ func _apply_relief() -> void:
 	road_mat.set_shader_parameter("relief", on)
 	_apply_road_relief(1.0 if Settings.fx_level() >= 1 else 0.0)
 	_apply_wear_tint()
-	road_mat.set_shader_parameter("tarmac", 1.0 if str(def.get("loc_id", "")) in ["harbour", "alpine", "cliffs"] or track.rx and str(def.get("rx", {}).get("surface", "")) == "tarmac" else 0.0)
+	road_mat.set_shader_parameter("tarmac", 1.0 if _uses_tarmac_base() else 0.0)
 	ground_mat.set_shader_parameter("relief", on)
 	ground_mat.set_shader_parameter("plough", 1.0 if str(def.get("loc_id", "")) in ["meadow", "autumn"] else 0.0)
 	for vm: ShaderMaterial in _variants.values():
@@ -2057,14 +2065,21 @@ func _patch_kind_id(kind_name: String) -> float:
 	return 0.0
 
 
+# Fine gravel shares the gravel shader branch, with its own baked tile.
+func _patch_material_key(kind_name: String) -> int:
+	return 5 if kind_name == "fine_gravel" else int(_patch_kind_id(kind_name))
+
+
 func patch_material(kind_name: String) -> ShaderMaterial:
 	var id := _patch_kind_id(kind_name)
-	var key := int(id)
+	var key := _patch_material_key(kind_name)
 	if not _patch_by_kind.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = recv_safe(preload("res://shaders/road_patch.gdshader"))
 		m.set_shader_parameter("noise", noise_tex())
 		m.set_shader_parameter("kind", id)
+		if kind_name == "fine_gravel":
+			m.set_meta("fine_gravel", true)
 		m.render_priority = 1   # always after the road: on Ultra rain the road reads the screen and is sorted with the transparent things
 		_patch_by_kind[key] = m
 		patch_mats.append(m)
@@ -3572,10 +3587,12 @@ func fade_road_mat() -> ShaderMaterial:
 
 
 func fade_patch_mat(kind_name: String) -> ShaderMaterial:
-	var key := int(_patch_kind_id(kind_name))
+	var key := _patch_material_key(kind_name)
 	if not _fade_patch.has(key):
 		var base := patch_material(kind_name)
 		var m := _fade_copy(base)
+		if base.has_meta("fine_gravel"):
+			m.set_meta("fine_gravel", true)
 		m.render_priority = base.render_priority
 		_fade_patch[key] = m
 		patch_mats.append(m)   # tracks, wetness and lighting reach the copy like the others
@@ -3637,6 +3654,10 @@ func _sync_car_mat() -> void:
 		_car_mat.set_shader_parameter(nm, paper_mat.get_shader_parameter(nm))
 	if _car_mat.get_shader_parameter("car_detail_tex") == null and ResourceLoader.exists(CAR_DETAIL_ATLAS):
 		_car_mat.set_shader_parameter("car_detail_tex", load(CAR_DETAIL_ATLAS))
+	if _tunnel_finish != null:
+		if _tunnel_finish.shader != paper_mat.shader:
+			_tunnel_finish.shader = paper_mat.shader
+		_tunnel_lining_material()
 	_car_mat.set_shader_parameter("car_detail", 1.0 if Settings.fx_level() >= 1 else 0.0)   # SubCraft wear/mud/dust masks: off on Low
 	_car_mat.set_shader_parameter("car_detail_bias", 1.0 if Settings.fx_level() == 1 else 0.0)   # Medium reads one mip down (half resolution)
 	var finish_path := "res://assets/cars/marten_finish.png"
@@ -3658,6 +3679,9 @@ func _sync_car_mat() -> void:
 			var cn: String = u["name"]
 			if cn != "dirt" and cn != "dirt_col":
 				_cockpit_mat.set_shader_parameter(cn, _car_mat.get_shader_parameter(cn))
+		_cockpit_mat.set_shader_parameter("craft_finish", preload("res://assets/textures/subcraft_cockpit_laminate.png"))
+		_cockpit_mat.set_shader_parameter("craft_finish_scale", 2.4)
+		_cockpit_mat.set_shader_parameter("craft_finish_strength", .33 if Settings.fx_level() >= 1 else 0.0)
 		_cockpit_mat.set_shader_parameter("cockpit_flat", 1.0)
 		_cockpit_mat.set_shader_parameter("car_finish", 0.0)
 		_cockpit_mat.set_shader_parameter("rim", 0.3 if Settings.fx_level() >= 1 else 0.0)   # edge light barely lifts the interior
@@ -4350,7 +4374,12 @@ func update_tunnel_roof(cam: Camera3D, station: float, car_y := NAN) -> void:
 	for i in _tunnel_roofs.size():
 		var span := track.tunnels[i]
 		var hidden: bool = overhead and station >= span.s0 - 3.0 and station <= span.s1 + 3.0
-		_tunnel_roofs[i].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if hidden else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if hidden else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		var cover := _tunnel_roofs[i]
+		cover.cast_shadow = mode
+		for part in cover.get_children():
+			if part is MeshInstance3D:
+				part.cast_shadow = mode
 
 
 func _make_switchback_tunnel() -> void:
@@ -4358,9 +4387,28 @@ func _make_switchback_tunnel() -> void:
 		_make_tunnel_span(extent)
 
 
+## All authored and procedural tunnels share this lining, including reverse stages.
+## Their road-conforming shell, roof cutaway and lighting stay in the stage builder.
+var _tunnel_finish: ShaderMaterial
+
+func _tunnel_lining_material() -> ShaderMaterial:
+	if _tunnel_finish == null:
+		_tunnel_finish = paper_mat.duplicate() as ShaderMaterial
+		_tunnel_finish.set_shader_parameter("craft_finish", preload("res://assets/textures/subcraft_tunnel_lining.png"))
+	for uniform in paper_mat.shader.get_shader_uniform_list():
+		var name: String = uniform.name
+		if not name.begins_with("craft_finish"):
+			_tunnel_finish.set_shader_parameter(name, paper_mat.get_shader_parameter(name))
+	_tunnel_finish.set_shader_parameter("craft_finish_world", true)
+	_tunnel_finish.set_shader_parameter("craft_finish_scale", .48)
+	_tunnel_finish.set_shader_parameter("craft_finish_strength", .74 if Settings.fx_level() >= 1 else 0.0)
+	return _tunnel_finish
+
+
 func _make_tunnel_span(extent: Dictionary) -> void:
 	var walls := PaperKit.Builder.new(int(extent.s0))
 	var roof := PaperKit.Builder.new(int(extent.s0) + 31)
+	var cap := PaperKit.Builder.new(int(extent.s0) + 61)
 	var entry_ink := Color("#ad865e") if def.loc_id == "canyon" else Color("#9a9da2")
 	var wall_ink := entry_ink.darkened(0.24)
 	var cap_ink: Color = def.pal.ground2
@@ -4388,7 +4436,7 @@ func _make_tunnel_span(extent: Dictionary) -> void:
 				var slope := Vector3(back.x, track.terrain.height(back) + 0.06, back.y)
 				var last_slope := Vector3(last_back.x, track.terrain.height(last_back) + 0.06, last_back.y)
 				var j := 1 if side < 0.0 else 4
-				roof.slab(past[j] + Vector3.UP * 0.16, last_slope, slope, ring[j] + Vector3.UP * 0.16, 0.17, cap_ink)
+				cap.slab(past[j] + Vector3.UP * 0.16, last_slope, slope, ring[j] + Vector3.UP * 0.16, 0.17, cap_ink)
 		if i == first or i == last:
 			for j in 5:
 				_structural_member(walls, ring[j], ring[j+1], 0.56, 0.56, entry_ink.lightened(0.16))
@@ -4427,19 +4475,45 @@ func _make_tunnel_span(extent: Dictionary) -> void:
 		if (i - first) % 12 == 6:
 			for side: float in [-1, 1]:
 				var xy := p + lateral * side * (mouth - 0.3)
-				_sponsor_board(walls, Vector3(xy.x, y + 1.85, xy.y), -lateral * side, Pieces.SPONSORS[(i / 12) % Pieces.SPONSORS.size()], 1.6)
+				var centre := Vector3(xy.x, y + 1.85, xy.y)
+				var toward := -lateral * side
+				_sponsor_board(walls, centre, toward, Pieces.SPONSORS[(i / 12) % Pieces.SPONSORS.size()], 1.6)
+				_tunnel_sponsor_lamp(walls, centre, toward)
 		past = ring
 	var lining := MeshInstance3D.new()
 	lining.name = "TunnelPortalsAndWalls"
 	lining.mesh = walls.mesh()
-	lining.material_override = paper_mat
+	lining.material_override = _tunnel_lining_material()
 	add_child(lining)
 	var cover := MeshInstance3D.new()
 	cover.name = "TunnelRoof"
 	cover.mesh = roof.mesh()
-	cover.material_override = paper_mat
+	cover.material_override = _tunnel_lining_material()
 	add_child(cover)
+	var shoulders := MeshInstance3D.new()
+	shoulders.mesh = cap.mesh()
+	shoulders.material_override = paper_mat
+	cover.add_child(shoulders)
 	_tunnel_roofs.append(cover)
+
+
+## A short, warm wall wash makes the sponsor print readable at night.
+func _tunnel_sponsor_lamp(b: PaperKit.Builder, centre: Vector3, toward: Vector2) -> void:
+	var normal := Vector3(toward.x, 0.0, toward.y).normalized()
+	var origin := centre + normal * 0.73 + Vector3.UP * 1.22
+	var fixture := Transform3D(Basis.looking_at(-normal, Vector3.UP), origin)
+	b.box(Vector3.ZERO, Vector3(0.48, 0.12, 0.25), fixture, Color("#373b41"))
+	b.box(Vector3.DOWN * 0.067, Vector3(0.40, 0.028, 0.18), fixture, Color("#ffe6bc"), Color(-1, 0, 0), true)
+	var lamp := SpotLight3D.new()
+	lamp.name = "TunnelSponsorLamp"
+	lamp.transform = Transform3D(Basis.looking_at(origin.direction_to(centre), Vector3.UP), origin - Vector3.UP * 0.09)
+	lamp.light_color = Color("#ffe7bd")
+	lamp.light_energy = 0.72
+	lamp.spot_range = 3.8
+	lamp.spot_angle = 58.0
+	lamp.spot_attenuation = 1.4
+	lamp.shadow_enabled = false
+	add_child(lamp)
 
 
 ## Route-based rock forms reinforce the three printed terrain sections.
