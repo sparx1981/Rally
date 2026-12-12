@@ -12,9 +12,11 @@ static func handles(style: String) -> bool:
 static func profile(style: String) -> Dictionary:
 	var buggy := style in ["scorpion", "sandrail"]
 	var relay := style == "concept_relay"
+	# Canopy height: Apex and Wedge sit lower than the rest so the five prototypes read differently.
+	var cab := .88 if buggy else (.60 if style == "concept_apex" else (.58 if style == "concept_wedge" else .70))
 	return {"L": 4.6 if buggy else (4.9 if relay else 4.65), "W": 2.18 if buggy else 2.14,
 		"low": .32 if buggy else .36, "nose": .22 if buggy else .12, "bon": 1.7,
-		"tail": .34, "deck": .7, "cab": .88 if buggy else .70, "cab_f": .72,
+		"tail": .34, "deck": .7, "cab": cab, "cab_f": .72,
 		"cab_r": -1.02, "rake": .47, "back": .22, "ride": .48 if buggy else .20,
 		"wr": .62 if buggy else .43, "ww": .46 if buggy else .38, "axle_extra": .16 if buggy else .09,
 		"wing": "none", "arches": false, "lamps": "rect"}
@@ -139,6 +141,11 @@ static func build(b: PaperKit.Builder, glass: PaperKit.Builder, det: Dictionary,
 			b.card(PaperKit.circle(.058,0,0,24),mouth.translated_local(Vector3(0,0,.035)),METAL,{"thick":.012,"edge":.008})
 		# Wraparound canopy: many curved sections, narrow structural hoop and rubber seal.
 		var canopy := [Vector4(.86,.58,.12,.025),Vector4(.64,.58,.39,.21),Vector4(.34,.58,.55,.48),Vector4(-.04,.58,.58,.67),Vector4(-.48,.58,.56,.65),Vector4(-.82,.58,.46,.48),Vector4(-1.03,.58,.24,.20)]
+		# The canopy section heights (4th component) follow the profile's cab height (0.70 is the original shape).
+		var canopy_scale := float(p.cab) / .70
+		for n in canopy.size():
+			var cs: Vector4 = canopy[n]
+			canopy[n] = Vector4(cs.x, cs.y, cs.z, cs.w * canopy_scale)
 		loft(glass,canopy,Color("#344c59"),0.,28,false)
 		for n in [0,3,5,6]:
 			var sec: Vector4 = canopy[n]
