@@ -1480,55 +1480,53 @@ func damage_level() -> int:
 	return _damage_count
 
 
-## A bumper or mirror torn off in a hard hit tumbles away (visual only; the car keeps its shape).
-## Tear off the bumper or mirror nearest the hit: it disappears from the car and tumbles away.
-func _tear_off(side_hit: bool, x: float, z: float) -> void:
-	var det: Dictionary = _model.get("detach", {})
-	var key := ""
-	if side_hit:
-		key = "mr" if x > 0.0 else "ml"
-	else:
-		key = "bf" if z > 0.0 else "br"
-	if not det.has(key):
-		return
-	var node: MeshInstance3D = det[key]
-	if not node.visible:
-		# Already gone: the other bumper or mirror goes next.
-		key = {"bf": "br", "br": "bf", "ml": "mr", "mr": "ml"}[key]
-		if not det.has(key):
-			return
-		node = det[key]
-		if not node.visible:
-			return
-	node.visible = false
-	var out := Vector3.ZERO
-	var size := Vector3(0.9, 0.12, 0.2)
-	var col := Color("#d8d4cc")
-	if key == "ml" or key == "mr":
-		out = right_axis3() * (1.0 if key == "mr" else -1.0)
-		size = Vector3(0.18, 0.16, 0.12)
-		col = Color("#2b2b2e")
-	else:
-		out = fwd3() * (1.0 if key == "bf" else -1.0)
-	var at := global_position + out * (half_len if key.begins_with("b") else half_wid) + Vector3(0, 0.45, 0)
-	_throw_part(at, out, col, size)
+# Glass keeps its original counter. Repeated solver contacts count once per zone.
+var _impact_clock := 0.
+var _zone_hits := {}
+var body_dents := 0
+var loose_panels := {}
+var _unsplit: ArrayMesh
+var _whole_glass: ArrayMesh
+const PanelCut := preload("res://scripts/car/panel_cut.gd")
 
 
-func _throw_part(at_world: Vector3, outward: Vector3, colour: Color, size: Vector3) -> void:
-	if Settings.fx_level() < 1 or _parts.size() > 6:
+func _lose_mirror(key: String, side: float) -> void:
+	var part := _model.detach.get(key) as MeshInstance3D
+	if not part or part.has_meta("lost"):
 		return
+	part.set_meta("lost",true)
+	part.hide()
+	var bounds := part.mesh.get_aabb()
+	var center := bounds.get_center()
+	var a := part.mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	for i in points.size():
+		points[i] -= center
+	a[Mesh.ARRAY_VERTEX] = points
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	var sm := StandardMaterial3D.new()
-	sm.albedo_color = colour
-	sm.roughness = 1.0
-	bm.material = sm
-	mi.mesh = bm
+	mi.mesh = mesh
+	mi.material_override = part.material_override
 	mi.top_level = true
 	add_child(mi)
-	mi.global_position = at_world
-	_parts.append({"node": mi, "vel": outward * 4.0 + Vector3(randf_range(-1, 1), 3.0, randf_range(-1, 1)) + Vector3(vel.x, 0, vel.y) * 0.5, "life": 5.0})
+	mi.global_transform = part.global_transform.translated_local(center)
+	var launch := right_axis3()*side*2. + Vector3(vel.x,3.,vel.y)*.5
+	_parts.append({"node":mi,"vel":launch,"life":4.})
+
+
+func _dent_trim(part: MeshInstance3D, center: Vector3, outward: Vector3, radius: float, crush: float) -> void:
+	var a := part.mesh.surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	if not part.has_meta("rest_shape"):
+		part.set_meta("rest_shape",v.duplicate())
+	var original: PackedVector3Array = part.get_meta("rest_shape")
+	for i in v.size():
+		v[i] = _crush_point(original[i],v[i],center,outward,radius,crush)
+	a[Mesh.ARRAY_VERTEX] = v
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
+	part.mesh = mesh
 
 
 func _update_parts(delta: float) -> void:
@@ -1555,35 +1553,58 @@ func _update_parts(delta: float) -> void:
 
 ## Press the actual bodywork and its printed detail inward around the contact point.
 func add_damage(at: Vector2, strength: float) -> void:
-	if _body == null or strength <= 4.0 or _damage_count >= 20:
+	if _body == null or strength <= 4.0:
 		return
-	var shell := _body.get_child(0) as MeshInstance3D
-	var arrays := shell.mesh.surface_get_arrays(0)
-	var before: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var vertices := before.duplicate()
-	if _pristine_shell.is_empty():
-		_pristine_shell = vertices.duplicate()
 	var local := at - pos
 	var x := clampf(local.dot(right_axis()), -half_wid, half_wid)
 	var z := clampf(local.dot(fwd()), -half_len, half_len)
 	var side_hit := absf(x) / half_wid > absf(z) / half_len
-	if not side_hit and z > 0.0 and strength > 8.0:
-		_crack_screen(x, strength)
+	if _damage_count < 20:
+		if not side_hit and z > 0.0 and strength > 8.0:
+			_crack_screen(x, strength)
+		_damage_count += 1
+	if not Settings.g("visual_damage") or strength < 8. or body_dents >= 20:
+		return
+	var zone := ("right" if x > 0 else "left") if side_hit else ("front" if z > 0 else "rear")
+	if side_hit and absf(z) > half_len*.45:
+		zone += "_front" if z > 0 else "_rear"
+	var state: Dictionary = _zone_hits.get(zone,{"last":-1.,"hits":0,"load":0.})
+	if _impact_clock-state.last < .45:
+		return
+	state.last = _impact_clock
+	state.hits += 1
+	state.load += minf(strength,18.)
+	_zone_hits[zone] = state
+	if state.hits < 3 or state.load < 32. or state.hits > 7:
+		return
+	body_dents += 1
+	var shell := _body.get_child(0) as MeshInstance3D
+	var arrays := (_unsplit if _unsplit else shell.mesh).surface_get_arrays(0)
+	if _pristine_shell.is_empty():
+		arrays = PanelCut.refine(arrays)
+	var before: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var vertices := before.duplicate()
+	if _pristine_shell.is_empty():
+		_pristine_shell = vertices.duplicate()
 	var outward := Vector3(signf(x), 0, 0) if side_hit else Vector3(0, 0, signf(z))
 	var center := Vector3(x, _model["lamp"].y, z)
 	if side_hit:
 		center.x = outward.x * half_wid
 	else:
 		center.z = outward.z * half_len
-	var crush := clampf(strength * 0.012, 0.06, 0.24)
-	var radius := 0.75 + crush * 2.2
+	var crush := clampf(strength * .0022, .019, .04)
+	var radius := .84 + crush * 3.
+	if not side_hit:
+		var bumper := _model.detach.get("bf" if z > 0 else "br") as MeshInstance3D
+		if bumper:
+			_dent_trim(bumper,center,outward,radius,crush)
 	for i in vertices.size():
 		var original := _pristine_shell[i]
 		vertices[i] = _crush_point(original, vertices[i], center, outward, radius, crush)
 	# Keep the thin panes seated in the folded window seals after a side impact.
 	var panes := _model.glazing as MeshInstance3D
 	if panes:
-		var glass_arrays := panes.mesh.surface_get_arrays(0)
+		var glass_arrays := (_whole_glass if _whole_glass else panes.mesh).surface_get_arrays(0)
 		var points: PackedVector3Array = glass_arrays[Mesh.ARRAY_VERTEX]
 		if _pristine_glass.is_empty():
 			_pristine_glass = points.duplicate()
@@ -1639,7 +1660,7 @@ func add_damage(at: Vector2, strength: float) -> void:
 			normals[i + 1] = normal
 			normals[i + 2] = normal
 			for v in range(i,i+3):
-				var shift := before[v].distance_to(vertices[v])
+				var shift := _pristine_shell[v].distance_to(vertices[v])
 				if shift > 0.035 and normals[v].dot(outward)>0.35:
 					var value := colors[v]
 					var wear := smoothstep(0.035,0.18,shift)*0.30
@@ -1658,9 +1679,26 @@ func add_damage(at: Vector2, strength: float) -> void:
 	var nose := _cockpit.get("nose") as MeshInstance3D
 	if nose:
 		nose.mesh = CarModel.cockpit_nose(dented, _cockpit["nose_clip"])
-	_damage_count += 1
-	if strength > 9.0 and _damage_count >= 3:
-		_tear_off(side_hit, x, z)
+	if state.hits >= 5 and state.load >= 66.:
+		if zone in ["right","left"] and state.hits >= 6 and state.load >= 90. and z > .1:
+			_lose_mirror("mr" if x>0 else "ml",signf(x))
+		if not loose_panels.has(zone):
+			var panel := PanelCut.new()
+			if panel.configure(stats.style,zone,CarModel.shape(stats.style)):
+				panel.material_override = shell.material_override
+				shell.add_child(panel)
+				panel.fit_window(stats.style,CarModel.shape(stats.style),stats.body,_model)
+				loose_panels[zone] = panel
+			else:
+				panel.free()
+	if not loose_panels.is_empty():
+		_unsplit = dented
+		if panes:
+			_whole_glass = panes.mesh
+		for panel in loose_panels.values():
+			shell.mesh = panel.cut(shell.mesh)
+			if panel.side_glass:
+				panes.mesh = panel.remove_fixed_pane(panes.mesh)
 
 
 func _crush_point(original: Vector3, current: Vector3, center: Vector3, outward: Vector3, radius: float, crush: float) -> Vector3:
@@ -1670,7 +1708,7 @@ func _crush_point(original: Vector3, current: Vector3, center: Vector3, outward:
 		return current
 	var falloff := 1.0 - smoothstep(0.0, radius, offset.length())
 	var displacement := current - original + (-outward + Vector3.UP * 0.20) * crush * falloff
-	return original + displacement.limit_length(0.30)
+	return original + displacement.limit_length(.085)
 
 
 ## The in-car view rig (dashboard, wheel, rev needle), shown only in the cockpit camera.
@@ -1737,7 +1775,7 @@ func cockpit(show: bool) -> void:
 	var exterior_visible: bool = not show or stats["style"] in ["buggy", "scorpion", "sandrail"]
 	for part in _exterior_meshes:
 		if is_instance_valid(part) and part.get_parent() == _body:
-			part.visible = exterior_visible
+			part.visible = exterior_visible and not part.has_meta("lost")
 	for i in _wheels.size():
 		(_wheels[i] as Node3D).visible = exterior_visible or (i < 2 and CarModel.has_open_wheels(stats["style"]))
 
@@ -2016,6 +2054,7 @@ func _sync_dirt_shader(amount: float, tone := Color(0.30, 0.22, 0.14)) -> void:
 
 
 func step(dt: float) -> void:
+	_impact_clock += dt
 	var hit: Array = track.project(pos, track_i, y)
 	track_i = hit[0]
 	s = hit[1]
@@ -2370,6 +2409,9 @@ func _sync_visual(delta: float) -> void:
 	_update_wheel_debris()
 	_update_stones(delta)
 	_update_parts(delta)
+	if not loose_panels.is_empty():
+		for panel in loose_panels.values():
+			panel.rattle(delta,speed(),_suspension_velocity.length())
 	_update_backfire(delta)
 	_update_beam_dust()
 	_update_wake(delta)

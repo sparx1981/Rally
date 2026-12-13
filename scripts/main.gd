@@ -1486,6 +1486,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			GameLog.event("TEST", "start moved to the first %s" % hz)
 	var shot_done := false
 	var last_probe := Time.get_ticks_msec()
+	var damage_samples := 0
+	var damage_us := 0
 	var next_bump := float(sc.get("bump", 0))
 	var stuck_events := 0
 	GameLog.note("TEST", "scenario start: %s (stage %d, %d s)" % [str(sc["label"]), int(sc["stage"]), int(sc["secs"])])
@@ -1555,6 +1557,14 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			GameLog.event("TEST", "autopilot stuck at s=%.0f; putting the car back on the road" % race.player.s)
 			race.player.place_at(race.player.s, 0.0)
 			last_move_rt = race.race_time
+		# Identical scripted contacts without changing the autopilot trajectory.
+		if sc.get("damage_test",false) and damage_samples < 6 and now-t0 >= 6000+damage_samples*1100:
+			var target: Car = race.player
+			var impact := target.pos + target.right_axis()*target.half_wid
+			var began := Time.get_ticks_usec()
+			target.add_damage(impact,16.)
+			damage_us += Time.get_ticks_usec()-began
+			damage_samples += 1
 		if next_bump > 0.0 and float(now - t0) / 1000.0 > next_bump and race.state == Race.State.RACING:
 			next_bump += float(sc["bump"])
 			var pl: Car = race.player
@@ -1575,6 +1585,11 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	mean = mean / maxf(1.0, float(frames.size()))
 	res["fps"] = 1000.0 / maxf(mean, 0.001)
 	if comparison:
+		if sc.get("damage_test",false):
+			res.damage_hits = damage_samples
+			res.damage_us = damage_us
+			res.dents = race.player.body_dents
+			res.hinges = race.player.loose_panels.size()
 		res.frames = frames.size()
 		res.sample_s = frames.size() * mean / 1000.
 		res.power_end = GameLog.power_text()
@@ -3322,6 +3337,7 @@ func _settings() -> void:
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
 			list.add_child(_slider("Cockpit field of view", 58, 90, 1, float(Settings.g("cockpit_fov")), func(v): Settings.set_value("cockpit_fov", v), "%d°", 1.0))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
+			list.add_child(_choice("Visual car damage (bodywork)", ["Off", "On"], 1 if Settings.g("visual_damage") else 0, func(i): Settings.set_value("visual_damage", i == 1)))
 			list.add_child(_choice("Windscreen rain & dust (cockpit views)", ["Off", "On"], 1 if Settings.g("glass_fx") else 0, func(i): Settings.set_value("glass_fx", i == 1)))
 			list.add_child(_choice("Backlit paper", ["Off", "On"], 1 if Settings.g("backlit") else 0, func(i): Settings.set_value("backlit", i == 1)))
 			list.add_child(_choice("Drifting dust and pollen", ["Off", "On"], 1 if Settings.g("motes") else 0, func(i): Settings.set_value("motes", i == 1)))

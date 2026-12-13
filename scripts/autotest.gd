@@ -211,7 +211,7 @@ const CATALOG := [
 	{"key": "hunt3", "group": "3 Crash hunts", "name": "Hunt: heavy scenes repeated", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated at normal settings, with reversed versions of the dusk rain, snow night and rallycross scenes."},
 	{"key": "hunt2", "group": "3 Crash hunts", "name": "Hunt: black screens", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
 	{"key": "hunt", "group": "3 Crash hunts", "name": "Hunt: marathon stages at night", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
-	{"key": "tiers", "group": "4 Performance", "name": "Compare Low, Medium, High, Ultra", "desc": "Six scenarios on five tracks at every preset. Includes dry and wet runs on the same route, night snow and stadium racing. Send the exported log from each device."},
+	{"key": "tiers", "group": "4 Performance", "name": "Compare Low, Medium, High, Ultra", "desc": "Six scenarios plus matched body damage off/on runs at every preset. Includes dry and wet runs on the same route, night snow and stadium racing. Send the exported log from each device."},
 	{"key": "cost", "group": "4 Performance", "name": "Where does the time go? (rain scene)", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
 	{"key": "soak", "group": "4 Performance", "name": "Endurance: 4 long runs", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
 ]
@@ -269,7 +269,19 @@ static func tiers() -> Array:
 			sc["comparison"] = true
 			sc["label"] = "TIER %-6s | %s" % [tier.to_upper(), sc_def[0]]
 			out.append(sc)
+	out.append_array(_damage_pairs(presets))
 	return out
+
+
+static func _damage_pairs(presets: Array) -> Array:
+	var runs := []
+	for i in presets.size():
+		for enabled in ([false,true] if i%2 == 0 else [true,false]):
+			runs.append({"stage":0,"cam":0,"tod":0,"wx":0,"moves":false,"secs":24,"glass":true,
+				"mode":0,"opp":0,"bump":0,"hazard":false,"car":0,"tier":presets[i],
+				"comparison":true,"damage_test":true,"set":{"visual_damage":enabled},
+				"label":"DAMAGE %s | %s | six side hits" % [str(presets[i]).to_upper(),"ON" if enabled else "OFF"]})
+	return runs
 
 
 ## Where the time goes in the slowest scene (dusk rain cockpit, High): the same run with one thing switched off at a time.
@@ -304,6 +316,7 @@ static func cost() -> Array:
 			"tier": "high", "stage": mini(17, n - 1), "set": c[1]}
 		sc["label"] = "COST %s" % str(c[0])
 		out.append(sc)
+	out.append_array(_damage_pairs(["high"]))
 	return out
 
 
@@ -566,7 +579,10 @@ static func format_report(st: Dictionary) -> String:
 			_acc(by_wx, str(sc.get("wx", -1)), float(r["fps"]))
 			_acc(by_cam, str(sc.get("cam", -1)), float(r["fps"]))
 			_acc(by_tod, str(sc.get("tod", -1)), float(r["fps"]))
-			if sc.has("tier"):
+			if sc.get("damage_test",false):
+				lines.append("       scripted hits %d, body dents %d, loose panels %d, contact CPU %d us total" % [
+					r.get("damage_hits",0),r.get("dents",0),r.get("hinges",0),r.get("damage_us",0)])
+			elif sc.has("tier"):
 				_acc(by_tier, str(sc["tier"]), float(r["fps"]))
 		else:
 			bad += 1

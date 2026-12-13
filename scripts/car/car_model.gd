@@ -1248,7 +1248,7 @@ static func livery_mesh(car: Dictionary, number: int) -> ArrayMesh:
 		var dz := (cab_r + cab_f) * 0.5
 
 		b.card(PaperKit.circle(low * 0.25, -dz * xs, y0 + low * 0.62, 14), body_side * Transform3D(Basis(), Vector3(0, 0, 0.02)), PaperKit.CREAM, {"thick": 0.012, "edge": 0.02, "lip": 0.0})
-		var roundel := body_side.translated_local(Vector3(-dz * xs, y0 + low * 0.62, 0.030))
+		var roundel := body_side.translated_local(Vector3(-dz * xs, y0 + low * 0.62, 0.038))
 		_print_number(b, number, roundel, low * 0.24, ink)
 		var decal := body_side.translated_local(Vector3(span*.68*xs,y0+.098,.012))
 		b.card(PaperKit.rect(.21,.045),decal,PaperKit.CREAM,{"thick":.004,"edge":0.,"lip":0.})
