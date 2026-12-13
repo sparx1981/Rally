@@ -3,6 +3,7 @@ extends MeshInstance3D
 var bounds: AABB
 var blade := false
 var endplate_x := INF
+var missing_tip := 0.
 var pivot: Vector3
 var axis: Vector3
 var outward := Vector3.UP
@@ -147,6 +148,12 @@ func cut(source: Mesh) -> Mesh:
 	for i in range(0,points.size(),3):
 		var lo := points[i].min(points[i+1]).min(points[i+2])
 		var hi := points[i].max(points[i+1]).max(points[i+2])
+		# Later dents re-cut the shell. Never rebuild a released endplate.
+		if missing_tip!=0. and lo.y>=bounds.position.y-.26 and lo.z>=bounds.position.z and hi.z<=bounds.end.z:
+			if (missing_tip>0. and lo.x>=missing_tip) or (missing_tip<0. and hi.x<=missing_tip):
+				fixed[Mesh.ARRAY_VERTEX][i+1] = points[i]
+				fixed[Mesh.ARRAY_VERTEX][i+2] = points[i]
+				continue
 		# Low boot spoilers are mounted directly on the lid, unlike tall wings.
 		var endplate := (lo.x >= endplate_x or hi.x <= -endplate_x) and lo.z >= bounds.position.z and hi.z <= bounds.end.z and lo.y >= bounds.position.y-.26
 		if endplate or (spoiler_bounds.size.x > 0. and spoiler_bounds.has_point(lo) and spoiler_bounds.has_point(hi)):

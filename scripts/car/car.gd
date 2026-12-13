@@ -1670,6 +1670,55 @@ var _whole_glass: ArrayMesh
 const PanelCut := preload("res://scripts/car/panel_cut.gd")
 
 
+var _rim_runout := Vector4.ZERO
+var _broken_tip := 0.
+var _pipe_bent := false
+
+
+func _fail_components(zone: String, state: Dictionary, x: float, z: float) -> void:
+	if state.hits<4 or state.load<47.:
+		return
+	var side := signf(x)
+	# Only a local hit near an axle can bend a rim. Keep the tyre contact model intact.
+	if absf(x)>half_wid*.62 and absf(absf(z)-absf(_wheel_base[0].z))<wheel_r+.22:
+		var index := (0 if z>0. else 2)+(0 if x>0. else 1)
+		_rim_runout[index] = minf(.026,state.load*.00032)
+	if zone not in ["rear","front"]:
+		return
+	var rear := zone=="rear"
+	var key := "br" if rear else "bf"
+	if state.hits>=6 and state.load>=72. and _mounts.has(key):
+		var bar := _mounts[key].node as MeshInstance3D
+		if not bar.has_meta("lost"):
+			_release_part(bar,side,"rear" if rear else "front")
+	if not rear or not _mounts.has("wing"):
+		return
+	if _wing_skin and _broken_tip==0. and not _wing_skin.has_meta("lost"):
+		var edge := _wing_skin.endplate_x
+		if str(stats.style).begins_with("concept_"):
+			edge = 1.043
+		if is_finite(edge):
+			var tip := PanelCut.new()
+			tip.blade = true
+			_broken_tip = edge*(side if side!=0. else 1.)
+			tip.bounds = AABB(Vector3(edge if _broken_tip>0. else -3.,0.,-4.),Vector3(3.-edge,3.,4.))
+			tip.material_override = _wing_skin.material_override
+			_wing_skin.add_child(tip)
+			_wing_skin.mesh = tip.cut(_wing_skin.mesh)
+			if tip.mesh:
+				_release_part(tip,signf(_broken_tip),"tip")
+			tip.queue_free()
+			return
+	if state.hits>=7 and state.load>=86.:
+		if _wing_skin:
+			if not _wing_skin.has_meta("lost"):
+				_release_part(_wing_skin,side,"wing")
+		else:
+			var flap := _model.flaps.back() as MeshInstance3D
+			if not flap.has_meta("lost"):
+				_release_part(flap,side,"wing")
+
+
 func _lose_mirror(key: String, side: float) -> void:
 	var part := _model.detach.get(key) as MeshInstance3D
 	if not part or part.has_meta("lost"):
@@ -1677,7 +1726,7 @@ func _lose_mirror(key: String, side: float) -> void:
 	_release_part(part,side)
 
 
-func _release_part(part: MeshInstance3D, side: float) -> void:
+func _release_part(part: MeshInstance3D, side: float, kind := "") -> void:
 	part.set_meta("lost",true)
 	part.hide()
 	var bounds := part.mesh.get_aabb()
@@ -1696,16 +1745,21 @@ func _release_part(part: MeshInstance3D, side: float) -> void:
 	add_child(mi)
 	mi.global_transform = part.global_transform.translated_local(center)
 	var launch := right_axis3()*side*2. + Vector3(vel.x,3.,vel.y)*.5
-	var lid := side == 0.
-	if lid:
+	var lid := side == 0. and kind.is_empty()
+	if not kind.is_empty():
+		var direction := 1. if kind=="front" else -1.
+		launch = Vector3(vel.x,1.2 if kind in ["front","rear"] else 2.4,vel.y)
+		launch += fwd3()*direction*5.+right_axis3()*side*(3. if kind=="tip" else 1.)
+	if lid or kind=="wing":
 		# Slide the lid aft under fixed wings. Carry any lid-mounted flap with it.
-		launch = Vector3(vel.x,1.45,vel.y) - fwd3()*7.
+		if lid:
+			launch = Vector3(vel.x,1.45,vel.y) - fwd3()*7.
 		for flap: Node3D in _model.get("flaps",[]):
 			if flap.get_parent()==part:
 				var copy := flap.duplicate() as Node3D
 				mi.add_child(copy)
 				copy.position -= center
-	_parts.append({"node":mi,"vel":launch,"life":4.,"lid":lid})
+	_parts.append({"node":mi,"vel":launch,"life":4.,"lid":lid or kind in ["wing","front","rear"]})
 
 
 func _dent_trim(part: MeshInstance3D, center: Vector3, outward: Vector3, radius: float, crush: float) -> void:
@@ -1786,6 +1840,7 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 		return
 	if zone in ["front","rear"] and state.hits >= 3 and state.load >= 33.:
 		_loosen_trim(zone,x)
+	_fail_components(zone,state,x,z)
 	if loose_panels.has(zone):
 		var loose = loose_panels[zone]
 		if zone=="rear" and state.hits>=5 and state.load>=57. and not loose.detached:
@@ -1823,6 +1878,8 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 	for i in vertices.size():
 		var original := _pristine_shell[i]
 		vertices[i] = _crush_point(original, vertices[i], center, outward, radius, crush)
+	if state.hits>=3 and state.load>=33. and not CarModel.has_open_wheels(stats.style):
+		_bend_hardware(vertices,zone,x,z)
 	# Keep the thin panes seated in the folded window seals after a side impact.
 	var panes := _model.glazing as MeshInstance3D
 	if panes:
@@ -1892,7 +1949,9 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 			var lo: Vector3 = _pristine_shell[v] - center
 			lo.y *= 1.55
 			if lo.length() < radius * 0.62:
-				colors[v] = Color(0.16, 0.14, 0.13, 1.0)
+				# Broken lens facets alternate between the dark socket and exposed foil.
+				var facet := absf(sin(float(v/3)*13.57))
+				colors[v] = Color(.045,.039,.035).lerp(Color(.57,.52,.44),pow(facet,8.)*.72)
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	var dented := ArrayMesh.new()
@@ -1919,11 +1978,40 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 		if panes:
 			_whole_glass = panes.mesh
 		if _wing_skin:
+			_wing_skin.missing_tip = _broken_tip
 			shell.mesh = _wing_skin.cut(shell.mesh)
 		for panel in loose_panels.values():
 			shell.mesh = panel.cut(shell.mesh)
 			if panel.side_glass:
 				panes.mesh = panel.remove_fixed_pane(panes.mesh)
+
+
+# The conventional shell has a short tailpipe and four flexible cards behind
+# the tyres. Bend their free ends only, retaining the original mounting points.
+func _bend_hardware(points: PackedVector3Array, zone: String, x: float, z: float) -> void:
+	var pipe := zone=="rear" and not _pipe_bent and x<half_wid*.15
+	var flap: bool = zone.contains("_") and _zone_hits[zone].hits==3
+	if not pipe and not flap:
+		return
+	var p := CarModel.shape(stats.style)
+	var tip_x: float = -p.W*.29*(1.-CarModel._body_taper(stats.style).y)
+	var flap_z: float = signf(z)*(half_len-.8)-wheel_r-.12
+	var shift := Vector3(-.046,-.082,.019)
+	var moved := false
+	for i in points.size():
+		var v := _pristine_shell[i]
+		if pipe and absf(v.x-tip_x)<.076 and v.z < -half_len and absf(v.y-p.ride-.05)<.068:
+			points[i] += shift*smoothstep(0.,.135,-v.z-half_len)
+			moved = true
+		if flap and absf(v.z-flap_z)<.033 and absf(v.x-signf(x)*(half_wid-.20))<.15 and v.y<.26:
+			var bend := 1.-smoothstep(.02,.225,v.y)
+			points[i] += Vector3(.045*signf(x),.03,-.095)*bend
+	if moved:
+		_pipe_bent = true
+		if _smoke:
+			_smoke.position += shift
+		if _flame:
+			_flame.position += shift
 
 
 func _crush_point(original: Vector3, current: Vector3, center: Vector3, outward: Vector3, radius: float, crush: float) -> Vector3:
@@ -2651,6 +2739,8 @@ func _sync_visual(delta: float) -> void:
 		if i < 2:
 			wnode.rotation.y = -(_wheel_vis if _open_steering else steer) * 0.45
 		wnode.get_child(0).rotation.x = _spin
+		if _rim_runout[i]>0.:
+			wnode.rotation.z = sin(_spin)*_rim_runout[i]
 	if _model.has("suspension"):
 		_model.suspension.pose(_body.transform, _wheels)
 	# Wing flaps: tip up as an air brake under braking, lie flat at speed to cut drag.
