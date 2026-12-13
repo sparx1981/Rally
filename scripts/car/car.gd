@@ -1494,6 +1494,10 @@ func _lose_mirror(key: String, side: float) -> void:
 	var part := _model.detach.get(key) as MeshInstance3D
 	if not part or part.has_meta("lost"):
 		return
+	_release_part(part,side)
+
+
+func _release_part(part: MeshInstance3D, side: float) -> void:
 	part.set_meta("lost",true)
 	part.hide()
 	var bounds := part.mesh.get_aabb()
@@ -1512,7 +1516,10 @@ func _lose_mirror(key: String, side: float) -> void:
 	add_child(mi)
 	mi.global_transform = part.global_transform.translated_local(center)
 	var launch := right_axis3()*side*2. + Vector3(vel.x,3.,vel.y)*.5
-	_parts.append({"node":mi,"vel":launch,"life":4.})
+	var lid := side == 0.
+	if lid:
+		launch = Vector3(vel.x,3.5,vel.y)*.8 - fwd3()*4.
+	_parts.append({"node":mi,"vel":launch,"life":4.,"lid":lid})
 
 
 func _dent_trim(part: MeshInstance3D, center: Vector3, outward: Vector3, radius: float, crush: float) -> void:
@@ -1537,8 +1544,12 @@ func _update_parts(delta: float) -> void:
 		var v: Vector3 = pt.vel
 		v.y -= 22.0 * delta
 		n.global_position += v * delta
-		n.rotate_x(5.0 * delta)
-		n.rotate_z(3.0 * delta)
+		var lid: bool = pt.get("lid",false)
+		if lid:
+			n.global_basis = n.global_basis.slerp(Basis(Vector3.UP,n.global_rotation.y),1.-exp(-delta*6.))
+		else:
+			n.rotate_x(5.0 * delta)
+			n.rotate_z(3.0 * delta)
 		var gh: float = stage.track.surface_height(Vector2(n.global_position.x, n.global_position.z), s, lat) + 0.05
 		if n.global_position.y < gh and v.y < 0.0:
 			n.global_position.y = gh
@@ -1576,6 +1587,16 @@ func add_damage(at: Vector2, strength: float) -> void:
 	state.load += minf(strength,18.)
 	_zone_hits[zone] = state
 	if state.hits < 3 or state.load < 32. or state.hits > 7:
+		return
+	if loose_panels.has(zone):
+		var loose = loose_panels[zone]
+		if zone=="rear" and state.hits>=7 and state.load>=105. and not loose.detached:
+			loose.detached = true
+			_release_part(loose,0.)
+		elif not loose.detached:
+			loose.swing_rate = loose.limit*4.
+			if state.hits>=6 and state.load>=90. and z>.1 and side_hit:
+				_lose_mirror("mr" if x>0 else "ml",signf(x))
 		return
 	body_dents += 1
 	var shell := _body.get_child(0) as MeshInstance3D
@@ -2411,7 +2432,7 @@ func _sync_visual(delta: float) -> void:
 	_update_parts(delta)
 	if not loose_panels.is_empty():
 		for panel in loose_panels.values():
-			panel.rattle(delta,speed(),_suspension_velocity.length())
+			panel.rattle(delta,speed(),_suspension_velocity.length(),yaw_rate*vel.dot(fwd()))
 	_update_backfire(delta)
 	_update_beam_dust()
 	_update_wake(delta)

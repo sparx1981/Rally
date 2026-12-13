@@ -5,6 +5,8 @@ var pivot: Vector3
 var axis: Vector3
 var outward := Vector3.UP
 var limit := 0.
+var detached := false
+var swing_rate := 0.
 var clock := 0.
 var angle := 0.
 var slots := [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_COLOR,Mesh.ARRAY_TEX_UV2]
@@ -24,33 +26,48 @@ func configure(style: String, zone: String, p: Dictionary) -> bool:
 		outward = Vector3.RIGHT*side
 		pivot = Vector3(side*w,top,front)
 		axis = -side*Vector3.UP
-		limit = 7.
+		limit = 23.
 		bounds = AABB(Vector3(w-.19 if side>0 else -w-.09,p.ride+.113,rear),
 			Vector3(.28,p.low-.143,front-rear))
 	elif zone == "front" and style == "classic":
 		var start := maxf(p.cab_f,end-p.bon)+.035
 		pivot = Vector3(0,top,start)
 		axis = Vector3.LEFT
-		limit = 5.
+		limit = 11.
 		bounds = AABB(Vector3(-w*.54,top-.23,start),Vector3(w*1.08,.31,end-.262-start))
 	elif zone == "rear" and style in ["classic","escort"]:
 		var start := minf(p.cab_r,-end+p.deck)-.04
 		pivot = Vector3(0,top,start)
 		axis = Vector3.RIGHT
-		limit = 6.
+		limit = 29.
 		bounds = AABB(Vector3(-w*.56,top-.26,-end+.13),Vector3(w*1.12,.33,start+end-.13))
 	else:
 		return false
-	angle = limit*.7
+	angle = limit*.24
+	swing_rate = limit*4.
 	rattle(0.,0.,0.)
 	return true
 
 
-func rattle(dt: float, speed: float, shock: float) -> void:
+func rattle(dt: float, speed: float, shock: float, lateral := 0.) -> void:
+	if detached:
+		return
 	clock = fmod(clock+dt,TAU*100.)
-	var force := clampf(speed*.035+shock*.22,0.,1.)
-	var target := limit*(.72+force*(.15*sin(clock*17.)+.10*sin(clock*29.)))
-	angle = lerpf(angle,target,1.-exp(-dt*22.))
+	var air := smoothstep(2.,38.,speed)
+	var bump := clampf(shock*.21,0.,1.)
+	var load := -.047*lateral*outward.x if outward.x != 0. else .43*air
+	var rest := .31 + load - .19*air*absf(outward.x)
+	var flutter := (.07*air+.19*bump)*sin(clock*14.)
+	var target := limit*clampf(rest+flutter,.045,.97)
+	var remaining := minf(dt,.1)
+	while remaining > 0.:
+		var step := minf(remaining,.012)
+		swing_rate += ((target-angle)*62.-swing_rate*5.)*step
+		angle += swing_rate*step
+		if angle > limit or angle < .6:
+			angle = clampf(angle,.6,limit)
+			swing_rate *= -.28
+		remaining -= step
 	var turn := Basis(axis,deg_to_rad(angle))
 	transform = Transform3D(turn,pivot-turn*pivot)
 	if mirror:
@@ -124,7 +141,46 @@ func cut(source: Mesh) -> Mesh:
 			if poly.size() >= 3 and hi[dim]>bounds.end[dim]:
 				poly = _slice(poly,dim,bounds.end[dim],-1.,fixed)
 		_emit(moving,poly)
-		_emit(fixed,poly,true)
+		# Fold the skin back into a charcoal liner, including the trailing edge.
+		if poly.size() >= 3:
+			var lining := []
+			for vertex in poly:
+				var back: Array = vertex.duplicate()
+				if outward.x != 0.:
+					back[0].x = pivot.x-outward.x*.122
+				else:
+					back[0] -= outward*.025
+				back[1] = -back[1]
+				back[2] = Color(.043,.035,.031)
+				back[3] = Vector2.RIGHT
+				lining.append(back)
+
+			for j in poly.size():
+				for dim in ([1,2] if outward.x != 0. else [0,2]):
+					for edge in [bounds.position[dim],bounds.end[dim]]:
+						if absf(poly[j][0][dim]-edge)<.0001 and absf(poly[j-1][0][dim]-edge)<.0001:
+							_emit(moving,[lining[j],lining[j-1],poly[j-1],poly[j]])
+			lining.reverse()
+			_emit(moving,lining)
+			if outward.x == 0.:
+				for j in poly.size():
+					for dim in [0,2]:
+						for boundary in [bounds.position[dim],bounds.end[dim]]:
+							if absf(poly[j][0][dim]-boundary)>.0001 or absf(poly[j-1][0][dim]-boundary)>.0001:
+								continue
+							var wall := []
+							for idx in [j,j-1,j-1,j]:
+								var v: Array = poly[idx].duplicate()
+								if wall.size()>=2:
+									v[0].y = bounds.position.y
+								v[2] = Color(.055,.049,.048)
+								v[3] = Vector2.RIGHT
+								wall.append(v)
+							_emit(fixed,wall)
+							wall.reverse()
+							_emit(fixed,wall)
+			else:
+				_emit(fixed,poly,true)
 	if moving[Mesh.ARRAY_VERTEX].is_empty():
 		return source
 	var lid := ArrayMesh.new()
@@ -190,6 +246,17 @@ var rear_normal: Vector3
 # rubber channel, side light and mirror. Leave the windscreen untouched.
 func fit_window(style: String, p: Dictionary, paint: Color, model: Dictionary) -> void:
 	if outward.x == 0.:
+		var liner := PaperKit.Builder.new()
+		var center := bounds.get_center()
+		center.y = bounds.position.y+.018
+		var xf := Transform3D.IDENTITY
+		liner.box(center,Vector3(bounds.size.x+.008,.028,bounds.size.z+.008),xf,Color("#272429"))
+		for i in range(-3,4):
+			liner.box(center+Vector3(i*bounds.size.x*.113,.021,0),Vector3(.032,.019,bounds.size.z*.78),xf,Color("#413e3d"))
+		var tub := MeshInstance3D.new()
+		tub.mesh = liner.mesh(true)
+		tub.material_override = material_override
+		get_parent().add_child(tub)
 		return
 	var top: float = p.ride+p.low
 	var sill := top-.01
@@ -213,6 +280,9 @@ func fit_window(style: String, p: Dictionary, paint: Color, model: Dictionary) -
 	var right := Vector3(left.x,left.y,pivot.z)
 	Coach.panel(trim,left,right,front+lip,lower+lip,Vector3.UP,paint)
 	Coach.panel(trim,left,lower+lip,lower-outward*.035,left-outward*.04,Vector3.FORWARD,Color("#211f20"))
+	var pad := Vector3(pivot.x,left.y-bounds.size.y*.5,(left.z+right.z)*.5)-outward*.104
+	trim.box(pad-outward*.02,Vector3(.012,bounds.size.y*.91,bounds.size.z*.93),Transform3D.IDENTITY,Color("#262327"))
+	trim.box(pad-outward*.024+Vector3.UP*.045,Vector3(.035,.041,bounds.size.z*.56),Transform3D.IDENTITY,Color("#493f36"))
 	var seal := Color("#211f20")
 	for pair in [[lower,upper_rear],[upper_rear,header],[header,front]]:
 		Coach.panel(trim,pair[0]+lip,pair[1]+lip,pair[1]-lip,pair[0]-lip,Vector3.UP,seal)
