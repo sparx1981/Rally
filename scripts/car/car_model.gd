@@ -1682,8 +1682,11 @@ static func cockpit_eye(head: Vector3, wheel_p: Vector3, style := "") -> Transfo
 	elif style == "buggy":
 		# See into the Sandhopper’s front rims over the steering wheel.
 		eye += Vector3(0.0, .085, -.09)
+	# Lift the sightline over the binnacle. Open cars already sit higher.
+	var open := style.begins_with("concept_") or style == "buggy"
+	eye += Vector3(0, 0.025 if open else 0.05, 0.015)
 	var wheel_pitch := atan2(eye.y - wheel_p.y, wheel_p.z - eye.z)
-	var pitch := clampf(wheel_pitch - deg_to_rad(23.0), 0.11, 0.34)
+	var pitch := clampf(wheel_pitch - deg_to_rad(30.0), 0.095, 0.18)
 	return Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -pitch), eye)
 
 

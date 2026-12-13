@@ -208,6 +208,16 @@ func set_controls_visible(v: bool) -> void:
 		_cam_btn.visible = v
 
 
+func set_cockpit_layout(active: bool) -> void:
+	pace.pivot_offset = Vector2(95, 0)
+	pace.scale = Vector2.ONE * (0.82 if active else 1.0)
+	pace.offset_top = 38 if active else 46
+	pace.offset_bottom = pace.offset_top + 110
+	for card in [hint_tag, reset_button]:
+		card.anchor_top = 0.78 if active else 0.62
+		card.anchor_bottom = card.anchor_top
+
+
 func show_hint_timed(text: String, dur: float) -> void:
 	show_hint(text)
 	_hint_t = dur

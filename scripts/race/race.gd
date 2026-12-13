@@ -479,6 +479,8 @@ func _process(delta: float) -> void:
 	if vi != _last_view or want_cockpit != _cockpit_on:
 		_last_view = vi
 		_cockpit_on = want_cockpit
+		if hud:
+			hud.set_cockpit_layout(want_cockpit)
 		player.cockpit(want_cockpit)
 		_set_cockpit_near_fade(want_cockpit)
 		player.set_low_view(vi == ChaseCamera.LOW)
