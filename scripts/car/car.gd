@@ -1485,6 +1485,113 @@ var _impact_clock := 0.
 var _zone_hits := {}
 var body_dents := 0
 var loose_panels := {}
+# A damaged mount rotates around the remaining fastener in body space.
+# The original flap keeps its own local airbrake pivot underneath this node.
+class LooseMount:
+	var node: Node3D
+	var pivot: Vector3
+	var travel: float
+	var wing: bool
+	var amount := 0.
+	var rate := 4.
+	var phase := 0.
+
+	func tick(dt: float, speed: float, shock: float) -> void:
+		phase = fmod(phase+dt*lerpf(9.,18.,minf(speed/40.,1.)),TAU)
+		var air := smoothstep(0.,40.,speed)
+		var vibration := sin(phase)*(.16*air+.2*minf(1.,shock*.3))
+		var target := (.45+.34*air if wing else .82-.12*air)+vibration
+		var remaining := minf(.1,dt)
+		while remaining>0.:
+			var step := minf(remaining,.012)
+			rate += ((target-amount)*140.-rate*8.)*step
+			amount = clampf(amount+rate*step,0.,1.)
+			remaining -= step
+		var turn := Basis(Vector3.BACK,travel*amount)
+		if not wing:
+			turn = Basis(Vector3.UP,signf(pivot.z*travel)*.055*amount)*turn
+		node.transform = Transform3D(turn,pivot-turn*pivot)
+
+
+var _mounts := {}
+var _wing_skin: PanelCut
+
+
+func _loosen_trim(zone: String, x: float) -> void:
+	var rear := zone=="rear"
+	var side := 1. if x>=0. else -1.
+	var key := "br" if rear else "bf"
+	var bumper := _model.detach.get(key) as MeshInstance3D
+	if bumper and not _mounts.has(key):
+		if stats.style=="classic":
+			# The Ventura has independent chrome overriders. Keep the unhit
+			# half on its original bracket, with its own body-space transform.
+			var half := PanelCut.new()
+			half.blade = true
+			half.bounds = AABB(Vector3(0. if side>0. else -2.,0.,-3.),Vector3(2.,2.,6.))
+			half.material_override = bumper.material_override
+			bumper.mesh = half.cut(bumper.mesh)
+			bumper.remove_meta("rest_shape")
+			_body.add_child(half)
+			bumper = half
+		var box := bumper.mesh.get_aabb()
+		var mount := LooseMount.new()
+		mount.node = bumper
+		mount.pivot = box.get_center()
+		mount.pivot.x -= side*box.size.x*.39
+		# Leave ground clearance at full extension, including the bottom lip.
+		mount.travel = -side*clampf((box.position.y-.075)/maxf(box.size.x*.89,.01),0.,.24)
+		_mounts[key] = mount
+	var flaps: Array = _model.get("flaps",[])
+	if not rear or _mounts.has("wing"):
+		return
+	if stats.style in ["concept_apex","concept_halo","concept_aurelia","concept_wedge"]:
+		var aero := LooseMount.new()
+		aero.wing = true
+		aero.pivot = Vector3(-side*.56,1.055,-1.98)
+		aero.travel = side*.13
+		_wing_skin = PanelCut.new()
+		_wing_skin.blade = true
+		_wing_skin.bounds = AABB(Vector3(-1.12,.98,-2.32),Vector3(2.24,.30,.56))
+		_wing_skin.material_override = (_body.get_child(0) as MeshInstance3D).material_override
+		_body.add_child(_wing_skin)
+		aero.node = _wing_skin
+		_mounts["wing"] = aero
+		return
+	if flaps.is_empty():
+		return
+	var p := CarModel.shape(stats.style)
+	if p.wing in ["boot","none"]:
+		return # Low spoilers already move and detach with the boot.
+	var flap := flaps.back() as MeshInstance3D
+	var mount := LooseMount.new()
+	mount.wing = true
+	mount.pivot = flap.position
+	mount.pivot.x = -side*flap.mesh.get_aabb().size.x*.44
+	mount.travel = side*.12
+	if p.wing in ["big","huge","small","boot_high","ducktail"] and p.deck>=.3:
+		_wing_skin = PanelCut.new()
+		_wing_skin.blade = true
+		var height: float = p.ride+p.low+{"big":.42,"huge":.58,"small":.25}.get(p.wing,.4)
+		var end: float = -p.L*.5
+		if p.wing in ["huge","big"]:
+			_wing_skin.endplate_x = p.W*.495
+		var front := minf(end+.7,p.cab_r+.06)
+		_wing_skin.bounds = AABB(Vector3(-p.W*.6,height-.065,end-.18),
+			Vector3(p.W*1.2,.35,front-end+.18))
+		_wing_skin.material_override = (_body.get_child(0) as MeshInstance3D).material_override
+		mount.node = _wing_skin
+		mount.pivot.y = height
+	else:
+		# Roof-mounted wings share their leading edge with the cabin.
+		mount.node = Node3D.new()
+		mount.travel = -side*.078
+	_body.add_child(mount.node)
+	flap.reparent(mount.node,false)
+	_mounts["wing"] = mount
+
+
+
 var _unsplit: ArrayMesh
 var _whole_glass: ArrayMesh
 const PanelCut := preload("res://scripts/car/panel_cut.gd")
@@ -1604,6 +1711,8 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 	_zone_hits[zone] = state
 	if state.hits < 2 or state.load < 17.:
 		return
+	if zone in ["front","rear"] and state.hits >= 3 and state.load >= 33.:
+		_loosen_trim(zone,x)
 	if loose_panels.has(zone):
 		var loose = loose_panels[zone]
 		if zone=="rear" and state.hits>=5 and state.load>=57. and not loose.detached:
@@ -1731,10 +1840,12 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 				loose_panels[zone] = panel
 			else:
 				panel.free()
-	if not loose_panels.is_empty():
+	if _wing_skin or not loose_panels.is_empty():
 		_unsplit = dented
 		if panes:
 			_whole_glass = panes.mesh
+		if _wing_skin:
+			shell.mesh = _wing_skin.cut(shell.mesh)
 		for panel in loose_panels.values():
 			shell.mesh = panel.cut(shell.mesh)
 			if panel.side_glass:
@@ -2449,6 +2560,8 @@ func _sync_visual(delta: float) -> void:
 	_update_wheel_debris()
 	_update_stones(delta)
 	_update_parts(delta)
+	for key in _mounts:
+		_mounts[key].tick(delta,speed(),_suspension_velocity.length())
 	if not loose_panels.is_empty():
 		for panel in loose_panels.values():
 			panel.rattle(delta,speed(),_suspension_velocity.length(),yaw_rate*vel.dot(fwd()))

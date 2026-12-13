@@ -1,6 +1,8 @@
 extends MeshInstance3D
 ## Separate the dented skin along panel seams while retaining both UV channels.
 var bounds: AABB
+var blade := false
+var endplate_x := INF
 var pivot: Vector3
 var axis: Vector3
 var outward := Vector3.UP
@@ -137,7 +139,8 @@ func cut(source: Mesh) -> Mesh:
 		var lo := points[i].min(points[i+1]).min(points[i+2])
 		var hi := points[i].max(points[i+1]).max(points[i+2])
 		# Low boot spoilers are mounted directly on the lid, unlike tall wings.
-		if spoiler_bounds.size.x > 0. and spoiler_bounds.has_point(lo) and spoiler_bounds.has_point(hi):
+		var endplate := (lo.x >= endplate_x or hi.x <= -endplate_x) and lo.z >= bounds.position.z and hi.z <= bounds.end.z and lo.y >= bounds.position.y-.26
+		if endplate or (spoiler_bounds.size.x > 0. and spoiler_bounds.has_point(lo) and spoiler_bounds.has_point(hi)):
 			for slot in slots:
 				for j in range(i,i+3):
 					moving[slot].append(fixed[slot][j])
@@ -161,6 +164,8 @@ func cut(source: Mesh) -> Mesh:
 			if poly.size() >= 3 and hi[dim]>bounds.end[dim]:
 				poly = _slice(poly,dim,bounds.end[dim],-1.,fixed)
 		_emit(moving,poly)
+		if blade:
+			continue
 		# Fold the skin back into a charcoal liner, including the trailing edge.
 		if poly.size() >= 3:
 			var lining := []
