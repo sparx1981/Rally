@@ -21,7 +21,6 @@ func _ready() -> void:
 	var key := DirectionalLight3D.new()
 	key.rotation = Vector3(deg_to_rad(-50), deg_to_rad(30), 0)
 	vp.add_child(key)
-	Puffs.set_light(key.global_transform.basis.z, Color(1, 1, 1))
 	var ground := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(60, 30)
@@ -30,11 +29,10 @@ func _ready() -> void:
 	pm.material = gm
 	ground.mesh = pm
 	vp.add_child(ground)
-	var leak := Color(0.63, 0.38, 0.17)
 	var kinds := [["dust", Color("#c9b48a")], ["smoke", Color(0.92, 0.92, 0.94)], ["exhaust", Color(0.55, 0.53, 0.52)], ["spray", Color("#c8d9dd")], ["splash", Color("#dde7ec")]]
 	var x := -10.0
 	for k in kinds:
-		var p := Puffs.make(k[0], k[1], leak)
+		var p := Puffs.make(k[0], k[1])
 		p.position = Vector3(x, 0.4, 0)
 		p.direction = Vector3(0, 0.8, -0.6)
 		if k[0] == "splash":
@@ -45,10 +43,10 @@ func _ready() -> void:
 		vp.add_child(p)
 		x += 5.0
 	var cam := Camera3D.new()
+	vp.add_child(cam)
 	cam.position = Vector3(0, 2.4, 9)
 	cam.rotation = Vector3(deg_to_rad(-10), 0, 0)
 	cam.fov = 45
-	vp.add_child(cam)
 	await get_tree().create_timer(2.2).timeout
 	await RenderingServer.frame_post_draw
 	vp.get_texture().get_image().save_png(out + "/fx.png")

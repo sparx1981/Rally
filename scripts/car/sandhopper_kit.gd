@@ -4,11 +4,19 @@ var fascia := MeshInstance3D.new()
 var steering := MeshInstance3D.new()
 
 
+var wheel_name := "Steering"
+var fixtures: Array[Dictionary] = []
+
+
+func mount(part: String, center: Vector3, orientation := Basis.IDENTITY) -> void:
+	fixtures.append({"part":part, "pose":Transform3D(orientation,center)})
+
+
 var finish := ShaderMaterial.new()
 
 
 func setup(pivot: Node3D, mat: ShaderMaterial) -> void:
-	# Compile only the pilot variant with atlas samplers. Retain stage lighting.
+	# Compile only the cockpit variant with atlas samplers. Retain stage lighting.
 	var variant := Shader.new()
 	var header := "shader_type spatial;"
 	variant.code = mat.shader.code.replace(header, header + "\n#define HOPPER")
@@ -33,13 +41,24 @@ func _refresh(key: String) -> void:
 	var tier := str(Settings.g("base_preset"))
 	if tier not in ["low", "medium", "high", "ultra"]:
 		tier = "medium"
+	if not fixtures.is_empty():
+		tier = "fleet_" + tier
 	var path := "res://assets/textures/hopper_%s_" % tier
-	var detailed := tier in ["high", "ultra"]
+	var quality := tier.trim_prefix("fleet_")
+	var detailed := quality in ["high", "ultra"]
 	finish.set_shader_parameter("hopper_color", load(path + "color.png"))
 	finish.set_shader_parameter("hopper_detail", load(path + "detail.png") if detailed else null)
-	finish.set_shader_parameter("hopper_relief", {"high": 0.55, "ultra": 0.9}.get(tier, 0.0))
+	finish.set_shader_parameter("hopper_relief", {"high": 0.55, "ultra": 0.9}.get(quality, 0.0))
 	var scene := load("res://assets/props/hopper_%s.glb" % tier) as PackedScene
 	var source := scene.instantiate()
-	fascia.mesh = source.get_node("Fascia").mesh
-	steering.mesh = source.get_node("Steering").mesh
+	if fixtures.is_empty():
+		fascia.mesh = source.get_node("Fascia").mesh
+	else:
+		# Batch the fixed fittings. Only the steering mesh moves relative to the cabin.
+		var builder := SurfaceTool.new()
+		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for item in fixtures:
+			builder.append_from(source.get_node(item.part).mesh, 0, item.pose)
+		fascia.mesh = builder.commit()
+	steering.mesh = source.get_node(wheel_name).mesh
 	source.free()

@@ -101,7 +101,6 @@ var _has_prev_gh := false
 var _body: Node3D
 var _wheels: Array = []
 var _spin := 0.0
-var _dust: CPUParticles3D
 var _last_puddle := false
 var _contact: MeshInstance3D
 var _rival_engine: RecordedEngine
@@ -132,16 +131,13 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 	_model = m
 	_mat = mat
 	_make_contact()
-	_make_dust()
-	_make_tyre_smoke()
+	_make_exhaust()
 	_make_backfire()
 	_make_wheel_debris()
 	_make_dirt()
 	if Settings.fx_level() >= 1:
 		_make_brake_glow()
 	_make_rear_lamps()
-	if is_player:
-		_make_street_light()
 	if not is_player:
 		# AI engines are positional: you hear rivals close behind and alongside.
 		_rival_engine = RecordedEngine.new(self, stats.style, false, Vector3(0, 0.45, -half_len + 0.13))
@@ -215,15 +211,16 @@ var _halos: Array = []
 var _wash_tail: MeshInstance3D   # lamp light lying on the road behind and ahead of the car (night and rain)
 var _wash_head: MeshInstance3D
 var _wash_wet := 0.0
-var _street_light: OmniLight3D
-var _street_t := 0.0
-var _street_target := 0.0
 var _rev_lamps: Array = []
 var _brake_light: OmniLight3D
 var _rev_light: OmniLight3D
 
 
+var _hopper_tail := false
+var _hopper_running := false
+
 func _make_rear_lamps() -> void:
+	_hopper_tail = _body.has_node("SandhopperChassis")
 	var lamp: Vector3 = _model["lamp"]
 	var y := lamp.y + 0.04
 	var z := -half_len - 0.03
@@ -239,6 +236,16 @@ func _make_rear_lamps() -> void:
 		var lens := Rect2(Vector2(xs*half_wid*0.68,y),Vector2(0.30,0.12))
 		if not _model.rear_lenses.is_empty():
 			lens = _model.rear_lenses[index]
+		if _hopper_tail:
+			# Match Tail_Lens and Tail_Amber in tools/blender/hopper_exterior.py.
+			lens = Rect2(xs * .509, .851, .163, .095)
+			z = -1.748
+		elif stats.style in ["scorpion","sandrail"]:
+			lens = Rect2(xs*.46,1.11,.21,.06)
+			z = -2.072
+		elif str(stats.style).begins_with("concept_"):
+			lens = Rect2(xs*.67,.48,.42,.05)
+			z = -2.323
 		var bm := BoxMesh.new()
 		bm.size = Vector3(lens.size.x*0.83, lens.size.y*0.78, 0.024)
 		var b := MeshInstance3D.new()
@@ -255,14 +262,20 @@ func _make_rear_lamps() -> void:
 		r.mesh = rm
 		r.material_override = white
 		r.position = Vector3(lens.position.x - signf(lens.position.x)*(lens.size.x*0.5+0.045),lens.position.y,z)
+		if _hopper_tail:
+			rm.size = Vector3(.129,.028,.012)
+			r.position = Vector3(xs * .509,.768,-1.759)
+		elif stats.style in ["scorpion","sandrail"] or str(stats.style).begins_with("concept_"):
+			rm.size = Vector3(.05,.036,.013)
+			r.position = Vector3(lens.position.x-xs*(lens.size.x*.5-.028),lens.position.y,z-.009)
 		r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		r.visible = false
 		_body.add_child(r)
 		_rev_lamps.append(r)
 	_brake_light = OmniLight3D.new()
 	_brake_light.light_color = Color("#ff3a24")
-	_brake_light.light_energy = 1.4
-	_brake_light.omni_range = 4.5
+	_brake_light.light_energy = .72
+	_brake_light.omni_range = 3.8
 	_brake_light.position = Vector3(0, y, z - 0.5)
 	_brake_light.visible = false
 	_body.add_child(_brake_light)
@@ -282,7 +295,9 @@ func _update_rear_lamps() -> void:
 	for b in _brake_lamps:
 		var ok: bool = not b.get_meta("broken", false)
 		rear_ok = rear_ok or ok
-		b.visible = braking and ok
+		b.visible = (braking or _hopper_running) and ok
+		if _hopper_tail and b.visible:
+			(b.material_override as StandardMaterial3D).albedo_color = Color(1,.16,.1) if braking else Color(.67,.045,.025)
 	for r in _rev_lamps:
 		r.visible = reversing and not r.get_meta("broken", false)
 	_brake_light.visible = braking and rear_ok
@@ -300,11 +315,6 @@ func set_low_view(on: bool) -> void:
 	if on == _low_view:
 		return
 	_low_view = on
-	if _dust:
-		_dust.scale_amount_min = _dust.get_meta("full_min") * (0.45 if on else 1.0)
-		_dust.scale_amount_max = _dust.get_meta("full_max") * (0.45 if on else 1.0)
-		_dust.amount = int(_dust.get_meta("full_count")) * (0.6 if on else 1.0)
-
 
 
 ## Grip of a surface patch under this car. Rallycross loose surfaces start the race watered (like
@@ -313,8 +323,21 @@ func set_low_view(on: bool) -> void:
 var _rx_grip := 1.0
 
 
+# Relative bite, extra rolling loss per second and lateral force retention.
+# Apply on top of each course's authored grip and drag.
+const LOOSE_RESPONSE := {
+	"mud": Vector3(.92,.062,.78), "deep snow": Vector3(.91,.085,.81),
+	"ice": Vector3(.78,.004,.62), "sand": Vector3(.95,.075,.82),
+	"gravel": Vector3(.98,.023,.90), "fine_gravel": Vector3(.99,.016,.93),
+	"coarse_gravel": Vector3(.96,.029,.86), "chalk": Vector3(.98,.019,.91),
+	"granite": Vector3(.98,.022,.89), "forest_dirt": Vector3(.97,.033,.88),
+	"clay": Vector3(.96,.037,.87), "ford": Vector3(.93,.06,.84)
+}
+
+
 func _patch_grip(patch: Dictionary, lateral: float) -> float:
-	var g := float(patch.get("grip", 1.0))
+	var response: Vector3 = LOOSE_RESPONSE.get(patch.get("kind",""), Vector3(1,0,1))
+	var g := float(patch.get("grip", 1.0)) * response.x
 	if not patch.get("rx", false) or patch["kind"] == "tarmac":
 		return g
 	var hw := track.road_half_width(s)
@@ -329,7 +352,6 @@ func _patch_grip(patch: Dictionary, lateral: float) -> float:
 
 ## Small dirt, gravel and snow flicked back by the driven wheels (subtle, and only on loose ground).
 var _debris: Array[CPUParticles3D] = []
-var _debris_color := Color(0, 0, 0, 0)
 
 
 func _make_wheel_debris() -> void:
@@ -368,23 +390,147 @@ func _make_wheel_debris() -> void:
 		var wp: Vector3 = _wheel_base[i]
 		p.position = Vector3(wp.x, wheel_r * 0.55, wp.z - wheel_r * 0.9)
 		_body.add_child(p)
+		p.set_meta("wheel", i)
 		_debris.append(p)
 
 
-## Colour of what the tyres are throwing, or alpha 0 on tarmac.
-func _loose_color() -> Color:
-	if patch_kind != "" and Rallycross.SURFACES.has(patch_kind):
-		return Color(0, 0, 0, 0) if patch_kind == "tarmac" else Color(Rallycross.SURFACES[patch_kind].color).darkened(0.1)
-	match patch_kind:
-		"mud": return Color("#5a4632")
-		"ice", "deep snow": return Color("#eef2f7")
-		"bare road": return Color("#8a8680")
-	if not on_road:
-		return Color(stage.def.pal.ground).darkened(0.35)
-	match stage.kind():
-		"snow": return Color("#eef2f7")
-		"rain": return Color("#5a4632")
-	return Color(stage.def.pal.road).darkened(0.12)
+const WATER_MIST := Color("#d2dce1")
+var _contacts := PackedStringArray(["road","road","road","road"])
+var _plumes: Array[Dictionary] = [{},{},{},{}]
+var _active_puffs: Array[CPUParticles3D] = [null,null,null,null]
+
+
+func _contact_material(i: int) -> String:
+	var label := wheel_surface[i]
+	var wp := _wheel_base[i]
+	var point := pos + fwd()*wp.z + right_axis()*wp.x
+	if stage.scenery:
+		for pd in stage.scenery.puddles:
+			if point.distance_squared_to(pd[0]) < float(pd[1])*float(pd[1]):
+				return "water"
+	var station := track.route_station(s + (point-pos).dot(track.tang[track_i]))
+	if label == "ford" or track.inside_ford(point,station):
+		return "water"
+	if label in ["road","verge"] and (stage.kind() == "snow" or int(Settings.g("season")) == 3):
+		return "deep snow"
+	if label == "road" and (track.rx or stage._tyre_kind() == "tarmac"):
+		return "tarmac"
+	return label
+
+
+func _surface_color(label: String) -> Color:
+	if label == "water":
+		return WATER_MIST
+	if label == "verge":
+		return Color(stage.def.pal.ground)
+	if track.rx and Rallycross.SURFACES.has(label):
+		return Color(Rallycross.SURFACES[label].color)
+	if label == "sand":
+		return Color(stage.def.pal.ground).lerp(Color("#e6b479"),.35)
+	if label in ["gravel","mud","ice","deep snow","bare road"]:
+		return stage.patch_color(label)
+	return Color(stage.def.pal.road)
+
+
+func _loose_color(i: int) -> Color:
+	var label := _contacts[i]
+	if label in ["tarmac","industrial","bare road","water","ice"]:
+		return Color.TRANSPARENT
+	return _surface_color(label)
+
+
+func landing_burst(strength: float) -> void:
+	for i in 4:
+		var label := _contact_material(i)
+		if label in ["tarmac","industrial","bare road"] and stage.kind() != "rain":
+			continue
+		var kind := "dust"
+		if label in ["water","mud"] or stage.kind() == "rain":
+			kind = "spray"
+		elif label in ["ice","deep snow"]:
+			kind = "snow"
+		var puff := Puffs.make(kind,_surface_color(label))
+		puff.emitting = false
+		puff.one_shot = true
+		puff.amount = maxi(3,roundi((5.+8.*strength)*float(Settings.g("particles"))))
+		puff.lifetime = .75
+		puff.explosiveness = .94
+		puff.scale_amount_min = .25
+		puff.scale_amount_max = .7
+		puff.spread = 48.
+		var wp := _wheel_base[i]
+		puff.direction = Vector3(signf(wp.x),.35,signf(wp.z))
+		puff.initial_velocity_max = 3.+4.*strength
+		add_child(puff)
+		puff.position = Vector3(wp.x,.1,wp.z)
+		puff.finished.connect(puff.queue_free)
+		puff.emitting = true
+
+
+func _update_plumes() -> void:
+	var spd := speed()
+	for i in 4:
+		var label := _contact_material(i)
+		_contacts[i] = label
+		var skid := clampf(maxf(slip,absf(axle_slip[i/2])),0.,1.)
+		if i >= 2:
+			skid = maxf(skid,handbrake)
+		var kind := "dust"
+		if label == "water":
+			kind = "spray"
+		elif label in ["deep snow","ice"]:
+			kind = "snow"
+		elif label == "mud":
+			kind = "mud"
+		elif stage.kind() == "rain":
+			kind = "spray"
+		elif label in ["tarmac","bare road","industrial"]:
+			kind = "smoke"
+		var intensity := smoothstep(1.,18.,spd) * (.52+.48*skid) + skid*.42*smoothstep(.5,5.,spd)
+		if kind == "smoke":
+			var spin := throttle > .85 and spd < 9. and (drive_split() > .2 if i < 2 else drive_split() < .8)
+			intensity *= 1. if spin or OS.get_cmdline_user_args().has("--smokedemo") else smoothstep(.22,.65,skid)
+		if label == "ice":
+			intensity *= .35
+		if label == "water":
+			intensity = smoothstep(.8,10.,spd)*(.75+.25*skid)
+		var on := intensity > .02 and not frozen and not airborne and wheel_load[i] > .025
+		var previous := _active_puffs[i]
+		if previous and (not on or previous != _plumes[i].get(kind)):
+			previous.emitting = false
+			_active_puffs[i] = null
+		if not on:
+			continue
+		var puff: CPUParticles3D = _plumes[i].get(kind)
+		if not puff:
+			# Separate pools let older spray settle when the tyre reaches dry ground.
+			puff = Puffs.make("spray" if kind == "mud" else kind,Color.WHITE)
+			puff.amount = maxi(4,roundi((15. if is_player else 9.)*float(Settings.g("particles"))))
+			puff.randomness = .35
+			if kind == "snow":
+				puff.lifetime = 1.15
+				puff.gravity.y = -.38
+			puff.emitting = false
+			puff.set_meta("size",puff.scale_amount_max)
+			add_child(puff)
+			_plumes[i][kind] = puff
+		var tint := _surface_color(label)
+		match kind:
+			"snow": tint = tint.lerp(Color("#edf6ff"),.82)
+			"spray": tint = tint.lerp(WATER_MIST,.82)
+			"smoke": tint = tint.lightened(.72)
+			"dust": tint = tint.lightened(.27)
+		tint.a = minf(1.,intensity)
+		puff.color = tint
+		var wp := _wheel_base[i]
+		puff.position = Vector3(wp.x,wheel_height[i]-y+.14,wp.z)
+		var size := float(puff.get_meta("size")) * (.52 if _low_view else 1.) * lerpf(.5,1.,minf(intensity,1.))
+		puff.scale_amount_min = size*.48
+		puff.scale_amount_max = size
+		puff.direction = Vector3(signf(wp.x)*(.85 if label == "water" else .32),.92 if kind == "snow" else .58,1. if v_long < 0 else -1.)
+		puff.initial_velocity_max = maxf(puff.initial_velocity_min,1.5+intensity*(4. if kind in ["spray","mud"] else 2.))
+		puff.emitting = true
+		_active_puffs[i] = puff
 
 
 ## Stones kicked up by the driven wheels fly, land on the road and bounce a couple of times before settling.
@@ -402,12 +548,14 @@ func _update_stones(delta: float) -> void:
 		for i in 10:
 			var n := MeshInstance3D.new()
 			n.mesh = _stone_mesh
+			n.material_override = sm.duplicate()
 			n.visible = false
 			n.top_level = true
 			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(n)
 			_stones.append({"node": n, "vel": Vector3.ZERO, "life": 0.0})
-	var col := _loose_color()
+	var wheel := int(_debris[Engine.get_physics_frames() % _debris.size()].get_meta("wheel")) if not _debris.is_empty() else 0
+	var col := _loose_color(wheel) if wheel_load[wheel] > .025 else Color.TRANSPARENT
 	var loose := col.a > 0.0 and absf(v_long) > 6.0 and not airborne and not frozen and not in_water and (throttle > 0.4 or slip > 0.3)
 	_stone_t -= delta
 	if loose and _stone_t <= 0.0:
@@ -415,8 +563,9 @@ func _update_stones(delta: float) -> void:
 		for st: Dictionary in _stones:
 			if st.life <= 0.0:
 				var n: MeshInstance3D = st.node
-				var side := -1.0 if randf() < 0.5 else 1.0
-				n.global_position = global_position + right_axis3() * side * (half_wid * 0.85) - fwd3() * (half_len * 0.75) + Vector3(0, 0.15, 0)
+				(n.material_override as StandardMaterial3D).albedo_color = col
+				var wp := _wheel_base[wheel]
+				n.global_position = global_position + right_axis3()*wp.x + fwd3()*wp.z + Vector3.UP*.15
 				n.visible = true
 				st.life = 1.6
 				st.vel = Vector3(vel.x, 0.0, vel.y) * 0.55 - fwd3() * randf_range(1.0, 3.0) + Vector3(randf_range(-2.0, 2.0), randf_range(2.5, 5.0), randf_range(-2.0, 2.0))
@@ -455,14 +604,12 @@ func right_axis3() -> Vector3:
 func _update_wheel_debris() -> void:
 	if _debris.is_empty():
 		return
-	var col := _loose_color()
-	var on := col.a > 0.0 and throttle > 0.25 and absf(v_long) > 3.0 and not airborne and not in_water and not frozen
-	if col != _debris_color and col.a > 0.0:
-		_debris_color = col
-		for p in _debris:
-			p.color = col
 	for p in _debris:
-		p.emitting = on
+		var i := int(p.get_meta("wheel"))
+		var col := _loose_color(i)
+		p.emitting = col.a > 0. and wheel_load[i] > .025 and throttle > .25 and speed() > 3. and not airborne and not frozen
+		if p.emitting:
+			p.color = col
 		p.speed_scale = clampf(0.7 + absf(v_long) / 30.0 + slip, 0.7, 1.8)
 
 
@@ -647,7 +794,7 @@ func _update_dirt(delta: float) -> void:
 	if mucky and speed() > 3.0 and not airborne:
 		dirt = minf(1.0, dirt + delta * 0.012 * clampf(speed() / 14.0, 0.0, 2.0))
 	# Dry loose ground (gravel, dirt, sand, off the road): a pale film of dust builds on the lower body instead.
-	var loose := _loose_color().a > 0.0 and stage.kind() != "rain" and stage.kind() != "snow"
+	var loose := _loose_color(2).a > 0.0 and stage.kind() != "rain" and stage.kind() != "snow"
 	if loose and not mucky and speed() > 6.0 and not airborne:
 		dust_film = minf(1.0, dust_film + delta * 0.01 * clampf(speed() / 16.0, 0.0, 2.0))
 	_update_brake_glow(delta)
@@ -666,7 +813,6 @@ func _update_dirt(delta: float) -> void:
 
 # --- Tyre smoke and exhaust backfires -----------------------------------------------------------------------
 const BACKFIRE_STYLES := ["groupb_rwd", "quattro", "t16", "sixr4", "r5", "rally1", "wrc", "impreza", "integrale", "evo", "celica", "rally2", "pikes", "groups", "stratos", "m1", "cossie", "gt4"]
-var _tyre_smoke: Array[CPUParticles3D] = []
 var _flame: Node3D
 var _flame_t := 0.0
 var _flame_sparks: CPUParticles3D
@@ -676,58 +822,11 @@ var _bf_next := 0.0
 var _bf_cd := 0.0
 
 
-## Real tyre smoke only happens on hard, dry ground: tarmac and concrete. Loose surfaces throw dust, wet ground
-## throws spray and snow throws snow, which the other emitters already handle.
-func _hard_surface() -> bool:
-	if stage == null or stage.kind() != "dry" or not on_road:
-		return false
-	if track.rx:
-		return patch_kind == "" or patch_kind == "tarmac"
-	return false
-
-
 ## Fewer dust motes while the car sits on the grid or crawls: the extra emitter only spawns once it is moving
 ## (motes already in the air fade out over 1.6 s).
 func _update_beam_dust() -> void:
 	if _beam_dust_extra:
 		_beam_dust_extra.emitting = absf(v_long) > 5.0 and not frozen
-
-
-func _make_tyre_smoke() -> void:
-	if Settings.fx_level() < 1 or _wheels.size() < 4:
-		return
-	for i in 2:
-		var p := Puffs.make("smoke", Color(0.92, 0.92, 0.94), stage.wx["leak"])
-		p.amount = 26
-		p.lifetime = 2.1
-		p.direction = Vector3(0, 0.25, -1)
-		p.spread = 30.0
-		p.initial_velocity_min = 0.5
-		p.initial_velocity_max = 1.6
-		p.gravity = Vector3(0, 0.55, 0)
-		p.damping_min = 0.8
-		p.damping_max = 1.6
-		p.scale_amount_min = 0.8
-		p.scale_amount_max = 1.7
-		p.emitting = false
-		var wp: Vector3 = (_wheels[2 + i] as Node3D).position
-		p.position = Vector3(wp.x, 0.14, wp.z)
-		add_child(p)
-		_tyre_smoke.append(p)
-
-
-func _update_tyre_smoke() -> void:
-	if _tyre_smoke.is_empty():
-		return
-	var spd := absf(v_long)
-	var driven_spin := throttle > 0.85 and spd < 9.0 and str(stats.get("drive", "rwd")) != "fwd"
-	var sliding := slip > 0.34 or (handbrake > 0.5 and spd > 7.0) or driven_spin or OS.get_cmdline_user_args().has("--smokedemo")
-	var on := _hard_surface() and sliding and spd > 2.0 and not airborne and not in_water and not frozen
-	for p in _tyre_smoke:
-		p.emitting = on
-		p.speed_scale = clampf(0.8 + slip * 1.3, 0.8, 2.0)
-	if on and _dust:
-		_dust.emitting = false
 
 
 func _make_backfire() -> void:
@@ -862,30 +961,9 @@ func _update_backfire(delta: float) -> void:
 	_bf_prev_throttle = throttle
 
 
-func _make_dust() -> void:
-	var kind := stage.kind()
-	var pal: Dictionary = stage.def["pal"]
-	var leak: Color = stage.wx["leak"]
-	var col: Color
-	var k := "dust"
-	var cold := kind == "snow" or int(Settings.g("season")) == 3   # winter season puts snow on any stage
-	if cold:
-		col = Color(0.95, 0.96, 1.0)   # wheels throw up snow, not the brown road dust
-		k = "snow"
-	elif kind == "rain":
-		col = Color(pal["road"]).lerp(Color(0.8, 0.84, 0.88), 0.55)
-		k = "spray"
-	else:
-		col = Color(pal["road"]).lightened(0.5)
-	col = col.lerp(Color(stats["body"]), 0.16)   # tyre smoke and dust pick up a hint of the car's colour
-	_dust = Puffs.make(k, col, leak)
-	_dust.set_meta("full_min",_dust.scale_amount_min)
-	_dust.set_meta("full_max",_dust.scale_amount_max)
-	_dust.set_meta("full_count",_dust.amount)
-	_dust.emitting = false
-	_dust.position = Vector3(0, 0.3, -half_len)
-	add_child(_dust)
-	_smoke = Puffs.make("exhaust", Color(0.88, 0.89, 0.92) if cold else (Color(0.8, 0.8, 0.8) if kind == "rain" else Color(0.72, 0.71, 0.7)), leak)   # a light grey, steam-like puff
+func _make_exhaust() -> void:
+	var cold := stage.kind() == "snow" or int(Settings.g("season")) == 3
+	_smoke = Puffs.make("exhaust", Color("#e3e9f2") if cold else Color("#bdbdbd"))
 	_smoke.emitting = false
 	# Smoke comes out of the exhaust tip the model actually has.
 	_smoke.position = _model.get("exhaust", Vector3(-0.45, 0.3, -half_len - 0.1))
@@ -894,7 +972,6 @@ func _make_dust() -> void:
 
 var _smoke: CPUParticles3D
 var _spray: CPUParticles3D
-var _bow_wakes: Array[CPUParticles3D] = []
 var _ford_depth := 0.0
 var _smoke_t := 0.0
 
@@ -902,7 +979,7 @@ var _smoke_t := 0.0
 ## A big volumetric burst of water when driving through a splash.
 func spray(v: float) -> void:
 	if _spray == null:
-		_spray = Puffs.make("splash", Color("#dde7ec"), stage.wx["leak"])
+		_spray = Puffs.make("splash", WATER_MIST)
 		_spray.set_meta("full_min", _spray.scale_amount_min)
 		_spray.set_meta("full_max", _spray.scale_amount_max)
 		_spray.position = Vector3(0, 0.3, 0.6)
@@ -1321,6 +1398,7 @@ func set_headlight_level(raw_level: float) -> void:
 	# Headlights are for dusk and night: in the daylight part of a time-of-day journey they stay off, so a night-strength
 	# lamp a metre or two in front of the cockpit camera cannot flood the hood and the road.
 	var level := 0.0 if raw_level < 0.12 else raw_level
+	_hopper_running = _hopper_tail and level > 0.0
 	if _beam_dust:
 		_beam_dust.visible = level > 0.05
 		_beam_dust_extra.visible = level > 0.05
@@ -1740,7 +1818,6 @@ var _reverse_hold := 0.0
 var contact_pitch := 0.0
 var rear_lock := 0.0
 var traction_yaw := 0.0
-var _edge_spray: Array[CPUParticles3D] = []
 var suspension_travel := 0.15
 var _bump_cooldown := 0.0
 var telemetry_enabled := false
@@ -1777,10 +1854,17 @@ func _sample_wheels(dt: float) -> void:
 		var loose := not track.on_road_at(station, lateral, 0.0)
 		var patch := track.patch_at(station, lateral)
 		var label: String = patch.get("kind", "verge" if loose else "road")
+		if label == "verge":
+			var bank := stage.bank_surface(station, lateral)
+			if not bank.is_empty():
+				label = bank
+				patch = {"kind": bank}
 		wheel_surface[i] = label
-		wheel_loose[i] = int(loose or label in ["mud", "gravel", "deep snow", "ice"])
+		wheel_loose[i] = int(loose or label in ["mud", "gravel", "deep snow", "ice", "sand", "fine_gravel", "coarse_gravel"])
 		wheel_grip[i] = stage.grip() * (lerpf(0.72, 0.95, stats.offroad) if loose else 1.0) * _patch_grip(patch, lateral)
 		wheel_height[i] = track.surface_height(pos + offset, station, lateral)
+		if label == "mud":
+			wheel_height[i] += Track.rut_height(station,lateral)
 		if loose and not airborne and not in_water and not frozen and y - wheel_height[i] < 0.48:
 			stage.compact_snow_bank(station, lateral, vel.length())
 
@@ -1901,6 +1985,11 @@ func _sync_dirt_shader(amount: float, tone := Color(0.30, 0.22, 0.14)) -> void:
 	if _mat is ShaderMaterial:
 		_mat.set_shader_parameter("dirt", amount)
 		_mat.set_shader_parameter("dirt_col", Vector3(tone.r, tone.g, tone.b))
+		var key := "hopper_exterior" if _hopper_tail else "fleet_exterior"
+		if _mat.has_meta(key):
+			var finish: ShaderMaterial = _mat.get_meta(key)
+			finish.set_shader_parameter("dirt", amount)
+			finish.set_shader_parameter("dirt_col", Vector3(tone.r, tone.g, tone.b))
 
 
 func step(dt: float) -> void:
@@ -2003,19 +2092,23 @@ func step(dt: float) -> void:
 		a -= vl * 0.5
 	if water:
 		a -= vl * 1.1
-	a -= vl * patch_drag
+	var rolling := 0.
+	for i in 4:
+		var material: Vector3 = LOOSE_RESPONSE.get(wheel_surface[i],Vector3(1,0,1))
+		rolling += material.y*.25
+		lateral_capacity[i/2] *= sqrt(material.z)
+	a -= vl * (patch_drag+rolling)
 	if patch_cap > 0.0 and vl > patch_cap:
 		a -= (vl - patch_cap) * 6.0   # deep loose going: nothing runs faster than the lane's cap
 	# Gravity along the slope: climbs cost speed, descents add it.
 	if grounded > 0.0:
 		a -= 9.0 * clampf(track.grade_along(pos, s, lat, f) , -0.4, 0.4)
-	# Mud, deep snow, water and rough ground slow the car but never trap it: from a near standstill the driver always gets a
-	# crawl in the direction asked for, whatever the grip, drag and slope say.
-	if grounded > 0.0 and not frozen and absf(vl) < 2.0 and (patch_kind in ["mud", "deep snow", "clay", "ford", "ice"] or in_puddle or in_water or not on_road):
-		var wants_reverse := _reverse_hold >= 0.22 and brk > 0.08
-		if thr > 0.3 and not wants_reverse and vl > -0.5:
-			a = maxf(a, 1.6 * thr)
-		elif wants_reverse and vl < 0.5:
+	# A minimum crawl on any surface, after grade and drag. Leave braking,
+	# airborne motion and subsequent obstacle resolution in control.
+	if grounded > 0.0 and not frozen and hb <= 0.0 and absf(vl) < 2.0:
+		if thr > 0.0 and brk <= 0.0:
+			a = maxf(a, thr * lerpf(.85, 1.65, clampf(surface, 0., 1.)))
+		elif _reverse_hold >= .22 and brk > .08 and vl < .5:
 			a = minf(a, -1.6)
 	longitudinal_accel = lerpf(longitudinal_accel,a,minf(dt*10.0,1.0))
 	var nvl := vl + a * dt
@@ -2045,7 +2138,11 @@ func step(dt: float) -> void:
 		# Banking: gravity pulls the car down the cross-slope, so a banked corner asks less of the tyres.
 		var downhill := -track.nrm[track_i] * 9.0 * clampf(track.bank_slope(track_i), -0.25, 0.25)
 		vt += downhill.dot(r) * dt
-		vl += downhill.dot(f) * dt
+		if thr > 0. and brk <= 0. and hb <= 0. and absf(vl)<2.:
+			# Cross-slope gravity must not cancel the crawl when facing uphill.
+			vl += maxf(0., downhill.dot(f)) * dt
+		else:
+			vl += downhill.dot(f) * dt
 	if _is_buggy():
 		# Light and narrow: corner too hard and the inside wheels lift. The tyres lose some bite and the car scrubs speed
 		# until you ease the steering or the throttle, and it settles back down.
@@ -2121,35 +2218,9 @@ func _process(delta: float) -> void:
 		_rival_engine.mix(acoustic_rpm, throttle, lerpf(0.29, 0.74, throttle))
 
 
-func _make_street_light() -> void:
-	_street_light = OmniLight3D.new()
-	_street_light.light_color = Color("#ffd9a0")
-	_street_light.light_energy = 0.0
-	_street_light.omni_range = 17.0
-	_street_light.omni_attenuation = 0.8
-	_street_light.visible = false
-	_street_light.top_level = true
-	_body.add_child(_street_light)
-
-
-func _update_street_light(delta: float) -> void:
-	_street_t -= delta
-	if _street_t <= 0.0:
-		_street_t = 0.12
-		var lamp := stage.street_light_at(global_position + Vector3.UP * 0.8) if stage else Vector4.ZERO
-		_street_target = lamp.w
-		if lamp.w > 0.0:
-			_street_light.global_position = Vector3(lamp.x, lamp.y, lamp.z)
-	var level := move_toward(_street_light.light_energy / 1.15, _street_target, delta * 4.0)
-	_street_light.light_energy = level * 1.15
-	_street_light.visible = level > 0.02
-
-
 func _sync_visual(delta: float) -> void:
 	if not _dirt_nodes.is_empty() or _body != null:
 		_update_dirt(delta)
-	if _street_light:
-		_update_street_light(delta)
 	if _brake_light:
 		_update_rear_lamps()
 	position = Vector3(pos.x, y + (Stage.ROAD_Y if on_road else 0.0), pos.y)
@@ -2249,49 +2320,15 @@ func _sync_visual(delta: float) -> void:
 		var flap_target := airbrake * 0.55 - clampf(speed() / 50.0, 0.0, 1.0) * 0.08 * (1.0 - airbrake)
 		for flap: Node3D in flaps:
 			flap.rotation.x = lerpf(flap.rotation.x, flap_target, clampf(delta * 9.0, 0.0, 1.0))
+	_update_plumes()
 	_update_wheel_debris()
 	_update_stones(delta)
 	_update_parts(delta)
-	_update_tyre_smoke()
 	_update_backfire(delta)
 	_update_beam_dust()
 	_update_wake(delta)
 	if is_player and OS.get_cmdline_user_args().has("--crowndemo") and Engine.get_process_frames() % 12 == 5:
 		spray(22.0)
-	# Dust / spray / snow from the wheels.
-	if _dust:
-		var spd := absf(v_long)
-		var emit := spd > 6.0 and (slip > 0.12 or not on_road or stage.kind() != "dry" or spd > 18.0)
-		_dust.emitting = emit and not airborne and not in_water
-		_dust.speed_scale = clampf(0.7 + slip, 0.7, 1.6)
-	var mixed_edge := wheel_loose.has(1) and wheel_loose.has(0)
-	if is_player and mixed_edge and _edge_spray.is_empty():
-		for i in 4:
-			var puff := Puffs.make("spray",Color(stage.def.pal.road).lightened(0.18),stage.wx.leak)
-			puff.amount = 9
-			puff.emitting = false
-			puff.lifetime = 0.38
-			puff.position = Vector3(_wheels[i].position.x,0.09,_wheels[i].position.z)
-			puff.direction = Vector3(signf(puff.position.x)*0.4,0.6,-0.65)
-			add_child(puff)
-			_edge_spray.append(puff)
-	for i in _edge_spray.size():
-		_edge_spray[i].emitting = mixed_edge and wheel_loose[i] and wheel_load[i]>0.04 and speed()>4.0 and not in_water
-	if mixed_edge and not _edge_spray.is_empty():
-		_dust.emitting = false
-	if in_water and speed()>1.5 and _bow_wakes.is_empty():
-		for side: float in [-1,1]:
-			var wake := Puffs.make("spray",Color("#c8d9dd"),stage.wx.leak)
-			wake.amount = 14
-			wake.lifetime = 0.42
-			wake.position = Vector3(side*(half_wid-0.15),0.16,half_len-0.8)
-			wake.direction = Vector3(side*0.82,0.54,-0.35)
-			add_child(wake)
-			_bow_wakes.append(wake)
-	for wake in _bow_wakes:
-		wake.emitting = in_water and not airborne and speed()>1.5
-		if wake.emitting:
-			wake.initial_velocity_max = clampf(1.0+_ford_depth*speed()*1.2,1.3,5.0)
 	if _smoke:
 		_smoke_t -= delta
 		# Launch smoke and backfire smoke.

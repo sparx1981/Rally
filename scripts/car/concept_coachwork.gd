@@ -62,6 +62,81 @@ static func loft(b: PaperKit.Builder, sections: Array, col: Color, center_x := 0
 		for side: float in [-1,1]:
 			panel(b,Vector3(center_x+side*a.z,a.y,a.x),Vector3(center_x+side*e.z,e.y,e.x),Vector3(center_x+side*e.z,floor_y,e.x),Vector3(center_x+side*a.z,floor_y,a.x),Vector3.RIGHT*side,col)
 
+# Each station gives longitudinal position, half-width and rise above the sill.
+# Lower powers flatten the crown and bring the sides closer to vertical.
+const CANOPIES := {
+	"concept_apex": {"power": 1.00, "sections": [
+		Vector3(1.09, 0.12, 0.025),
+		Vector3(0.75, 0.32, 0.13),
+		Vector3(0.28, 0.47, 0.389),
+		Vector3(-0.17, 0.54, 0.555),
+		Vector3(-0.47, 0.55, 0.58),
+		Vector3(-0.78, 0.49, 0.49),
+		Vector3(-1.03, 0.24, 0.2)]},
+	"concept_halo": {"power": 0.87, "sections": [
+		Vector3(0.85, 0.19, 0.03),
+		Vector3(0.72, 0.48, 0.31),
+		Vector3(0.48, 0.585, 0.565),
+		Vector3(0.12, 0.614, 0.73),
+		Vector3(-0.37, 0.604, 0.722),
+		Vector3(-0.77, 0.522, 0.54),
+		Vector3(-1.03, 0.24, 0.2)]},
+	"concept_relay": {"power": 0.51, "sections": [
+		Vector3(0.79, 0.44, 0.03),
+		Vector3(0.66, 0.55, 0.16),
+		Vector3(0.45, 0.58, 0.39),
+		Vector3(0.17, 0.595, 0.65),
+		Vector3(-0.51, 0.595, 0.66),
+		Vector3(-0.75, 0.56, 0.61),
+		Vector3(-1.03, 0.38, 0.22)]},
+	"concept_wedge": {"power": 0.57, "sections": [
+		Vector3(0.98, 0.27, 0.025),
+		Vector3(0.7, 0.42, 0.135),
+		Vector3(0.31, 0.51, 0.295),
+		Vector3(-0.31, 0.535, 0.555),
+		Vector3(-0.57, 0.53, 0.56),
+		Vector3(-0.79, 0.48, 0.525),
+		Vector3(-0.91, 0.39, 0.17)]},
+	"concept_aurelia": {"power": 1.00, "sections": [
+		Vector3(0.86, 0.12, 0.025),
+		Vector3(0.64, 0.39, 0.21),
+		Vector3(0.34, 0.55, 0.48),
+		Vector3(-0.04, 0.58, 0.67),
+		Vector3(-0.48, 0.56, 0.65),
+		Vector3(-0.82, 0.46, 0.48),
+		Vector3(-1.03, 0.24, 0.2)]},
+}
+
+static func _glass_point(section: Vector3, j: int, power: float) -> Vector3:
+	var angle := PI * j / 28.0
+	var x := cos(angle)
+	return Vector3(section.y * signf(x) * pow(absf(x), power),
+			.58 + section.z * pow(maxf(0., sin(angle)), power), section.x)
+
+static func _canopy(b: PaperKit.Builder, glass: PaperKit.Builder, style: String, paint: Color) -> void:
+	var shape: Dictionary = CANOPIES[style]
+	var sections: Array = shape.sections
+	var previous := PackedVector3Array()
+	for n in sections.size():
+		var row := PackedVector3Array()
+		for j in 29:
+			row.append(_glass_point(sections[n], j, shape.power))
+		for j in 28:
+			if n > 0:
+				var angle := PI * (j + .5) / 28.
+				panel(glass, previous[j], row[j], row[j+1], previous[j+1],
+						Vector3(cos(angle), sin(angle), 0), Color("#344c59"))
+			if n in [0, 3, 5, 6]:
+				var lift := Vector3.UP * .006
+				rod(b, row[j] + lift, row[j+1] + lift, .012 if n == 3 else .018, paint if n == 5 else DARK)
+		previous = row
+	for side: float in [-1, 1]:
+		if style == "concept_aurelia":
+			rod(b, Vector3(side*.43,.59,.65), Vector3(side*.56,.59,-.65), .017, DARK)
+		else:
+			rod(b, Vector3(side*sections[1].y,.585,sections[1].x),
+					Vector3(side*sections[4].y,.585,sections[4].x), .017, DARK)
+
 static func build(b: PaperKit.Builder, glass: PaperKit.Builder, det: Dictionary, p: Dictionary, car: Dictionary) -> void:
 	var style: String = car.style
 	var paint: Color = car.body
@@ -139,22 +214,8 @@ static func build(b: PaperKit.Builder, glass: PaperKit.Builder, det: Dictionary,
 			for j in 20:
 				b.box(Vector3(-.60+j*.063,.36,tip+.05),Vector3(.009,.16,.012),I,METAL.darkened(.48))
 			b.card(PaperKit.circle(.058,0,0,24),mouth.translated_local(Vector3(0,0,.035)),METAL,{"thick":.012,"edge":.008})
-		# Wraparound canopy: many curved sections, narrow structural hoop and rubber seal.
-		var canopy := [Vector4(.86,.58,.12,.025),Vector4(.64,.58,.39,.21),Vector4(.34,.58,.55,.48),Vector4(-.04,.58,.58,.67),Vector4(-.48,.58,.56,.65),Vector4(-.82,.58,.46,.48),Vector4(-1.03,.58,.24,.20)]
-		# The canopy section heights (4th component) follow the profile's cab height (0.70 is the original shape).
-		var canopy_scale := float(p.cab) / .70
-		for n in canopy.size():
-			var cs: Vector4 = canopy[n]
-			canopy[n] = Vector4(cs.x, cs.y, cs.z, cs.w * canopy_scale)
-		loft(glass,canopy,Color("#344c59"),0.,28,false)
-		for n in [0,3,5,6]:
-			var sec: Vector4 = canopy[n]
-			for j in 28:
-				var a := PI*j/28.
-				var e := PI*(j+1)/28.
-				rod(b,Vector3(sec.z*cos(a),sec.y+sec.w*sin(a)+.006,sec.x),Vector3(sec.z*cos(e),sec.y+sec.w*sin(e)+.006,sec.x),.012 if n==3 else .018,paint if n==5 else DARK)
+		_canopy(b, glass, style, paint)
 		for side: float in [-1,1]:
-			rod(b,Vector3(side*.43,.59,.65),Vector3(side*.56,.59,-.65),.017,DARK)
 			b.box(Vector3(side*.29,.51,-.30),Vector3(.36,.10,.52),I,DARK)
 			b.box(Vector3(side*.29,.73,-.56),Vector3(.36,.44,.09),Transform3D(Basis(Vector3.RIGHT,-.16),Vector3.ZERO),DARK)
 			rod(b,Vector3(side*.62,.68,.16),Vector3(side*.85,.77,.16),.025,DARK)

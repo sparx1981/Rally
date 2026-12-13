@@ -116,7 +116,6 @@ func advance(seconds: float) -> void:
 		if snow:
 			_ink.set_shader_parameter("sun_dir", light.global_transform.basis.z)
 			_ink.set_shader_parameter("tone", tone_c)
-		Puffs.set_light(light.global_transform.basis.z, tone_c)
 
 
 ## Call each frame per car. marking = whether the tyres are scrubbing hard right now.

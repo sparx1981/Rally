@@ -4,7 +4,7 @@
 // ragged, wandering edge, and its surface grain comes from the same baked atlas as the road underneath, so the two read as
 // one printed material rather than a flat overlay.
 shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_lambert, specular_disabled;
+render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_lambert;
 
 uniform vec3 leak : source_color = vec3(0.627, 0.376, 0.172);
 uniform float wrap = 0.3;
@@ -41,6 +41,10 @@ void fragment() {
 	// Wandering fringe: the noise only bends the middle of the fade, so a full sector stays solid and an empty one stays empty.
 	float bend = sin(w * 3.14159) * raggedness * 0.22;
 	float a = smoothstep(0.02, 0.98, w + ((n1 - 0.5) * 0.85 + (n2 - 0.5) * 0.35) * bend);
+	// Only full-width countryside sectors supply this UV flag.
+	if (UV.y > 0.5) {
+		a *= smoothstep(0.008, 0.03 + n1 * 0.115 + n2 * 0.04, min(UV.x, 1.0 - UV.x));
+	}
 	vec3 c = COLOR.rgb;
 	if (surf_amount > 0.0) {
 		vec4 t1 = texture(surf_tex, wpos.xz * 0.30);
@@ -61,7 +65,24 @@ void fragment() {
 		c *= 1.0 + d * 0.6 * surf_amount;
 	}
 	c *= 0.96 + 0.08 * n1;
+	float saturation = 0.0;
 	vec3 nv = NORMAL;
+	float closeup = 1.0 - smoothstep(9.0, 38.0, length(wpos - INV_VIEW_MATRIX[3].xyz));
+	if (kind > 0.5 && kind < 1.5) {
+		saturation = smoothstep(0.32, 0.73, n1 * 0.60 + n2 * 0.40 + wet * 0.18);
+		c *= mix(1.13, 0.62, saturation);
+	} else if (kind < 0.5 && closeup > 0.0) {
+		// Jittered stone centres, sloped tops and dark contact edges.
+		vec2 grid = wpos.xz * 8.5;
+		vec2 cell = floor(grid);
+		vec2 jitter = fract(sin(vec2(dot(cell, vec2(21.7,13.1)),dot(cell,vec2(9.7,61.3)))) * 4217.37);
+		vec2 delta = fract(grid) - 0.5 - (jitter - 0.5) * 0.40;
+		float r = length(delta * vec2(1.0, 1.23)) / (0.14 + jitter.x * 0.20);
+		float stone = 1.0 - smoothstep(0.54, 1.0, r);
+		float rim = smoothstep(0.78, 0.96, r) * (1.0 - smoothstep(0.96, 1.16, r));
+		c *= 1.0 + closeup * (stone * (jitter.y - 0.33) * 0.46 - rim * 0.18);
+		nv = normalize(nv + (VIEW_MATRIX * vec4(delta.x, 0.0, delta.y, 0.0)).xyz * stone * closeup * 1.8);
+	}
 	if (relief_k > 0.0) {
 		vec3 cam_p = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 		float nr = 1.0 - smoothstep(40.0, 110.0, length(cam_p - wpos));
@@ -86,7 +107,7 @@ void fragment() {
 	else if (dbg == 3) { ALBEDO = vec3(1.0, 0.0, 1.0); ALPHA = 1.0; }
 	else if (dbg == 4) { ALPHA = 1.0; }
 	else if (dbg == 6) { ALPHA = 0.0; }   // overlay off
-	ROUGHNESS = 1.0;
+	ROUGHNESS = mix(0.96, 0.31, saturation);
 	SPECULAR = 0.0;
 	if (kind > 2.5 && kind < 3.5) {
 		// Ice: a faint sheen at grazing angles.
@@ -103,6 +124,10 @@ void light() {
 		// Patches are thin overlays on the road: they take no shadow-map shading (it flickered them dark red-brown with camera movement).
 		vec3 shadowed = vec3(1.0);
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * shadowed / PI;
+		if (ROUGHNESS < 0.9) {
+			float gloss = pow(max(dot(NORMAL, normalize(VIEW + LIGHT)),0.0), 28.0);
+			SPECULAR_LIGHT += LIGHT_COLOR * gloss * (1.0 - ROUGHNESS) * 0.20 * ATTENUATION;
+		}
 	} else {
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * ATTENUATION / PI;
 	}

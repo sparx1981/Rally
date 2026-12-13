@@ -109,17 +109,19 @@ func _check_snow_stage() -> void:
 	car._sample_wheels(1.0 / 120.0)
 	_expect(stage._snow_compaction.is_empty(), "Airborne car leaves the snow intact")
 	car.airborne = false
-	var before := stage._bank_row(i, 1)[1]
+	# The rounded bank peaks at the centre of its cross section.
+	var crest := stage._bank_row(i, 1).size() / 2
+	var before := stage._bank_row(i, 1)[crest]
 	var left_chunk := stage._snow_banks[0].mesh
 	var right_chunk := stage._snow_banks[1].mesh
 	car._sample_wheels(1.0 / 120.0)
 	stage.refresh_snow_banks()
-	var after := stage._bank_row(i, 1)[1]
+	var after := stage._bank_row(i, 1)[crest]
 	_expect(before.y - after.y > 0.08, "Tyres lower the snowbank crest")
 	_expect(stage._snow_banks[0].mesh != left_chunk and stage._snow_banks[1].mesh != right_chunk,
 		"Compaction rebuilds both sides of a chunk boundary")
 	car.place_at(s + 20.0, 0.0)
 	stage.refresh_snow_banks()
-	_expect(stage._bank_row(i, 1)[1] == after, "The flattened bank persists after the car leaves")
+	_expect(stage._bank_row(i, 1)[crest] == after, "The flattened bank persists after the car leaves")
 	_expect(not stage._snow_compaction.has(Vector2i(i, -1)), "The opposite bank stays intact")
 	stage.free()

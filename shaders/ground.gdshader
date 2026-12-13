@@ -77,10 +77,25 @@ void fragment() {
 	float fl = fract(lay);
 	c *= 1.0 + (mod(floor(lay), 2.0) * 0.035);
 	c *= 1.0 - (1.0 - smoothstep(0.0, 0.05, fl)) * 0.14;
+	float stone_grain = 0.5;
+	float face_weight = max(COLOR.b, 1.0 - smoothstep(0.50, 0.86, wnrm.y));
 	if (rock_amount > 0.0) {
 		float steep = 1.0 - smoothstep(0.5, 0.72, wnrm.y);
 		float strata = 1.0 + (mod(floor(wpos.y / 1.2), 3.0) - 1.0) * 0.06;
-		c = mix(c, rock * strata, steep * rock_amount);
+		if (face_weight > 0.01) {
+			// World-space projection keeps bedding at metre scale on vertical cuts.
+			vec3 weights = pow(abs(wnrm), vec3(4.0));
+			weights /= max(dot(weights, vec3(1.0)), 0.001);
+			vec3 q = wpos * 0.24;
+			stone_grain = texture(noise, q.xy).r;
+			if (surf_amount > 0.0) {
+				stone_grain = dot(weights, vec3(texture(surf_tex, q.zy).b,
+					texture(surf_tex, q.xz).b, texture(surf_tex, q.xy).b));
+			}
+			float bed = fract(wpos.y * 0.84 + 0.19 * stone_grain + 0.12 * sin(dot(p, vec2(0.23,0.13))));
+			float tone = (0.81 + 0.38 * stone_grain) * (0.79 + 0.21 * smoothstep(0.0, 0.09, bed));
+			c = mix(c, rock * strata * tone, face_weight * max(rock_amount, 0.82));
+		}
 		float shore = 1.0 - smoothstep(sea_y + 1.2, sea_y + 2.2, wpos.y);
 		c = mix(c, sand, shore * (1.0 - steep * 0.7));
 	}
@@ -178,7 +193,7 @@ void fragment() {
 	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);
 	NORMAL = nv;
 	ALBEDO = c;
-	ROUGHNESS = 1.0;
+	ROUGHNESS = mix(1.0, 0.67 + 0.29 * stone_grain, face_weight);
 	SPECULAR = 0.0;
 	if (winter > 0.5 && variation > 0.0) {
 		vec3 cam_g = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;

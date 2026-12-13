@@ -85,7 +85,6 @@ func _road_shader() -> Shader:
 	var rainy: bool = wx["kind"] == "rain" or bool(Settings.g("weather_turns"))
 	# A screen-reading road is absent from the opaque color/depth copies used by Depth effects.
 	var ssr: bool = str(Settings.g("preset")) == "ultra" and rainy and DepthFx.wanted() == 0 and not DepthFx.ink_wanted() and not OS.get_cmdline_user_args().has("--nossr")
-	# The frayed road edge is left out on Android: its Adreno shader compiler crashes on the larger road program.
 	var defs := ("#define SSR\n" if ssr else "") + "#define VERGE_BLEND\n"
 	if _road_ssr_shader == null or _road_ssr_defs != defs:
 		_road_ssr_shader = Shader.new()
@@ -100,7 +99,6 @@ var _particles: CPUParticles3D
 var _wind_leaves: CPUParticles3D
 var leaf_litter: LeafLitter
 var birds: Birds
-var _tunnel_heads := PackedVector3Array()
 var _tunnel_roofs: Array[MeshInstance3D] = []
 var _stacked_deck: MeshInstance3D
 var _stacked_road: MeshInstance3D
@@ -184,38 +182,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 	if _moves or _lighting_mode == Catalog.DAWN:
 		_light_presets[1].elev = 9.0
 	wx = _light_presets[tod].duplicate()
-	track.build_stage_route(def, wx.kind)
-	CarModel.tyre_kind = _tyre_kind()
-	var ep: Dictionary = def.get("elev", {})
-	track.index_watercourses()
-	if not track.rx:
-		track.build_barriers(int(def["seed"]), def.get("barriers", []))
-	track.terrain = Terrain.new()
-	var bank_height: float = {"gorge": 8.5, "canyon": 6.4, "alpine": 7.2, "moor": 3.2, "autumn": 4.2, "pinewood": 2.6}.get(def["loc_id"], 0.0)
-	track.terrain.build(track, float(ep.get("hills", 10.0)), int(def["seed"]) + 5, 1.0, bank_height, def["loc_id"] in ["meadow", "moor", "pinewood", "autumn"], str(def.get("landform", "")))
-	if def.has("coast"):
-		var cst: Dictionary = def["coast"]
-		var lo := INF
-		for e in track.elev:
-			lo = minf(lo, e)
-		track.terrain.make_coast(track, lo + float(cst["sea"]), float(cst["edge"]), bool(cst.get("beach", false)), int(def["seed"]) + 9)
-		track.add_cliff_barriers()
-	if not track.stacked_crossing.is_empty():
-		var center: Vector2 = track.stacked_crossing.center
-		track.terrain.flatten_disc(center, 14.5, track.road_h(track.stacked_crossing.lower) - 0.20, 11.0)
-	if track.rx:
-		track.terrain.conform_to_road(track, 44.0 if bool(def.get("rx", {}).get("stadium", false)) else 0.0)
-	for br in track.bridges:
-		if br.get("stacked", false):
-			continue
-		track.terrain.carve_river(br["a"], br["b"], br["water_y"], br.channel)
-	for f in track.features:
-		if f["type"] == "splash":
-			var i: int = f["i"]
-			var reach := track.nrm[i] * (track.width * 0.5 + 16.0)
-			track.terrain.carve_river(track.pts[i] - reach, track.pts[i] + reach, f["water_y"], 3.6, 0.38, true)
-	if not track.circuit:
-		track.terrain.flatten_disc(parc_center(), 26.0, track.road_h_i(track.index_at(track.length - PARC_BACK)) - 0.1)
+	build_track_geometry()
 	_make_materials()
 	_make_lights()
 	helicopter = Helicopter.new()
@@ -307,6 +274,46 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 	Settings.changed.connect(_on_settings_changed)
 
 
+## Build physics geometry independently of rendering for route audits.
+func build_track_geometry() -> void:
+	track.build_stage_route(def, wx.kind)
+	CarModel.tyre_kind = _tyre_kind()
+	var ep: Dictionary = def.get("elev", {})
+	if not track.rx:
+		track.build_barriers(int(def["seed"]), def.get("barriers", []))
+	track.terrain = Terrain.new()
+	var bank_height: float = {"gorge": 8.5, "canyon": 6.4, "alpine": 7.2, "moor": 3.2, "autumn": 4.2, "pinewood": 2.6}.get(def["loc_id"], 0.0)
+	track.terrain.build(track, float(ep.get("hills", 10.0)), int(def["seed"]) + 5, 1.0, bank_height, def["loc_id"] in ["meadow", "moor", "pinewood", "autumn"], str(def.get("landform", "")))
+	if def.has("coast"):
+		var cst: Dictionary = def["coast"]
+		var lo := INF
+		for e in track.elev:
+			lo = minf(lo, e)
+		track.terrain.make_coast(track, lo + float(cst["sea"]), float(cst["edge"]), bool(cst.get("beach", false)), int(def["seed"]) + 9)
+	if not track.stacked_crossing.is_empty():
+		var center: Vector2 = track.stacked_crossing.center
+		track.terrain.flatten_disc(center, 14.5, track.road_h(track.stacked_crossing.lower) - 0.20, 11.0)
+	if track.rx:
+		track.terrain.conform_to_road(track, 44.0 if bool(def.get("rx", {}).get("stadium", false)) else 0.0)
+	track.index_watercourses()
+	for br in track.bridges:
+		if br.get("stacked", false):
+			continue
+		track.terrain.carve_river(br["a"], br["b"], br["water_y"], br.channel,1.65,not br.dry)
+	for f in track.features:
+		if f["type"] == "splash":
+			var i: int = f["i"]
+			var reach := track.nrm[i] * float(f.reach)
+			track.terrain.carve_river(track.pts[i] - reach, track.pts[i] + reach, f["water_y"], 3.6, 0.38, true)
+	if not track.circuit:
+		track.terrain.flatten_disc(parc_center(), 26.0, track.road_h_i(track.index_at(track.length - PARC_BACK)) - 0.1)
+	for stream in track.watercourses:
+		for side: float in [-1.,1.]:
+			var end := stream.middle + stream.flow*side*stream.length*.5
+			track.terrain.cover_stream_end(track,end,stream.flow,stream.width,stream.level)
+	track.add_cliff_barriers()
+
+
 func _exit_tree() -> void:
 	if Settings.changed.is_connected(_on_settings_changed):
 		Settings.changed.disconnect(_on_settings_changed)
@@ -350,7 +357,7 @@ func apply_settings() -> void:
 	if leaf_litter:
 		var quality := float(Settings.g("particles"))
 		var amount := roundi(lerpf(24.0, 75.0, quality))
-		if _wind_leaves.amount != amount:
+		if _wind_leaves and _wind_leaves.amount != amount:
 			_wind_leaves.amount = amount
 		leaf_litter.configure(quality, float(Settings.g("draw_distance")))
 
@@ -363,6 +370,13 @@ func _tyre_kind() -> String:
 	if loc in ["harbour", "cliffs", "alpine"] or (track.rx and str(def.get("rx", {}).get("surface", "")) == "tarmac"):
 		return "tarmac"
 	return "gravel"
+
+
+func _natural_road() -> bool:
+	if not track.rx:
+		return true
+	var circuit: Dictionary = def.get("rx", {})
+	return not circuit.get("stadium", false) and circuit.get("kit", "") != "D"
 
 
 func _make_materials() -> void:
@@ -403,7 +417,7 @@ func _make_materials() -> void:
 	road_mat.set_shader_parameter("leak", leak)
 	road_mat.set_shader_parameter("wrap", wrap_v)
 	road_mat.set_shader_parameter("road", pal["road"])
-	if not track.rx:
+	if _natural_road():
 		road_mat.set_shader_parameter("verge_col", pal["ground"])
 		road_mat.set_shader_parameter("verge_mix", 1.0)
 		if str(def["loc_id"]) in ["meadow", "moor", "autumn", "pinewood", "cliffs"]:
@@ -459,27 +473,15 @@ func _make_lights() -> void:
 	_apply_lighting(_from_phase)
 
 
-## How strongly street or track lamps light a spot on the ground (0 = not at all), for the cars passing under them.
-func street_light_at(p: Vector3) -> Vector4:
-	var tunnel_best := Vector4.ZERO
-	for head in _tunnel_heads:
-		var delta := head - p
-		var intensity := (1.0 - smoothstep(2.0, 10.0, Vector2(delta.x, delta.z).length())) * (1.0 - smoothstep(4.0, 6.0, absf(delta.y)))
-		if intensity > tunnel_best.w:
-			tunnel_best = Vector4(head.x, head.y, head.z, intensity * 0.75)
-	if _lamp_level <= 0.3:
-		return tunnel_best
-	_cache_lamp_heads()
-	var best := tunnel_best
-	for head in _head_cache:
-		var vertical := head.y - p.y
-		if vertical <= 0.0 or vertical >= 15.0:
-			continue
-		var horizontal := Vector2(head.x - p.x, head.z - p.z).length()
-		var intensity := (1.0 - smoothstep(2.0, 12.0, horizontal)) * smoothstep(0.3, 0.78, _lamp_level)
-		if intensity > best.w:
-			best = Vector4(head.x, head.y, head.z, intensity)
-	return best
+## Fixed local lights fade out beyond the racing camera. Only nearby lights
+## use shadow maps on desktop High/Ultra. Keep the Android caster guard.
+static func configure_local_light(lamp: Light3D) -> void:
+	lamp.distance_fade_enabled = true
+	lamp.distance_fade_begin = 70.
+	lamp.distance_fade_length = 18.
+	lamp.distance_fade_shadow = 22.
+	lamp.shadow_enabled = int(Settings.g("shadows")) >= 2 and not OS.has_feature("android") and not Settings.no_shadow_lights()
+	lamp.shadow_opacity = .68
 
 
 func _cache_lamp_heads() -> void:
@@ -515,6 +517,8 @@ func _update_wet_reflections(focus: Vector3) -> void:
 	var n := pts.size()
 	while pts.size() < 8:
 		pts.append(Vector3.ZERO)
+	var sodium: bool = def.loc_id in ["harbour","cliffs","canyon"]
+	road_mat.set_shader_parameter("lamp_tint",Color("#daeaff") if rx_props else Color("#ffa850") if sodium else Color("#ffd9a8"))
 	road_mat.set_shader_parameter("lamp_pts", pts)
 	road_mat.set_shader_parameter("lamp_n", n)
 	road_mat.set_shader_parameter("refl", _lamp_level if n > 0 else 0.0)
@@ -779,7 +783,11 @@ func _sky_colors(index: int) -> Array[Color]:
 	match kind():
 		"rain": return [Color("#aab6b6"), Color("#566878"), Color("#7e8b92")]
 		"snow": return [Color("#e3e7ed"), Color("#8499b8"), Color("#f4f1ea")]
-	return [Color("#f1dfc3"), Color("#5f93bf"), Color("#fff2d8")]
+	if def.loc_id in ["cliffs","harbour","lakes","alpine","taiga"]:
+		return [Color("#c1d7df"),Color("#477faa"),Color("#f3f5f6")]
+	if def.loc_id in ["gorge","canyon","arena"] or def.get("rx",{}).get("kit","") == "C":
+		return [Color("#ead5b8"),Color("#5189af"),Color("#fff1df")]
+	return [Color("#d3dfdf"), Color("#5388b8"), Color("#fff8eb")]
 
 
 func _apply_lighting(phase: float) -> void:
@@ -809,17 +817,20 @@ func _apply_lighting(phase: float) -> void:
 	var glow := sin(clampf(phase, 0.0, 2.0) * PI * 0.5)
 	var stormy := kind() == "rain"
 	var zen: Color = warm[1].lerp(cool[1], mix_amount)
-	var mid_col := horizon.lerp(zen, 0.45).lerp(Color("#d98a92"), glow * 0.55 * (0.35 if stormy else 1.0))
+	var mid_col := horizon.lerp(zen, 0.45).lerp(Color("#d98a92"), glow * 0.32 * (0.35 if stormy else 1.0))
 	sky_mat.set_shader_parameter("mid_ink", mid_col)
 	road_mat.set_shader_parameter("sky_tint", horizon.lerp(zen, 0.3))
 	paper_mat.set_shader_parameter("rim_color", horizon.lerp(Color.WHITE, 0.35))
+	var glazing := CarModel._glass_material()
+	glazing.set_shader_parameter("horizon", horizon)
+	glazing.set_shader_parameter("zenith", zen)
 	paper_mat.set_shader_parameter("glass_horizon", horizon)
 	paper_mat.set_shader_parameter("glass_zenith", zen)
 	paper_mat.set_shader_parameter("glass_night", darkness)
 	sky_mat.set_shader_parameter("glow_amount", minf(glow, 0.7))
 	sky_mat.set_shader_parameter("glow_ink", Color("#ffd8ac").lerp(Color("#ff9c78") if _morning else Color("#ff6a38"), glow))
 	sky_mat.set_shader_parameter("moon_ink", Color("#d4e0ff"))
-	sky_mat.set_shader_parameter("light_dir", _sky_direction(lerpf(altitude - 10.0 * glow, -6.0, darkness), azimuth))
+	sky_mat.set_shader_parameter("light_dir", _sky_direction(lerpf(altitude, -6.0, darkness), azimuth))
 	sky_mat.set_shader_parameter("moon_dir", _sky_direction(_light_presets[2].elev, azimuth))
 	sky_mat.set_shader_parameter("light_ink", Color("#fff2d1").lerp(Color("#ffa660"), smoothstep(0.0, 1.0, phase)))
 	sky_mat.set_shader_parameter("night_amount", darkness)
@@ -888,7 +899,7 @@ func _make_ground() -> void:
 	var holder := Node3D.new()
 	holder.name = "Terrain"
 	add_child(holder)
-	track.terrain.build_meshes(holder, ground_mat)
+	track.terrain.build_meshes(holder, ground_mat, 28, track)
 	# A wide base sheet far below, so high views never see past the landscape edge.
 	var b = track.bounds().grow(900.0)
 	var pm := PlaneMesh.new()
@@ -1019,12 +1030,15 @@ func _apply_verge_openness() -> void:
 	var n := track.pts.size()
 	var crowd := PackedFloat32Array()
 	crowd.resize(n)
-	var reach := int(70.0 / Track.STEP)
+	var reach := int(42.0 / Track.STEP)
 	for pl in scenery.placements:
 		var k := str(pl["kind"])
 		if not (k in ["house", "barn", "cabin"] or k in Pieces.BUILDINGS):
 			continue
 		var ic := track.index_at(float(pl["s"]))
+		# Distant farmhouses and hillside villages do not define a kerb.
+		if track.pts[ic].distance_to(pl.pos) > track.road_half_width(track.dist[ic]) + 13.0:
+			continue
 		for j in range(maxi(0, ic - reach), mini(n, ic + reach + 1)):
 			crowd[j] += 1.0 - float(absi(j - ic)) / float(reach + 1)
 	for ch in _road_chunks:
@@ -1032,7 +1046,9 @@ func _apply_verge_openness() -> void:
 		var col: PackedColorArray = arr[Mesh.ARRAY_COLOR]
 		for i in range(int(ch["i0"]), int(ch["i1"]) + 1):
 			var base := (i - int(ch["i0"])) * ROAD_VERTICES_PER_ROW
-			var open := 1.0 - smoothstep(0.6, 2.0, crowd[i])
+			var open := 1.0 - smoothstep(1.5, 3.5, crowd[i])
+			if not track.bridge_at(track.dist[i], 0.).is_empty() or track.on_stacked_span(track.dist[i]):
+				open = 0.
 			col[base] = Color(1, open, 1, 1)
 			col[base + 1] = Color(1, open, 1, 1)
 		arr[Mesh.ARRAY_COLOR] = col
@@ -1085,6 +1101,7 @@ func _surface_strip(s0: float, s1: float, col: Color, kind: String) -> void:
 	while i < i1:
 		var j := mini(i + chunk, i1)
 		var b := PaperKit.Builder.new(i)
+		var uv := PackedVector2Array()
 		for k in range(i, j):
 			var d0 := minf(track.dist[k] - s0, s1 - track.dist[k])
 			var d1 := minf(track.dist[k + 1] - s0, s1 - track.dist[k + 1])
@@ -1110,9 +1127,21 @@ func _surface_strip(s0: float, s1: float, col: Color, kind: String) -> void:
 				if qn.y < 0.0:
 					qn = -qn
 				qn = qn.normalized() if qn.length() > 0.0001 else Vector3.UP
+				var first := b.v.size()
 				b.quad4(a0, a1, b1, b0, qn, cols0[q], cols1[q], cols1[q], cols0[q])
+				for vertex in range(first,b.v.size()):
+					var left := b.v[vertex] == a0 or b.v[vertex] == a1
+					uv.append(Vector2(0. if left else 1., 1. if _natural_road() else 0.))
 		var mi := MeshInstance3D.new()
-		mi.mesh = b.mesh()
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = b.v
+		arrays[Mesh.ARRAY_NORMAL] = b.n
+		arrays[Mesh.ARRAY_COLOR] = b.c
+		arrays[Mesh.ARRAY_TEX_UV] = uv
+		var strip := ArrayMesh.new()
+		strip.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mi.mesh = strip
 		mi.material_override = patch_material(kind)
 		if not track.stacked_crossing.is_empty():
 			# An overlay lying on the upper deck dissolves with it, or it would hide the car passing underneath.
@@ -1134,11 +1163,14 @@ var _dirty_snow_banks: Dictionary[int, bool] = {}
 
 
 ## Snow banks sit over the terrain shoulder and keep a record of tyre impacts.
+var _sand_banks := false
+
 func _make_edge_banks() -> void:
 	if track.rx:
 		return
 	var snowy: bool = str(def.get("loc_id", "")) in ["alpine", "lakes", "taiga"] or kind() == "snow"
-	if not snowy:
+	_sand_banks = not snowy and def.loc_id in ["canyon","gorge"]
+	if not snowy and not _sand_banks:
 		return
 	var i := track.index_at(track.start_s)
 	var i_end := track.index_at(track.finish_s)
@@ -1156,13 +1188,12 @@ func _make_edge_banks() -> void:
 
 
 func _bank_clear(s: float, side: int) -> bool:
-	return track.barriers_at(s, side).is_empty() and track.bridge_at(s, 14.0).is_empty() and not track.on_stacked_span(s)
+	return track.barriers_at(s, side).is_empty() and track.bridge_at(s, 14.0).is_empty() and not track.on_stacked_span(s) and track.feature_at(s, "splash", 1.5).is_empty()
 
 
 func _snow_bank_mesh(first: int, last: int) -> ArrayMesh:
-	var col := Color("#f3f4f8")
-	var shade := PaperKit.lin(Color("#dfe5f1"))
-	var crushed := col.lerp(Color("#b1c0d2"), 0.43)
+	var col := Color(def.pal.ground).lerp(Color("#e6b479"),.35) if _sand_banks else Color("#f3f4f8")
+	var crushed := col.darkened(.24) if _sand_banks else Color("#cdd8e9")
 	var b := PaperKit.Builder.new(first)
 	for side: int in [-1, 1]:
 		var row := _bank_row(first, side)
@@ -1171,8 +1202,12 @@ func _snow_bank_mesh(first: int, last: int) -> ArrayMesh:
 			var next := _bank_row(j, side)
 			if _bank_clear(track.dist[i], side) and _bank_clear(track.dist[j], side):
 				var amount := maxf(_snow_compaction.get(Vector2i(i, side), 0.0), _snow_compaction.get(Vector2i(j, side), 0.0))
-				b.quad(row[0], next[0], next[1], row[1], Vector3.UP, PaperKit.lin(col.lerp(crushed, amount)))
-				b.quad(row[1], next[1], next[2], row[2], Vector3.UP, shade)
+				for k in row.size()-1:
+					var normal := (next[k]-row[k]).cross(row[k+1]-row[k]).normalized()
+					if normal.y < 0:
+						normal = -normal
+					var tint := col.lerp(crushed,amount).darkened(.08*absf(normal.y-1.))
+					b.quad(row[k],next[k],next[k+1],row[k+1],normal,PaperKit.lin(tint))
 			row = next
 	return b.mesh()
 
@@ -1184,20 +1219,43 @@ func _bank_row(i: int, side: int) -> PackedVector3Array:
 	var crest := 0.42 * (0.5 + 0.9 * absf(sin(s * 0.11 + float(def.seed))))
 	var reach := track.shoulder_width(s, side)
 	var row := PackedVector3Array()
-	for point: Vector2 in [Vector2(0.15, 0.022), Vector2(0.90 + cut * 0.44, 0.04 + crest * (1.0 - cut * 0.88)), Vector2(reach + 0.05, 0.014)]:
-		var lat := side * (hw + point.x)
+	# Fade out before the ford so the shoulder cannot dam the water.
+	var ford := track.feature_at(s, "splash", 8.)
+	if not ford.is_empty():
+		crest *= smoothstep(5.,11.,absf(s-float(ford.s)))
+	if _sand_banks:
+		crest *= .64 * smoothstep(-.7,.35,sin(s*.037+side))
+	for k in 9:
+		var u := k / 8.
+		var offset := lerpf(.06,reach,u)
+		var lat := side * (hw + offset)
 		var xy := track.pts[i] + track.nrm[i] * lat
-		var base := track.surface_height(xy, s, lat) + lerpf(ROAD_Y, 0.012, clampf(point.x / reach, 0, 1))
-		row.append(Vector3(xy.x, base + point.y, xy.y))
+		var base := track.surface_height(xy,s,lat) + lerpf(ROAD_Y,.012,u)
+		var profile := sin(PI*u)
+		# Displaced loose material builds a smaller rolled lip on the far side.
+		var lift := profile*profile*crest*(1.-cut*.92) + cut*crest*.32*exp(-65.*pow(absf(u-.76),2.))
+		row.append(Vector3(xy.x,base+lift-.012,xy.y))
 	return row
 
 
+func bank_surface(s: float, lat: float) -> String:
+	if _snow_banks.is_empty() or s < track.start_s or s > track.finish_s:
+		return ""
+	var side := 1 if lat > 0. else -1
+	var beyond := absf(lat) - track.road_half_width(s)
+	if beyond < .06 or beyond > track.shoulder_width(s,side) or not _bank_clear(s,side):
+		return ""
+	if _sand_banks and sin(s*.037+side) <= -.7:
+		return ""
+	return "sand" if _sand_banks else "deep snow"
+
+
 func compact_snow_bank(s: float, lat: float, speed: float) -> void:
-	if _snow_banks.is_empty() or speed < 0.8:
+	if _snow_banks.is_empty() or speed < 0.25:
 		return
 	var side := 1 if lat > 0.0 else -1
 	var beyond := absf(lat) - track.road_half_width(s)
-	if beyond < 0.02 or beyond > 2.9 or not _bank_clear(s, side):
+	if beyond < 0.02 or beyond > track.shoulder_width(s,side) or not _bank_clear(s, side):
 		return
 	var end := track.index_at(track.finish_s)
 	var near := track.index_at(s)
@@ -2098,6 +2156,11 @@ func _sync_patch_mats() -> void:
 		m.set_shader_parameter("dbg", int(Settings.g("patch_debug")))
 
 
+func patch_color(label: String) -> Color:
+	var base_road := Color(def.pal.road)
+	return {"gravel": base_road.lightened(0.18), "mud": Color("#86694c"), "ice": Color("#c9dcea"), "deep snow": Color("#f4f5f8"), "bare road": Color("#66625b")}[label]
+
+
 ## Visuals for the hazards: water splashes, chicane bales (solid), surface patches, ramp struts.
 func _make_hazards() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -2109,7 +2172,7 @@ func _make_hazards() -> void:
 		var hd := track.heading_at(i)
 		match f["type"]:
 			"splash":
-				var wl := track.width * 0.5 + 16.0
+				var wl := float(f.reach)
 				var stream := _water_sheet(wl * 2.0, 3.6, Color("#7895a4"), i, track.width * 0.5)
 				stream.position = Vector3(p.x, float(f["water_y"]), p.y)
 				stream.rotation.y = hd + PI * 0.5
@@ -2137,13 +2200,13 @@ func _make_hazards() -> void:
 			continue   # rallycross sectors are drawn by _make_rx_surfaces
 		var b := PaperKit.Builder.new(rng.randi())
 		var len_s: float = float(pt["s1"]) - float(pt["s0"])
-		var base_road := Color(def["pal"]["road"])
-		var col: Color = {"gravel": base_road.lightened(0.18), "mud": Color("#86694c"), "ice": Color("#c9dcea"), "deep snow": Color("#f4f5f8"), "bare road": Color("#66625b")}[pt["kind"]]
+		var col := patch_color(pt.kind)
 		# A patch fades into the road instead of starting on a line: along its ends over about 14 m, and across any edge that
 		# is not the road's own edge over about 1.8 m. Every corner carries its own alpha; the patch shader frays it with noise.
 		var half_w := track.width * 0.5
-		var steps := maxi(2, ceili(len_s / 2.0))
-		var cols_n := maxi(2, ceili((float(pt.lat1) - float(pt.lat0)) / 1.3))
+		var muddy: bool = pt.kind == "mud"
+		var steps := maxi(2, ceili(len_s / (.65 if muddy else 2.)))
+		var cols_n := maxi(2, ceili((float(pt.lat1) - float(pt.lat0)) / (.17 if muddy else 1.3)))
 		var weight := func(sv: float, lv: float) -> float:
 			var w := clampf(minf(sv - float(pt.s0), float(pt.s1) - sv) / 14.0, 0.0, 1.0)
 			if float(pt.lat0) > -half_w + 0.05:
@@ -2169,26 +2232,23 @@ func _make_hazards() -> void:
 				var w11: float = weight.call(s_b, l1)
 				if maxf(maxf(w00, w01), maxf(w10, w11)) < 0.03:
 					continue
-				var tone := 0.014 * float((k + c) % 3)
 				var q0 := pa + na * l0
 				var q1 := pa + na * l1
 				var q2 := pb + nb * l1
 				var q3 := pb + nb * l0
-				b.quad4(Vector3(q0.x, y_a, q0.y), Vector3(q3.x, y_b, q3.y), Vector3(q2.x, y_b, q2.y), Vector3(q1.x, y_a, q1.y), Vector3.UP,
-					PaperKit.lin(col.lightened(tone), w00), PaperKit.lin(col.lightened(tone), w10),
-					PaperKit.lin(col.lightened(tone), w11), PaperKit.lin(col.lightened(tone), w01))
+				var a0 := Vector3(q0.x,y_a+l0*track.bank_at(s_a),q0.y)
+				var a1 := Vector3(q1.x,y_a+l1*track.bank_at(s_a),q1.y)
+				var b0 := Vector3(q3.x,y_b+l0*track.bank_at(s_b),q3.y)
+				var b1 := Vector3(q2.x,y_b+l1*track.bank_at(s_b),q2.y)
+				if muddy:
+					a0.y += w00*Track.rut_height(s_a,l0)
+					a1.y += w01*Track.rut_height(s_a,l1)
+					b0.y += w10*Track.rut_height(s_b,l0)
+					b1.y += w11*Track.rut_height(s_b,l1)
+				var norm := (b0-a0).cross(a1-a0).normalized()
+				b.quad4(a0,b0,b1,a1,norm if norm.y>0 else -norm,
+					PaperKit.lin(col,w00),PaperKit.lin(col,w10),PaperKit.lin(col,w11),PaperKit.lin(col,w01))
 				var wm: float = weight.call((s_a + s_b) * 0.5, (l0 + l1) * 0.5)
-				if wm > 0.9 and pt.kind == "mud" and c == cols_n / 2:
-					for rut: float in [0.30, 0.68]:
-						var ra := pa + na * lerpf(pt.lat0, pt.lat1, rut)
-						var rb := pb + nb * lerpf(pt.lat0, pt.lat1, rut)
-						var width := Vector3(na.x, 0, na.y) * 0.2
-						var rc := PaperKit.lin(Color("#715640"), 0.75)
-						var re := PaperKit.lin(Color("#715640"), 0.0)
-						var pra := Vector3(ra.x, y_a + 0.008, ra.y)
-						var prb := Vector3(rb.x, y_b + 0.008, rb.y)
-						b.quad4(pra - width, prb - width, prb, pra, Vector3.UP, re, re, rc, rc)
-						b.quad4(pra, prb, prb + width, pra + width, Vector3.UP, rc, rc, re, re)
 				if wm > 0.9 and pt.kind == "ice" and k % 4 == 2 and c == cols_n / 2:
 					var ia := pa + na * lerpf(pt.lat0, pt.lat1, 0.27)
 					var ib := pb + nb * lerpf(pt.lat0, pt.lat1, 0.46)
@@ -2230,7 +2290,7 @@ func _bar_xf(p0: Vector2, p1: Vector2, y0: float, y1: float, out: Vector2, lengt
 		along = -along
 		zdir = -zdir
 	var ydir := zdir.cross(along).normalized()
-	return Transform3D(Basis(along * (seg_len / length), ydir, zdir), Vector3((p0.x + p1.x) * 0.5, (y0 + y1) * 0.5 + 0.1, (p0.y + p1.y) * 0.5))
+	return Transform3D(Basis(along * (seg_len / length), ydir, zdir), Vector3((p0.x + p1.x) * 0.5, (y0 + y1) * 0.5, (p0.y + p1.y) * 0.5))
 
 
 ## Fill shallow cuts beneath the wall's footprint, including mid-segment dips between terrain cells.
@@ -2239,17 +2299,22 @@ func _barrier_footing(b: PaperKit.Builder, a: Vector2, z: Vector2, ya: float, yz
 	for side: float in [-1.0, 1.0]:
 		var offset := out * width * side * 0.86
 		var n := Vector3(out.x * side, 0.0, out.y * side)
-		for j in 2:
-			var u := j * 0.5
-			var v := u + 0.5
+		for j in 4:
+			var u := j * 0.25
+			var v := u + 0.25
 			var p0 := a.lerp(z, u) + offset
 			var p1 := a.lerp(z, v) + offset
-			var h0 := lerpf(ya, yz, u) + 0.045
-			var h1 := lerpf(ya, yz, v) + 0.045
+			var h0 := lerpf(ya, yz, u) + 0.09
+			var h1 := lerpf(ya, yz, v) + 0.09
 			var low0 := minf(h0, track.terrain.height(p0) - 0.08)
 			var low1 := minf(h1, track.terrain.height(p1) - 0.08)
-			if maxf(h0 - low0, h1 - low1) < 0.10:
+			if maxf(h0 - low0, h1 - low1) < 0.105:
 				continue
+			if side > 0. and maxf(h0-low0,h1-low1) > .16:
+				var across := Vector3(offset.x,0,offset.y)*2.
+				var top0 := Vector3(p0.x,h0,p0.y)
+				var top1 := Vector3(p1.x,h1,p1.y)
+				b.quad(top0,top1,top1-across,top0-across,Vector3.UP,shade)
 			b.quad(Vector3(p0.x, low0, p0.y), Vector3(p1.x, low1, p1.y),
 				Vector3(p1.x, h1, p1.y), Vector3(p0.x, h0, p0.y), n, shade)
 
@@ -2302,14 +2367,29 @@ func _make_barriers() -> void:
 				var thick: float = {"tyre": 0.5, "jersey": 0.3, "island": 0.5, "hay": 0.55}.get(kind, 0.0)
 				var lat0 := side * (track.barrier_wall(bar, k) + thick)
 				var lat1 := side * (track.barrier_wall(bar, k2) + thick)
-				var p0 := track.pts[i0] + track.nrm[i0] * lat0
-				var p1 := track.pts[i1] + track.nrm[i1] * lat1
+				var p0 := track.edge_point(k, lat0)
+				var p1 := track.edge_point(k2, lat1)
+				if bar.has("join_s"):
+					if is_equal_approx(k,bar.join_s):
+						p0 = bar.join_point
+					if is_equal_approx(k2,bar.join_s):
+						p1 = bar.join_point
 				var y0 := track.surface_height(p0, k, lat0) - 0.065
 				var y1 := track.surface_height(p1, k2, lat1) - 0.065
-				if track.rx and armco:
+				if bar.has("join_s"):
+					y0 = lerpf(track.road_h(k),y0,smoothstep(0.,5.,absf(k-bar.join_s)))
+					y1 = lerpf(track.road_h(k2),y1,smoothstep(0.,5.,absf(k2-bar.join_s)))
+				if armco:
 					# Armco protects the road edge, including beside excavated drops.
-					y0 = track.road_h(k) + lat0 * track.bank_at(k) - 0.065
-					y1 = track.road_h(k2) + lat1 * track.bank_at(k2) - 0.065
+					y0 = maxf(y0, track.road_h(k) + lat0 * track.bank_at(k) - 0.065)
+					y1 = maxf(y1, track.road_h(k2) + lat1 * track.bank_at(k2) - 0.065)
+				# Seat the supports on actual terrain, including the downhill side
+				# of the shoulder. Never fill an underpass with a foundation.
+				if kind in ["armco","wall","fence","hedge"] and not track.on_stacked_span((k+k2)*.5) and track.bridge_at((k+k2)*.5,0.).is_empty():
+					var footing_width := .32 if kind in ["wall","hedge"] else .13
+					var out := track.nrm[i0]*side
+					var shift := out*.45 if hedge_st != null else Vector2.ZERO
+					_barrier_footing(b,p0+shift,p1+shift,y0,y1,out,footing_width)
 				if kind == "hedge":
 					var along3 := Vector3(p1.x - p0.x, y1 - y0, p1.y - p0.y)
 					var seg_len := along3.length()
@@ -2388,6 +2468,9 @@ func _make_barriers() -> void:
 				k = k2
 			var mi := MeshInstance3D.new()
 			mi.mesh = hedge_st.commit() if hedge_st != null else b.mesh()
+			if hedge_st != null and not b.v.is_empty():
+				# The authored hedge and its generated footing use different vertex formats.
+				mi.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, b.mesh().surface_get_arrays(0))
 			var on_stack := not track.stacked_crossing.is_empty() and s < float(track.stacked_crossing.upper) + float(track.stacked_crossing.half) + 4.0 and s_end > float(track.stacked_crossing.upper) - float(track.stacked_crossing.half) - 4.0
 			mi.material_override = fade_paper_mat() if on_stack else paper_mat
 			mi.position = Vector3.ZERO
@@ -2460,8 +2543,9 @@ func _rx_wall(b: PaperKit.Builder, kind: String, p0: Vector2, p1: Vector2, y0: f
 	var seg := dir.length()
 	if seg < 0.01:
 		return
-	var yaw := atan2(dir.x, dir.y)
-	var frame := Transform3D(Basis(Vector3.UP, yaw), Vector3((p0.x + p1.x) * 0.5, (y0 + y1) * 0.5, (p0.y + p1.y) * 0.5))
+	var along := Vector3(dir.x, y1-y0, dir.y) / seg
+	var frame := Transform3D(Basis(Vector3(dir.y,0,-dir.x)/seg, Vector3.UP, along),
+			Vector3((p0.x + p1.x) * 0.5, (y0 + y1) * 0.5, (p0.y + p1.y) * 0.5))
 	match kind:
 		"tyre":
 			var red_stack := _bar_mesh("tyre_stack_red")
@@ -2742,8 +2826,10 @@ func _riverbanks(sheet: MeshInstance3D, length: float, width: float, seed_v: int
 			if absf(z) < ford_gap:
 				last.clear()
 				continue
-			var edge := Track.channel_x(z, side, width, seed_v)
-			var outer := Vector3(edge + side * 5.4, 0, z)
+			var breadth := Track.ford_width(z,ford_gap-1.) if ford_gap > 0. else width
+			var edge := Track.channel_x(z, side, breadth, seed_v)
+			var spread := .5 + .5*sin(z*.27 + seed_v + side)
+			var outer := Vector3(edge + side * (5.1 + 1.7*spread), 0, z)
 			var world := sheet.transform * outer
 			outer.y = track.terrain.height(Vector2(world.x, world.z)) - sheet.position.y - 0.15
 			var taper := smoothstep(0.0, 5.0, length * 0.5 - absf(z))
@@ -2755,13 +2841,15 @@ func _riverbanks(sheet: MeshInstance3D, length: float, width: float, seed_v: int
 			var toe := edge - side * (0.13 + shelf * 1.35)
 			var strand := edge + side * (0.48 - shelf * 1.1)
 			var row := PackedVector3Array([Vector3(toe, -0.055, z), Vector3(strand, 0.13, z),
-				Vector3(edge + side * 1.65, maxf(ridge, outer.y * 0.62), z), outer])
+				Vector3(edge + side * (1.05 + .38*spread), maxf(ridge*.57, outer.y*.29), z),
+				Vector3(edge + side * (2.15 + .85*spread), maxf(ridge, outer.y*.58), z),
+				Vector3(edge + side * (3.28 + 1.2*spread), maxf(ridge*.78, outer.y*.82), z), outer])
 			if not last.is_empty():
-				for j in 3:
+				for j in row.size()-1:
 					var normal := (row[j] - last[j]).cross(last[j + 1] - last[j]).normalized()
 					if normal.y < 0:
 						normal = -normal
-					if j == 2:
+					if j >= 2:
 						turf.quad(last[j], row[j], row[j + 1], last[j + 1], normal, Color.WHITE)
 					else:
 						b.quad(last[j], row[j], row[j + 1], last[j + 1], normal, colors[j])
@@ -3398,8 +3486,9 @@ func _make_weather(rebuild := false) -> void:
 	elif amb_id in ["pinewood", "moor", "taiga", "lakes", "autumn"]:
 		amb_env = "forest"
 	Sfx.set_ambience(kind, amb_env)
-	if def.get("leaves", false) and not rebuild:
-		_make_leaves()
+	if (def.get("leaves", false) or (def.loc_id in ["autumn","pinewood"] and kind != "snow")) and not rebuild:
+		if def.get("leaves", false):
+			_make_leaves()
 		leaf_litter = LeafLitter.new()
 		leaf_litter.name = "LeafLitter"
 		add_child(leaf_litter)
@@ -3669,11 +3758,13 @@ func _sync_car_mat() -> void:
 	_car_mat.set_shader_parameter("car_finish", 1.0 if finish_on else 0.0)
 	_car_mat.set_shader_parameter("rim", (1.9 if kind() == "rain" else 1.0) if Settings.fx_level() >= 1 else 0.0)
 	_car_mat.set_shader_parameter("edge_dark", 0.55 if Settings.fx_level() >= 1 else 0.0)
+	preload("res://scripts/car/hopper_exterior.gd").sync_finish(_car_mat)
 	for rival in _rival_materials:
 		rival.shader = _car_mat.shader
 		for u in _car_mat.shader.get_shader_uniform_list():
 			if u.name not in ["dirt", "dirt_col"]:
 				rival.set_shader_parameter(u.name, _car_mat.get_shader_parameter(u.name))
+		preload("res://scripts/car/hopper_exterior.gd").sync_finish(rival)
 	if _cockpit_mat != null:
 		for u in _car_mat.shader.get_shader_uniform_list():
 			var cn: String = u["name"]
@@ -3928,7 +4019,7 @@ func apply_haze() -> void:
 		dawn = clampf(1.0 - absf(_cur_phase - 1.0) * 1.6, 0.0, 1.0)   # thickest at first light, burns off towards day
 	elif tod == 1 and not _moves:
 		dawn = 0.3
-	env.fog_density = 0.0018 + 0.0035 * dawn
+	env.fog_density = (.0027 if kind() in ["rain","snow"] else .00135) + .0026*dawn
 	env.fog_sky_affect = 0.0
 	env.fog_aerial_perspective = 0.0
 
@@ -3961,7 +4052,11 @@ func _tint_winter() -> void:
 func _sky_colors_for_kind(k: String) -> Array[Color]:
 	if k == "snow":
 		return [Color("#e3e7ed"), Color("#8499b8"), Color("#f4f1ea")]
-	return [Color("#f1dfc3"), Color("#5f93bf"), Color("#fff2d8")]
+	if def.loc_id in ["cliffs","harbour","lakes","alpine","taiga"]:
+		return [Color("#c1d7df"),Color("#477faa"),Color("#f3f5f6")]
+	if def.loc_id in ["gorge","canyon","arena"] or def.get("rx",{}).get("kit","") == "C":
+		return [Color("#ead5b8"),Color("#5189af"),Color("#fff1df")]
+	return [Color("#d3dfdf"), Color("#5388b8"), Color("#fff8eb")]
 
 
 func set_bonnet(on: bool) -> void:
@@ -4464,7 +4559,6 @@ func _make_tunnel_span(extent: Dictionary) -> void:
 				lens.material_override = glow
 				lens.position = lamp
 				add_child(lens)
-				_tunnel_heads.append(lamp)
 			var light := OmniLight3D.new()
 			light.name = "TunnelLamp"
 			light.position = Vector3(p.x, y + 3.5, p.y)
@@ -4472,7 +4566,7 @@ func _make_tunnel_span(extent: Dictionary) -> void:
 			light.light_energy = 0.85
 			light.omni_range = 12.0
 			light.omni_attenuation = 1.3
-			light.shadow_enabled = false
+			configure_local_light(light)
 			add_child(light)
 		if (i - first) % 12 == 6:
 			for side: float in [-1, 1]:

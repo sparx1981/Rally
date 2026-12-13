@@ -305,8 +305,59 @@ func supports_prop(p: Vector2, radius: float) -> bool:
 	return true
 
 
+# Broken rock courses share the terrain batch. Each has a buried skirt,
+# an uneven shoulder and a smaller shelf. Blue tags rock for the ground shader.
+func _ledge(v: PackedVector3Array, nn: PackedVector3Array, colors: PackedColorArray,
+		idx: PackedInt32Array, center: Vector3, along: Vector2, size: Vector3, progress: float, seed_v: int) -> void:
+	var base := v.size()
+	var out := Vector2(-along.y, along.x)
+	for row in 3:
+		for j in 6:
+			var angle := (j + .12 * sin(seed_v+j)) * TAU / 6.
+			var radius := (1. + .14*cos(seed_v*3+j*7)) * float([1.,.94,.69][row])
+			var radial := along * cos(angle) * size.x + out * sin(angle) * size.z
+			var y := size.y * (float([-1.2,.43,.68][row]) + .08*sin(seed_v+j*3))
+			v.append(center + Vector3(radial.x*radius,y,radial.y*radius))
+			var normal := along * cos(angle) * size.z + out * sin(angle) * size.x
+			nn.append(Vector3(normal.x, .08 if row < 2 else size.x*2., normal.y).normalized())
+			colors.append(Color(progress,0.,1.))
+			var a := base + row*6 + j
+			var next := base + row*6 + (j+1)%6
+			if row < 2:
+				idx.append_array([a,next,a+6,next,next+6,a+6])
+	for j in range(1,5):
+		idx.append_array([base+12,base+12+j,base+13+j])
+
+
+func _rock_cell(track: Track, k: int, center: Vector3, v: PackedVector3Array, nn: PackedVector3Array,
+		colors: PackedColorArray, idx: PackedInt32Array) -> void:
+	var downhill := Vector2(h[k]+h[k+nx]-h[k+1]-h[k+nx+1], h[k]+h[k+1]-h[k+nx]-h[k+nx+1]) / (2.*cell)
+	var slope := downhill.length()
+	if slope < .66:
+		return
+	var out := downhill / slope
+	var along := Vector2(out.y,-out.x)
+	var pos := origin + Vector2(k%nx+.5, floorf(float(k)/nx)+.5)*cell
+	var progress := _route_progress[k] if not _route_progress.is_empty() else 0.
+	var layers := clampi(ceili(slope*cell/3.), 2, 5)
+	for j in layers:
+		var key := k*7+j
+		var xy := pos + out * cell * ((j+.5)/layers-.5) + along * sin(key*2.3)*.72
+		var y := height(xy)
+		if y < sea_y-.6 or track.near_road(xy, 3.1, .85):
+			continue
+		var size := Vector3(2.20+.66*cos(key), clampf(slope*cell/layers,.65,3.4), 1.05+.37*sin(key))
+		_ledge(v,nn,colors,idx,Vector3(xy.x,y,xy.y)-center,along,size,progress,key)
+		if j == 0 or j == layers-1:
+			var foot := xy + out * (1.65 if j else -1.65) + along * sin(key)
+			var level := height(foot)
+			if level > sea_y and normal_at(foot).y > .68 and not track.near_road(foot,.8):
+				var r := .34+.19*cos(key)
+				_ledge(v,nn,colors,idx,Vector3(foot.x,level,foot.y)-center,along,Vector3(r*1.4,r,r),progress,key+9)
+
+
 ## Chunked meshes (each with its own visibility range).
-func build_meshes(parent: Node3D, mat: Material, chunk := 28) -> void:
+func build_meshes(parent: Node3D, mat: Material, chunk := 28, track: Track = null) -> void:
 	for cz in range(0, nz - 1, chunk):
 		for cx in range(0, nx - 1, chunk):
 			var x1 := mini(cx + chunk, nx - 1)
@@ -331,8 +382,7 @@ func build_meshes(parent: Node3D, mat: Material, chunk := 28) -> void:
 			for z in range(cz, z1 + 1):
 				for x in range(cx, x1 + 1):
 					var k := z * nx + x
-					if not _route_progress.is_empty():
-						chapter.append(Color(_route_progress[k], 0.0, 0.0, 1.0))
+					chapter.append(Color(_route_progress[k] if not _route_progress.is_empty() else 0., 0., 0.))
 					v.append(Vector3(origin.x + x * cell, h[k], origin.y + z * cell) - cen)
 					var hl := h[z * nx + maxi(x - 1, 0)]
 					var hr := h[z * nx + mini(x + 1, nx - 1)]
@@ -344,6 +394,9 @@ func build_meshes(parent: Node3D, mat: Material, chunk := 28) -> void:
 					var a := z * w + x
 					# Clockwise front faces (Godot), viewed from above.
 					idx.append_array([a, a + 1, a + w, a + 1, a + w + 1, a + w])
+					var k := (z+cz)*nx+x+cx
+					if track and _mind[k] < 90.0 and not track.rx:
+						_rock_cell(track,k,cen,v,nn,chapter,idx)
 			var arr := []
 			arr.resize(Mesh.ARRAY_MAX)
 			arr[Mesh.ARRAY_VERTEX] = v
@@ -540,8 +593,30 @@ func carve_river(a: Vector2, b: Vector2, water_y: float, half := 5.5, depth := 1
 			if taper_ends:
 				var axis := a.direction_to(b)
 				var to_end := minf((p - a).dot(axis), (b - p).dot(axis))
-				cut *= smoothstep(0, 7, to_end)
+				cut *= smoothstep(cell*.65, cell*2.2, to_end)
 			var target := lerpf(h[k], bed, cut)
 			h[k] = minf(h[k], target)
 			far[k] = 0
 			min_h = minf(min_h, h[k])
+
+
+# Cover the full end section, including the terrain triangles it spans. Do this
+# after all channel cuts, so a neighbouring cut cannot reopen the end.
+func cover_stream_end(track: Track, end: Vector2, axis: Vector2, half: float, level: float) -> void:
+	var radius := half*1.4+cell*3.
+	var center := (end-origin)/cell
+	var span := ceili(radius/cell)
+	for z in range(maxi(0,int(center.y)-span),mini(nz,int(center.y)+span+2)):
+		for x in range(maxi(0,int(center.x)-span),mini(nx,int(center.x)+span+2)):
+			var p := origin+Vector2(x,z)*cell
+			var offset := p-end
+			var across := absf(offset.dot(axis.orthogonal()))
+			var along := offset.dot(axis)
+			var k := z*nx+x
+			var amount := 1.-smoothstep(cell*1.42,cell*2.8,absf(along))
+			amount *= 1.-smoothstep(half*1.4+cell*1.42,radius,across)
+			if amount <= 0. or track.near_road(p,0.,.25):
+				continue
+			var crest := level + 1.05 + .38*sin(x*.82+z*.55)
+			h[k] = lerpf(h[k],maxf(h[k],crest),amount)
+			max_h = maxf(max_h,h[k])

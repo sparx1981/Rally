@@ -5,9 +5,9 @@ shader_type spatial;
 #ifdef SSR
 // The SSR road is drawn with the transparent things, which do not write depth by default: the far side of a crest then showed
 // through the near side as a grey band. Writing depth lets the near road hide what lies behind it.
-render_mode diffuse_lambert, specular_disabled, depth_draw_always;
+render_mode diffuse_lambert, depth_draw_always;
 #else
-render_mode diffuse_lambert, specular_disabled;
+render_mode diffuse_lambert;
 #endif
 #ifdef SSR
 uniform sampler2D scr : hint_screen_texture, filter_linear;
@@ -40,6 +40,7 @@ uniform float relief = 0.0;        // fine surface relief: tarmac aggregate and 
 uniform float tarmac = 0.0;        // 1 on a sealed road, 0 on gravel and dirt
 uniform float cobble = 0.0;        // 1 on cobbled streets: a relief of rounded setts that headlights rake across and rain pools between
 uniform vec3 lamp_pts[8];
+uniform vec3 lamp_tint : source_color = vec3(1.0,0.82,0.55);
 uniform int lamp_n = 0;
 uniform float refl = 0.0;
 uniform float rings = 0.0;           // 1 on Ultra: raindrops draw expanding rings on the puddles
@@ -176,9 +177,9 @@ void fragment() {
 			// COLOR.g is 1 in open country and 0 where buildings crowd the road (crisp edge there).
 			float n1 = texture(noise, wpos.xz * 0.45).r;
 			float n2 = texture(noise, wpos.xz * 1.9 + vec2(3.1, 1.7)).r;
-			float openness = 0.64 + 0.36 * COLOR.g;
-			float reach = 0.02 + 0.14 * n1 * n1 + 0.06 * n2;
-			verge = (1.0 - smoothstep(0.003, reach, e)) * openness;
+			float openness = smoothstep(0.0, 0.94, COLOR.g);
+			float reach = 0.025 + 0.18 * n1 * n1 + 0.075 * n2 + 0.05 * texture(noise, wpos.xz * 0.098).r;
+			verge = (1.0 - smoothstep(0.012, reach, e + (n2 - 0.5) * 0.022)) * openness;
 			c = mix(crisp, c_in * (1.0 + (n2 - 0.5) * 0.16 * verge), openness);
 		}
 #endif
@@ -326,17 +327,18 @@ void fragment() {
 		for (int i = 0; i < 8; i++) {
 			if (i >= lamp_n) break;
 			vec3 d = lamp_pts[i] - wpos;
-			float dist = length(d);
-			sp += vec3(1.0, 0.82, 0.55) * pow(max(dot(rv, d / dist), 0.0), 38.0) / (1.0 + dist * 0.02);
+			float dist = max(length(d),0.001);
+			float fade = (1.0 - smoothstep(14.0, 38.0, dist)) * smoothstep(0.0, 2.0, d.y);
+			sp += lamp_tint * fade * pow(max(dot(rv, d / dist), 0.0), 38.0) / (1.0 + dist * 0.02);
 			if (streak > 0.0) {
 				// A lamp's image on wet tarmac is stretched along the line of sight: narrow across, long toward the viewer.
 				vec2 g = lamp_pts[i].xz - wpos.xz;
 				float along = dot(g, vg);                         // > 0: the fragment lies between the viewer and the lamp
 				float across = abs(g.x * vg.y - g.y * vg.x);
 				float wd = 0.35 + 0.012 * vgl;
-				float reach = 2.5 + max(lamp_pts[i].y, 0.0) * 2.6 + 0.05 * vgl;
+				float reach = 2.5 + max(d.y, 0.0) * 2.6 + 0.05 * vgl;
 				float sh = exp(-(across * across) / (wd * wd)) * smoothstep(-0.4, 0.5, along) * exp(-max(along, 0.0) * 1.8 / reach);
-				sk += vec3(1.0, 0.82, 0.55) * sh / (1.0 + dist * 0.015);
+				sk += lamp_tint * fade * sh / (1.0 + dist * 0.015);
 			}
 		}
 		EMISSION += mix(sp, sk * graze * 2.4 + sp * 0.35, streak) * refl * puddle * wet * 1.5;
@@ -380,5 +382,9 @@ void light() {
 	} else {
 		// Headlights and lamps: plain wrap-lit falloff (their cone and shadow are in ATTENUATION).
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * ATTENUATION / PI;
+		if (wet > 0.0) {
+			float sheen = pow(max(dot(NORMAL, normalize(VIEW + LIGHT)),0.0),32.0);
+			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * sheen * wet * 0.12;
+		}
 	}
 }

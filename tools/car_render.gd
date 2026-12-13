@@ -22,7 +22,9 @@ func _run() -> void:
 	var fov := 24.0           # the game's chase cameras: Low chase is --dist=7.8 --pitch=10 --fov=62, Close chase 13 / 24 / 40
 	var out := OS.get_environment("OUT") if OS.get_environment("OUT") != "" else "/tmp/car-renders"
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--cars="):
+		if a.begins_with("--tier="):
+			Settings.data["base_preset"] = a.substr(7)
+		elif a.begins_with("--cars="):
 			ids = a.substr(7).split(",")
 		elif a.begins_with("--yaw="):
 			yaw = float(a.substr(6))
@@ -108,6 +110,8 @@ func _run() -> void:
 		vp.add_child(fill)
 		var m := CarModel.build(Catalog.livery(catalog[idx], livery), idx + 1 if race_number < 0 else race_number, mat)
 		var root: Node3D = m["root"]
+		if id == "sandhopper" and OS.get_cmdline_user_args().has("--check-hopper"):
+			_check_hopper(m)
 		if brake:
 			for flap: Node3D in m.get("flaps", []):
 				flap.rotation.x = 0.55
@@ -129,3 +133,27 @@ func _run() -> void:
 		print("RENDER ", id)
 		vp.queue_free()
 	get_tree().quit()
+
+
+func _check_hopper(model: Dictionary) -> void:
+	var original = Settings.g("base_preset")
+	var kit: MeshInstance3D = model.body.get_node("SandhopperChassis")
+	var counts := {"low":892, "medium":3932, "high":8964, "ultra":13828}
+	for tier in counts:
+		Settings.data["base_preset"] = tier
+		Settings.changed.emit("preset")
+		var triangles := kit.mesh.get_faces().size() / 3
+		var tags: PackedVector2Array = kit.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
+		var classes := {}
+		for tag in tags:
+			classes[roundi(tag.y*10)] = true
+		assert(classes.has(1) and classes.has(4))
+		for wheel in model.wheels:
+			var trim: MeshInstance3D = wheel.get_child(0).get_node("SandhopperTrim")
+			assert(trim.visibility_range_end == kit.visibility_range_end)
+			assert(is_equal_approx(signf(wheel.position.x), signf(trim.basis.x.x)))
+			triangles += trim.mesh.get_faces().size() / 3
+		print("Sandhopper ",tier," added triangles ",triangles," material classes ",classes.keys())
+		assert(triangles == counts[tier])
+	Settings.data["base_preset"] = original
+	Settings.changed.emit("preset")

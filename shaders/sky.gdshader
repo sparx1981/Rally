@@ -39,15 +39,15 @@ float dens(vec2 uv) {
 vec4 cloud_layer(vec2 uv, float cov, float soft, vec2 sun_uv, vec3 shade, vec3 mid, vec3 lit, vec3 lamp, float align, float lining, out float body) {
 	float d = dens(uv);
 	float d2 = dens(uv + sun_uv * 0.045);
-	float sheet = smoothstep(cov, cov + soft, d);
+	float sheet = smoothstep(cov - 0.045, cov + soft + 0.055, d);
 	// Slopes that rise away from the light face it; stepped into paper tones.
 	float facing = clamp((d - d2) * 9.0 + 0.5, 0.0, 1.0);
-	float tone = smoothstep(0.30, 0.36, facing) * 0.5 + smoothstep(0.62, 0.68, facing) * 0.5;
+	float tone = mix(smoothstep(0.08, 0.92, facing), facing, 0.30);
 	vec3 c = tone < 0.5 ? mix(shade, mid, tone * 2.0) : mix(mid, lit, (tone - 0.5) * 2.0);
 	c = mix(c, mix(shade, mid, 0.55), storm * 0.7);
 	// Thin paper at the edge lets the light through: the silver lining.
 	float thin = (1.0 - smoothstep(cov, cov + 0.12, d)) * sheet;
-	c += lamp * thin * align * lining * (1.0 - storm * 0.85);
+	c += lamp * thin * align * lining * 0.42 * (1.0 - storm * 0.85);
 	body = smoothstep(cov - 0.1, cov + 0.1, d);
 	return vec4(c, sheet);
 }
@@ -70,7 +70,7 @@ void sky() {
 
 	float sd = dot(dir, sun);
 	float md = dot(dir, moon);
-	base = mix(base, light_ink.rgb * 0.85, smoothstep(0.9979, 0.9985, sd) * day);
+	base = mix(base, light_ink.rgb * 0.85, smoothstep(0.99970, 0.99988, sd) * day);
 
 	// Paper moon with a darker bite taken out of it.
 	vec3 side = normalize(cross(moon, vec3(0.0, 1.0, 0.0)) + vec3(0.0001));
@@ -165,25 +165,37 @@ void sky() {
 	// Lamp glow bleeds through the paper.
 	float s0 = max(sd, 0.0);
 	float m0 = max(md, 0.0);
-	float bloom_s = pow(s0, 7.0) * 0.30 + pow(s0, 60.0) * 0.55 + pow(s0, 500.0) * 0.8;
+	float bloom_s = (pow(s0, 18.0) * 0.065 + pow(s0, 130.0) * 0.14 + pow(s0, 850.0) * 0.27) * mix(0.28, 1.0, haze_gain);
 	float bloom_m = pow(m0, 40.0) * 0.22 + pow(m0, 400.0) * 0.5;
 	vec3 bloom = light_ink.rgb * bloom_s * day * (1.0 - 0.75 * storm) + moon_ink.rgb * bloom_m * night;
-	col += bloom * mix(1.0, 0.5, cloudiness);
+	col = mix(col, horizon.rgb, haze * haze * (0.36 + 0.22 * storm));
+	col += bloom * mix(1.0, 0.18, cloudiness);
 
-	if (layers >= 2) {
-	// Light shafts fan out from the lamp, strongest where cloud breaks up.
-	vec3 L = normalize(mix(sun, moon, night));
-	float ld = max(dot(dir, L), 0.0);
-	vec3 up = abs(L.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-	vec3 u = normalize(cross(L, up));
-	vec3 v = cross(L, u);
-	vec3 dd = dir - L * dot(dir, L);
-	float ang = atan(dot(dd, v), dot(dd, u));
-	float n1 = texture(paper_noise, vec2(cos(ang), sin(ang)) * 0.28 + 0.5 + vec2(t * 0.0025, 0.0)).r;
-	float ray = smoothstep(0.40, 0.72, n1);
-	float vis = (0.25 + 0.75 * cloudiness) * (1.0 - storm * 0.6) * smoothstep(-0.12, 0.05, L.y);
-	float strength = mix(0.30 + 0.5 * glow_amount, 0.20, night) * (0.25 + 0.75 * haze_gain);
-	col += lamp * ray * pow(ld, 3.0) * vis * strength * fade;
+	// Integrate transmission on the same world-space decks that draw the clouds.
+	// Fixed samples along the solar arc stay stable as the camera rotates.
+	if (layers >= 2 && sd > 0.35 && sun.y > 0.0 && dir.y > 0.0 && day > 0.0) {
+		float transmission = 0.0;
+		float edge = 0.0;
+		float previous = 1.0 - cloudiness;
+		for (int i = 1; i <= 6; i++) {
+			vec3 q = normalize(mix(dir, sun, float(i) / 7.0));
+			vec2 main_uv = q.xz / (0.38 + q.y) * 0.73 + offset + wind * t;
+			vec2 low_uv = q.xz / (0.24 + q.y) * 1.05 + offset * 0.6 + wind * t * 1.7 + vec2(0.37, 0.11);
+			float threshold = mix(0.69, 0.36, storm);
+			float gap = (1.0 - smoothstep(cover - 0.045, cover + 0.085, dens(main_uv)))
+				* (1.0 - smoothstep(threshold - 0.045, threshold + 0.09, dens(low_uv)));
+			if (layers >= 3) {
+				vec2 high_uv = q.xz / (0.52 + q.y) * vec2(0.34, 0.5) + offset * 1.7 + wind * t * 0.55;
+				float high_cov = mix(0.64,0.40,storm);
+				gap *= 1.0 - 0.55*smoothstep(high_cov - 0.045, high_cov + 0.105, dens(high_uv));
+			}
+			transmission += gap;
+			edge += abs(gap - previous);
+			previous = gap;
+		}
+		float ray = transmission / 6.0 * smoothstep(0.0, 1.4, edge);
+		float vis = smoothstep(0.35, 0.88, sd) * smoothstep(0.0, 0.12, sun.y) * fade;
+		col += light_ink.rgb * ray * day * vis * (0.045 + 0.085*haze_gain) * (1.0 - 0.65*storm);
 	}
 
 	if (rainbow > 0.0 && sun.y > 0.0) {

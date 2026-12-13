@@ -63,6 +63,19 @@ def save(path,data,size=None):
 def finish(label):
     work=ROOT/label
     parts=json.loads((ROOT/(label+'.json')).read_text())
+    exterior=label.startswith('exterior_')
+    groups_by_name=GROUPS.copy()
+    if exterior:
+        groups_by_name={
+            "Woven buckle strap":["Buckle_Webbing"],
+            "Tread rubber":["Tyre_Lug","Spare_Tread"],
+            "Brushed metal and fasteners":("Skid_Alloy Plate_Alloy Buckle_Steel Rear_Stay Rear_Brace Sill_Steel Damper_Body Damper_Piston Damper_Collar Arm_Steel Rivet Bonnet_Pin Lamp_Guard Guard_Bar Head_Fin Bolt Strap_Keeper Silencer Spare_Rim Spare_Lug Hub_Cap Hub_Nut Beadlock").split(),
+            "Painted side guard":["Side_Laminate"],
+            "Matte trim":[],
+            "Lamp lenses":["Lamp_Lens","Tail_Lens","Tail_Rib","Tail_Amber"],
+        }
+    if label.startswith('fleet_'):
+        groups_by_name['Oiled walnut']=['Wood_Rim','Wood_Trim']
     with zipfile.ZipFile(work/'bake.subcraft') as z:
         doc=json.loads(z.read('document.json'))
         ts=doc['texture_sets'][0]
@@ -74,10 +87,10 @@ def finish(label):
         n=ts['resolution']=len(ao)
         ids,col,contact=raster(parts,n)
         valid=ids>=0
-        groups=[[] for _ in GROUPS]
+        groups=[[] for _ in groups_by_name]
         for i,name in enumerate(parts):
-            groups[next((j for j,g in enumerate(GROUPS.values()) if name in g),4)].append(i)
-        fabric,grip,metal,paint,dash=[np.isin(ids,g) for g in groups]
+            groups[next((j for j,g in enumerate(groups_by_name.values()) if name in g),4)].append(i)
+        fabric,grip,metal,paint,dash=[np.isin(ids,g) for g in groups[:5]]
         rng=np.random.default_rng(807)
         noise=rng.standard_normal(ids.shape,dtype=np.float32)
         y,x=np.ogrid[:n,:n]
@@ -85,6 +98,10 @@ def finish(label):
         grain=nd.gaussian_filter(noise,.62)
         brush=nd.gaussian_filter(noise,(.38,3))
         texture=np.select([fabric,grip,metal,paint],[weave*.16+noise*.04,grain*.18,brush*.18,grain*.054],grain*.095+weave*.035)
+        wood=np.isin(ids,groups[5]) if len(groups)>5 and not exterior else np.zeros_like(valid)
+        if wood.any():
+            veins=np.sin(y*.9+1.9*np.sin(x*.07+y*.13)+brush*.65)
+            texture[wood]=(.124*veins+.085*brush)[wood]
         # Only exposed corners and reachable controls polish. Dust settles low.
         touch=np.isin(ids,[i for i,k in enumerate(parts) if k in ('Switch_Cap','Switch_Guard','Pedal_Face')])
         edge=np.clip((curve-.55)*3,0,1)*valid
@@ -92,6 +109,25 @@ def finish(label):
         floor=np.isin(ids,[i for i,k in enumerate(parts) if k.startswith(('Floor','Pedal'))])
         dust=np.clip((.92-ao)*.16,0,.16)*valid+floor*np.clip(.33-height,0,.3)*np.clip(grain+.2,0,1)
         rough=np.select([fabric,grip,metal,paint],[.88,.72,.33,.49],.63).astype('f')
+        if exterior:
+            def selected(*keys):
+                return np.isin(ids,[i for i,k in enumerate(parts) if k in keys])
+            lens=np.isin(ids,groups[5])
+            low=selected("Skid_Alloy","Beam_Ink","Sill_Steel","Arm_Steel","Silencer","Tyre_Lug","Hub_Cap","Beadlock")
+            # The wheel is raised for baking. Use object masks for its local exposure.
+            splash=nd.gaussian_filter(noise,4)*4+grain*.33
+            mud=np.clip(.38+splash,0,1)*(low*.78+paint*.38+grip*.18+metal*.09)
+            mud=np.clip(mud,0,1).astype('f')
+            scratch=np.clip(nd.gaussian_filter(noise,(.25,6))-.32,0,.5)*(metal|paint)
+            edge*=np.clip(2.5-nd.distance_transform_edt(valid),0,1)
+            wear=np.clip(edge*(metal*.24+paint*.19+dash*.05)+scratch*.43,0,.36)
+            dust=np.clip((1-ao)*.33+mud*.065,0,.26)*valid*(~lens)
+            rough[lens]=.22
+            texture[lens]*=.16
+            texture[grip]+=grain[grip]*.11
+            for key,data in [('mud',mud),('scratch',scratch)]:
+                save(work/(key+'.png'),data)
+        rough[wood]=.39
         rough=np.clip(rough+texture*.48-contact*.12-wear*.62+dust,.21,.96)
         col=np.clip(col*(1+texture[:,:,None])*(.78+.22*ao[:,:,None]),0,1)
         col+=wear[:,:,None]*(1-col)*.5
@@ -105,17 +141,19 @@ def finish(label):
             save(work/(name+'.png'),data)
         # Extend edge texels through the gutter before filtering the mobile maps.
         nearest=tuple(nd.distance_transform_edt(~valid,return_distances=False,return_indices=True))
-        size=512 if label=='low' else 1024
+        size=512 if label.endswith('low') else 1024
+        if exterior and label.endswith('ultra'):size=2048
         save(ASSETS/f'hopper_{label}_color.png',np.dstack([col,rough])[nearest],size)
-        if label in ('high','ultra'):
-            save(ASSETS/f'hopper_{label}_detail.png',np.dstack([normal[:,:,:2],metal,ao])[nearest],size)
+        if label.endswith(('high','ultra')):
+            save(ASSETS/f'hopper_{label}_detail.png',np.dstack([normal[:,:,:2],mud if exterior else metal,ao])[nearest],size)
         template=ts['layers'][0]
         ts['layers']=[]
         linear=np.where(col<=.04045,col/12.92,((col+.055)/1.055)**2.4)
         with zipfile.ZipFile(ROOT/(label+'.subcraft'),'w',zipfile.ZIP_DEFLATED,compresslevel=2) as out:
             for key in z.namelist():
                 if key!='document.json':out.writestr(key,z.read(key))
-            for j,(title,members) in enumerate(zip(GROUPS,groups)):
+            for j,(title,members) in enumerate(zip(groups_by_name,groups)):
+                if exterior and not members:continue
                 mask=np.isin(ids,members)
                 channels=[]
                 for key,values in [('base_color',linear),('roughness',rough),('metallic',metal),('normal',normal)]:
@@ -130,4 +168,5 @@ def finish(label):
 
 if __name__=='__main__':
     for tier in ['ultra','high','medium','low']:
-        finish(tier)
+        import sys
+        finish(('exterior_fleet_' if '--fleet-exterior' in sys.argv else 'exterior_' if '--exterior' in sys.argv else 'fleet_' if '--fleet' in sys.argv else '')+tier)

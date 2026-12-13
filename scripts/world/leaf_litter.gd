@@ -75,14 +75,14 @@ func _add_drift(shape: Mesh, station: float, lateral: float) -> void:
 	drift.origin = center
 	drift.tang = _track.tang[i]
 	var base_y := _track.road_h(station)
-	var long_spread := _rng.randf_range(3.7, 5.5)
-	var width_spread := _rng.randf_range(1.65, 2.65)
+	var long_spread := _rng.randf_range(2.0, 4.1)
+	var width_spread := _rng.randf_range(.85, 1.65)
 	var skew := _rng.randf_range(-0.45, 0.45)
 	var instances := MultiMesh.new()
 	instances.transform_format = MultiMesh.TRANSFORM_3D
 	instances.use_colors = true
 	instances.mesh = shape
-	instances.instance_count = _rng.randi_range(59, 83)
+	instances.instance_count = _rng.randi_range(94, 132)
 	# Fixed bounds cover flight and settling, including small roadside drops.
 	instances.custom_aabb = AABB(Vector3(-13, -6, -13), Vector3(26, 13, 26))
 	var mesh := MultiMeshInstance3D.new()
@@ -107,7 +107,10 @@ func _add_drift(shape: Mesh, station: float, lateral: float) -> void:
 		leaf.size = _rng.randf_range(0.64, 1.28)
 		leaf.angles.y = _rng.randf() * TAU
 		leaf.ground_y = _ground(drift, offset)
-		leaf.at = Vector3(offset.x, leaf.ground_y + _rng.randf_range(0.0, 0.013), offset.y)
+		var pile := pow(1.-radius,2.) * _rng.randf_range(.045,.19)
+		leaf.angles.x = _rng.randf_range(-.32,.32)
+		leaf.angles.z = _rng.randf_range(-.26,.26)
+		leaf.at = Vector3(offset.x, leaf.ground_y + pile, offset.y)
 		drift.leaves.append(leaf)
 		var ink: Color = COLORS[_rng.randi_range(0, COLORS.size() - 1)]
 		instances.set_instance_color(j, ink)
@@ -142,10 +145,10 @@ func disturb(from: Vector2, to: Vector2, station: float, velocity: Vector2, half
 				# The strongest motion is beside the tyres, feathering out into the wake.
 				if distance >= wake * (0.72 + leaf.size * 0.22):
 					continue
-				var spread := signf(side.dot(point - nearest)) * _rng.randf_range(0.6, 1.7)
+				var spread := signf(side.dot(point - nearest)) * _rng.randf_range(1.25, 2.85)
 				var breeze := flow * _rng.randf_range(0.9, 2.45) + side * spread
 				var lift := lerpf(0.32, 1.0, 1.0 - smoothstep(half_width, wake, distance))
-				leaf.drift = Vector3(breeze.x, lift * _rng.randf_range(1.1, 2.8), breeze.y) * lerpf(0.26, 1.6, strength)
+				leaf.drift = Vector3(breeze.x, lift * _rng.randf_range(1.6, 3.35), breeze.y) * lerpf(0.26, 1.6, strength)
 				leaf.tumble = Vector3(_rng.randf_range(-9.0, 9.0), _rng.randf_range(-5.0, 5.0), _rng.randf_range(-9.0, 9.0))
 				leaf.age = 0.001
 				if not _moving.has(drift):
@@ -191,7 +194,7 @@ func _ground(drift: Drift, offset: Vector2) -> float:
 	var floor_y := _track.terrain.height(p)
 	if absf(lateral) < _track.road_half_width(station) + 0.06:
 		var print_height := 0.027 if not _track.patch_at(station, lateral).is_empty() else 0.0
-		floor_y = maxf(floor_y, _track.road_h(station) + Stage.ROAD_Y + print_height)
+		floor_y = maxf(floor_y, _track.road_h(station) + lateral*_track.bank_at(station) + Stage.ROAD_Y + print_height)
 	return floor_y - drift.mesh.position.y + 0.022
 
 

@@ -2,7 +2,7 @@
 // diffuse only, wrap-lit soft terminator, shadows that leak the world's colour instead of going
 // grey, a quiet two-scale fibre fixed to the surface. Vertex alpha 0 marks a lit (glowing) pane.
 shader_type spatial;
-render_mode diffuse_lambert, specular_disabled, cull_back;
+render_mode diffuse_lambert, cull_back;
 //DEFINES
 #ifdef HOPPER
 uniform sampler2D hopper_color : source_color, filter_linear_mipmap, repeat_disable;
@@ -73,6 +73,7 @@ global uniform vec4 car_push;
 #endif
 //   // x, z of the player's car, z = how hard it pushes the plants (0 = not at all), w = reach in metres, set from Race
 
+varying float coat;
 varying vec3 obj_pos;
 varying vec3 obj_n;
 varying vec3 wp3;
@@ -143,18 +144,44 @@ void fragment() {
 	vec3 c = COLOR.rgb;
 #ifdef HOPPER
 	vec4 finish_color = texture(hopper_color, UV);
+#ifdef HOPPER_EXTERIOR
+	// Compatibility samples source_color in sRGB. The car pass expects linear
+	// vertex colours and applies its own display lift later in fragment().
+	if (OUTPUT_IS_SRGB) {
+		finish_color.rgb = pow((finish_color.rgb + 0.055) / 1.055, vec3(2.4));
+	}
+	// Painted guards use the selected livery, modulated by the baked orange reference.
+	float part = floor(UV2.y * 10.0 + 0.5);
+	if (part == 1.0) {
+		c *= clamp(finish_color.r / 0.847, 0.55, 1.18);
+	} else {
+		c = mix(c, finish_color.rgb, 0.72);
+	}
+	float mud_mask = part == 5.0 ? 0.36 : 0.19;
+#else
 	// Keep the steering index stripe sharp when tiny islands reach the last mips.
 	c = mix(c, finish_color.rgb, 0.78);
+#endif
 	float metal_mask = 0.0;
 	if (hopper_relief > 0.0) {
 		vec4 detail = texture(hopper_detail, UV);
 		NORMAL_MAP = vec3(detail.rg, 1.0);
 		NORMAL_MAP_DEPTH = hopper_relief;
+#ifdef HOPPER_EXTERIOR
+		mud_mask = detail.b;
+#else
 		metal_mask = detail.b;
+#endif
 		c *= mix(0.91, 1.0, detail.a);
 	} else {
 		NORMAL_MAP = vec3(0.5, 0.5, 1.0);
 	}
+#ifdef HOPPER_EXTERIOR
+	float soil = part == 4.0 ? 0.0 : clamp(mud_mask * (0.45 * car_grime + dirt), 0.0, 0.80);
+	c = mix(c, dirt_col * 0.73, soil);
+	metal_mask = part == 3.0 ? 1.0 - soil : 0.0;
+	finish_color.a = mix(finish_color.a, 0.94, soil);
+#endif
 #else
 #ifndef L4
 	if (craft_finish_strength > 0.0 && COLOR.a > 0.5) {
@@ -446,6 +473,7 @@ void fragment() {
 #else
 	ROUGHNESS = 1.0;
 #endif
+	coat = step(0.55,rim) * mix(0.08,0.36,car_paint) * smoothstep(0.025,0.16,dot(ALBEDO,vec3(0.3,0.55,0.15)));
 	SPECULAR = 0.0;
 	float g = COLOR.a < 0.3 ? 1.0 - COLOR.a / 0.3 : 0.0;   // vertex alpha under 0.3 = a lit pane (alpha 0.55 to 1 carries baked occlusion)
 	EMISSION = c * glow_color * g * (0.35 + glow);
@@ -481,61 +509,56 @@ void fragment() {
 		// Clear-coated paint: the sky shows at grazing angles and a small bright glint rides the curve facing the sun. Dark
 		// parts (tyres, trim, grilles) and mud-covered paint shine less, glass has its own pass below.
 		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
-		vec3 nw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		float fr_p = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 		float lum_p = dot(COLOR.rgb, vec3(0.3, 0.55, 0.15));
 		float glassy = 1.0 - smoothstep(0.012, 0.035, distance(COLOR.rgb, GLASS_KEY));
 		float paint = smoothstep(0.03, 0.14, lum_p) * (1.0 - glassy) * (1.0 - 0.6 * dirt);
 		vec3 sky_p = mix(glass_horizon, glass_zenith, clamp(rw.y * 1.5, 0.0, 1.0));
 		sky_p = mix(vec3(0.04, 0.04, 0.05), sky_p, smoothstep(-0.3, 0.12, rw.y));   // below the horizon it mirrors dark ground
-		float sunk = pow(max(dot(rw, normalize(sun_to)), 0.0), 36.0) * smoothstep(0.0, 0.25, dot(nw, normalize(sun_to)));
 		// A stylised environment mirror: a soft sky above the horizon line and darker ground below it, with a bright thin band at
 		// the horizon itself that slides along the bodywork as the camera or the car turns.
-		float band = exp(-pow(rw.y / 0.11, 2.0)) * 0.55;
+		float band = exp(-pow(abs(rw.y) / 0.11, 2.0)) * 0.55;
 		float env_k = 0.13 + 0.55 * fr_p;
 #ifdef PBR_CARS
 		if (finish_k > 0.0) {
 			paint *= (mk < 1.5 ? 1.0 : 0.14) * (1.0 - finish_cavity * 0.55);
 			float spread = mix(0.085, 0.24, finish_roughness);
 			band = exp(-pow((rw.y - 0.027) / spread, 2.0)) * (0.84 - finish_roughness * 0.55);
-			sunk = pow(max(dot(rw, normalize(sun_to)), 0.0), mix(62.0, 12.0, finish_roughness)) * smoothstep(0.0, 0.3, dot(nw, normalize(sun_to)));
 			env_k = 0.22 + 0.62 * fr_p;
 		}
 #endif
-		EMISSION += paint * car_paint * (sky_p * env_k + glass_horizon * band * 0.5 + sun_tint * sunk * 0.85 * (1.0 - glass_night));
+		EMISSION += paint * car_paint * (sky_p * env_k + glass_horizon * band * 0.5);
 	}
 #endif
 #ifdef PBR_CARS
 	if (mk > 0.5 && COLOR.a > 0.5 && pbr_amount > 0.0) {
-		// Per-material reflections (the paper look has no specular, so the PBR classes are faked in emission like the clear coat).
+		// Indirect sky reflection. Direct highlights use the same light and shadow as the body.
 		vec3 rwm = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
-		vec3 nwm = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		float frm = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 		vec3 sky_m = mix(glass_horizon, glass_zenith, clamp(rwm.y * 1.5, 0.0, 1.0));
 		sky_m = mix(vec3(0.04, 0.04, 0.05), sky_m, smoothstep(-0.3, 0.12, rwm.y));
-		float sun_d = max(dot(rwm, normalize(sun_to)), 0.0);
-		float sun_lit = smoothstep(0.0, 0.25, dot(nwm, normalize(sun_to))) * (1.0 - glass_night);
-		float band_m = exp(-pow(rwm.y / 0.11, 2.0));
 		vec3 refl = vec3(0.0);
-		if (mk < 1.5) {          // paint: lacquer, a tighter and brighter sun glint than the base clear coat
-			refl = sky_m * (0.05 + 0.25 * frm) + sun_tint * pow(sun_d, 90.0) * sun_lit * 0.9;
+		if (mk < 1.5) {
+			refl = sky_m * (0.05 + 0.25 * frm);
 			if (finish_k > 0.0) {
-				refl = (sky_m * (0.10 + 0.25 * frm) + sun_tint * pow(sun_d, mix(80.0, 18.0, finish_roughness)) * sun_lit * 0.65) * (1.0 - 0.66 * finish_roughness);
+				refl = sky_m * (0.10 + 0.25 * frm) * (1.0 - 0.66 * finish_roughness);
+				coat *= 1.0 - 0.66 * finish_roughness;
 			}
-		} else if (mk < 2.5) {   // trim: satin black plastic, only a faint grazing sheen
-			refl = sky_m * 0.10 * frm + sun_tint * pow(sun_d, 14.0) * sun_lit * 0.07;
-		} else if (mk < 3.5) {   // metal: a polished mirror, tinted by its own colour, with a broad sun highlight
+		} else if (mk < 2.5) {
+			refl = sky_m * 0.10 * frm;
+			coat *= 0.18;
+		} else if (mk < 3.5) {
 			vec3 tint = mix(vec3(0.85), clamp(COLOR.rgb * 3.0, 0.0, 1.0), 0.55);
-			// Two finishes by the metal's own tone: bright metal (chrome, polished alloy) stays a mirror; darker metal (cage tube,
-			// exhaust, steel brackets) is brushed - a softer, wider highlight broken into fine streaks along the part's length.
 			float polish = smoothstep(0.35, 0.6, dot(COLOR.rgb, vec3(0.3, 0.55, 0.15)));
 			float streak = 0.72 + 0.28 * sin(dot(obj_pos, vec3(310.0, 170.0, 230.0)) + sin(dot(obj_pos, vec3(40.0, 70.0, 55.0))) * 2.0);
 			float mir = mix(0.65 * streak, 1.0, polish);
-			float spec_w = mix(7.0, 16.0, polish);
-			refl = tint * (sky_m * (0.38 + 0.70 * frm) * mir + glass_horizon * band_m * 0.7 * mix(0.5, 1.0, polish) + sun_tint * pow(sun_d, spec_w) * sun_lit * mix(0.8, 1.3, polish) * mir);
+			float band_m = exp(-pow(abs(rwm.y) / 0.11, 2.0));
+			refl = tint * (sky_m * (0.38 + 0.70 * frm) * mir + glass_horizon * band_m * 0.7 * mix(0.5, 1.0, polish));
 			refl *= 1.0 - 0.8 * metal_rust;
-		} else if (mk < 4.5) {   // lamp lens: glossy cover over a warm bulb
-			refl = sky_m * (0.12 + 0.5 * frm) + sun_tint * pow(sun_d, 40.0) * sun_lit * 1.1 + c * glow_color * 0.30;
+			coat = mir * (1.0 - 0.8 * metal_rust) * pbr_amount;
+		} else if (mk < 4.5) {
+			refl = sky_m * (0.12 + 0.5 * frm) + c * glow_color * 0.30;
+			coat = 0.48;
 		}
 		EMISSION += refl * pbr_amount;
 	}
@@ -558,9 +581,8 @@ void fragment() {
 		float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
 		vec3 sky = mix(glass_horizon, glass_zenith, clamp(refl.y * 1.6, 0.0, 1.0));
 		sky = mix(vec3(0.05, 0.05, 0.06), sky, smoothstep(-0.35, 0.1, refl.y));
-		float glint = smoothstep(0.80, 0.97, sin((obj_pos.x + obj_pos.y * 1.4 + obj_pos.z * 0.6) * 7.0)) * 0.22;
-		vec3 lamps = vec3(1.0, 0.82, 0.55) * glint * (0.35 + glass_night * 1.2);
-		EMISSION += pane * (sky * (0.10 + 0.55 * fres) + lamps);
+		coat = max(coat, pane * 0.52);
+		EMISSION += pane * sky * (0.10 + 0.55 * fres);
 	}
 #endif
 }
@@ -575,15 +597,18 @@ void light() {
 #else
 void light() {
 	float nl = dot(NORMAL, LIGHT);
+	if (coat > 0.0 && nl > 0.0) {
+		float halfway = max(dot(NORMAL, normalize(VIEW + LIGHT)), 0.0);
+		float highlight = pow(halfway, mix(76.0,18.0,ROUGHNESS));
+		SPECULAR_LIGHT += coat * highlight * nl * LIGHT_COLOR * ATTENUATION / PI;
+	}
 	float front = clamp((nl + wrap) / (1.0 + wrap), 0.0, 1.0);
 	if (LIGHT_IS_DIRECTIONAL) {
 		vec3 shadowed = mix(leak, vec3(1.0), mix(ATTENUATION, 1.0, cockpit_flat * 0.85));
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * shadowed / PI;
 	} else {
 		// Headlights and lamps: plain wrap-lit falloff (their cone and shadow are in ATTENUATION).
-		float sheen = pow(max(dot(NORMAL, normalize(VIEW + LIGHT)), 0.0), 18.0);
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * ATTENUATION / PI;
-		SPECULAR_LIGHT += sheen * step(0.55, rim) * 0.12 * max(nl, 0.0) * LIGHT_COLOR * ATTENUATION / PI;
 	}
 }
 #endif

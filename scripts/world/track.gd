@@ -1019,6 +1019,13 @@ func road_h_i(i: int) -> float:
 	return elev[i] + heights[i]
 
 
+static func rut_height(s: float, lat: float) -> float:
+	var d := absf(lat - .12*sin(s*.49) - .055*sin(s*1.31)) - .86
+	var bank := exp(-pow(absf(absf(d)-.31)*8.,2.))
+	var rut := exp(-pow(absf(d)*5.,2.))
+	return (.034*bank-.018*rut)*(.78+.22*sin(s*1.72+lat)) + .006*sin(s*3.1+lat*4.)
+
+
 func patch_at(s: float, lat: float) -> Dictionary:
 	if patches_unsorted:
 		s = route_station(s)
@@ -1226,8 +1233,10 @@ class Watercourse:
 	var length: float
 	var width: float
 	var bounds: Rect2
+	var level: float
 
-	func _init(a: Vector2, b: Vector2, half_width: float) -> void:
+	func _init(a: Vector2, b: Vector2, half_width: float, water_y: float) -> void:
+		level = water_y
 		middle = (a + b) * 0.5
 		flow = a.direction_to(b)
 		across = Vector2(flow.y, -flow.x)
@@ -1244,16 +1253,36 @@ class Watercourse:
 var watercourses: Array[Watercourse] = []
 
 
+# Extend to the far landscape unless a switchback or Joker lane intervenes.
+# Keep the whole channel and its bank clear of other drivable surfaces.
+func _stream_reach(i: int, side: float, channel: float, level: float) -> float:
+	var reach := width*.5 + 16.
+	while reach < 190.:
+		var q := pts[i] + nrm[i]*side*(reach+5.)
+		if near_road(q,channel+7.,3.):
+			break
+		if terrain and reach > channel + terrain.cell*2.2 + width*.5:
+			if terrain.height(q) < level-2.5 or near_road(q,channel+terrain.cell*1.85,2.):
+				break
+		if reach >= 185.:
+			break
+		reach += 5.
+	return reach
+
+
 func index_watercourses() -> void:
 	watercourses.clear()
 	for br in bridges:
 		if not br.dry:
-			watercourses.append(Watercourse.new(br.a, br.b, br.channel))
+			br.a = pts[br.i] - nrm[br.i]*_stream_reach(br.i,-1.,br.channel,br.water_y)
+			br.b = pts[br.i] + nrm[br.i]*_stream_reach(br.i,1.,br.channel,br.water_y)
+			watercourses.append(Watercourse.new(br.a, br.b, br.channel, br.water_y))
 	for f in features:
 		if f["type"] == "splash":
 			var i: int = f["i"]
-			var offset := nrm[i] * (width * 0.5 + 16.0)
-			watercourses.append(Watercourse.new(pts[i] - offset, pts[i] + offset, 3.6))
+			f.reach = minf(_stream_reach(i,-1.,3.6,f.water_y),_stream_reach(i,1.,3.6,f.water_y))
+			var offset := nrm[i] * float(f.reach)
+			watercourses.append(Watercourse.new(pts[i] - offset, pts[i] + offset, 3.6, f.water_y))
 
 
 static func channel_x(z: float, fraction: float, width: float, seed_v: int) -> float:
@@ -1277,7 +1306,7 @@ func inside_ford(p: Vector2, s: float) -> bool:
 	var offset := p - pts[i]
 	var across := -offset.dot(tang[i])
 	var along := -offset.dot(nrm[i])
-	if absf(along) > width * 0.5 + 16.0 or surface_height(p, s, along) + (Stage.ROAD_Y if absf(along) <= width * 0.5 else 0.0) >= float(ford["water_y"]):
+	if absf(along) > float(ford.get("reach",width*.5+16.)) or surface_height(p, s, along) + (Stage.ROAD_Y if absf(along) <= width * 0.5 else 0.0) >= float(ford["water_y"]):
 		return false
 	var breadth := ford_width(along, width * 0.5)
 	return across >= channel_x(along, -1.0, breadth, i) and across <= channel_x(along, 1.0, breadth, i)
@@ -1293,57 +1322,100 @@ func overlaps_water(p: Vector2, radius: float) -> bool:
 ## Parapets: added after the ordinary barriers so a bridge always has its own.
 func add_bridge_barriers() -> void:
 	for b in bridges:
+		var run := float(b.half) + (2.5 if b.kind == "stone" else 1.5)
 		for side: float in [-1.0, 1.0]:
-			barriers.append({"s0": float(b["s"]) - float(b["half"]) - 1.5, "s1": float(b["s"]) + float(b["half"]) + 1.5, "side": side, "kind": "parapet", "wall": road_half_width(b.s) + (0.0 if b.kind == "stone" else Stage.BARRIER_LAT)})
+			barriers.append({"s0": b.s-run, "s1": b.s+run, "side": side, "kind": "parapet", "wall": road_half_width(b.s) + (0.0 if b.kind == "stone" else Stage.BARRIER_LAT)})
 		# The approaches keep a wall at the road edge for a way past each end of the deck, so a car cannot
 		# slip off the embankment beside the bridge and down the riverbank.
-		var run := float(b["half"]) + 1.5
 		for side2: float in [-1.0, 1.0]:
 			for end_sign: float in [-1.0, 1.0]:
 				var e0 := float(b["s"]) + end_sign * run
 				var e1 := e0 + end_sign * 18.0
-				barriers.append({"s0": minf(e0, e1), "s1": maxf(e0, e1), "side": side2, "kind": "wall", "ref": "road", "offset": 0.75})
+				var wall := {"s0": minf(e0,e1), "s1": maxf(e0,e1), "side": side2, "kind":"wall", "ref":"road", "offset":.75}
+				if b.kind == "stone":
+					wall.join_s = e0
+					wall.join_width = road_half_width(b.s)
+					wall.join_point = pts[b.i]+tang[b.i]*end_sign*run+nrm[b.i]*side2*wall.join_width
+				barriers.append(wall)
 
 
-## Coast: Armco wherever the land drops away into the sea beside the road.
+## Probe the finished terrain from the banked edge, including short cuts
+## between two higher points. The RX outer wall follows the Joker branch.
+func exposed_drop(i: int, side: float) -> bool:
+	var s := dist[i]
+	var edge := road_half_width(s)
+	if rx:
+		var band := joker_band(s)
+		if not is_nan(band.x):
+			edge = maxf(edge, band.y if side > 0 else -band.x)
+	var out := nrm[i] * side
+	var rim := pts[i] + out * edge
+	var deck := road_h(s) + side * edge * bank_at(s)
+	var previous := deck
+	for reach: float in [0.5, 1.5, 3., 5., 7., 9., 11., 13., 15., 18.]:
+		var q := rim + out * reach
+		var ground := terrain.height(q)
+		if ground < previous - 1.15 or ground < deck - 3.8 or terrain.is_sea(q):
+			return true
+		previous = ground
+	return false
+
+
 func add_cliff_barriers() -> void:
-	var hw := width * 0.5
-	for side: float in [-1.0, 1.0]:
-		var run_s := -1.0
-		var last := -1.0
-		var i := 0
-		while i < pts.size():
-			var s := dist[i]
-			var q := pts[i] + nrm[i] * side * (hw + 9.0)
-			var q2 := pts[i] + nrm[i] * side * (hw + 18.0)
-			var drop := terrain.is_sea(q) or terrain.is_sea(q2) or terrain.height(q) < elev[i] - 4.0
-			var ok := drop and s > 40.0 and s < finish_s - 20.0 and bridge_at(s, 15.0).is_empty()
-			if ok:
-				if run_s < 0.0:
-					run_s = s - 10.0
-				last = s + 10.0
-			elif run_s >= 0.0 and s - last > 12.0:
-				_add_cliff_run(run_s, last, side)
-				run_s = -1.0
-			i += 3
-		if run_s >= 0.0:
-			_add_cliff_run(run_s, last, side)
+	for side: float in [-1., 1.]:
+		var start := -1.0
+		var end := -1.0
+		for i in pts.size():
+			if not exposed_drop(i, side):
+				continue
+			if start >= 0 and dist[i] - 10.0 > end:
+				_add_cliff_run(start, end, side)
+				start = -1.0
+			if start < 0:
+				start = maxf(0., dist[i] - 10.)
+			end = minf(length, dist[i] + 10.)
+		if start >= 0:
+			_add_cliff_run(start, end, side)
+	index_barriers()
 
 
 func _add_cliff_run(s0: float, s1: float, side: float) -> void:
-	if s1 - s0 < 24.0:
-		return
-	# Drop any fence already on that stretch; the Armco takes over.
-	var keep: Array = []
+	# Preserve authored structures and both ends of partially replaced fences.
+	var gaps := [Vector2(s0, s1)]
+	var keep := []
 	for b in barriers:
-		if float(b["side"]) == side and float(b["s1"]) > s0 and float(b["s0"]) < s1 and b["kind"] != "parapet":
+		if b.side != side or b.s1 <= s0 or b.s0 >= s1 or b.get("ref","") in ["mid","lane_in"] or b.kind == "island":
+			keep.append(b)
+			continue
+		if not rx and b.kind in ["fence","hedge"]:
+			if b.s0 < s0:
+				var left: Dictionary = b.duplicate()
+				left.s1 = s0
+				keep.append(left)
+			if b.s1 > s1:
+				var right: Dictionary = b.duplicate()
+				right.s0 = s1
+				keep.append(right)
 			continue
 		keep.append(b)
+		var remaining := []
+		for gap: Vector2 in gaps:
+			if gap.x < b.s0:
+				remaining.append(Vector2(gap.x, minf(gap.y, b.s0)))
+			if gap.y > b.s1:
+				remaining.append(Vector2(maxf(gap.x, b.s1), gap.y))
+		gaps = remaining
 	barriers = keep
-	barriers.append({"s0": s0, "s1": s1, "side": side, "kind": "armco"})
+	for gap: Vector2 in gaps:
+		barriers.append({"s0":gap.x, "s1":gap.y, "side":side, "kind":"armco", "ref":"road", "offset":0.42})
 
 
-## Barrier at s on the given side of the road, or {}.
+func edge_point(s: float, lat: float) -> Vector2:
+	var f := _sample_at(s)
+	var i := int(f)
+	return point_at(s) + nrm[i].lerp(nrm[i+1], f-i).normalized() * lat
+
+
 ## Joker lane band (signed lateral lo, hi) at s, or Vector2(NAN, NAN).
 func joker_band(s: float) -> Vector2:
 	if joker.is_empty():
@@ -1386,6 +1458,8 @@ func bank_slope(i: int) -> float:
 
 ## Lateral distance of a barrier's wall from the centre line at s.
 func barrier_wall(bar: Dictionary, s: float) -> float:
+	if bar.has("join_s"):
+		return lerpf(bar.join_width,road_half_width(s)+.75,smoothstep(0.,7.,absf(s-bar.join_s)))
 	match str(bar.get("ref", "")):
 		"road":
 			return road_half_width(s) + float(bar.get("offset", 0.75))

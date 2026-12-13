@@ -128,7 +128,13 @@ func set_lamp_level(level: float) -> void:
 	var on := level > 0.3
 	for n: Node3D in _lit_nodes:
 		if is_instance_valid(n):
-			n.visible = on
+			if n is Light3D:
+				if not n.has_meta("rated"):
+					n.set_meta("rated",n.light_energy)
+				n.light_energy = float(n.get_meta("rated")) * level
+				n.visible = level > .001
+			else:
+				n.visible = on
 
 
 ## Finish-line party: confetti cannons beside the gantry and fireworks overhead for about 14 s.
@@ -1031,6 +1037,7 @@ func _stadium_bowl() -> void:
 			var light := SpotLight3D.new()
 			add_child(light)
 			light.transform = xf
+			_lit_nodes.append(light)
 			light.light_energy = 0.65
 			light.spot_range = 115
 			light.spot_angle = 62
@@ -1201,7 +1208,7 @@ func _track_lights(b: PaperKit.Builder) -> void:
 		pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		pm.albedo_texture = pool_tex
-		pm.albedo_color = Color(0.86, 0.92, 1.0, 0.32)   # cool white floodlight against the warm village lamps
+		pm.albedo_color = Color(0.86, 0.92, 1.0, 0.12)   # cool white floodlight against the warm village lamps
 		pm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		pm.no_depth_test = false
 		pool.material_override = pm
@@ -1232,6 +1239,18 @@ func _track_lights(b: PaperKit.Builder) -> void:
 		var under: Vector2 = pt.p + inward * 3.4
 		lamps.append(under)
 		lamp_heads.append(xf * head)
+		var lamp := SpotLight3D.new()
+		add_child(lamp)
+		lamp.position = xf * head - Vector3.UP*.25
+		var target := Vector3(under.x,track.road_h_i(i),under.y)
+		lamp.basis = Basis.looking_at(lamp.position.direction_to(target),Vector3.RIGHT)
+		lamp.light_color = Color("#daeaff")
+		lamp.light_energy = 2.2
+		lamp.spot_angle = 58.
+		lamp.spot_range = 21.
+		lamp.spot_attenuation = 1.4
+		Stage.configure_local_light(lamp)
+		_lit_nodes.append(lamp)
 		pool.position = Vector3(under.x, track.road_h_i(i) + 0.3, under.y)
 		pool.rotation.y = atan2(track.tang[i].x, track.tang[i].y) + PI * 0.5
 

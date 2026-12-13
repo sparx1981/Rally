@@ -180,13 +180,157 @@ def steering():
             t=i*tau/48
             plate("Grip_Stitch",(.189*cos(t),.189*sin(t),-.0165),.003,.011,.003,gold,.0007,angle=t)
 
+def fleet_parts():
+    """Local origins at the stock pivot, gauge centre, fascia or pillar."""
+    global parts, group
+    parts = {}
+    def start(key):
+        global group
+        group = key
+        parts[key] = []
+
+    # Nominal 160 mm steering centreline. Godot scales to each rig's hand radius.
+    for key in ("Wood","WoodSmall","Bakelite","Rally","Utility","Flat","Concept"):
+        start(key)
+        wood = key.startswith("Wood")
+        classic = wood or key=="Bakelite"
+        flat = key=="Flat"
+        concept = key=="Concept"
+        color = ("915126" if key=="Wood" else "763c20") if wood else ("25212a" if classic else rubber)
+        radius=.16
+        thick=.011 if wood else (.009 if classic else (.021 if flat else .018))
+        count=[32,40,48,64][tier]
+        sides=[6,6,8,10][tier]
+        ring("Wood_Rim" if wood else "Grip_Rubber",(0,0,0),radius,thick,color,count,sides,marker=not classic)
+        if flat:
+            # Re-form the centreline only. Preserve the grip cross section on the chord.
+            for vert in parts[group][-1].data.vertices:
+                t=tau*(vert.index//sides)/count
+                # Ease the round sides into a flattened lower arc without folding the tube.
+                vert.co.z += radius*.28*max(0,-cos(t))**3
+            parts[group][-1].data.update()
+        if wood:
+            ring("Gauge_Bezel",(0,0,0),.131,.003,alloy,count,5)
+        angles={"Wood":[0,pi],"Utility":[.58,pi-.58,-.76,pi+.76],
+                "Flat":[.25,pi-.25],"Concept":[.34,pi-.34,-pi/2]}.get(key,[.11,pi-.11,-pi/2])
+        for a in angles:
+            panel("Spoke_Alloy",(0,0,0),[(.017,-.021),(.107,-.012),(.152,-.021),
+                  (.152,.021),(.107,.012),(.017,.021)],.012,alloy if classic else slate,.0018,a)
+            for k in range(2 if tier<2 else 3):
+                d=.064+k*.024
+                stud(d*cos(a),d*sin(a),-.009,.007,ink,8)
+        stud(0,0,-.021,.044,alloy if classic else ink,16)
+        stud(0,0,-.027,.032,"544239" if classic else slate,16)
+        stud(0,0,-.031,.021,"bf823b" if classic else ink,12)
+        if tier:
+            for i in range(6):
+                stud(.037*cos(i*tau/6),.037*sin(i*tau/6),-.025,.004,alloy if not classic else ink)
+        if flat or concept:
+            for sign in [-1,1]:
+                plate("Spoke_Alloy",(.107*sign,.061,.026),.024,.079,.009,alloy,.006)
+                plate("Switch_Guard",(.095*sign,.026,-.011),.042,.029,.011,ink)
+                stud(.096*sign,.027,-.018,.008,"61d2cc" if concept else red,10)
+        if not classic:
+            plate("Grip_Index",(0,.16,-thick),.018,thick*1.8,.005,"73ebe0" if concept else gold)
+            if tier==3:
+                for i in range(1,32):
+                    t=tau*i/32
+                    if flat and sin(t)<-.68: continue
+                    plate("Grip_Stitch",(.15*cos(t),.15*sin(t),-.84*thick),.003,.011,.003,
+                          "6aceca" if concept else "d6af83",.0008,angle=t)
+    for key,col in (("Chrome","d3b577"),("Bezel",alloy)):
+        start(key)
+        ring("Gauge_Bezel",(0,0,0),.096,.0065,col,count,6)
+        ring("Gauge_Gasket",(0,0,.005),.102,.005,ink,count,5)
+        if tier>=2:
+            for i in range(4):
+                a=(i+.5)*pi/2
+                stud(.096*cos(a),.096*sin(a),-.008,.003,ink)
+    start("Screen")
+    for s in [-1,1]:
+        plate("Dash_Laminate",(0,.102*s,0),.53,.015,.031,slate,.004,.0008)
+        plate("Dash_Laminate",(.261*s,0,0),.016,.196,.031,ink,.004,.0008)
+        plate("Switch_Index",(s*.211,.101,-.016),.076,.004,.003,"6cdbd4")
+        for t in [-1,1]:
+            stud(.26*s,.087*t,-.019,.005)
+    start("Console")
+    plate("Dash_Laminate",(0,0,0),.318,.077,.023,slate,.014,.002)
+    plate("Dash_Inset",(0,0,-.013),.304,.065,.008,ink,.011)
+    for i,col in enumerate([alloy,"6bb7bf",gold,alloy,red]):
+        x=(i-2)*.053
+        stud(x,0,-.023,.016,slate,10)
+        rod("Switch_Lever",(x,0,-.02),(x,.009,-.043),.005,alloy)
+        plate("Switch_Cap",(x,.009,-.043),.018,.014,.012,col)
+        if tier:
+            plate("Switch_Index",(x,-.023,-.018),.023,.004,.003,pale)
+    for x in [.085,.127]:
+        plate("Switch_Guard",(x,0,-.029),.006,.05,.036,red)
+    start("Sleeve")
+    rod("Cage_Pad",(0,-.5,0),(0,.5,0),.026,rubber,10)
+    for s in (-1,1):
+        rod("Cage_Band",(0,s*.39,0),(0,s*.46,0),.0275,"ae5432",10)
+    start("Belt")
+    plate("Harness_Webbing",(0,0,0),.049,.615,.009,"ba3932")
+    plate("Harness_Adjuster",(0,.073,-.008),.061,.035,.009,alloy)
+    plate("Harness_Loop",(0,.073,-.014),.044,.016,.005,red)
+    for key,color in (("Oak","93562f"),("Carbon","353c43"),("Brushed","929ea4"),("Vinyl","535451")):
+        start(key)
+        plate("Wood_Trim" if key=="Oak" else ("Spoke_Alloy" if key=="Brushed" else "Dash_Laminate"),
+              (0,0,0),1,.111,.017,color,.017,.002)
+        for s in (-1,1):
+            plate("Dash_Return",(0,.05*s,-.009),.95,.005,.004,alloy if key!="Carbon" else slate)
+            for x in (-.466,.466):
+                stud(x,s*.032,-.013,.005,alloy)
+    start("Buggy")
+    plate("Dash_Laminate",(0,0,0),.79,.154,.124,slate,.038,.004)
+    plate("Dash_Inset",(0,0,-.063),.753,.126,.008,ink,.026)
+    for sign in (-1,1):
+        rod("Cage_Stay",(.30*sign,-.19,0),(.30*sign,0,0),.021,slate)
+        for i in range(3):
+            x=sign*(.153+.065*i)
+            stud(x,0,-.081,.024,alloy,12)
+            stud(x,0,-.092,.018,[gold,"5396a3",red][i],10)
+            if tier: plate("Switch_Index",(x,-.036,-.069),.031,.005,.004,pale)
+        plate("Dash_Accent",(.223*sign,.046,-.069),.174,.008,.004,orange)
+
+
+
+import sys
+family = "--fleet-exterior" in sys.argv
+exterior = "--exterior" in sys.argv or family
+if exterior:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.dont_write_bytecode = True
+    import hopper_exterior
+    if family: import fleet_exterior
+fleet = "--fleet" in sys.argv
 for tier,label in enumerate(("low","medium","high","ultra")):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    parts = {"Fascia":[], "Steering":[]}
-    group="Fascia"
-    fascia()
-    group="Steering"
-    steering()
+    resolution = 1024
+    if family:
+        resolution = (512,1024,1024,2048)[tier]
+        label = "exterior_fleet_"+label
+        parts = {}
+        fleet_exterior.build(tier)
+    elif exterior:
+        resolution = (512,1024,1024,2048)[tier]
+        label = "exterior_"+label
+        parts = {"Chassis":[], "WheelTrim":[]}
+        group = "Chassis"
+        hopper_exterior.chassis(tier)
+        group = "WheelTrim"
+        hopper_exterior.wheel(tier)
+        if not parts[group]:
+            del parts[group]
+    elif fleet:
+        label = "fleet_"+label
+        fleet_parts()
+    else:
+        parts = {"Fascia":[], "Steering":[]}
+        group="Fascia"
+        fascia()
+        group="Steering"
+        steering()
     for key,objs in parts.items():
         bpy.ops.object.select_all(action='DESELECT')
         for o in objs:
@@ -199,7 +343,7 @@ for tier,label in enumerate(("low","medium","high","ultra")):
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.smart_project(angle_limit=math.radians(65), island_margin=0)
     bpy.ops.uv.average_islands_scale()
-    bpy.ops.uv.pack_islands(margin_method='FRACTION',margin=.0082,shape_method='AABB')
+    bpy.ops.uv.pack_islands(margin_method='FRACTION',margin=4.3/resolution if exterior else (.0043 if fleet else .0082),shape_method='AABB')
     bpy.ops.object.mode_set(mode='OBJECT')
     for o in bpy.context.selected_objects:
         m=o.data
@@ -209,6 +353,10 @@ for tier,label in enumerate(("low","medium","high","ultra")):
         for t in m.loop_triangles:
             a,b,c=[uv[i].uv for i in t.loops]
             assert (b-a).cross(c-a)>0, (o.name,t.index)
+    if exterior and not family:
+        total = 10182 + sum(len(o.data.loop_triangles)*(4 if o.name=="WheelTrim" else 1) for o in bpy.context.selected_objects)
+        print("Combined triangles",total,flush=True)
+        assert total <= (12000,18000,28000,42000)[tier], total
     # Islands are packed as bounding boxes. Check every neighbouring box
     # at 1024, including clearance between the two separate meshes.
     from bpy_extras.mesh_utils import mesh_linked_uv_islands
@@ -225,8 +373,8 @@ for tier,label in enumerate(("low","medium","high","ultra")):
         for a,b,c,d in boxes[i+1:]:
             if a-u > .02: break
             gap = min(gap,max(a-u,b-v,y-d))
-    print("UV clearance px",gap*1024,flush=True)
-    assert gap*1024 >= 8
+    print("UV clearance px",gap*resolution,flush=True)
+    assert gap*resolution >= 8
     # Keep semantic objects for the painter, but only two surfaces at runtime.
     import json
     folder = os.path.abspath("tools/subcraft/hopper")
@@ -240,7 +388,13 @@ for tier,label in enumerate(("low","medium","high","ultra")):
             for j in tri.loops:
                 idx = m.loops[j].vertex_index
                 x,y,z = m.vertices[idx].co
-                if obj.name == "Steering":
+                if family:
+                    z += list(parts).index(obj.name)*1.25
+                elif exterior and obj.name == "WheelTrim":
+                    z += 3
+                elif fleet:
+                    z += list(parts).index(obj.name)*1.25
+                elif obj.name == "Steering":
                     z += 1.14
                     y += .10
                 corners.append([x,z,-y,*m.uv_layers.active.data[j].uv,*m.color_attributes["Color"].data[idx].color_srgb[:3]])
@@ -256,6 +410,12 @@ for tier,label in enumerate(("low","medium","high","ultra")):
                     fp.write(f"v {x} {y} {z}\nvt {u} {v}\n")
                 fp.write("f "+" ".join(f"{i}/{i}" for i in range(n,n+3))+"\n")
                 n+=3
+    if exterior:
+        for obj in bpy.context.selected_objects:
+            hopper_exterior.tag_surfaces(obj.data, names)
     bpy.ops.export_scene.gltf(filepath=os.path.join(out,'hopper_'+label+'.glb'),
         export_materials='NONE',export_vertex_color='ACTIVE',export_all_vertex_colors=True,
         export_yup=True,export_extras=False)
+
+    if exterior and not family:
+        hopper_exterior.assemble(bpy, folder, label, total)

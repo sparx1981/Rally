@@ -1055,7 +1055,6 @@ func _free_chunk(cid: int) -> void:
 ## Chimney smoke for houses and working lamps (at dusk and night) in a chunk.
 func _make_fx(members: Array, node: Node3D) -> Array:
 	var out: Array = []
-	var leak: Color = Catalog.weather(stage_def["weather"])["leak"]
 	for i in members:
 		var pl: Dictionary = placements[i]
 		var info: Dictionary = lib[pl["kind"]][pl["var"]]
@@ -1067,7 +1066,8 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 			ol.set_meta("faulty", int(lp.x * 7.0 + lp.y * 3.0) % 9 == 0)
 			ol.set_meta("phase", fmod(lp.x * 0.37 + lp.y * 0.21, 6.28))
 			ol.light_energy = 1.2
-			ol.omni_range = 11.0
+			Stage.configure_local_light(ol)
+			ol.omni_range = 12.0
 			ol.omni_attenuation = 1.2
 			ol.position = Vector3(lp.x, _ground(lp) + 3.6, lp.y)
 			ol.visible = false
@@ -1144,7 +1144,7 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 			continue
 		var p: Vector2 = pl["pos"]
 		var local: Vector3 = info["chimney"]
-		var em := Puffs.make("chimney", Color("#d8d6d2"), leak)
+		var em := Puffs.make("chimney", Color("#d8d6d2"))
 		em.emitting = false
 		var world := Transform3D(Basis(Vector3.UP, float(pl["yaw"])), Vector3(p.x, _ground(p), p.y)) * local
 		if popups and _pivots[i] != null:
@@ -1187,7 +1187,7 @@ func update_chimneys(center: Vector2, radius: float) -> void:
 				# Lamps are always on while their chunk exists (the chunk edge is past the draw distance): no lights switching on as you approach.
 				lamp.visible = dd < draw_distance + 60.0 and lamp_level > 0.01
 				var tt := float(Time.get_ticks_msec()) * 0.001
-				var hum := 1.0 + 0.03 * sin(tt * 100.0 + float(lamp.get_meta("phase", 0.0)))
+				var hum := 1.0 + 0.03 * sin(tt * 4.0 + float(lamp.get_meta("phase", 0.0)))
 				if lamp.get_meta("faulty", false):
 					# a tired lamp: stutters out for a moment every few seconds
 					var cyc := fmod(tt * 0.35 + float(lamp.get_meta("phase", 0.0)), 1.0)

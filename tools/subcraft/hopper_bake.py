@@ -4,9 +4,12 @@ from bake_fleet_finish import hidden_window
 folder=Path(__file__).resolve().parent/'hopper'
 exe=Path(sys.argv[1]).resolve()
 for tier in ['ultra','high','medium','low']:
+    if '--fleet' in sys.argv: tier='fleet_'+tier
+    if '--exterior' in sys.argv: tier='exterior_'+tier
+    if '--fleet-exterior' in sys.argv: tier='exterior_fleet_'+tier
     root=folder/tier
     root.mkdir(exist_ok=True)
-    size='2048' if tier in ('ultra','high') else '1024'
+    size='2048' if tier.endswith(('ultra','high')) else '1024'
     state=Path(tempfile.mkdtemp(dir=root))
     start=time.time()
     proc=subprocess.Popen([str(exe),str(folder/(tier+'.obj')),'--bake-low','--bake-size',size,'--disable-version-checking','--autosave-interval','1'],env=dict(os.environ,SUBCRAFT_DATA=str(state)),creationflags=subprocess.CREATE_NO_WINDOW,startupinfo=hidden_window())
