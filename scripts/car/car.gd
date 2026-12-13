@@ -119,6 +119,7 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 	for part: Node in _body.get_children():
 		if part is MeshInstance3D:
 			_exterior_meshes.append(part)
+	_open_steering = is_player and CarModel.has_open_wheels(stats["style"])
 	_wheels = m["wheels"]
 	for wheel in _wheels:
 		_wheel_base.append(wheel.position)
@@ -638,7 +639,9 @@ var _spark_t := 0.0
 var dirt := 0.0
 var dust_film := 0.0
 var _disc_heat := 0.0
-var _wheel_vis := 0.0   # smoothed steering shown on the cockpit wheel
+var _wheel_vis := 0.0
+var _wheel_vis_rate := 0.0
+var _open_steering := false
 var _disc_bloom: Array = []
 var _disc_glow: Array = []
 var _dirt_nodes: Array = []
@@ -2234,6 +2237,17 @@ func _process(delta: float) -> void:
 		_rival_engine.mix(acoustic_rpm, throttle, lerpf(0.29, 0.74, throttle))
 
 
+# Exact critically damped response for a held input. Keep this running outside
+# cockpit view too, so camera changes never restore a stale steering pose.
+func _advance_open_steering(delta: float) -> void:
+	const RATE := 36.0
+	var error := _wheel_vis - steer
+	var slope := _wheel_vis_rate + RATE * error
+	var decay := exp(-RATE * delta)
+	_wheel_vis = steer + (error + slope * delta) * decay
+	_wheel_vis_rate = (_wheel_vis_rate - RATE * slope * delta) * decay
+
+
 func _sync_visual(delta: float) -> void:
 	if not _dirt_nodes.is_empty() or _body != null:
 		_update_dirt(delta)
@@ -2269,9 +2283,12 @@ func _sync_visual(delta: float) -> void:
 		for i in fans.size():
 			(fans[i] as Node3D).rotation.z = _fan_angle * (1.0 if i == 0 else -1.0)
 	_spin += v_long * delta / wheel_r
+	if _open_steering:
+		_advance_open_steering(delta)
 	if not _cockpit.is_empty() and _cockpit["root"].visible:
 		# The wheel eases toward the steering input (a hand turning it) instead of snapping with every input change.
-		_wheel_vis = lerpf(_wheel_vis, steer, 1.0 - exp(-delta * 7.5))
+		if not _open_steering:
+			_wheel_vis = lerpf(_wheel_vis, steer, 1.0 - exp(-delta * 7.5))
 		(_cockpit["wheel"] as Node3D).rotation.z = _wheel_vis * 1.6
 		if gear != _arm_gear:
 			_arm_gear = gear
@@ -2327,7 +2344,7 @@ func _sync_visual(delta: float) -> void:
 		var travel := clampf(wheel_height[i] - y - contact_pitch * _wheel_base[i].z, -suspension_travel, suspension_travel * 0.62)
 		wnode.position.y = lerpf(wnode.position.y, float(_wheel_base[i].y) + travel, clampf(delta * 12.0, 0.0, 1.0))
 		if i < 2:
-			wnode.rotation.y = -steer * 0.45
+			wnode.rotation.y = -(_wheel_vis if _open_steering else steer) * 0.45
 		wnode.get_child(0).rotation.x = _spin
 	# Wing flaps: tip up as an air brake under braking, lie flat at speed to cut drag.
 	var flaps: Array = _model.get("flaps", [])
