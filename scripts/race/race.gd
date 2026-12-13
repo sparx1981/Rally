@@ -1226,7 +1226,10 @@ func _collide() -> void:
 			b.pos -= bn * best * 0.5
 			# Contact point: midway between the two bodies' deepest corners along the normal.
 			var cp := (_corner_support(a, -bn) + _corner_support(b, bn)) * 0.5
+			var relative := a.vel-b.vel
 			var hit := _apply_contact(a, bn, cp, Vector2.ZERO, b)
+			a.scrape_paint(cp,bn,relative,hit,Color(b.stats.body))
+			b.scrape_paint(cp,-bn,-relative,hit,Color(a.stats.body))
 			_on_impact(a, hit, cp, false, bn)
 			_on_impact(b, hit, cp, false, -bn)
 
@@ -1321,6 +1324,8 @@ func _scuff(c: Car, bar: Dictionary, push: Vector2, strength: float) -> void:
 	var depth: float = {"wall":.31,"armco":.09,"parapet":.20}.get(bar.kind,.025)
 	var contact := center + push*depth
 	var length := clampf(travelled+.24,.68,1.4) if travelled < 2. else .8
+	var tint: Color = {"armco":Color("#939997"),"jersey":Color("#dad3be"),"parapet":Color("#867d70")}.get(bar.kind,Color("#847361"))
+	c.scrape_paint(_corner_support(c,-push),push,c.vel,strength,tint)
 	stage.add_scuff(contact,push,maxf(strength,minf(slide*.14,3.)),Color(c.stats.body),c.y,length)
 
 

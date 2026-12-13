@@ -43,6 +43,8 @@ uniform float night_lift = 0.0;   // car material only: a faint self-light at ni
 uniform float car_grime = 0.5;   // cars only: a gradient of road dust and mud up from the sills and around the wheel arches, 0 = clean
 uniform float pbr_amount = 1.0;   // cars baked from assets/cars/*.glb only: strength of the per-material look (UV2.y = class 0.1 paint, .2 trim, .3 metal, .4 lamp, .5 rubber)
 uniform sampler2D car_detail_tex : hint_default_black, filter_linear_mipmap;   // cars baked with a detail_cell: R corner wear, G mud and splash, B crease dust, A scratches (SubCraft, tools/subcraft); 8x4 cells
+uniform sampler2D rub_map : filter_linear, repeat_disable;
+uniform vec4 rub_extent = vec4(0.0);
 uniform float car_detail = 0.0;        // 0 = off (Low)
 uniform sampler2D fleet_finish_maps : hint_default_white, filter_linear_mipmap;
 uniform sampler2D marten_finish_maps : hint_default_white, filter_linear_mipmap;
@@ -392,6 +394,7 @@ void fragment() {
 		float grain = fract(sin(dot(floor(obj_pos * 140.0), vec3(12.9, 78.2, 37.7))) * 43758.5);
 		c *= cab_light * (1.0 + trim_k * (grain - 0.5) * 0.22);
 	}
+	float cut_grain = 0.0;
 #ifdef PBR_CARS
 	// Baked cars tag every vertex with its material class in UV2.y; 0 (the generator's cars, props, terrain) changes nothing.
 	float mk = (UV2.x > 0.5 && rim > 0.5) ? floor(UV2.y * 10.0 + 0.5) : 0.0;
@@ -429,6 +432,7 @@ void fragment() {
 		float cell_i = floor(UV2.x - 1.5);
 		vec2 cell = vec2(mod(cell_i, 8.0), floor(cell_i / 8.0));   // atlas: 8 x 8 cells (GRID_X, GRID_Y in tools/subcraft/build_car_detail.py)
 		vec4 dm = texture(car_detail_tex, (cell + clamp(UV, vec2(0.004), vec2(0.996))) * vec2(0.125, 0.125), car_detail_bias);
+		cut_grain = max(dm.r,dm.a);
 		float lum_d = dot(c, vec3(0.3, 0.55, 0.15));
 		float rear_d = 0.55 + 0.45 * smoothstep(-1.0, 1.0, -obj_pos.z * 0.5);
 		float tyre_k = mk > 4.5 ? 1.0 : 0.0;   // tyres take mud and dust like the body (mud caked in the tread)
@@ -463,6 +467,26 @@ void fragment() {
 	float ao_k = clamp((1.0 - COLOR.a) / 0.45, 0.0, 1.0) * step(0.5, COLOR.a);
 	c *= 1.0 - 0.52 * ao_k * ao_amount;   // baked creases, eaves and wall bases
 	c *= mix(vec3(1.0), wear_tint, step(0.3, COLOR.a) * step(COLOR.a, 0.5));   // weathering takes the stage's tint
+	// Project in undeformed body coordinates so marks follow hinged meshes.
+	// Each face uses its own strip. Keep glass, lamps, tyres and the cabin clean.
+	float abrasion = 0.0;
+	if (rub_extent.x > 0.0 && COLOR.a > .5 && UV2.y < .35 && obj_pos.y < 1.29) {
+		vec2 relative = obj_pos.xz / rub_extent.xy;
+		bool flank = abs(obj_n.x) > abs(obj_n.z);
+		float edge_pos = flank ? relative.x : relative.y;
+		float facing = flank ? obj_n.x : obj_n.z;
+		if (abs(edge_pos) > (flank ? rub_extent.w : .68) && abs(facing) > .52) {
+			float strip = (flank ? 0.0 : 2.0) + step(0.0,edge_pos);
+			vec2 coord = vec2(.5+(flank ? relative.y : relative.x)/2.3,(strip+clamp((obj_pos.y-rub_extent.z)*1.875+.5,.01,.99))*.25);
+			vec4 mark = textureLod(rub_map,coord,0.0);
+			float depth = mark.a*(1.0+.45*cut_grain);
+			abrasion = smoothstep(.035,.29,depth);
+			vec3 transfer = mix(c*.5,mark.rgb/max(mark.a,.01),.82);
+			vec3 primer = mix(vec3(.26,.25,.22),vec3(.66,.62,.52),smoothstep(.32,.49,depth));
+			c = mix(c,mix(transfer,primer,smoothstep(.27,.42,depth)),abrasion);
+			c = mix(c,vec3(.86,.73,.51),smoothstep(.70,.95,depth));
+		}
+	}
 	ALBEDO = c;
 #ifdef HOPPER
 	ROUGHNESS = finish_color.a;
@@ -473,7 +497,7 @@ void fragment() {
 #else
 	ROUGHNESS = 1.0;
 #endif
-	coat = step(0.55,rim) * mix(0.08,0.36,car_paint) * smoothstep(0.025,0.16,dot(ALBEDO,vec3(0.3,0.55,0.15)));
+	coat = (1.0-abrasion*.9) * step(0.55,rim) * mix(0.08,0.36,car_paint) * smoothstep(0.025,0.16,dot(ALBEDO,vec3(0.3,0.55,0.15)));
 	SPECULAR = 0.0;
 	float g = COLOR.a < 0.3 ? 1.0 - COLOR.a / 0.3 : 0.0;   // vertex alpha under 0.3 = a lit pane (alpha 0.55 to 1 carries baked occlusion)
 	EMISSION = c * glow_color * g * (0.35 + glow);

@@ -3635,6 +3635,7 @@ var _cockpit_mat: ShaderMaterial
 func cockpit_material() -> ShaderMaterial:
 	if _cockpit_mat == null:
 		_cockpit_mat = car_material().duplicate() as ShaderMaterial
+		_cockpit_mat.set_shader_parameter("rub_extent",Vector4.ZERO)
 	_sync_car_mat()
 	return _cockpit_mat
 
@@ -3644,6 +3645,7 @@ var _rival_materials: Array[ShaderMaterial] = []
 
 func rival_material() -> ShaderMaterial:
 	var mat := car_material().duplicate() as ShaderMaterial
+	mat.set_shader_parameter("rub_extent",Vector4.ZERO)
 	_rival_materials.append(mat)
 	return mat
 
@@ -3779,13 +3781,13 @@ func _sync_car_mat() -> void:
 	for rival in _rival_materials:
 		rival.shader = _car_mat.shader
 		for u in _car_mat.shader.get_shader_uniform_list():
-			if u.name not in ["dirt", "dirt_col"]:
+			if u.name not in ["dirt", "dirt_col", "rub_extent", "rub_map"]:
 				rival.set_shader_parameter(u.name, _car_mat.get_shader_parameter(u.name))
 		preload("res://scripts/car/hopper_exterior.gd").sync_finish(rival)
 	if _cockpit_mat != null:
 		for u in _car_mat.shader.get_shader_uniform_list():
 			var cn: String = u["name"]
-			if cn != "dirt" and cn != "dirt_col":
+			if cn not in ["dirt","dirt_col","rub_extent","rub_map"]:
 				_cockpit_mat.set_shader_parameter(cn, _car_mat.get_shader_parameter(cn))
 		_cockpit_mat.set_shader_parameter("craft_finish", preload("res://assets/textures/subcraft_cockpit_laminate.png"))
 		_cockpit_mat.set_shader_parameter("craft_finish_scale", 2.4)

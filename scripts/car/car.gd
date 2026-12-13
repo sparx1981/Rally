@@ -133,6 +133,8 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 	model_root = m["root"]
 	_model = m
 	_mat = mat
+	if _mat is ShaderMaterial:
+		_mat.set_shader_parameter("rub_extent",Vector4.ZERO)
 	_make_contact()
 	_make_exhaust()
 	_make_backfire()
@@ -1481,6 +1483,77 @@ func damage_level() -> int:
 
 
 # Glass keeps its original counter. Repeated solver contacts count once per zone.
+# One lazily allocated texture per rubbed vehicle. Four strips store the two
+# flanks, nose and tail. RGB is transferred paint, alpha is abrasion depth.
+var _paint_map: Image
+var _paint_texture: ImageTexture
+var _last_paint := -1.
+var _paint_strokes := 0
+
+
+func scrape_paint(at: Vector2, inward: Vector2, relative: Vector2, strength: float, tint: Color) -> void:
+	if not Settings.g("visual_damage") or _impact_clock-_last_paint < .115 or not _mat is ShaderMaterial:
+		return
+	var slide := absf(relative.dot(inward.orthogonal()))
+	if strength < 2. and slide < 3.:
+		return
+	var side := absf(inward.dot(right_axis())) > .75
+	var along := fwd() if side else right_axis()
+	var sign_out := -inward.dot(right_axis() if side else fwd())
+	var face := (0 if side else 2) + (1 if sign_out>0. else 0)
+	var extent := half_len if side else half_wid
+	var center := (at-pos).dot(along)
+	# Corner support chooses an extreme point even on a nearly parallel wall.
+	center *= 1.-smoothstep(.87,.998,absf(sign_out)) if side else 1.
+	var direction := -signf(relative.dot(along))
+	if direction==0.:
+		direction = 1.
+	var span := clampf(.14+slide*.043+strength*.017,.20,extent*1.15)
+	var force := clampf(.13+strength*.025+slide*.005,.18,.67)
+	_last_paint = _impact_clock
+	_paint_strokes += 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = number*719+face*67+_paint_strokes*104729
+	if not _paint_map:
+		var resolution := 512 if is_player and Settings.fx_level()>=2 else 256
+		_paint_map = Image.create(resolution,256,false,Image.FORMAT_RGBA8)
+		_paint_map.fill(Color(0,0,0,0))
+	var width := _paint_map.get_width()
+	var scale := width/(extent*2.3)
+	var start := clampf(center-direction*span*.35,-extent,extent)
+	var p := CarModel.shape(stats.style)
+	var height: float = p.ride+p.low*.5
+	var base := (34. if side else 24.)+rng.randf_range(-4.,4.)
+	var slope := rng.randf_range(-3.,3.)
+	var paint := tint.srgb_to_linear()
+	for lane in range(2+int(force*5.)):
+		var length := maxi(3,int(scale*span*rng.randf_range(.38,1.)))
+		var x0 := width*.5+(start+direction*span*rng.randf_range(-.13,.32))*scale
+		var y0 := base+rng.randf_range(-7.,7.)
+		var depth := force*rng.randf_range(.54,1.05)
+		for k in length:
+			var t := float(k)/length
+			var x := int(x0+direction*k)
+			if x<0 or x>=width or rng.randf()<.025+t*t*.28:
+				continue
+			var y := face*64+clampi(roundi(y0+slope*t+rng.randf_range(-.12,.12)),1,62)
+			var old := _paint_map.get_pixel(x,y)
+			var cut := depth*smoothstep(0.,.08,t)*(1.-t*.68)*rng.randf_range(.89,1.11)
+			if cut < .025:
+				continue
+			paint.a = minf(1.,maxf(old.a,cut)+minf(old.a,cut)*.48)
+			_paint_map.set_pixel(x,y,Color(paint.r*paint.a,paint.g*paint.a,paint.b*paint.a,paint.a))
+	if _paint_texture:
+		_paint_texture.update(_paint_map)
+	else:
+		_paint_texture = ImageTexture.create_from_image(_paint_map)
+		_mat.set_shader_parameter("rub_map",_paint_texture)
+		# A buggy's painted tub sits well inside its exposed wheels.
+		var flank_min := .48 if stats.style in ["buggy","scorpion","sandrail"] else .68
+		_mat.set_shader_parameter("rub_extent",Vector4(half_wid,half_len,height,flank_min))
+		preload("res://scripts/car/hopper_exterior.gd").sync_finish(_mat)
+
+
 var _impact_clock := 0.
 var _zone_hits := {}
 var body_dents := 0
