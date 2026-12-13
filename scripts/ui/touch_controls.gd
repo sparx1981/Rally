@@ -12,6 +12,8 @@ var handbrake := 0.0
 
 var _touches := {}   # finger index -> button name
 var _rects := {}
+var _idle := _driving_style(0.14)
+var _pressed := _driving_style(0.32)
 
 
 func _ready() -> void:
@@ -103,22 +105,27 @@ func _draw() -> void:
 	for k in _rects.keys():
 		var r: Rect2 = _rects[k]
 		var on := held.has(k)
-		# A cream paper cut-out decal: chamfered corners, ink outline and a solid kraft extrusion.
-		var cc := minf(14.0, minf(r.size.x, r.size.y) * 0.25)
-		var down := Vector2(0, 2.0 if on else 5.0)
 		var face := Rect2(r.position + (Vector2(0, 3) if on else Vector2.ZERO), r.size)
-		var outline := _chamfer(face, cc)
-		var under := _chamfer(Rect2(face.position + down, face.size), cc)
-		draw_colored_polygon(under, Color("#8c6d46", 0.18 if k != "pause" else 0.85))
-		draw_colored_polygon(outline, Color("#efe3c8", 0.5) if on else Color("#f7f0e0", 0.20 if k != "pause" else 0.82))
-		draw_polyline(outline + PackedVector2Array([outline[0]]), Color("#2c2018", 0.55 if k != "pause" else 0.9), 2.5, true)
+		if k == "pause":
+			var cc := minf(14.0, minf(r.size.x, r.size.y) * 0.25)
+			var down := Vector2(0, 2.0 if on else 5.0)
+			var outline := _chamfer(face, cc)
+			draw_colored_polygon(_chamfer(Rect2(face.position + down, face.size), cc), Color("#8c6d46", 0.85))
+			draw_colored_polygon(outline, Color("#efe3c8", 0.5) if on else Color("#f7f0e0", 0.82))
+			draw_polyline(outline + PackedVector2Array([outline[0]]), Color("#2c2018", 0.9), 2.5, true)
+		else:
+			draw_style_box(_pressed if on else _idle, face)
 		var txt: String = labels[k]
 		var fs := int(r.size.y * (0.42 if txt.length() <= 2 else 0.24))
 		var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
 		if ts.x > r.size.x - 12.0:
 			fs = int(float(fs) * (r.size.x - 12.0) / ts.x)
 			ts = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
-		draw_string(font, face.get_center() + Vector2(-ts.x * 0.5, ts.y * 0.32), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#2c2018"))
+		var pos := face.get_center() + Vector2(-ts.x * 0.5, ts.y * 0.32)
+		if k != "pause":
+			draw_string_outline(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 2, Color("#f7f0e0", 0.52))
+		var ink := Color("#2c2018") if k == "pause" else Color("#514337")
+		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
 
 
 func _chamfer(r: Rect2, c: float) -> PackedVector2Array:
@@ -126,11 +133,12 @@ func _chamfer(r: Rect2, c: float) -> PackedVector2Array:
 		Vector2(r.end.x - c, r.end.y), Vector2(r.position.x + c, r.end.y), Vector2(r.position.x, r.end.y - c), Vector2(r.position.x, r.position.y + c)])
 
 
-func _sb(bg: Color, border: Color) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = bg
-	s.border_color = border
-	s.set_border_width_all(3 if border.a > 0.0 else 0)
-	s.set_corner_radius_all(18)
-	s.anti_aliasing = true
-	return s
+func _driving_style(opacity: float) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#f7f0e0", opacity)
+	style.border_color = Color("#2c2018", 0.56)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(24)
+	style.corner_detail = 12
+	style.anti_aliasing = true
+	return style
