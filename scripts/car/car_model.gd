@@ -1245,7 +1245,8 @@ static func livery_mesh(car: Dictionary, number: int) -> ArrayMesh:
 		if paint == "sweep":
 			var upper := PackedVector2Array([flank[3], flank[2], flank[2] + Vector2(0, low * 0.05), flank[3] + Vector2(0, low * 0.05)])
 			b.card(upper, body_side.translated_local(Vector3(0, 0, 0.006)), acc, {"thick": 0.005, "edge": 0.0, "lip": 0.0})
-		var dz := (cab_r + cab_f) * 0.5
+		# Keep the whole roundel on the door between the wheel arches.
+		var dz := clampf((cab_r + cab_f) * .5, -span+.075+low*.25, minf(cab_f,span-.055)-low*.25-.025)
 
 		b.card(PaperKit.circle(low * 0.25, -dz * xs, y0 + low * 0.62, 14), body_side * Transform3D(Basis(), Vector3(0, 0, 0.02)), PaperKit.CREAM, {"thick": 0.012, "edge": 0.02, "lip": 0.0})
 		var roundel := body_side.translated_local(Vector3(-dz * xs, y0 + low * 0.62, 0.038))

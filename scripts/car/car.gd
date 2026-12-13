@@ -1518,7 +1518,13 @@ func _release_part(part: MeshInstance3D, side: float) -> void:
 	var launch := right_axis3()*side*2. + Vector3(vel.x,3.,vel.y)*.5
 	var lid := side == 0.
 	if lid:
-		launch = Vector3(vel.x,3.5,vel.y)*.8 - fwd3()*4.
+		# Slide the lid aft under fixed wings. Carry any lid-mounted flap with it.
+		launch = Vector3(vel.x,1.45,vel.y) - fwd3()*7.
+		for flap: Node3D in _model.get("flaps",[]):
+			if flap.get_parent()==part:
+				var copy := flap.duplicate() as Node3D
+				mi.add_child(copy)
+				copy.position -= center
 	_parts.append({"node":mi,"vel":launch,"life":4.,"lid":lid})
 
 
@@ -1563,7 +1569,7 @@ func _update_parts(delta: float) -> void:
 
 
 ## Press the actual bodywork and its printed detail inward around the contact point.
-func add_damage(at: Vector2, strength: float) -> void:
+func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) -> void:
 	if _body == null or strength <= 4.0:
 		return
 	var local := at - pos
@@ -1574,8 +1580,18 @@ func add_damage(at: Vector2, strength: float) -> void:
 		if not side_hit and z > 0.0 and strength > 8.0:
 			_crack_screen(x, strength)
 		_damage_count += 1
-	if not Settings.g("visual_damage") or strength < 8. or body_dents >= 20:
+	if not Settings.g("visual_damage") or strength < 6.5:
 		return
+	# The wall solver uses an extreme corner even for a square side-on hit.
+	# Spread a broadside contact towards the door, keeping oblique hits local.
+	if contact_normal != Vector2.ZERO:
+		var across := contact_normal.dot(right_axis())
+		side_hit = absf(across) > .75
+		if side_hit:
+			x = -signf(across)*half_wid
+			z *= 1.-smoothstep(.83,.985,absf(across))
+		else:
+			z = -signf(contact_normal.dot(fwd()))*half_len
 	var zone := ("right" if x > 0 else "left") if side_hit else ("front" if z > 0 else "rear")
 	if side_hit and absf(z) > half_len*.45:
 		zone += "_front" if z > 0 else "_rear"
@@ -1586,17 +1602,20 @@ func add_damage(at: Vector2, strength: float) -> void:
 	state.hits += 1
 	state.load += minf(strength,18.)
 	_zone_hits[zone] = state
-	if state.hits < 3 or state.load < 32. or state.hits > 7:
+	if state.hits < 2 or state.load < 17.:
 		return
 	if loose_panels.has(zone):
 		var loose = loose_panels[zone]
-		if zone=="rear" and state.hits>=7 and state.load>=105. and not loose.detached:
+		if zone=="rear" and state.hits>=5 and state.load>=57. and not loose.detached:
 			loose.detached = true
 			_release_part(loose,0.)
 		elif not loose.detached:
 			loose.swing_rate = loose.limit*4.
-			if state.hits>=6 and state.load>=90. and z>.1 and side_hit:
+			if state.hits>=4 and state.load>=47. and z>.1 and side_hit:
 				_lose_mirror("mr" if x>0 else "ml",signf(x))
+		return
+	# Cap mesh rebuilds independently of hinge motion and lid release.
+	if state.hits > 7 or body_dents >= 20:
 		return
 	body_dents += 1
 	var shell := _body.get_child(0) as MeshInstance3D
@@ -1700,8 +1719,8 @@ func add_damage(at: Vector2, strength: float) -> void:
 	var nose := _cockpit.get("nose") as MeshInstance3D
 	if nose:
 		nose.mesh = CarModel.cockpit_nose(dented, _cockpit["nose_clip"])
-	if state.hits >= 5 and state.load >= 66.:
-		if zone in ["right","left"] and state.hits >= 6 and state.load >= 90. and z > .1:
+	if state.hits >= 3 and state.load >= 33.:
+		if zone in ["right","left"] and state.hits >= 4 and state.load >= 47. and z > .1:
 			_lose_mirror("mr" if x>0 else "ml",signf(x))
 		if not loose_panels.has(zone):
 			var panel := PanelCut.new()

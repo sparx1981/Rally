@@ -5,6 +5,7 @@ var pivot: Vector3
 var axis: Vector3
 var outward := Vector3.UP
 var limit := 0.
+var spoiler_bounds: AABB
 var detached := false
 var swing_rate := 0.
 var clock := 0.
@@ -13,7 +14,7 @@ var slots := [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_COLOR,Mesh.ARRAY_TE
 
 
 func configure(style: String, zone: String, p: Dictionary) -> bool:
-	if style not in ["classic","escort","impreza","evo"]:
+	if CarModel.has_open_wheels(style) or not CarModel.STYLES.has(style):
 		return false
 	var end: float = p.L*.5
 	var top: float = p.ride+p.low
@@ -29,17 +30,28 @@ func configure(style: String, zone: String, p: Dictionary) -> bool:
 		limit = 23.
 		bounds = AABB(Vector3(w-.19 if side>0 else -w-.09,p.ride+.113,rear),
 			Vector3(.28,p.low-.143,front-rear))
-	elif zone == "front" and style == "classic":
-		var start := maxf(p.cab_f,end-p.bon)+.035
+	elif zone == "front":
+		# Stop before a fixed light bar, including its feet.
+		var pod: bool = p.get("pod",false) and style != "truck"
+		var lip := end - (.515 if pod else .262)
+		var start := maxf(p.cab_f+.04,minf(end-p.bon+.035,lip-.48))
 		pivot = Vector3(0,top,start)
 		axis = Vector3.LEFT
-		limit = 11.
-		bounds = AABB(Vector3(-w*.54,top-.23,start),Vector3(w*1.08,.31,end-.262-start))
-	elif zone == "rear" and style in ["classic","escort"]:
-		var start := minf(p.cab_r,-end+p.deck)-.04
+		limit = 15. if lip-start < .45 else 11.
+		bounds = AABB(Vector3(-w*.54,top-.23,start),Vector3(w*1.08,.40,lip-start))
+	elif zone == "rear" and style != "truck" and p.deck >= .30:
+		# Limit travel below transverse aerofoils. Upright hatches have no deck.
+		var start: float = p.cab_r-(.16 if style=="stratos" else .04)
 		pivot = Vector3(0,top,start)
 		axis = Vector3.RIGHT
 		limit = 29.
+		if p.wing=="boot":
+			# Restrict the cut to the spoiler slab and its brackets. The raised
+			# rear wheel arches also extend above the boot surface.
+			spoiler_bounds = AABB(Vector3(-p.W*.425,p.ride+p.tail+.063,-end+.09),
+				Vector3(p.W*.85,.14,.45))
+		elif p.wing not in ["none","roof"]:
+			limit = 9. if p.wing=="ducktail" else 17.
 		bounds = AABB(Vector3(-w*.56,top-.26,-end+.13),Vector3(w*1.12,.33,start+end-.13))
 	else:
 		return false
@@ -124,6 +136,14 @@ func cut(source: Mesh) -> Mesh:
 	for i in range(0,points.size(),3):
 		var lo := points[i].min(points[i+1]).min(points[i+2])
 		var hi := points[i].max(points[i+1]).max(points[i+2])
+		# Low boot spoilers are mounted directly on the lid, unlike tall wings.
+		if spoiler_bounds.size.x > 0. and spoiler_bounds.has_point(lo) and spoiler_bounds.has_point(hi):
+			for slot in slots:
+				for j in range(i,i+3):
+					moving[slot].append(fixed[slot][j])
+			fixed[Mesh.ARRAY_VERTEX][i+1] = points[i]
+			fixed[Mesh.ARRAY_VERTEX][i+2] = points[i]
+			continue
 		if lo.max(bounds.end) != bounds.end or hi.min(bounds.position) != bounds.position:
 			continue
 		var poly := []
@@ -246,6 +266,9 @@ var rear_normal: Vector3
 # rubber channel, side light and mirror. Leave the windscreen untouched.
 func fit_window(style: String, p: Dictionary, paint: Color, model: Dictionary) -> void:
 	if outward.x == 0.:
+		if spoiler_bounds.size.x > 0.:
+			for flap: Node3D in model.get("flaps",[]):
+				flap.reparent(self,false)
 		var liner := PaperKit.Builder.new()
 		var center := bounds.get_center()
 		center.y = bounds.position.y+.018
@@ -262,12 +285,16 @@ func fit_window(style: String, p: Dictionary, paint: Color, model: Dictionary) -
 	var sill := top-.01
 	var w: float = p.W*.42
 	var roof: float = top+p.cab_h
-	var upper: float = w*Coach.SECTIONS[style].x
+	var upper: float = w*Coach.SECTIONS.get(style,Vector3(.85,.075,.06)).x
 	var front := Vector3(0,sill,p.cab_f)+outward*w
 	var rear := Vector3(0,sill,p.cab_r)+outward*w
 	var header := Vector3(0,roof,p.cab_f-p.rake)+outward*upper
 	var rail := Vector3(0,roof,p.cab_r+p.back)+outward*upper
-	var fraction := .5 if style!="classic" else inverse_lerp(rear.z,front.z,bounds.position.z)
+	var fraction := .5
+	if style in ["estate","suv","integrale"]:
+		fraction = 2./3.
+	elif style in ["classic","stratos","groups","truck"]:
+		fraction = clampf(inverse_lerp(rear.z,front.z,bounds.position.z),0.,.65)
 	var lower := rear.lerp(front,fraction)
 	var upper_rear := rail.lerp(header,fraction)
 	rear_edge = lower

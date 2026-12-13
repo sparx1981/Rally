@@ -1174,7 +1174,7 @@ func _collide() -> void:
 					print("  WALLHIT v %.1f -> %.1f vn=%.2f pen=%.2f ext=%.2f wall=%.2f lat=%.2f" % [v_before, c.vel.length(), hit, pen, ext, wall, c.lat])
 				c.vel *= 1.0 - 0.012 * clampf(hit / 6.0, 0.0, 1.0)   # only real impacts cost speed; scraping along does not
 				_touched[c] = true
-				_on_impact(c, hit, cp)
+				_on_impact(c, hit, cp, false, push)
 				if bar.kind not in ["hedge","fence","hay"]:
 					_scuff(c, bar, push, hit)
 				if hit > 1.5 and str(bar.kind) in ["armco", "jersey", "fence"]:
@@ -1227,11 +1227,11 @@ func _collide() -> void:
 			# Contact point: midway between the two bodies' deepest corners along the normal.
 			var cp := (_corner_support(a, -bn) + _corner_support(b, bn)) * 0.5
 			var hit := _apply_contact(a, bn, cp, Vector2.ZERO, b)
-			_on_impact(a, hit, cp)
-			_on_impact(b, hit, cp)
+			_on_impact(a, hit, cp, false, bn)
+			_on_impact(b, hit, cp, false, -bn)
 
 
-func _on_impact(c: Car, strength: float, at: Vector2 = Vector2.INF, paper := false) -> void:
+func _on_impact(c: Car, strength: float, at: Vector2 = Vector2.INF, paper := false, normal := Vector2.ZERO) -> void:
 	if strength < 1.5:
 		return
 	if OS.get_cmdline_user_args().has("--rxdebug") and c == player:
@@ -1242,7 +1242,7 @@ func _on_impact(c: Car, strength: float, at: Vector2 = Vector2.INF, paper := fal
 	if at != Vector2.INF and strength > 2.5:
 		_debris(Vector3(at.x, c.y + 0.6, at.y), strength)
 	if at != Vector2.INF and strength > 4.0:
-		c.add_damage(at, strength)
+		c.add_damage(at, strength, normal)
 	if c != player or attract:
 		return
 	var k := clampf(strength / 14.0, 0.15, 1.0)
