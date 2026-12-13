@@ -12,6 +12,7 @@ var detached := false
 var swing_rate := 0.
 var clock := 0.
 var angle := 0.
+var twist := 0.
 var slots := [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_COLOR,Mesh.ARRAY_TEX_UV2]
 
 
@@ -83,7 +84,15 @@ func rattle(dt: float, speed: float, shock: float, lateral := 0.) -> void:
 			swing_rate *= -.28
 		remaining -= step
 	var turn := Basis(axis,deg_to_rad(angle))
-	transform = Transform3D(turn,pivot-turn*pivot)
+	# Sag the latch end of a door. Lift the struck corner of a lid without
+	# pushing the opposite corner through the compartment rim.
+	var rise := Vector3.ZERO
+	if outward.x != 0.:
+		turn = Basis(Vector3.LEFT,.018)*turn
+	else:
+		turn = Basis(Vector3.BACK,twist)*turn
+		rise.y = absf(twist)*bounds.size.x*.5
+	transform = Transform3D(turn,pivot-turn*pivot+rise)
 	if mirror:
 		mirror.transform = transform
 
@@ -201,6 +210,8 @@ func cut(source: Mesh) -> Mesh:
 								v[2] = Color(.055,.049,.048)
 								v[3] = Vector2.RIGHT
 								wall.append(v)
+							if boundary == bounds.position.z and dim==2 and axis==Vector3.RIGHT:
+								_torn_return(fixed,wall)
 							_emit(fixed,wall)
 							wall.reverse()
 							_emit(fixed,wall)
@@ -361,3 +372,37 @@ func remove_fixed_pane(source: Mesh) -> Mesh:
 				fixed.c.append(data[Mesh.ARRAY_COLOR][j])
 	return fixed.mesh()
 
+
+
+# Small exposed fibres along the torn latch edge. Work in fixed body space
+# so the lip stays on the tub after the boot separates.
+func _torn_return(dst: Array, wall: Array) -> void:
+	var a: Vector3 = wall[0][0]
+	var b: Vector3 = wall[1][0]
+	if absf(b.x-a.x)<.008 or minf(a.y,b.y)<bounds.position.y+.055:
+		return
+	var count := maxi(1,ceili(absf(b.x-a.x)/.034))
+	var previous := []
+	for i in count+1:
+		var t := float(i)/count
+		var pos := a.lerp(b,t)
+		var fibre := .5+.5*sin(pos.x*147.+sin(pos.x*82.))
+		var pair := []
+		for layer in 3:
+			var v: Array = wall[0].duplicate()
+			var lip := Vector3(0,.003,.003)
+			if layer==0:
+				lip.z = -.004-.018*fibre
+			elif layer==2:
+				lip.y = -.005-.017*fibre
+			v[0] = pos+lip
+			v[1] = Vector3.BACK if layer==2 else Vector3.UP
+			v[2] = Color(.55,.37,.19).lerp(Color(.81,.67,.42),fibre)
+			pair.append(v)
+		if i>0:
+			for j in 2:
+				var strip := [previous[j],pair[j],pair[j+1],previous[j+1]]
+				if b.x<a.x:
+					strip.reverse()
+				_emit(dst,strip)
+		previous = pair

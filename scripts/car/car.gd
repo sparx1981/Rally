@@ -1814,7 +1814,7 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 		center.x = outward.x * half_wid
 	else:
 		center.z = outward.z * half_len
-	var crush := clampf(strength * .0022, .019, .04)
+	var crush := clampf(strength * .0031, .023, .056)
 	var radius := .84 + crush * 3.
 	if not side_hit:
 		var bumper := _model.detach.get("bf" if z > 0 else "br") as MeshInstance3D
@@ -1907,6 +1907,7 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 		if not loose_panels.has(zone):
 			var panel := PanelCut.new()
 			if panel.configure(stats.style,zone,CarModel.shape(stats.style)):
+				panel.twist = clampf(x/half_wid,-1.,1.)*.024
 				panel.material_override = shell.material_override
 				shell.add_child(panel)
 				panel.fit_window(stats.style,CarModel.shape(stats.style),stats.body,_model)
@@ -1931,8 +1932,38 @@ func _crush_point(original: Vector3, current: Vector3, center: Vector3, outward:
 	if offset.length_squared() >= radius * radius:
 		return current
 	var falloff := 1.0 - smoothstep(0.0, radius, offset.length())
-	var displacement := current - original + (-outward + Vector3.UP * 0.20) * crush * falloff
-	return original + displacement.limit_length(.085)
+	# Evaluate folds in the original panel coordinates. Shared vertices, decals,
+	# lamp mounts and trim must track the same crease on successive impacts.
+	var across := offset.z if outward.x != 0. else offset.x
+	var along := across*signf(outward.x+outward.z)
+	var depth := -offset.dot(outward)
+	var seam := absf(along+.42*offset.y+.23*depth)
+	var crease := 1.-smoothstep(.015,.19,seam)
+	var shoulder := 1.-smoothstep(0.,.16,absf(seam-.25))
+	var lift := .2+.72*shoulder-.22*crease
+	var delta := Vector3.UP*lift-outward*(.83+.94*crease-.33*shoulder)
+	# Fold the return over the wheel outwards. Keep the rolling envelope open,
+	# including on a second strike to the adjoining corner.
+	var wheel: Vector3 = _wheel_base[0 if original.z>=0. else 2]
+	var radial := Vector2(original.z-wheel.z,original.y-wheel.y)
+	var distance := radial.length()
+	var near_wheel := smoothstep(absf(wheel.x)-.24,absf(wheel.x),absf(original.x))
+	var arch := near_wheel*(1.-smoothstep(wheel_r+.11,wheel_r+.30,distance))
+	if arch>0.:
+		var lip := Vector3(signf(original.x),0,0)
+		var flare := .25+.62*shoulder-.34*crease
+		delta = delta.lerp(lip*flare+Vector3.UP*(.18+.58*shoulder),arch)
+	# Keep the lamp cluster moving as a unit across the narrow front/rear fascia.
+	var fascia := smoothstep(half_len-.38,half_len-.13,absf(original.z))
+	delta = delta.lerp(-outward+Vector3.UP*.14,fascia)
+	var displacement := (current-original+delta*crush*falloff).limit_length(.145-.045*fascia)
+	if near_wheel>0. and distance>0. and distance<wheel_r+.20:
+		var moved := radial+Vector2(displacement.z,displacement.y)
+		var clearance := minf(distance,wheel_r+.046)
+		if moved.length_squared()<clearance*clearance:
+			var correction := moved.normalized()*clearance-moved
+			displacement += Vector3(0.,correction.y,correction.x)*near_wheel
+	return original+displacement
 
 
 ## The in-car view rig (dashboard, wheel, rev needle), shown only in the cockpit camera.
