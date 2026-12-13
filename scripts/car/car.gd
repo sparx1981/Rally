@@ -659,11 +659,11 @@ func spark(at_world: Vector3, outward: Vector3) -> void:
 	if _sparks == null:
 		_sparks = CPUParticles3D.new()
 		_sparks.local_coords = false
-		var q := QuadMesh.new()
-		q.size = Vector2(0.11, 0.11)
+		var q := BoxMesh.new()
+		q.size = Vector3(.012,.105,.012)
+		_sparks.particle_flag_align_y = true
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		m.albedo_color = Color(1.0, 0.85, 0.4)
 		m.emission_enabled = true
 		m.emission = Color(1.0, 0.7, 0.2)
@@ -1344,6 +1344,7 @@ func enable_rival_lights() -> void:
 			continue
 		var hl := LightHalo.make(Color("#fff0d0"), 1.7, 0.85)
 		hl.position = mount + Vector3(0, 0, 0.14)
+		hl.set_meta("head",true)
 		_body.add_child(hl)
 		_halos.append(hl)
 	var lamp: Vector3 = _model["lamp"]
@@ -1432,8 +1433,10 @@ func set_headlight_level(raw_level: float) -> void:
 		if not light.has_meta("full_energy"):
 			light.set_meta("full_energy", light.light_energy)
 		light.visible = level > 0.004 and not light.get_meta("broken", false)
-		light.light_energy = float(light.get_meta("full_energy")) * level
+		light.light_energy = float(light.get_meta("full_energy")) * level * (_lamp_power(light) if light is SpotLight3D else 1.)
 	_last_level = level
+	for cone in _beam_cones:
+		cone.visible = _lamp_power(cone)>.36
 	_update_beam_cones(level)
 	_apply_halos()
 
@@ -1461,8 +1464,9 @@ func _apply_halos() -> void:
 	for i in _halos.size():
 		var h := _halos[i] as Node3D
 		var own_headlight := h.has_meta("head") and _ground_view
-		h.visible = _last_level > 0.12 and not own_headlight and not h.get_meta("broken", false)
-		h.scale = Vector3.ONE * lerpf(0.35, 1.0, k)
+		var power := _lamp_power(h) if h.has_meta("head") else 1.
+		h.visible = power>.12 and _last_level > 0.12 and not own_headlight and not h.get_meta("broken", false)
+		h.scale = Vector3.ONE * lerpf(0.35, 1.0, k) * maxf(.001,power)
 
 
 ## Sync the visible car to the physics state now (before the camera follows it), so fast-moving
@@ -1552,6 +1556,58 @@ func scrape_paint(at: Vector2, inward: Vector2, relative: Vector2, strength: flo
 		var flank_min := .48 if stats.style in ["buggy","scorpion","sandrail"] else .68
 		_mat.set_shader_parameter("rub_extent",Vector4(half_wid,half_len,height,flank_min))
 		preload("res://scripts/car/hopper_exterior.gd").sync_finish(_mat)
+
+
+var _lamp_hits := {}
+var _dragging: Array[LooseMount] = []
+
+
+func _mechanical_hit(zone: String, state: Dictionary, x: float) -> void:
+	if zone not in ["front","rear"] or state.hits<4 or state.load<47.:
+		return
+	var front := zone=="front"
+	if front and absf(x)>half_wid*.29:
+		var side := signf(x)
+		_lamp_hits[side] = int(_lamp_hits.get(side,0))+1
+	var mount := _mounts.get("bf" if front else "br") as LooseMount
+	if mount and mount not in _dragging and not mount.node.has_meta("lost"):
+		var box := (mount.node as MeshInstance3D).mesh.get_aabb()
+		var drop := (box.position.y-.008)/maxf(.01,box.size.x*.89)
+		mount.travel = signf(mount.travel)*asin(clampf(drop,0.,.38))
+		_dragging.append(mount)
+
+
+func _lamp_power(node: Node3D) -> float:
+	if _lamp_hits.is_empty() or not Settings.g("visual_damage"):
+		return 1.
+	var side := signf(node.position.x)
+	var hits := int(_lamp_hits.get(side,0))
+	if hits==0:
+		return 1.
+	if hits>=3:
+		return 0.
+	var phase := fmod(_impact_clock+side*.67+1.,3.85)
+	var dip := maxf(1.-absf(phase-.45)/.16,1.-absf(phase-1.01)/.08)
+	return 1.-smoothstep(0.,1.,dip)*(.75 if hits==1 else .96)
+
+
+func _update_mechanical() -> void:
+	var enabled := bool(Settings.g("visual_damage"))
+	if not _lamp_hits.is_empty():
+		set_headlight_level(_last_level)
+	if not enabled or airborne or speed()<6. or _spark_t>0.:
+		return
+	for mount in _dragging:
+		if mount.node.has_meta("lost") or mount.amount<.82:
+			continue
+		var box := (mount.node as MeshInstance3D).mesh.get_aabb()
+		var lip := box.get_center()
+		lip.x = box.end.x if mount.travel<0. else box.position.x
+		lip.y = box.position.y
+		var contact := mount.node.to_global(lip)
+		if to_local(contact).y<.055:
+			spark(contact,Vector3(-vel.x,0.,-vel.y).normalized())
+			break
 
 
 var _impact_clock := 0.
@@ -1841,6 +1897,7 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 	if zone in ["front","rear"] and state.hits >= 3 and state.load >= 33.:
 		_loosen_trim(zone,x)
 	_fail_components(zone,state,x,z)
+	_mechanical_hit(zone,state,x)
 	if loose_panels.has(zone):
 		var loose = loose_panels[zone]
 		if zone=="rear" and state.hits>=5 and state.load>=57. and not loose.detached:
@@ -2756,6 +2813,8 @@ func _sync_visual(delta: float) -> void:
 	_update_parts(delta)
 	for key in _mounts:
 		_mounts[key].tick(delta,speed(),_suspension_velocity.length())
+	if not _lamp_hits.is_empty() or not _dragging.is_empty():
+		_update_mechanical()
 	if not loose_panels.is_empty():
 		for panel in loose_panels.values():
 			panel.rattle(delta,speed(),_suspension_velocity.length(),yaw_rate*vel.dot(fwd()))
