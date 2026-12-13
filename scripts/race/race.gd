@@ -64,6 +64,17 @@ var sim_dt := 0.0        # test mode: fixed simulated frame time
 var autopilot := false   # test/screenshot mode: the AI drives the player's car
 
 
+static func grid_station(tr: Track, slot: int, count: int) -> float:
+	const ROW_GAP := 19.0
+	var anchor := tr.start_s - 5.0
+	if tr.circuit:
+		# Keep the existing left-column stagger and painted grid alignment.
+		return anchor - floori(slot * 0.5) * ROW_GAP - (ROW_GAP * 0.5 if slot % 2 == 0 else 0.0)
+	# Forward stages only have 14 m of approach. Negative stations clamp to
+	# the same road point, so build the stagger forward from the last car.
+	return anchor + (count - 1 - slot) * ROW_GAP * 0.5
+
+
 func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod := -1, moves := false) -> void:
 	stage_index = stage_i
 	mode = mode_v
@@ -97,13 +108,9 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 		elif e.has("livery") and not attract:
 			cdef = Catalog.livery(cdef, int(e["livery"]))
 		car.setup(cdef, i + 1, stage, stage.car_material() if car.is_player else stage.rival_material())
-		var row := i / 2
-		var gap := 19.0 if tr.circuit else 12.0
 		var lane := 2.7 if tr.circuit else 2.2
 		var lat := 0.0 if n == 1 else (-lane if i % 2 == 0 else lane)
-		# Circuit grids are staggered: the left column sits half a row behind the right one.
-		var stagger := (gap * 0.5 if (tr.circuit and i % 2 == 0) else 0.0)
-		car.place_at(tr.start_s - 5.0 - row * gap - stagger, lat)
+		car.place_at(grid_station(tr, i, order.size()), lat)
 		cars.append(car)
 		if _laps > 0:
 			_circuit_progress[car] = {"completed": 0, "gate": 0, "previous": car.s, "started": false}
@@ -1465,7 +1472,7 @@ func _update_hud() -> void:
 	if mode != Game.Mode.TIME_TRIAL:
 		var pos := _positions().find(player) + 1
 		var lap := mini(int(_circuit_progress[player].completed) + 1, _laps) if _laps > 0 else 0
-		var lap_text := "  ·  Lap %d/%d" % [lap, _laps] if _laps > 0 else ""
+		var lap_text := "  Â·  Lap %d/%d" % [lap, _laps] if _laps > 0 else ""
 		hud.set_position_text("P%d/%d%s" % [pos, cars.size(), lap_text])
 	hud.set_joker(not tr.joker.is_empty() and not attract, player.joker_taken, player.lap + 1 >= _laps)
 	stage.set_lap_wear(player.lap + 1)
@@ -1476,7 +1483,7 @@ func _update_hud() -> void:
 	if lost and touch.visible:
 		hud.show_hint("")
 	elif lost:
-		hud.show_hint("Return to track in %ds  ·  Y / R to reset now" % seconds)
+		hud.show_hint("Return to track in %ds  Â·  Y / R to reset now" % seconds)
 	elif wrong:
 		hud.show_hint("WRONG WAY")
 	else:
