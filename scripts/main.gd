@@ -2275,7 +2275,7 @@ func _stage_details(location: int, reverse := false) -> void:
 		c.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		c.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var customise := _button("Customise", func(): pass, 0)
-	place.call(customise, Rect2(1004, 600, 168, 70))
+	place.call(customise, Rect2(998, 595, 180, 80))
 	customise.add_theme_font_size_override("font_size", 22)
 	root.add_child(customise)
 	var pick_buttons: Array = []
@@ -2602,7 +2602,7 @@ func _stage_details(location: int, reverse := false) -> void:
 		else:
 			Game.show_ghost = bool(selection.ghost)
 		_start_race(), 300, true)
-	place.call(start, Rect2(458, 628, 450, 80))
+	place.call(start, Rect2(435, 628, 496, 80))
 	start.add_theme_font_size_override("font_size", 34)
 	bar.add_child(start)
 	_back = func():
