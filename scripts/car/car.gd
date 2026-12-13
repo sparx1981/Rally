@@ -2326,10 +2326,17 @@ func _sync_visual(delta: float) -> void:
 		if gear_readout:
 			gear_readout.text = str(gear) if gear > 0 else "R"
 			var speed_readout: Label3D = _cockpit["speed_readout"]
-			speed_readout.text = str(roundi(speed() * (DISPLAY_MPH if int(Settings.g("units")) == 1 else DISPLAY_KPH)))
-		var rpm_readout: Label3D = _cockpit.get("rpm_readout")
-		if rpm_readout:
-			rpm_readout.text = "%04d RPM  AWD" % roundi(acoustic_rpm)
+			var mph := int(Settings.g("units")) == 1
+			var reading := roundi(speed() * (DISPLAY_MPH if mph else DISPLAY_KPH))
+			speed_readout.text = str(reading)
+			var rpm_readout: Label3D = _cockpit.get("rpm_readout")
+			if rpm_readout:
+				rpm_readout.text = "%s    %04d RPM" % ["MPH" if mph else "KM/H", roundi(acoustic_rpm)]
+				var dash: ShaderMaterial = _cockpit.displays[0]
+				dash.set_shader_parameter("speed_fraction", speed() * DISPLAY_KPH / 320.0)
+				dash.set_shader_parameter("rpm", acoustic_rpm)
+				for display: ShaderMaterial in _cockpit.displays:
+					display.set_shader_parameter("speed", reading)
 		var trip_display: Label3D = _cockpit["trip_display"]
 		var distance := floori(maxf(s, 0.0) / 10.0)
 		if trip_display and distance != _trip_centikm:

@@ -2084,7 +2084,8 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	lens.material = luminous
 	leds.mesh = lens
 	leds.instance_count = 5
-	b.box(strip + Vector3.BACK * 0.008, Vector3(0.19, 0.025, 0.014) * dial_scale, I, dark)
+	if not concept:
+		b.box(strip + Vector3.BACK * 0.008, Vector3(0.19, 0.025, 0.014) * dial_scale, I, dark)
 	for i in 5:
 		var at := strip + Vector3((2 - i) * 0.035 * dial_scale, 0, -0.005)
 		leds.set_instance_transform(i, Transform3D(Basis(), at))
@@ -2122,13 +2123,14 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		shift_halos.set_instance_transform(i, Transform3D(Basis(), strip + Vector3((2 - i) * 0.035 * dial_scale, 0, -0.012)))
 		shift_halos.set_instance_color(i, (leds.get_instance_color(i) as Color) * 0.8)
 	shift_halos.visible_instance_count = 0
-	var shift_halo_node := MultiMeshInstance3D.new()
-	shift_halo_node.multimesh = shift_halos
-	shift_halo_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(shift_halo_node)
+	if not concept:
+		var shift_halo_node := MultiMeshInstance3D.new()
+		shift_halo_node.multimesh = shift_halos
+		shift_halo_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(shift_halo_node)
 	# Warning lamps under the dials: oil, battery, handbrake, check, high beam, indicator. They sit dim until they are lit.
 	var warn_base := Vector3(0, 1.091, .659) if hopper else strip + Vector3(0.0, 0.0, -0.001)
-	if not hopper:
+	if not hopper and not concept:
 		b.box(warn_base + Vector3(0, 0, 0.010), Vector3(0.40, 0.027, 0.012) * dial_scale, I, dark)
 	var warn_cols := [Color("#ff3b30"), Color("#ff3b30"), Color("#ff3b30"), Color("#ffb020"), Color("#3f8cff"), Color("#4fd45e")]
 	var warns := MultiMesh.new()
@@ -2187,18 +2189,20 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	map_glow.position = Vector3(-head.x + 0.05, top_y + 0.125, dash_z + 0.16)
 	map_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(map_glow)
-	var warn_node := MultiMeshInstance3D.new()
-	warn_node.multimesh = warns
-	warn_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(warn_node)
-	var warn_halo_node := MultiMeshInstance3D.new()
-	warn_halo_node.multimesh = warn_halos
-	warn_halo_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(warn_halo_node)
-	var bar := MultiMeshInstance3D.new()
-	bar.multimesh = leds
-	bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(bar)
+	if not concept:
+		var warn_node := MultiMeshInstance3D.new()
+		warn_node.multimesh = warns
+		warn_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(warn_node)
+		var warn_halo_node := MultiMeshInstance3D.new()
+		warn_halo_node.multimesh = warn_halos
+		warn_halo_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(warn_halo_node)
+	if not concept:
+		var bar := MultiMeshInstance3D.new()
+		bar.multimesh = leds
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(bar)
 	var mi := MeshInstance3D.new()
 	mi.mesh = b.mesh()
 	mi.material_override = mat
@@ -2292,6 +2296,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		root.add_child(trip_display)
 	if speed_pivot:
 		root.add_child(speed_pivot)
+	var displays: Array[ShaderMaterial] = []
 	var rpm_readout: Label3D
 	if style.begins_with("concept_"):
 		var at := Vector3(head.x, dial_y - .021, dash_z - .06)
@@ -2305,18 +2310,35 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		screen_mat.roughness = .3
 		dashboard.material_override = screen_mat
 		root.add_child(dashboard)
-		speed_readout.position = at + Vector3(.162,.012,-.020)
-		speed_readout.pixel_size = .0015
-		speed_readout.modulate = Color("#a9f3ef")
-		gear_readout.position = at + Vector3(-.162,-.008,-.020)
-		gear_readout.pixel_size = .0016
-		gear_readout.modulate = Color("#ffce70")
+		var theme_id: int = {"concept_apex":0, "concept_halo":1, "concept_aurelia":2, "concept_relay":3, "concept_wedge":4}[style]
+		var ink: Color = [Color("#74ffe1"), Color("#edfaff"), Color.WHITE, Color("#202d10"), Color("#ffbd45")][theme_id]
+		for is_rim in [false, true]:
+			var lcd_panel := MeshInstance3D.new()
+			var lcd_quad := QuadMesh.new()
+			lcd_quad.size = Vector2(.112,.022) if is_rim else Vector2(.485,.136)
+			lcd_panel.mesh = lcd_quad
+			lcd_panel.rotation.y = PI
+			lcd_panel.position = Vector3(0, rim_r * .92, -.045) if is_rim else at + Vector3(0,.020,-.016)
+			var display := ShaderMaterial.new()
+			display.shader = preload("res://shaders/concept_display.gdshader")
+			display.set_shader_parameter("layout_id", theme_id)
+			display.set_shader_parameter("wheel_strip", is_rim)
+			lcd_panel.material_override = display
+			displays.append(display)
+			(wheel if is_rim else root).add_child(lcd_panel)
+		speed_readout.position = at + Vector3(.096,.010,-.021)
+		speed_readout.pixel_size = .00119
+		speed_readout.modulate = ink
+		speed_readout.visible = theme_id != 3
+		gear_readout.position = at + Vector3(-.144,.010,-.021)
+		gear_readout.pixel_size = .00135
+		gear_readout.modulate = Color("#ff8754") if theme_id == 0 else ink
 		rpm_readout = Label3D.new()
 		rpm_readout.rotation.y = PI
-		rpm_readout.position = at + Vector3(-.02,.060,-.021)
+		rpm_readout.position = at + Vector3(.0,.058,-.022)
 		rpm_readout.font_size = 32
 		rpm_readout.pixel_size = .00068
-		rpm_readout.modulate = Color("#8bd6e4")
+		rpm_readout.modulate = ink
 		rpm_readout.outline_size = 0
 		root.add_child(rpm_readout)
 	var screen := {}
@@ -2325,4 +2347,4 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var st: Vector2 = _cabin_outline(P, top_y)[2]
 		var hxs: float = (W * 0.84) * 0.5 - 0.015
 		screen = {"o": Vector3(-hxs, sb.y, sb.x), "ex": Vector3(2.0 * hxs, 0, 0), "ey": Vector3(0, st.y - sb.y, st.x - sb.x), "head": head}
-	return {"rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}
+	return {"displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}
