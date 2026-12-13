@@ -493,7 +493,7 @@ func _update_plumes() -> void:
 		if label == "ice":
 			intensity *= .35
 		if label == "water":
-			intensity = smoothstep(.8,10.,spd)*(.75+.25*skid)
+			intensity = smoothstep(.5,7.,spd)*(.85+.15*skid)
 		var on := intensity > .02 and not frozen and not airborne and wheel_load[i] > .025
 		var previous := _active_puffs[i]
 		if previous and (not on or previous != _plumes[i].get(kind)):
@@ -505,11 +505,24 @@ func _update_plumes() -> void:
 		if not puff:
 			# Separate pools let older spray settle when the tyre reaches dry ground.
 			puff = Puffs.make("spray" if kind == "mud" else kind,Color.WHITE)
-			puff.amount = maxi(4,roundi((15. if is_player else 9.)*float(Settings.g("particles"))))
+			var budget := 15 if is_player else 9
+			if kind != "smoke":
+				budget = 26 if is_player else 12
+				if kind in ["spray", "mud"]:
+					puff.lifetime = .82 if kind == "mud" else .95
+					puff.gravity.y = -5.5 if kind == "mud" else -3.8
+					puff.scale_amount_max = 1.05 if kind == "mud" else 1.35
+				else:
+					puff.lifetime = 1.35 if kind == "snow" else 1.8
+					puff.gravity.y = -.38 if kind == "snow" else .35
+					puff.scale_amount_max = 2.15
+				puff.scale_amount_curve = Puffs._curve([Vector2(0, .42), Vector2(.15, 1), Vector2(.65, .9), Vector2(1, .45)])
+				var ramp := puff.color_ramp
+				ramp.offsets = PackedFloat32Array([0., .07, .46, 1.])
+				ramp.set_color(1, Color(1, 1, 1, .68))
+				ramp.set_color(2, Color(1, 1, 1, .42))
+			puff.amount = maxi(4, roundi(budget * float(Settings.g("particles"))))
 			puff.randomness = .35
-			if kind == "snow":
-				puff.lifetime = 1.15
-				puff.gravity.y = -.38
 			puff.emitting = false
 			puff.set_meta("size",puff.scale_amount_max)
 			add_child(puff)
@@ -524,10 +537,13 @@ func _update_plumes() -> void:
 		puff.color = tint
 		var wp := _wheel_base[i]
 		puff.position = Vector3(wp.x,wheel_height[i]-y+.14,wp.z)
-		var size := float(puff.get_meta("size")) * (.52 if _low_view else 1.) * lerpf(.5,1.,minf(intensity,1.))
-		puff.scale_amount_min = size*.48
+		var smoke := kind == "smoke"
+		var size := float(puff.get_meta("size")) * lerpf(.5 if smoke else .65, 1., minf(intensity, 1.))
+		if _low_view:
+			size *= .52 if smoke else .72
+		puff.scale_amount_min = size * (.48 if smoke else .62)
 		puff.scale_amount_max = size
-		puff.direction = Vector3(signf(wp.x)*(.85 if label == "water" else .32),.92 if kind == "snow" else .58,1. if v_long < 0 else -1.)
+		puff.direction = Vector3(signf(wp.x)*(.85 if label == "water" else .32), .58 if kind == "smoke" else 1.05,1. if v_long < 0 else -1.)
 		puff.initial_velocity_max = maxf(puff.initial_velocity_min,1.5+intensity*(4. if kind in ["spray","mud"] else 2.))
 		puff.emitting = true
 		_active_puffs[i] = puff

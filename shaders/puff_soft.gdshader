@@ -32,7 +32,7 @@ void fragment() {
 	NORMAL = normalize(vec3(mat2(vec2(rotation.x,-rotation.y), rotation.yx) * xy, 1.0));
 	float feather = 1.0 - smoothstep(0.26, 0.5, length(UV - 0.5));
 	float distance_fade = smoothstep(0.75, 2.5, view_dist) * (1.0 - smoothstep(40.0, 95.0, view_dist));
-	ALBEDO = tint * (0.86 + 0.14 * t.b);
+	ALBEDO = tint * COLOR.rgb * (0.86 + 0.14 * t.b);
 	ROUGHNESS = 1.0;
 	ALPHA = t.a * clamp(COLOR.a, 0.0, 1.0) * feather * distance_fade;
 }
