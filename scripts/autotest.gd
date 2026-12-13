@@ -211,7 +211,7 @@ const CATALOG := [
 	{"key": "hunt3", "group": "3 Crash hunts", "name": "Hunt: heavy scenes repeated", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated at normal settings, with reversed versions of the dusk rain, snow night and rallycross scenes."},
 	{"key": "hunt2", "group": "3 Crash hunts", "name": "Hunt: black screens", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
 	{"key": "hunt", "group": "3 Crash hunts", "name": "Hunt: marathon stages at night", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
-	{"key": "tiers", "group": "4 Performance", "name": "Compare Low, Medium, High, Ultra", "desc": "The same four scenes (day chase, dusk rain cockpit, night snow, rallycross with rivals) at Low, Medium, High and Ultra. Shows what each level costs side by side."},
+	{"key": "tiers", "group": "4 Performance", "name": "Compare Low, Medium, High, Ultra", "desc": "Six scenarios on five tracks at every preset. Includes dry and wet runs on the same route, night snow and stadium racing. Send the exported log from each device."},
 	{"key": "cost", "group": "4 Performance", "name": "Where does the time go? (rain scene)", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
 	{"key": "soak", "group": "4 Performance", "name": "Endurance: 4 long runs", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
 ]
@@ -245,23 +245,28 @@ static func summary(list: Array) -> Dictionary:
 		"weather": wx.size(), "light": tods.size(), "cameras": cams.size(), "rivals": rivals, "knocks": knocks, "hazards": hazards}
 
 
-## Settings comparison: the same four scenes at Low, Medium, High and an Ultra candidate (High plus surface relief and dirt
-## depth already on in High), so the cost of each tier is measured side by side in one export.
+## Rotate the starting preset to spread thermal load across the comparison.
 static func tiers() -> Array:
 	var n := Catalog.stages().size()
 	var scenes := [
 		["day chase, dry", 0, {"cam": 0, "tod": 0, "wx": 0}],
 		["dusk cockpit, rain", 17, {"cam": 4, "tod": 1, "wx": 1}],
 		["night snow, bonnet", 24, {"cam": 3, "tod": 2, "wx": 2}],
-		["rallycross lap with rivals", 51, {"cam": 0, "tod": -1, "wx": -1, "mode": 2, "opp": 3}],
+		["rallycross lap with rivals", 51, {"cam": 0, "tod": 0, "wx": 0, "mode": 2, "opp": 3}],
+		["day chase, rain", 0, {"cam": 0, "tod": 0, "wx": 1}],
+		["wet stadium at night", 114, {"cam": 0, "tod": 2, "wx": 1, "mode": 2, "opp": 5}],
 	]
 	var out: Array = []
-	for sc_def in scenes:
-		for tier in ["low", "medium", "high", "ultra"]:
+	var presets := ["low", "medium", "high", "ultra"]
+	for index in scenes.size():
+		var sc_def: Array = scenes[index]
+		for slot in presets.size():
+			var tier: String = presets[(slot + index) % presets.size()]
 			var sc := {"cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 30, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false, "car": 11, "tier": tier}
 			for k in (sc_def[2] as Dictionary):
 				sc[k] = (sc_def[2] as Dictionary)[k]
 			sc["stage"] = mini(int(sc_def[1]), n - 1)
+			sc["comparison"] = true
 			sc["label"] = "TIER %-6s | %s" % [tier.to_upper(), sc_def[0]]
 			out.append(sc)
 	return out
@@ -519,6 +524,15 @@ static func format_report(st: Dictionary) -> String:
 	lines.append("settings: preset=%s render_scale=%s fps_cap=%s" % [str(st.get("preset", "?")), str(st.get("render_scale", "?")), str(st.get("fps", "?"))])
 	var results: Array = st.get("results", [])
 	var list: Array = st.get("list", [])
+	if list.size() and list[0].get("comparison", false):
+		lines.append("DEVICE " + JSON.stringify({"protocol": 2, "version": ProjectSettings.get_setting("application/config/version"), "model": OS.get_model_name(), "os": OS.get_version(),
+			"cpu": OS.get_processor_name(), "cores": OS.get_processor_count(), "ram_bytes": OS.get_memory_info().get("physical",0),
+			"gpu": RenderingServer.get_video_adapter_name(), "api": RenderingServer.get_video_adapter_api_version(),
+			"window": str(DisplayServer.window_get_size()), "hz": DisplayServer.screen_get_refresh_rate(),
+			"vsync": DisplayServer.window_get_vsync_mode(), "debug": OS.is_debug_build()}))
+		lines.append("BENCH uses wall-clock frame times after 5s warmup. 1% low = 1000 / p99. Display sync may limit FPS.")
+		for idx in results.size():
+			lines.append("BENCH " + JSON.stringify({"run": idx+1, "scenario": list[idx], "metrics": results[idx]}))
 	var bad := 0
 	var stages := {}
 	var cars := {}

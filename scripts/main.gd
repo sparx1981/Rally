@@ -61,8 +61,9 @@ func _ready() -> void:
 		if not Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--autotest")) and not FileAccess.file_exists("user://autotest_request.txt"):
 			await _start_attract(randi() % Catalog.stages().size(), true)
 		_title()
-		governor.run_self_check()
 		_autotest_boot()
+		if not _at_running and not _at_cli and not AutoTest.load_state().get("active", false):
+			governor.run_self_check()
 	else:
 		_run_shot()
 
@@ -1333,6 +1334,9 @@ func _autotest_run(st: Dictionary) -> void:
 	stop.position = Vector2(16, 56)
 	layer.add_child(stop)
 	var list: Array = st["list"]
+	var comparing := not list.is_empty() and bool(list[0].get("comparison", false))
+	if comparing:
+		governor.set_process(false)
 	while int(st["idx"]) < list.size() and not _at_cancel:
 		var i := int(st["idx"])
 		st["in_scenario"] = true
@@ -1344,6 +1348,8 @@ func _autotest_run(st: Dictionary) -> void:
 		st["in_scenario"] = false
 		AutoTest.save_state(st)
 	layer.queue_free()
+	if comparing:
+		governor.set_process(true)
 	_at_running = false
 	_autotest_finish(st, _at_cancel)
 
@@ -1361,7 +1367,7 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 		Settings.set_value("opponents", orig.get("opponents", 5))
 		Settings.set_value("weather_turns", orig.get("weather_turns", false))
 		_gfx_restore(orig.get("gfx", {}))
-		Settings.set_value("snow_depth", true)
+		Settings.set_value("snow_depth", orig.get("gfx",{}).get("snow_depth",true))
 		for gk in ["shadows", "msaa", "render_scale"]:
 			if orig.has(gk):
 				Settings.set_value(gk, orig[gk])
@@ -1412,7 +1418,7 @@ func _autotest_hazard(stage_i: int) -> String:
 
 func _gfx_snapshot() -> Dictionary:
 	var d := {"preset": Settings.g("preset"), "relief": Settings.g("relief"), "glow": Settings.g("glow"), "dirt_depth": Settings.g("dirt_depth"), "light_halos": Settings.g("light_halos"), "popups": Settings.g("popups")}
-	for k in Settings.GRAPHICS_KEYS:
+	for k in Settings.GRAPHICS_KEYS + Settings.GRAPHICS_EXTRA + ["base_preset","snow_depth","debug_hud"]:
 		d[k] = Settings.g(k)
 	return d
 
@@ -1453,6 +1459,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Settings.set_value("weather_turns", bool(sc.get("turn", false)))
 	if sc.has("tier"):
 		var tr := str(sc["tier"])
+		if sc.get("comparison", false):
+			Settings.data.merge({"fps": 0, "supersample": 1.0, "season": 0, "show_fps": false, "debug_hud": false, "snow_depth": true}, true)
 		Settings.apply_preset(tr)
 		Settings.set_value("dirt_depth", tr != "low")
 	_at_set_undo = {}
@@ -1482,6 +1490,11 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	var stuck_events := 0
 	GameLog.note("TEST", "scenario start: %s (stage %d, %d s)" % [str(sc["label"]), int(sc["stage"]), int(sc["secs"])])
 	var res := {"label": sc["label"], "stage": sc["stage"], "result": "OK"}
+	var comparison := bool(sc.get("comparison", false))
+	if comparison:
+		res.merge({"stage_id": race.stage.def.id, "weather": race.stage.def.weather, "camera": race.camera.view_index(),
+			"settings": _gfx_snapshot(), "cap": Engine.max_fps, "scale": get_viewport().scaling_3d_scale,
+			"viewport": str(get_viewport().size), "power_start": GameLog.power_text()})
 	var frames: Array = []
 	var mem0 := Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
 	var t0 := Time.get_ticks_msec()
@@ -1499,6 +1512,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	_probe_prev = -1.0
 	_probe_same = 0
 	_probe_proc = 0
+	var previous_us := Time.get_ticks_usec()
 	var unwedge0 := int(GameLog.counts.get("UNWEDGE", 0))
 	var err0 := int(GameLog.counts.get("ERROR", 0))
 	while Time.get_ticks_msec() < t_end and not _at_cancel and race != null and race.state != Race.State.DONE:
@@ -1507,7 +1521,11 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			break
 		var now := Time.get_ticks_msec()
 		var ms := get_process_delta_time() * 1000.0
-		if now - t0 > 1500:   # skip the warm-up second
+		var current_us := Time.get_ticks_usec()
+		if comparison:
+			ms = (current_us - previous_us) / 1000.0
+		previous_us = current_us
+		if now - t0 > (5000 if comparison else 1500):
 			frames.append(ms)
 			worst = maxf(worst, ms)
 			if ms > 50.0:
@@ -1521,7 +1539,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		if bool(sc.get("shot", false)) and not shot_done and now - t0 > int(sc.get("shot_at", 9000)):
 			shot_done = true
 			_autotest_shot(str(sc["label"]))
-		if now - last_probe > 1500:
+		if not comparison and now - last_probe > 1500:
 			last_probe = now
 			for pf in _autotest_probe(float(now - t0) / 1000.0):
 				seen[pf] = int(seen.get(pf, 0)) + 1
@@ -1556,6 +1574,27 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		mean += float(m)
 	mean = mean / maxf(1.0, float(frames.size()))
 	res["fps"] = 1000.0 / maxf(mean, 0.001)
+	if comparison:
+		res.frames = frames.size()
+		res.sample_s = frames.size() * mean / 1000.
+		res.power_end = GameLog.power_text()
+		res.partial = _at_cancel or Time.get_ticks_msec() < t_end
+		for pct in [50,90,95,99]:
+			res["p%d_ms" % pct] = AutoTest.percentile(sorted,pct / 100.)
+		for budget in [30,60]:
+			var missed := 0
+			for duration in frames:
+				if duration > 1000. / budget + .5:
+					missed += 1
+			res["over_%dfps_budget_pct" % budget] = 100. * missed / frames.size()
+		var window := maxi(1,frames.size()/3)
+		var first_ms := 0.
+		var last_ms := 0.
+		for j in window:
+			first_ms += frames[j]
+			last_ms += frames[-1-j]
+		res.first_third_fps = 1000. * window / maxf(first_ms,.001)
+		res.last_third_fps = 1000. * window / maxf(last_ms,.001)
 	res["low1"] = 1000.0 / maxf(AutoTest.percentile(sorted, 0.99), 0.001)
 	res["worst"] = worst
 	res["hitches"] = hitches
@@ -1663,7 +1702,7 @@ func _autotest_probe(t: float) -> Array:
 
 
 var _at_set_undo := {}
-var _at_sel := "mix"
+var _at_sel := "tiers"
 
 
 ## The test planner: pick a suite from a drop-down, see what it covers and how long it takes, start it. Results sit beside it.
@@ -1682,22 +1721,34 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	plan.custom_minimum_size = Vector2(560, 0)
 	cols.add_child(plan)
 	var pv := VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 12)
+	pv.add_theme_constant_override("separation", 7)
 	plan.add_child(pv)
 	var kicker := Label.new()
 	kicker.text = "CHOOSE A TEST"
 	kicker.add_theme_font_size_override("font_size", 18)
 	kicker.add_theme_color_override("font_color", PaperTheme.ACCENT)
-	pv.add_child(kicker)
+	var nav := HBoxContainer.new()
+	pv.add_child(nav)
+	kicker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nav.add_child(kicker)
 	# A scrolling list of tests, grouped, instead of a drop-down: easy to drag on a touch screen.
 	var pick_scroll := ScrollContainer.new()
-	pick_scroll.custom_minimum_size = Vector2(0, 250)
+	pick_scroll.custom_minimum_size = Vector2(0, 128)
 	pick_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	pick_scroll.scroll_deadzone = 8
+	pick_scroll.scroll_deadzone = 5
+	pick_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pick_scroll.get_v_scroll_bar().custom_minimum_size.x = 28
+	for direction in [-1,1]:
+		var step: int = direction
+		var page := _button("Up" if step < 0 else "Down",func():
+			pick_scroll.scroll_vertical += step * maxi(60,int(pick_scroll.size.y)-60),112)
+		page.custom_minimum_size.y = 54
+		nav.add_child(page)
 	pick_scroll.follow_focus = true
 	pv.add_child(pick_scroll)
 	var pick_list := VBoxContainer.new()
 	pick_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pick_list.mouse_filter = Control.MOUSE_FILTER_PASS
 	pick_list.add_theme_constant_override("separation", 6)
 	pick_scroll.add_child(pick_list)
 	var pick_btns := {}
@@ -1713,6 +1764,8 @@ func _autotest_view(back: Callable, exported := "") -> void:
 		var tb := _button(str(entry["name"]), func(): pass, 0)
 		tb.add_theme_color_override("font_color", PaperTheme.INK)
 		tb.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tb.mouse_filter = Control.MOUSE_FILTER_PASS
+		tb.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
 		tb.clip_text = true
 		tb.custom_minimum_size.y = 54
 		tb.add_theme_font_size_override("font_size", 22)
@@ -1727,13 +1780,9 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	desc.add_theme_font_size_override("font_size", 20)
 	desc.custom_minimum_size = Vector2(500, 0)
 	pv.add_child(desc)
-	var chips := HFlowContainer.new()
-	chips.add_theme_constant_override("h_separation", 8)
-	chips.add_theme_constant_override("v_separation", 8)
-	pv.add_child(chips)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pv.add_child(spacer)
+	var facts := Label.new()
+	facts.add_theme_font_size_override("font_size", 17)
+	pv.add_child(facts)
 	var start := _button("Start this test", func(): pass, 0)
 	start.custom_minimum_size = Vector2(0, 84)
 	start.add_theme_font_size_override("font_size", 34)
@@ -1761,29 +1810,7 @@ func _autotest_view(back: Callable, exported := "") -> void:
 		title.text = str(entry["name"])
 		desc.text = str(entry["desc"])
 		start.text = "Start  ·  %d runs, about %d min" % [int(sm["runs"]), int(sm["minutes"])]
-		for c in chips.get_children():
-			c.queue_free()
-		var facts: Array = ["%d runs" % int(sm["runs"]), "~%d min" % int(sm["minutes"]), "%d stages" % int(sm["stages"]), "%d cars" % int(sm["cars"])]
-		if int(sm["weather"]) > 1:
-			facts.append("%d weathers" % int(sm["weather"]))
-		if int(sm["light"]) > 1:
-			facts.append("%d times of day" % int(sm["light"]))
-		if int(sm["cameras"]) > 1:
-			facts.append("%d cameras" % int(sm["cameras"]))
-		if int(sm["rivals"]) > 0:
-			facts.append("%d with rivals" % int(sm["rivals"]))
-		if int(sm["knocks"]) > 0:
-			facts.append("%d with knocks" % int(sm["knocks"]))
-		if int(sm["hazards"]) > 0:
-			facts.append("%d hazard starts" % int(sm["hazards"]))
-		for i in facts.size():
-			var chip := PaperTheme.tag(str(facts[i]), 18, PaperTheme.CREAM_HI if i < 2 else PaperTheme.CREAM)
-			chips.add_child(chip)
-			if animate:
-				chip.modulate.a = 0.0
-				var tw := chip.create_tween()
-				tw.tween_interval(0.035 * i)
-				tw.tween_property(chip, "modulate:a", 1.0, 0.18)
+		facts.text = "Stages %d   |   Cars %d   |   Weather %d   |   Cameras %d" % [sm.stages, sm.cars, sm.weather, sm.cameras]
 		if animate:
 			for n: Control in [title, desc]:
 				n.modulate.a = 0.0
@@ -1797,12 +1824,18 @@ func _autotest_view(back: Callable, exported := "") -> void:
 				pb.remove_theme_stylebox_override("normal")
 	show_suite.call(_at_sel, false)
 	paint_picks.call()
+	pick_scroll.ensure_control_visible.call_deferred(pick_btns[_at_sel])
 	for k in pick_btns.keys():
 		var kk: String = str(k)
 		(pick_btns[k] as Button).pressed.connect(func():
 			show_suite.call(kk, true)
 			paint_picks.call())
 	start.pressed.connect(func():
+		start.disabled = true
+		while governor.is_benchmarking():
+			await get_tree().process_frame
+			if not is_instance_valid(start):
+				return
 		_autotest_run(_autotest_new(_at_sel)))
 
 	# ---- right: results
