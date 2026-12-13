@@ -1115,6 +1115,8 @@ func _collide() -> void:
 			c.pos += n * pen
 			var v0: Vector2 = c.vel
 			var hit := _apply_contact(c, n, closest, Vector2.ZERO, null)
+			if hit > 2.0 and o.size() > 5 and o[5] in ["tree","pine","pine_snow","birch"]:
+				stage.tree_impact(int(o[3]),op,-n)
 			if o.size() > 5 and o[5] == "rxtyre":
 				# A stack of loose tyres gives way: the car keeps most of its speed and the tyres scatter.
 				c.vel = c.vel.lerp(v0, 0.6)
@@ -1137,6 +1139,17 @@ func _collide() -> void:
 			var wall: float = stage.track.barrier_wall(bar, c.s)
 			var offset := absf(c.lat) - wall
 			var pen := ext - absf(offset)
+			if bar.has("panels"):
+				# Test the whole projected footprint, including the nose at oblique angles.
+				if pen > 0.0 and not c.airborne:
+					var tangent := wn.orthogonal()
+					var reach := c.half_len*absf(c.fwd().dot(tangent)) + c.half_wid*absf(c.right_axis().dot(tangent))
+					if stage.break_fence(bar,stage.track.route_station(c.s),reach,c.vel):
+						c.vel *= .95
+						if c == player:
+							Sfx.hit("fence",.7)
+							Haptics.impulse(.25,.08)
+				continue
 			var pull_in := false
 			if offset > 0.0:
 				wn = -wn
@@ -1162,8 +1175,8 @@ func _collide() -> void:
 				c.vel *= 1.0 - 0.012 * clampf(hit / 6.0, 0.0, 1.0)   # only real impacts cost speed; scraping along does not
 				_touched[c] = true
 				_on_impact(c, hit, cp)
-				if hit > 2.0:
-					_scuff(c, cp, push, hit)
+				if bar.kind not in ["hedge","fence","hay"]:
+					_scuff(c, bar, push, hit)
 				if hit > 1.5 and str(bar.kind) in ["armco", "jersey", "fence"]:
 					c.spark(Vector3(cp.x, c.y + 0.35, cp.y), Vector3(-push.x, 0.0, -push.y))
 				if str(bar.kind) in ["wall", "parapet"] and hit > 3.5 and float(_tyre_cool.get(c, 0.0)) <= 0.0:
@@ -1291,8 +1304,24 @@ func _debris(p: Vector3, strength: float) -> void:
 
 
 ## Wall damage you can see: each hard hit leaves a scrape on the wall face, in a smear of the car's paint over dark rubber and dust.
-func _scuff(c: Car, at: Vector2, push: Vector2, strength: float) -> void:
-	stage.add_scuff(at, push, strength, Color(c.stats["body"]) if c.stats.has("body") else Color("#c8553d"), c.y)
+var _last_rub := {}
+
+
+func _scuff(c: Car, bar: Dictionary, push: Vector2, strength: float) -> void:
+	var slide := absf(c.vel.dot(push.orthogonal()))
+	if strength < .65 and slide < 1.5:
+		return
+	var s := stage.track.route_station(c.s)
+	var center := stage.track.edge_point(s,bar.side*stage.track.barrier_wall(bar,s))
+	var last: Vector2 = _last_rub.get(c,center + Vector2.ONE*10.)
+	var travelled := last.distance_to(center)
+	if travelled < .44 and strength < 2.:
+		return
+	_last_rub[c] = center
+	var depth: float = {"wall":.31,"armco":.09,"parapet":.20}.get(bar.kind,.025)
+	var contact := center + push*depth
+	var length := clampf(travelled+.24,.68,1.4) if travelled < 2. else .8
+	stage.add_scuff(contact,push,maxf(strength,minf(slide*.14,3.)),Color(c.stats.body),c.y,length)
 
 
 func _on_landed(c: Car, v: float) -> void:

@@ -2341,6 +2341,9 @@ func _make_barriers() -> void:
 		var fence_style := posmod(int(s0 * 0.37 + float(side) * 3.0), 6)   # 0 split rail, 1 pickets, 2 woven wattle, 3 round-log rails, 4 nailed planks, 5 wire (Blender)
 		if fence_style == 5 and _bar_mesh("wire_fence_seg") == null:
 			fence_style = 1
+		var fragile: bool = kind == "fence" and fence_style != 5 and not bar.has("join_s")
+		if fragile:
+			bar.panels = []
 		var next_gate := s0 + 40.0 + fmod(s0 * 1.3, 50.0)
 		var s := s0
 		while s < s1:
@@ -2356,10 +2359,13 @@ func _make_barriers() -> void:
 			if hedge_mesh != null:
 				hedge_st = SurfaceTool.new()
 				hedge_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var spans := []
 			var k := s
 			var post_every := 4.0 if armco else 3.0
 			var next_post := k
 			while k < s_end:
+				var first_vertex := b.v.size()
+				var sign_node: Node3D
 				var k2 := minf(k + step, s_end)
 				if kind in ["tyre", "jersey", "island", "hay"] and track.on_stacked_span((k + k2) * 0.5):
 					# The truss rails form the visible barrier along the upper deck.
@@ -2460,8 +2466,10 @@ func _make_barriers() -> void:
 						var mid2 := (p0 + p1) * 0.5
 						var tw2 := -track.nrm[i0] * side
 						var bc2 := Vector3(mid2.x + tw2.x * 0.16, (y0 + y1) * 0.5 + (0.6 if kind == "armco" else 0.72), mid2.y + tw2.y * 0.16)
-						_sponsor_board(board_b, bc2, Vector2(tw2.x, tw2.y), sp2, 0.5 if kind == "armco" else 0.62)
+						_sponsor_board(b if fragile else board_b, bc2, Vector2(tw2.x, tw2.y), sp2, 0.5 if kind == "armco" else 0.62)
 						board_count += 1
+						if fragile:
+							sign_node = get_child(-1)
 						next_board = k + 36.0
 				if k >= next_post and (kind == "armco" or kind == "fence"):
 					if armco and armco_mesh == null:   # fences draw their own posts
@@ -2469,8 +2477,13 @@ func _make_barriers() -> void:
 						var pp := p0 + track.nrm[i0] * side * 0.08
 						b.box(Vector3(pp.x, y0 + ph * 0.5 - 0.2, pp.y), Vector3(0.14, ph + 0.4, 0.14), Transform3D(), Color("#6d7174"))
 					next_post += post_every
+				if fragile:
+					spans.append({"first": first_vertex, "end": b.v.size(), "sign": sign_node, "broken": false})
 				k = k2
 			var mi := MeshInstance3D.new()
+			for span: Dictionary in spans:
+				span.node = mi
+				bar.panels.append(span)
 			mi.mesh = hedge_st.commit() if hedge_st != null else b.mesh()
 			if hedge_st != null and not b.v.is_empty():
 				# The authored hedge and its generated footing use different vertex formats.
@@ -3826,6 +3839,89 @@ func _update_storm(dt: float) -> void:
 			env.ambient_light_energy = float(wx.amb_e) * 0.95
 
 
+# Reuse the bounded fieldstone simulation. Only the struck fence batch changes.
+func _scatter(pos: Vector3, velocity: Vector3, tint: Color, radius: float, wood := false) -> void:
+	var n := MeshInstance3D.new()
+	if wood:
+		var b := PaperKit.Builder.new()
+		var length := randf_range(.22,.95)
+		b.card(PackedVector2Array([Vector2(-length*.5,-radius),Vector2(length*.5,-radius),
+			Vector2(length*.32,0),Vector2(length*.44,radius),Vector2(-length*.5,radius)]),
+			Transform3D.IDENTITY,tint,{"thick":.045,"lip":0.,"edge":0.})
+		n.mesh = b.mesh()
+		n.material_override = paper_mat
+	else:
+		var sphere := SphereMesh.new()
+		sphere.radial_segments = 7
+		sphere.rings = 3
+		sphere.radius = radius
+		sphere.height = radius*2.
+		var finish := StandardMaterial3D.new()
+		finish.albedo_color = tint
+		finish.roughness = .87
+		sphere.material = finish
+		n.mesh = sphere
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.position = pos
+	add_child(n)
+	_stones.append({"node":n,"vel":velocity,"axis":Vector3(1,randf(),randf()).normalized(),
+		"spin":randf_range(4.,11.),"rest":false,"age":0.,"radius":radius,"gravity":9.81})
+	_trim_debris()
+
+
+func tree_impact(idx: int, at: Vector2, direction: Vector2) -> void:
+	var drop := scenery.struck_tree(idx,_winter > .5 or wx.kind == "snow",direction)
+	if drop.is_empty():
+		return
+	for j in (4 if Settings.fx_level() < 2 else 8):
+		var d := Vector2.from_angle(j*2.4)*randf_range(.35,1.)
+		var radius := randf_range(.11,.19) if drop.snow else randf_range(.065,.10)
+		_scatter(Vector3(at.x+d.x,drop.height+randf_range(-.5,.5),at.y+d.y),
+			Vector3(d.x,randf_range(-1.,.4),d.y),drop.color,radius)
+
+
+func break_fence(bar: Dictionary, station: float, reach: float, velocity: Vector2) -> bool:
+	var panels: Array = bar.panels
+	var dirty := {}
+	var start := maxi(0,floori((station-reach-bar.s0)*.5))
+	var last := mini(panels.size()-1,floori((station+reach-bar.s0)*.5))
+	for i in range(start,last+1):
+		var part: Dictionary = panels[i]
+		if part.broken:
+			continue
+		part.broken = true
+		if part.sign != null:
+			part.sign.hide()
+		var node: MeshInstance3D = part.node
+		if not dirty.has(node):
+			dirty[node] = node.mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = dirty[node][Mesh.ARRAY_VERTEX]
+		# Collapse only this panel's triangles, retaining offsets for subsequent hits.
+		for j in range(part.first+1,part.end):
+			verts[j] = verts[part.first]
+		dirty[node][Mesh.ARRAY_VERTEX] = verts
+	for node: MeshInstance3D in dirty:
+		var replacement := ArrayMesh.new()
+		replacement.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,dirty[node])
+		node.mesh = replacement
+	if dirty.is_empty():
+		return false
+	var at := track.edge_point(station,bar.side*track.barrier_wall(bar,station))
+	var v := velocity.limit_length(20.)*.35
+	for j in 7:
+		var along := track.tang[track.index_at(station)]*randf_range(-reach,reach)
+		_scatter(Vector3(at.x+along.x,track.terrain.height(at)+randf_range(.3,.8),at.y+along.y),
+			Vector3(v.x+randf_range(-2.,2.),randf_range(2.,5.),v.y+randf_range(-2.,2.)),
+			Color("#985d36").lightened(randf()*.32),.045,true)
+	return true
+
+
+func _trim_debris() -> void:
+	while _stones.size() > 24:
+		var old: Dictionary = _stones.pop_front()
+		(old.node as Node3D).queue_free()
+
+
 ## Fieldstones knocked off a stone wall by a car: they fly towards the road, tumble, settle and are tidied away after a while.
 var _stones: Array = []
 var _stone_meshes: Array = []
@@ -3853,9 +3949,7 @@ func knock_stones(at: Vector2, toward_road: Vector2, strength: float, ground_y: 
 		var dir := (toward_road + side * randf_range(-0.5, 0.5)).normalized()
 		_stones.append({"node": n, "vel": Vector3(dir.x * spd, randf_range(2.0, 4.0), dir.y * spd), "axis": Vector3(randf_range(-1, 1), randf_range(-0.3, 0.3), randf_range(-1, 1)).normalized(),
 			"spin": randf_range(3.0, 8.0), "rest": false, "age": 0.0})
-	while _stones.size() > 24:
-		var old: Dictionary = _stones.pop_front()
-		(old.node as Node3D).queue_free()
+	_trim_debris()
 	Sfx.play("thud", -8.0, 1.2)
 
 
@@ -3868,10 +3962,10 @@ func _stones_step(dt: float) -> void:
 		if st.rest:
 			continue
 		var v: Vector3 = st.vel
-		v.y -= 22.0 * dt
+		v.y -= float(st.get("gravity",22.0)) * dt
 		n.position += v * dt
 		n.rotate(st.axis, float(st.spin) * dt)
-		var gy := track.terrain.height(Vector2(n.position.x, n.position.z)) + 0.13
+		var gy := track.terrain.height(Vector2(n.position.x, n.position.z)) + float(st.get("radius",.13))
 		if n.position.y <= gy and v.y < 0.0:
 			n.position.y = gy
 			if Vector2(v.x, v.z).length() < 1.0 and absf(v.y) < 2.0:
@@ -3896,22 +3990,23 @@ func _stones_step(dt: float) -> void:
 
 ## Scrapes left on walls by hard hits. A fixed ring of scuffs: the oldest is reused.
 var _scuffs: Array = []
-var _scuff_tex: GradientTexture2D
+var _scuff_tex: Texture2D
 const MAX_SCUFFS := 70
 
 
-func add_scuff(at: Vector2, toward_road: Vector2, strength: float, paint: Color, ground_y: float) -> void:
+func add_scuff(at: Vector2, toward_road: Vector2, strength: float, paint: Color, ground_y: float, span := .8) -> void:
 	if _scuff_tex == null:
-		_scuff_tex = GradientTexture2D.new()
-		_scuff_tex.fill = GradientTexture2D.FILL_RADIAL
-		_scuff_tex.fill_from = Vector2(0.5, 0.5)
-		_scuff_tex.fill_to = Vector2(1.0, 0.5)
-		_scuff_tex.width = 64
-		_scuff_tex.height = 64
-		var g := Gradient.new()
-		g.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
-		g.colors = PackedColorArray([Color(1, 1, 1, 0.95), Color(1, 1, 1, 0.55), Color(1, 1, 1, 0.0)])
-		_scuff_tex.gradient = g
+		var img := Image.create(96,32,false,Image.FORMAT_RGBA8)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 408
+		for row in 32:
+			var stripe := rng.randf_range(.18,1.) if row not in [9,14,20] else 0.
+			for x in 96:
+				var distance := Vector2(x/48.-1.,row/16.-1.).length()
+				var opacity := (1.-smoothstep(.5,1.,distance))*stripe*rng.randf_range(.6,1.)
+				img.set_pixel(x,row,Color(1,1,1,opacity))
+		img.generate_mipmaps()
+		_scuff_tex = ImageTexture.create_from_image(img)
 	var node: MeshInstance3D
 	if _scuffs.size() < MAX_SCUFFS:
 		node = MeshInstance3D.new()
@@ -3922,12 +4017,14 @@ func add_scuff(at: Vector2, toward_road: Vector2, strength: float, paint: Color,
 	else:
 		node = _scuffs.pop_front()
 		_scuffs.append(node)
-	var len_m := clampf(0.7 + strength * 0.12, 0.8, 2.4)
-	(node.mesh as QuadMesh).size = Vector2(len_m, clampf(0.28 + strength * 0.03, 0.3, 0.6))
-	var m := StandardMaterial3D.new()
+	var len_m := clampf(span + strength * 0.09, 0.8, 2.4)
+	(node.mesh as QuadMesh).size = Vector2(len_m, clampf(0.08 + strength * 0.025, 0.10, 0.38))
+	var m := node.material_override as StandardMaterial3D
+	if m == null:
+		m = StandardMaterial3D.new()
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.albedo_texture = _scuff_tex
-	m.albedo_color = Color("#1c1612").lerp(paint, 0.35)
+	m.albedo_color = Color("#1c1612").lerp(paint, clampf(.23 + strength*.045,.23,.68))
 	m.albedo_color.a = 0.9
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.roughness = 1.0

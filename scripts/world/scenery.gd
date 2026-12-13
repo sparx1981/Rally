@@ -624,12 +624,59 @@ func scare(p: Vector2) -> void:
 ## Trees that a fast car brushes past drop leaves (or a clump of snow). One pooled burst per tree, with a cooldown.
 var _shaken := {}
 var _shake_pool: Array = []
-var _shake_clock := 0.0
+var _tree_hits := {}
+var _rocking := {}
+
+
+func struck_tree(idx: int, snowy: bool, direction: Vector2) -> Dictionary:
+	if idx < 0 or idx >= placements.size():
+		return {}
+	var pl: Dictionary = placements[idx]
+	if pl.kind not in ["tree","pine","pine_snow","birch"]:
+		return {}
+	var now := Time.get_ticks_msec()
+	if now - int(_tree_hits.get(idx, -10000)) < 6000:
+		return {}
+	_tree_hits[idx] = now
+	if popups and idx < _pivots.size() and _pivots[idx] != null:
+		var pivot: Node3D = _pivots[idx]
+		var crown := pivot.get_child(0) as Node3D
+		var axis := pivot.basis.inverse() * Vector3(direction.y,0,-direction.x)
+		_rocking[idx] = [crown,-1,crown.transform,axis,0.]
+	elif _mm_map.has(idx):
+		var batch: MultiMesh = _mm_map[idx][0]
+		var slot: int = _mm_map[idx][1]
+		_rocking[idx] = [batch,slot,batch.get_instance_transform(slot),Vector3(direction.y,0,-direction.x),0.]
+	var piece: Dictionary = lib[pl.kind][pl["var"]]
+	var snow: bool = snowy or pl.kind == "pine_snow"
+	var olive: bool = piece.get("species","") == "tree_olive"
+	if not snow and not olive and not piece.has("fruit"):
+		return {}
+	return {"snow": snow, "color": Color("#edf6ff") if snow else piece.get("fruit",Color("#697332")),
+		"height": _ground(pl.pos) + float(piece.h)*.67}
+
+
+func _shake_step(dt: float) -> void:
+	if _rocking.is_empty():
+		return
+	for idx in _rocking.keys():
+		var motion: Array = _rocking[idx]
+		motion[4] += dt
+		var t: float = motion[4]
+		var xf: Transform3D = motion[2]
+		if t < .85:
+			xf.basis = Basis(motion[3], .07*sin(t*19.)*exp(-5.*t))*xf.basis
+		else:
+			_rocking.erase(idx)
+		if motion[1] >= 0:
+			motion[0].set_instance_transform(motion[1],xf)
+		elif is_instance_valid(motion[0]):
+			motion[0].transform = xf
+
 
 func shake(p: Vector2, speed: float, y: float, snowy: bool, leaf: Color) -> void:
 	if speed < 12.0 or Settings.fx_level() < 1:
 		return
-	_shake_clock += 0.0
 	var now := Time.get_ticks_msec() / 1000.0
 	for o in props_near(p):
 		var idx: int = o[3]
@@ -838,6 +885,7 @@ func rebuild_visuals(use_popups: bool) -> void:
 	add_child(_content)
 	_live.clear()
 	_chunk_fx.clear()
+	_rocking.clear()
 	_mm_map.clear()
 	_active.clear()
 	_up.clear()
@@ -1046,6 +1094,7 @@ func _free_chunk(cid: int) -> void:
 		_springs[i] = null
 		_up.erase(i)
 		_active.erase(i)
+		_rocking.erase(i)
 		_mm_map.erase(i)
 	(_live[cid] as Node3D).queue_free()
 	_live.erase(cid)
@@ -1211,6 +1260,7 @@ func _piece_mesh(pl: Dictionary) -> Mesh:
 ## (staggered by a per-piece jitter so they rise in waves as they come into view) and folds
 ## back down once it is well out of view.
 func update(center: Vector2, radius: float, dt: float) -> void:
+	_shake_step(dt)
 	_stream_t -= dt
 	if _stream_t <= 0.0:
 		_stream_t = 0.25

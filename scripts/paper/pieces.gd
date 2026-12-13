@@ -85,7 +85,7 @@ static func _glb_variant(kind: String, variant: int, default_count: int, region:
 	if idx < 0:
 		return {}
 	var e: Array = pool[idx % pool.size()]
-	return {"mesh": PropLib.mesh(e[0]), "r": float(e[1]), "solid": bool(e[3]), "h": float(e[2]), "size": 0.45 if bool(e[3]) else 0.3}
+	return {"species": e[0], "mesh": PropLib.mesh(e[0]), "r": float(e[1]), "solid": bool(e[3]), "h": float(e[2]), "size": 0.45 if bool(e[3]) else 0.3}
 
 
 static func make(kind: String, pal: Dictionary, seed_v: int, variant := 0, region := "") -> Dictionary:
@@ -356,7 +356,10 @@ static func tree(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 				var dot := PaperKit.circle(r * 0.08, cos(a) * rr, cy + sin(a) * rr, 9)
 				b.card(dot, lx * Transform3D(Basis(), Vector3(0, 0, 0.05 * side)), dot_c, {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 	_crown(b, r * 0.8, cy + r * 0.15, pal["f_dark"], pal["f_mid"], rng.randi())
-	return _out(b, r * 0.25 + 0.3, true, h, 0.5)
+	var piece := _out(b, r * 0.25 + 0.3, true, h, 0.5)
+	if not blossom:
+		piece.fruit = dot_c
+	return piece
 
 
 static func birch(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
