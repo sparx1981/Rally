@@ -1795,6 +1795,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var separate_cups := style in ["classic","mini","stratos","capri","beetle","berlinette","gtv6"]
 	var speed_pivot: Node3D
 	var speed_mesh: MeshInstance3D
+	var side_panes: Array[PackedVector3Array] = []
 	var gb := PaperKit.Builder.new(24)   # glass panes (drawn with a tinted see-through material)
 	if style not in ["buggy", "scorpion", "sandrail"]:
 		# A closed cabin shell that follows the car's own cabin profile: the only openings are glass.
@@ -1836,7 +1837,10 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 			var g1: Vector2 = inset[1]
 			var g2: Vector2 = inset[2]
 			var g3: Vector2 = inset[3]
-			gb.quad(Vector3(x, g0.y, g0.x), Vector3(x, g1.y, g1.x), Vector3(x, g2.y, g2.x), Vector3(x, g3.y, g3.x), inward, Color.WHITE)
+			var pane := PackedVector3Array([Vector3(x, g0.y, g0.x), Vector3(x, g1.y, g1.x),
+				Vector3(x, g2.y, g2.x), Vector3(x, g3.y, g3.x)])
+			side_panes.append(pane)
+			gb.quad(pane[0], pane[1], pane[2], pane[3], inward, Color.WHITE)
 			# B-pillar on longer cabins.
 			if cab_f - cab_r > 1.55:
 				b.box(Vector3(x * 0.99, top_y + cab_h * 0.5, cc.x - 0.05), Vector3(0.05, cab_h, 0.12), I, trim)
@@ -2346,5 +2350,5 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var sb: Vector2 = _cabin_outline(P, top_y)[1]
 		var st: Vector2 = _cabin_outline(P, top_y)[2]
 		var hxs: float = (W * 0.84) * 0.5 - 0.015
-		screen = {"o": Vector3(-hxs, sb.y, sb.x), "ex": Vector3(2.0 * hxs, 0, 0), "ey": Vector3(0, st.y - sb.y, st.x - sb.x), "head": head}
+		screen = {"sides": side_panes, "canopy": concept, "o": Vector3(-hxs, sb.y, sb.x), "ex": Vector3(2.0 * hxs, 0, 0), "ey": Vector3(0, st.y - sb.y, st.x - sb.x), "head": head}
 	return {"displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}
