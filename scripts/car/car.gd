@@ -127,6 +127,8 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 	half_wid = float(m["width"]) * 0.5
 	wheel_r = float(m["wheel_r"])
 	head_pos = m["head"]
+	_exterior_cabin = CarModel.exterior_cabin(stats.style, head_pos, mat)
+	_body.add_child(_exterior_cabin)
 	lamp_pos = m["lamp"]
 	model_root = m["root"]
 	_model = m
@@ -207,6 +209,7 @@ func _update_contact() -> void:
 ## Brake lights (bright red) and reversing lights (white): glowing lamp faces on the tail plus a
 ## small light that washes the road behind.
 var _brake_lamps: Array = []
+var _exterior_cabin: MeshInstance3D
 var _exterior_meshes: Array[MeshInstance3D] = []
 var _halos: Array = []
 var _wash_tail: MeshInstance3D   # lamp light lying on the road behind and ahead of the car (night and rain)
@@ -1729,6 +1732,7 @@ func cockpit(show: bool) -> void:
 				(_cockpit["root"] as Node3D).add_child(_screen_weather)
 	if not _cockpit.is_empty():
 		_cockpit["root"].visible = show
+	_exterior_cabin.visible = not show
 	# The open buggy's cage, exposed wheels and nose are visible from its seat.
 	var exterior_visible: bool = not show or stats["style"] in ["buggy", "scorpion", "sandrail"]
 	for part in _exterior_meshes:

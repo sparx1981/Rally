@@ -70,6 +70,18 @@ static func wing(b: PaperKit.Builder, style: String, p: Dictionary, side: float,
 			if arc>.1:
 				panel(b,previous[3],row[3],row[4],previous[4],Vector3.UP,color)
 		if j and inner_skin != null:
+			# Close the seat-facing end of the arch behind its crown.
+			if j == 9:
+				for k in range(2,4):
+					var left := row[k]
+					var right := row[k+1]
+					var drop := Vector3.DOWN * .58
+					panel(inner_skin, left, right, right+drop, left+drop, Vector3.FORWARD, color.darkened(.22))
+			# Return the overhanging lip into the body at the scuttle cut.
+			if j > 9:
+				var inset := -outside * .25 + Vector3.DOWN * .25
+				panel(inner_skin, previous[2], ridge, ridge+inset, previous[2]+inset,
+					Vector3.FORWARD - outside, color.darkened(.35))
 			var a := previous[4]
 			var end := landing
 			panel(inner_skin, a, end, Vector3(end.x - side * 0.028, deck_y - 0.067, end.z),

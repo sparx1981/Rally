@@ -1577,6 +1577,88 @@ static func _wheel_mesh(hub: Color, r: float, width: float, style: String) -> Ar
 
 
 
+# One shared, opaque mesh per body style. Local origin is the helmet centre.
+static var _occupants := {}
+
+
+static func exterior_cabin(style: String, eye: Vector3, mat: Material) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.name = "ExteriorCabin"
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visibility_range_end = LOD_DISTANCE
+	node.visibility_range_end_margin = 3.0
+	var prototype := style.begins_with("concept_")
+	var buggy := style in ["buggy", "sandrail", "scorpion"]
+	node.position = eye
+	if prototype:
+		node.position.x = .12
+		node.position.y -= .045
+	elif buggy:
+		node.position += Vector3(.22 if style == "buggy" else 0., -.125, -.16)
+	else:
+		node.position.x = .31
+	if not _occupants.has(style):
+		_occupants[style] = _driver_mesh(node.position, buggy, prototype)
+	node.mesh = _occupants[style]
+	return node
+
+
+static func _driver_mesh(origin: Vector3, buggy: bool, prototype: bool) -> ArrayMesh:
+	var b := PaperKit.Builder.new(58)
+	var charcoal := Color("#242832")
+	var suit := Color("#394450")
+	var shell := Color("#e3dccc")
+	var belt := Color("#bf472c")
+	var visor := Color("#14242f")
+	var identity := Transform3D.IDENTITY
+	# Folded helmet shell, smoked visor and crown.
+	var rings := [Vector3(.108,-.147,.124), Vector3(.144,-.068,.165),
+		Vector3(.149,.037,.166), Vector3(.123,.111,.137), Vector3(.065,.141,.071)]
+	var cap := Vector3(0,.152,0)
+	for i in 10:
+		var r := Vector3(sin((i-.5)*TAU/10.),0,cos((i-.5)*TAU/10.))
+		var t := Vector3(sin((i+.5)*TAU/10.),0,cos((i+.5)*TAU/10.))
+		for j in 4:
+			var low: Vector3 = rings[j]
+			var high: Vector3 = rings[j+1]
+			var tint := visor if j == 1 and r.z+t.z > 0.1 else shell
+			if j == 1 and r.z+t.z < -.1:
+				tint = Color("#994328")
+			Coachwork.panel(b, r*low+Vector3.UP*low.y, t*low+Vector3.UP*low.y,
+				t*high+Vector3.UP*high.y, r*high+Vector3.UP*high.y, r+t, tint)
+		var top: Vector3 = rings[4]
+		var c := PaperKit.lin(shell)
+		b.tri3(r*top+Vector3.UP*top.y,t*top+Vector3.UP*top.y,cap,Vector3.UP,c,c,c)
+	# Reclined bucket, suit and fascia. Keep the existing cage and door panels.
+	b.box(Vector3(0,-.315,-.177),Vector3(.445,.54,.08),identity,charcoal)
+	b.box(Vector3(0,-.055,-.19),Vector3(.255,.22,.085),identity,charcoal)
+	b.box(Vector3(0,-.359,0),Vector3(.385,.455,.248),identity,suit)
+	var hub := Vector3(0,-.213,.32) if prototype else Vector3(0,-.30,.405)
+	if prototype:
+		b.box(Vector3(-origin.x,.596-origin.y,.445),Vector3(.73,.116,.18),identity,charcoal)
+	else:
+		b.box(Vector3(-origin.x,-.368,.575),Vector3(.68 if buggy else 1.07,.155,.155),identity,charcoal)
+	b.box(hub,Vector3(.285,.047,.049),identity,charcoal)
+	for side: float in [-1.,1.]:
+		b.box(Vector3(side*.102,-.32,.13),Vector3(.058,.364,.016),identity,belt)
+		var shoulder := Vector3(side*.182,-.187,.037)
+		var elbow := Vector3(side*.238,-.29 if prototype else -.401,.18)
+		var hand := hub + Vector3(side*.143,.024,0)
+		Coachwork.rod(b,shoulder,elbow,.068,suit)
+		Coachwork.rod(b,elbow,hand,.055,suit)
+		b.box(hand,Vector3(.083,.098,.086),identity,Color("#706e66"))
+		if buggy:
+			Coachwork.rod(b,Vector3(side*.11,-.56,0),Vector3(side*.115,-.51,.43),.096,charcoal)
+	for i in 10:
+		var a := Vector2.from_angle(i*TAU/10.)
+		var d := Vector2.from_angle((i+1)*TAU/10.)
+		var u := Vector3(a.x,a.y,.24*a.y)
+		var v := Vector3(d.x,d.y,.24*d.y)
+		Coachwork.panel(b,hub+u*.135,hub+v*.135,hub+v*.16,hub+u*.16,Vector3.BACK,charcoal)
+	return b.mesh()
+
+
 ## In-car view: dashboard, A-pillars, roof edge, steering wheel and a rev dial whose needle moves.
 ## Returns {"root", "wheel" (rotates with steering), "needle" (rotates with rpm)}.
 ## Retain the real bodywork forward of the windscreen, including paint, vents and dents.
@@ -2258,13 +2340,13 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var look := Interior.wheel_look(style, dark, panel)
 	var rim_r: float = look["r"]
 	var thickness: float = look["thick"]
-	const WHEEL_TILT := 0.34
+	const WHEEL_TILT := 0.235
 	var fascia_z := dash_z - 0.17
-	# The rim moves toward the fascia at the bottom. Leave room for a gloved grip there at full lock.
+	# The rim moves toward the fascia at the top. Leave room for a gloved grip there at full lock.
 	var wheel_z := fascia_z - rim_r * sin(WHEEL_TILT) - thickness - 0.063
 	var wheel_drop := 0.375 if style in ["suv", "truck", "patrol"] else 0.31
 	wheel.position = Vector3(head.x, head.y - wheel_drop, wheel_z)
-	wheel.rotation.x = -WHEEL_TILT
+	wheel.rotation.x = WHEEL_TILT
 	var column := PaperKit.Builder.new(20)
 	var column_end := Vector3(head.x, minf(wheel.position.y - 0.045, top_y - 0.085), dash_z + 0.015)
 	Coachwork.rod(column, wheel.position, column_end, 0.027, dark.darkened(0.26))
