@@ -2357,6 +2357,8 @@ func _sync_visual(delta: float) -> void:
 		if i < 2:
 			wnode.rotation.y = -(_wheel_vis if _open_steering else steer) * 0.45
 		wnode.get_child(0).rotation.x = _spin
+	if _model.has("suspension"):
+		_model.suspension.pose(_body.transform, _wheels)
 	# Wing flaps: tip up as an air brake under braking, lie flat at speed to cut drag.
 	var flaps: Array = _model.get("flaps", [])
 	if not flaps.is_empty():

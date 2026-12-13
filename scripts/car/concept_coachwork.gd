@@ -39,10 +39,10 @@ static func spring(b: PaperKit.Builder, a: Vector3, end: Vector3, col: Color) ->
 	var u := axis.cross(Vector3.FORWARD).normalized()
 	var v := axis.cross(u)
 	var previous := a+u*.073
-	for j in range(1,97):
-		var t := j/96.
+	for j in range(1,65):
+		var t := j/64.
 		var point := a.lerp(end,t)+.073*(u*cos(t*TAU*8.)+v*sin(t*TAU*8.))
-		rod(b,previous,point,.014,col)
+		C.rod(b,previous,point,.014,col)
 		previous=point
 	rod(b,a-axis*.035,a+axis*.045,.085,DARK)
 	rod(b,end-axis*.045,end+axis*.035,.085,DARK)
@@ -152,22 +152,10 @@ static func build(b: PaperKit.Builder, glass: PaperKit.Builder, det: Dictionary,
 	for side: float in [-1,1]:
 		for zsign: float in [-1,1]:
 			var z := axle*zsign
-			var hub := Vector3(side*wheel_x,radius,z)
 			for level: float in [-.12,.12]:
 				for fore: float in [-.27,.27]:
 					var inner := Vector3(side*.39,radius+level+.08,z+fore)
-					rod(b,inner,hub+Vector3(-side*.12,level,0),.025 if not buggy else .038,METAL)
 					rod(b,inner-Vector3(0,0,.035),inner+Vector3(0,0,.035),.051,DARK)
-			var shock_top := Vector3(side*.46,radius+.19+( .24 if buggy else 0.),z-.13)
-			var shock_end := hub+Vector3(-side*.23,-.11,.03)
-			spring(b,shock_top,shock_end,accent)
-			rod(b,Vector3(side*.24,radius-.05,z+.13),hub+Vector3(-side*.1,-.06,.1),.018,DARK)
-			# Brake rotor, perforations, caliper. Axle-axis disc lies just inboard of rim.
-			var face := Transform3D(Basis(Vector3.UP,side*PI*.5),hub+Vector3(-side*.11,0,0))
-			b.card(PaperKit.circle(radius*.56,0,0,40),face,METAL,{"thick":.025,"edge":.004,"lip":0.})
-			for j in 16:
-				b.card(PaperKit.circle(.012,cos(j*TAU/16)*radius*.43,sin(j*TAU/16)*radius*.43,6),face.translated_local(Vector3(0,0,.016)),DARK,{"thick":.003,"edge":0.,"lip":0.})
-			b.box(hub+Vector3(-side*.12,0,-radius*.40),Vector3(.09,.19,.09),I,accent)
 	if buggy:
 		_build_buggy(b,p,car)
 	else:

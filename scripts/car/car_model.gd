@@ -204,18 +204,6 @@ static func _arch_finish(shell: PaperKit.Builder, car: Dictionary, style: String
 	var radius: float = p.wr + 0.075
 	for side: float in [-1.0, 1.0]:
 		if style == "buggy":
-			var lower := Vector3(side * 0.69, p.ride + 0.06, -1.02)
-			var upper := Vector3(side * 0.33, p.ride + 0.61, -0.86)
-			var axis := (upper - lower).normalized()
-			var across := axis.cross(Vector3.FORWARD).normalized()
-			var along := axis.cross(across)
-			var last := lower + across * 0.047
-			for j in range(1, 57):
-				var t := j / 56.0
-				var angle := t * TAU * 7.0
-				var point := lower.lerp(upper, t) + (across * cos(angle) + along * sin(angle)) * 0.047
-				Coachwork.rod(shell, last, point, 0.009, Color(car.accent))
-				last = point
 			continue
 		var flare := 0.054 if p.arches else 0.021
 		for end: float in [-1.0, 1.0]:
@@ -568,6 +556,87 @@ static func shape(style: String) -> Dictionary:
 ## Returns {"root", "body", "wheels" [fl, fr, rl, rr], "length", "width", "wheel_r", "head" (driver eye),
 ## "lamp" (headlight position, local)}
 static func build(car: Dictionary, number: int, mat: Material, keep_detail := false) -> Dictionary:
+	var model := _assemble(car, number, mat, keep_detail)
+	if has_open_wheels(car.style) and use_glb:
+		var links := Suspension.new()
+		links.setup(model, car, mat)
+		model.suspension = links
+	return model
+
+
+# Two instanced meshes per car. The wheel nodes and body are siblings, so
+# transforming the knuckles into body space includes pitch, heave and roll.
+class Suspension extends Node3D:
+	var arms := MultiMesh.new()
+	var shocks := MultiMesh.new()
+	var mounts: Array[Vector3] = []
+	var tops: Array[Vector3] = []
+	var ends: Array[Vector3] = []
+
+	func batch(mm: MultiMesh, mesh: Mesh, count: int, mat: Material) -> void:
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = count
+		var instance := MultiMeshInstance3D.new()
+		instance.multimesh = mm
+		instance.material_override = mat
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(instance)
+
+	func setup(model: Dictionary, car: Dictionary, mat: Material) -> void:
+		model.body.add_child(self)
+		var hopper: bool = car.style == "buggy"
+		var dune: bool = hopper or car.style in ["scorpion", "sandrail"]
+		var b := PaperKit.Builder.new()
+		Coachwork.rod(b,Vector3.ZERO,Vector3.BACK,.038 if dune else .025,Concepts.METAL)
+		batch(arms,b.mesh(),28,mat)
+		b = PaperKit.Builder.new()
+		Concepts.spring(b,Vector3.ZERO,Vector3.UP*.6,car.stripe if hopper else car.accent)
+		batch(shocks,b.mesh(),4,mat)
+		for wheel: Node3D in model.wheels:
+			var p := wheel.position
+			var side := signf(p.x)
+			for level: float in [-.12,.12]:
+				for fore: float in [-.27,.27]:
+					mounts.append(Vector3(side*.39,p.y+level+.08,p.z+fore))
+					ends.append(Vector3(-side*.12,level,0))
+			mounts.append(Vector3(side*.24,p.y-.05,p.z+.13))
+			ends.append(Vector3(-side*.1,-.06,.1))
+			if hopper and p.z < 0:
+				tops.append(Vector3(side*.33,1.06,-.86))
+			else:
+				tops.append(Vector3(side*.46,p.y+(.43 if dune else .19),p.z-.13))
+			var top: Vector3 = tops.back()
+			# Tie the upper eye into the chassis rail.
+			var rail := Vector3(side*.30,p.y+.10,top.z)
+			arms.set_instance_transform(20+tops.size()-1,link(rail,top))
+		pose(model.body.transform, model.wheels)
+
+	func link(start: Vector3, end: Vector3) -> Transform3D:
+		var span := end-start
+		var axis := Basis.looking_at(-span,Vector3.UP)
+		axis.z = span
+		return Transform3D(axis,start)
+
+	func pose(body: Transform3D, wheels: Array) -> void:
+		var local := body.inverse()
+		for i in 4:
+			var hub: Transform3D = local * wheels[i].transform
+			for j in range(i*5,i*5+5):
+				arms.set_instance_transform(j,link(mounts[j],hub * ends[j]))
+			# Brace across the two lower arms carries the bottom spring eye.
+			var knuckle := hub * ends[i*5]
+			var a := mounts[i*5].lerp(knuckle,.8)
+			var b := mounts[i*5+1].lerp(knuckle,.8)
+			arms.set_instance_transform(24+i,Transform3D(Basis.IDENTITY.scaled(Vector3(1,1,b.z-a.z)),a))
+			var foot := a.lerp(b,.5)
+			var shaft := foot - tops[i]
+			var frame := Basis(Quaternion(Vector3.UP,shaft.normalized()))
+			frame.y = shaft / .6
+			shocks.set_instance_transform(i,Transform3D(frame,tops[i]))
+
+
+static func _assemble(car: Dictionary, number: int, mat: Material, keep_detail: bool) -> Dictionary:
 	if use_glb:
 		var baked := build_from_glb(car, number, mat, keep_detail)
 		if not baked.is_empty():
@@ -1367,7 +1436,6 @@ static func _buggy(b: PaperKit.Builder, P: Dictionary, body_c: Color, acc: Color
 		b.box(Vector3(0, y0 + 0.66, -0.94 - k * 0.14), Vector3(0.68, 0.05, 0.05), I, ink)
 	# Braced rear shock towers on the exposed frame.
 	for flank: float in [-1.0, 1.0]:
-		tube.call(Vector3(flank * 0.33, y0 + 0.61, -0.86), Vector3(flank * 0.69, y0 + 0.06, -1.02))
 		b.box(Vector3(flank * 0.34, y0 + 0.60, -0.86), Vector3(0.14, 0.10, 0.15), I, acc)
 	# Whip flag.
 	b.box(Vector3(W * 0.3, top + 0.32, -0.6), Vector3(0.016, 0.64, 0.016), I, ink)

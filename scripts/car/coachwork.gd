@@ -365,18 +365,6 @@ static func buggy_frame(b: PaperKit.Builder, p: Dictionary, paint: Color, accent
 		b.box(Vector3(0,.48,-.14),Vector3(.20,.15,.095),seat,Color("#514e4d"))
 		for belt: float in [-.075,.075]:
 			b.box(Vector3(belt,.24,-.099),Vector3(.036,.36,.016),seat,accent)
-		for z: float in [-.90,.90]:
-			var top := Vector3(s*.46,floor_y+.42,z-.1)
-			var hub := Vector3(s*.86,floor_y-.01,z)
-			var axis := (hub-top).normalized()
-			var side := axis.cross(Vector3.BACK).normalized()
-			var along := axis.cross(side)
-			var last := top+side*.055
-			for k in 25:
-				var t := (k+1)/25.
-				var point := top.lerp(hub,t*.78)+.055*(side*cos(t*TAU*5)+along*sin(t*TAU*5))
-				rod(b,last,point,.013,accent)
-				last=point
 
 
 ## Door shuts, folded rocker, tail valance and wing seams all sit on the sheet that carries the paint.
