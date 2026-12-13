@@ -807,6 +807,10 @@ func _apply_lighting(phase: float) -> void:
 	var azimuth := lerpf(left.azim, right.azim, mix_amount)
 	var sun := _sky_direction(altitude, azimuth)
 	var darkness := smoothstep(1.0, 2.0, phase)
+	# Soft bounce from the lit stands, including during weather transitions.
+	if track and track.rx and def.rx.get("stadium", false):
+		wx.amb = Color(wx.amb).lerp(Color("#c4d3ef"), darkness * .82)
+		wx.amb_e = lerpf(wx.amb_e, .58, darkness)
 	var sky_mat := env.sky.sky_material as ShaderMaterial
 	var warm := _sky_colors(lower)
 	var cool := _sky_colors(lower + 1)

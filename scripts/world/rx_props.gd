@@ -11,6 +11,7 @@ var night := false
 var start_lights: Array[MeshInstance3D] = []
 var _anim: Array = []   # {node, kind}
 var _lamp_mat: StandardMaterial3D
+var _crowd_mat: ShaderMaterial
 
 
 var lamps := PackedVector2Array()   # ground points lit by the track lamps
@@ -125,6 +126,9 @@ func knock_cones(car) -> int:
 
 ## Street, track and floodlight glow switches on as the light fades (dusk, night, or the sunset journey).
 func set_lamp_level(level: float) -> void:
+	if _crowd_mat:
+		_crowd_mat.set_shader_parameter("bounce", level)
+		_lamp_mat.emission_energy_multiplier = lerpf(.25, 1.35, level)
 	var on := level > 0.3
 	for n: Node3D in _lit_nodes:
 		if is_instance_valid(n):
@@ -923,10 +927,16 @@ func _stadium_bowl() -> void:
 	var row_meshes: Array[ArrayMesh] = [
 		PropLib.mesh("stadium_row_0"), PropLib.mesh("stadium_row_1"), PropLib.mesh("stadium_row_2"),
 	]
+	if night:
+		_crowd_mat = ShaderMaterial.new()
+		_crowd_mat.shader = preload("res://shaders/stadium_crowd.gdshader")
+	var banks: Array[Transform3D] = []
+	var bay_index := 0
 	var has_rows := row_meshes[0] != null and row_meshes[1] != null and row_meshes[2] != null
 	for i in ring.size():
 		var b := PaperKit.Builder.new(i)
 		var rows := [[], [], []]
+		var exposure := [[], [], []]
 		var j := (i + 1) % ring.size()
 		var outward := Vector3(normals[i].x + normals[j].x, 0, normals[i].y + normals[j].y).normalized()
 		var count := maxi(1, ceili(ring[i].distance_to(ring[j]) / 11.0))
@@ -974,6 +984,13 @@ func _stadium_bowl() -> void:
 						var at := tread.lerp(far_tread, u) + outward * 0.97
 						var variant := rng.randi_range(0, row_meshes.size() - 1)
 						rows[variant].append(Transform3D(basis, at))
+						if night:
+							# The bank is centred over the middle bay of each group.
+							var along := (float(bay_index % 3) + u - 1.5) * span
+							var height := 13.85 - tier * 1.25
+							var across := depth + .97 - 8.2
+							var falloff := 1.0 / (1.0 + (along * along + height * height + across * across) / 155.0)
+							exposure[variant].append(falloff)
 						if LightHalo.enabled() and tier >= 1 and tier <= 7 and flash_spots.size() < flash_cap and rng.randf() < 0.15:
 							flash_spots.append(at + Vector3.UP * 1.1)
 				else:
@@ -996,6 +1013,12 @@ func _stadium_bowl() -> void:
 					_beam(b, Transform3D.IDENTITY, back + roof - Vector3.UP * 0.34, front + roof - outward * 7 - Vector3.UP * 0.34, 0.23, Color("#687b85"))
 					_beam(b, Transform3D.IDENTITY, front + roof - outward * 7, end + roof - outward * 7, 0.32, Color("#546776"))
 
+					# Hang a bank under the inner canopy every three bays.
+					if bay_index % 3 == 1:
+						var mount := (front + end) * .5 + roof - outward * 7 - Vector3.UP * .85
+						banks.append(Transform3D(Basis.looking_at(-outward - Vector3.UP * .3), mount))
+						b.box(mount, Vector3(5.4, 1.4, .45), Transform3D(banks.back().basis), wall)
+					bay_index += 1
 		var stand := MeshInstance3D.new()
 		stand.mesh = b.mesh()
 		stand.material_override = material
@@ -1006,46 +1029,45 @@ func _stadium_bowl() -> void:
 				continue
 			var instances := MultiMesh.new()
 			instances.transform_format = MultiMesh.TRANSFORM_3D
+			instances.use_colors = night
 			instances.mesh = row_meshes[variant]
 			instances.instance_count = rows[variant].size()
 			for slot in instances.instance_count:
 				instances.set_instance_transform(slot, rows[variant][slot])
+				if night:
+					instances.set_instance_color(slot, Color(1, 1, 1, exposure[variant][slot]))
 			var crowd := MultiMeshInstance3D.new()
 			crowd.multimesh = instances
-			crowd.material_override = material
+			crowd.material_override = _crowd_mat if night else material
 			crowd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(crowd)
 
-	# Roof-mounted banks face into the arena from the upper seating ring.
-	var roof_lamps := PaperKit.Builder.new(771)
-	for k in 20:
-		var ri := k * ring.size() / 20
-		var xy := ring[ri] + normals[ri] * 15.0
-		var pos := Vector3(xy.x, base_y + 18.0, xy.y)
-		var facing := (Vector3(center.x, base_y, center.y) - pos).normalized()
-		var xf := Transform3D(Basis.looking_at(facing, Vector3.UP), pos)
-		roof_lamps.box(pos, Vector3(5, 1.2, 0.4), Transform3D(xf.basis), Color("#414950"))
+	# Batch the lenses and aim the rear spill at the crowd beneath each bank.
+	var lens := BoxMesh.new()
+	lens.size = Vector3(.74, .86, .12)
+	var lights := MultiMesh.new()
+	lights.transform_format = MultiMesh.TRANSFORM_3D
+	lights.mesh = lens
+	lights.instance_count = banks.size() * 6
+	for k in banks.size():
+		var xf := banks[k]
 		for j in 6:
-			var lamp := MeshInstance3D.new()
-			var lens := BoxMesh.new()
-			lens.size = Vector3(0.6, 0.65, 0.12)
-			lamp.mesh = lens
-			lamp.material_override = _lamp_mat
-			add_child(lamp)
-			lamp.transform = xf.translated_local(Vector3((j - 2.5) * 0.78, 0, -0.3))
-		if night:
-			var light := SpotLight3D.new()
-			add_child(light)
-			light.transform = xf
-			_lit_nodes.append(light)
-			light.light_energy = 0.65
-			light.spot_range = 115
-			light.spot_angle = 62
-			light.spot_attenuation = 1.3
-	var roofs := MeshInstance3D.new()
-	roofs.mesh = roof_lamps.mesh()
-	roofs.material_override = material
-	add_child(roofs)
+			lights.set_instance_transform(k * 6 + j, xf.translated_local(Vector3((j - 2.5) * .87, 0, -.28)))
+		if night and Settings.fx_level() >= 2:
+			var spill := SpotLight3D.new()
+			spill.light_color = Color("#fff4e3")
+			spill.light_energy = 3.0
+			spill.spot_range = 30.0
+			spill.spot_angle = 66.0
+			spill.spot_attenuation = .65
+			spill.transform = Transform3D(Basis.looking_at(xf.basis.z - Vector3.UP * 1.9), xf.origin)
+			add_child(spill)
+			_lit_nodes.append(spill)
+	var lenses := MultiMeshInstance3D.new()
+	lenses.multimesh = lights
+	lenses.material_override = _lamp_mat
+	lenses.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(lenses)
 
 	# Camera flashes from the crowd: tiny, sharp pops of white scattered over the stands, much busier at night.
 	for spot in flash_spots:
@@ -1094,8 +1116,8 @@ func _floodlights(b: PaperKit.Builder) -> void:
 			# A real light from the lamp bank, and a pool of light on the ground toward the road.
 			var fl := OmniLight3D.new()
 			fl.light_color = Color("#fff0c8")
-			fl.light_energy = 1.35
-			fl.omni_range = 24.0   # reaches the track but not the ground behind the tower
+			fl.light_energy = 2.2 if stadium else 1.35
+			fl.omni_range = 46.0 if stadium else 24.0
 			fl.omni_attenuation = 1.1
 			fl.shadow_enabled = false
 			add_child(fl)
