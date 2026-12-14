@@ -4770,8 +4770,12 @@ func _make_circuit_stands() -> void:
 	var b := PaperKit.Builder.new(47)
 	for station: float in [16.0, 47.0]:
 		var i := track.index_at(station)
-		var p := track.pts[i] - track.nrm[i] * (track.width * 0.5 + 8.0)
-		var xf := Transform3D(Basis(Vector3.UP, track.heading_at(i) - PI * 0.5),
+		# Stands go on the left verge, unless the Joker lane runs along that side there (reversed circuits): then on the right.
+		var sd := -1.0
+		if not track.joker.is_empty() and float(track.joker.side) < 0.0 and station > float(track.joker.s0) - 40.0 and station < float(track.joker.s1) + 40.0:
+			sd = 1.0
+		var p := track.pts[i] + track.nrm[i] * sd * (track.width * 0.5 + 8.0)
+		var xf := Transform3D(Basis(Vector3.UP, track.heading_at(i) + sd * PI * 0.5),
 			Vector3(p.x, track.terrain.height(p) - 0.35, p.y))
 		var stand_basis := (xf.basis * Basis(Vector3.UP, PI)) * Basis.from_scale(Vector3.ONE * 0.96)
 		var stand_xf := Transform3D(stand_basis, xf * Vector3(0.0, 0.0, 2.25))

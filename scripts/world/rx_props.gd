@@ -811,12 +811,48 @@ func _control_tower_paper(b: PaperKit.Builder, xf: Transform3D) -> void:
 	b.box(Vector3(2.8, 12.2, 1.0), Vector3(0.05, 0.5, 2.0), xf, Color("#e8903a"))   # wind sock
 
 
+## True when a point lies beside the Joker lane (within 45 m of its length along the road, either verge).
+func _beside_joker(p: Vector2) -> bool:
+	if track.joker.is_empty():
+		return false
+	var best := 0
+	var bd := INF
+	for i in track.pts.size():
+		var d := p.distance_squared_to(track.pts[i])
+		if d < bd:
+			bd = d
+			best = i
+	var st: float = track.dist[best]
+	return st > float(track.joker.s0) - 45.0 and st < float(track.joker.s1) + 45.0 and bd < 90.0 * 90.0
+
+
 func _paddock(b: PaperKit.Builder) -> void:
 	var pt := _at(-70.0, 1.0, 38.0)
 	if def.get("rx", {}).get("stadium", false):
 		var outside := track.bounds().end + Vector2(65, 65)
 		pt.p = outside
 		pt.y = track.terrain.height(outside)
+	else:
+		# The team hauler and awning must never stand in or beside the Joker lane (on reversed circuits the lap start sits there).
+		var placed := false
+		for side: float in [1.0, -1.0]:
+			for off: float in [38.0, 50.0]:
+				var cand := _at(-70.0, side, off)
+				var xf0 := _frame(cand)
+				var ok := true
+				for local: Vector3 in [Vector3.ZERO, Vector3(0, 0, 9), Vector3(0, 0, -9), Vector3(9, 0, 0), Vector3(12, 0, 6), Vector3(12, 0, -6), Vector3(-7, 0, 0)]:
+					var w := xf0 * local
+					if _beside_joker(Vector2(w.x, w.z)):
+						ok = false
+						break
+				if ok:
+					pt = cand
+					placed = true
+					break
+			if placed:
+				break
+		if not placed:
+			return
 	var xf := _frame(pt)
 	# Hauler: cab and long trailer in team colours.
 	b.box(Vector3(0, 1.9, 0), Vector3(2.5, 3.8, 14.0), xf, Color("#efe3c8"), Color("#d8ccb0"))
@@ -1112,8 +1148,30 @@ func _stadium_bowl() -> void:
 		_crowd_flashes.append([fh, randf_range(0.35, 1.5), randf() * 4.0])
 
 
+## True when a ground point lies on or close beside the Joker lane (it measures sideways from the nearest road point).
+func _on_joker_lane(p: Vector2, margin: float) -> bool:
+	if track.joker.is_empty():
+		return false
+	var best := 0
+	var bd := INF
+	for i in track.pts.size():
+		var d := p.distance_squared_to(track.pts[i])
+		if d < bd:
+			bd = d
+			best = i
+	var band := track.joker_band(track.dist[best])
+	if is_nan(band.x):
+		return false
+	var lat := (p - track.pts[best]).dot(track.nrm[best])
+	return lat > band.x - margin and lat < band.y + margin
+
+
 func _bleachers(b: PaperKit.Builder, station: float) -> void:
 	var pt := _at(station, 1.0, 12.0)
+	if _on_joker_lane(pt.p, 14.0):
+		pt = _at(station, -1.0, 12.0)
+		if _on_joker_lane(pt.p, 14.0):
+			return
 	var xf := _frame(pt)
 	if PropLib.place(self, "grandstand", xf, material) != null:
 		for x in [-6.0, -3.0, 0.0, 3.0, 6.0]:

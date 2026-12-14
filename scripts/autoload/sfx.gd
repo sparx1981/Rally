@@ -24,6 +24,8 @@ var _engine_style := ""
 var _engine_voice: RecordedEngine
 var _skid: AudioStreamPlayer
 var _gravel_scrub: AudioStreamPlayer
+var _skid_mud: AudioStreamPlayer    # sliding on mud / clay / dirt
+var _skid_sand: AudioStreamPlayer   # sliding on sand
 var _roll: AudioStreamPlayer
 var _gravel_roll: AudioStreamPlayer
 var _amb: AudioStreamPlayer
@@ -111,6 +113,8 @@ func _ready() -> void:
 	_skid = _looping_player(SKID_OGG, "SFX")
 	_gravel_scrub = _looping_player(RecordedEngine.loop_from_file("gravel_scrub.wav"), "SFX")
 	_gravel_roll = _looping_player(RecordedEngine.loop_from_file("gravel_roll.wav"), "SFX")
+	_skid_mud = _looping_player(_el_ogg("skid_mud", true), "SFX")
+	_skid_sand = _looping_player(_el_ogg("skid_sand", true), "SFX")
 	_roll = AudioStreamPlayer.new()
 	_roll.bus = "SFX"
 	add_child(_roll)
@@ -486,6 +490,9 @@ func engine_start(style: String) -> void:
 	_gravel_scrub.play()
 	_gravel_roll.volume_db = -80.0
 	_gravel_roll.play()
+	for sp: AudioStreamPlayer in [_skid_mud, _skid_sand]:
+		sp.volume_db = -80.0
+		sp.play()
 
 
 func engine_stop() -> void:
@@ -503,6 +510,8 @@ func engine_stop() -> void:
 	_skid.stop()
 	_gravel_scrub.stop()
 	_gravel_roll.stop()
+	_skid_mud.stop()
+	_skid_sand.stop()
 	for pl: AudioStreamPlayer in _layers.values():
 		pl.stop()
 	_layer_gain.clear()
@@ -583,10 +592,18 @@ func _mix_surface(delta: float) -> void:
 			_skid.stream = alt
 			if was:
 				_skid.play()
-	var tyre_gain := _scrub * (1.0 - _gravel_mix) * (0.26 if winter else 0.95)
+	# Sliding sounds follow the surface under the wheels: tarmac squeal, gravel scrub, mud slop or sand hiss.
+	var mud_share := clampf(float(_surf_mix.get("skid_mud", 0.0)), 0.0, 1.0)
+	var sand_share := clampf(float(_surf_mix.get("skid_sand", 0.0)), 0.0, 1.0)
+	var other := clampf(1.0 - mud_share - sand_share, 0.0, 1.0)
+	var tyre_gain := _scrub * (1.0 - _gravel_mix) * other * (0.26 if winter else 0.95)
+	_skid_mud.volume_db = linear_to_db(maxf(0.0001, _scrub * mud_share * 0.9)) - tyre_duck
+	_skid_mud.pitch_scale = 0.9 + k * 0.25
+	_skid_sand.volume_db = linear_to_db(maxf(0.0001, _scrub * sand_share * 0.9)) - tyre_duck
+	_skid_sand.pitch_scale = 0.9 + k * 0.25
 	_skid.volume_db = linear_to_db(maxf(0.0001, tyre_gain)) - tyre_duck
 	_skid.pitch_scale = (0.72 if winter else 0.84) + _scrub * 0.28
-	_gravel_scrub.volume_db = linear_to_db(maxf(0.0001, _scrub * _gravel_mix * 0.90)) - tyre_duck
+	_gravel_scrub.volume_db = linear_to_db(maxf(0.0001, _scrub * _gravel_mix * (1.0 - mud_share - sand_share) * 0.90)) - tyre_duck
 	_gravel_scrub.pitch_scale = 0.85 + k * 0.32
 	_pebble_t -= delta
 	if _gravel_mix > 0.1 and _gravel_slip > 0.16 and _rolling_speed > 6.0 and _pebble_t <= 0.0:

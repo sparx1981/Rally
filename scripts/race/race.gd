@@ -1422,6 +1422,11 @@ func _feedback(dt: float) -> void:
 				"verge": layer = "snow" if surf == "snow" else "grass"
 			if layer != "":
 				mix[layer] = float(mix.get(layer, 0.0)) + float(p.wheel_load[i]) / supported
+			var ws := String(p.wheel_surface[i])
+			if ws in ["mud", "clay", "forest_dirt"]:
+				mix["skid_mud"] = float(mix.get("skid_mud", 0.0)) + float(p.wheel_load[i]) / supported
+			elif ws == "sand":
+				mix["skid_sand"] = float(mix.get("skid_sand", 0.0)) + float(p.wheel_load[i]) / supported
 		for br in stage.track.bridges:
 			if absf(p.s - float(br["s"])) < float(br["half"]):
 				mix = {"bridge": 1.0}
