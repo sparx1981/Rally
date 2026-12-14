@@ -36,6 +36,14 @@ func impulse(strength: float, duration := 0.12) -> void:
 	_phone(int(duration * 1000.0), s)
 
 
+## Settings "Test vibration": buzzes whatever is available, ignoring the on/off switches and the rate limit.
+func test() -> void:
+	for d in Input.get_connected_joypads():
+		Input.start_joy_vibration(d, 0.6, 1.0, 0.4)
+	if OS.has_feature("mobile") and not has_controller():
+		Input.vibrate_handheld(350, 1.0)
+
+
 ## Continuous rumble (road texture, sliding, off-road). Call every frame; 0 stops it.
 func rumble(weak: float, strong: float) -> void:
 	_weak = clampf(weak, 0.0, 1.0)

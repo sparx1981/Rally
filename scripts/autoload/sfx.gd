@@ -264,7 +264,7 @@ func exhaust_pop(gain_db := 0.0) -> void:
 	if pop_vol <= 0.001:
 		return
 	if _antilag and _rng.randf() < 0.22 and _el_once("antilag") != null:
-		_play_stream(_el_once("antilag"), -4.0 + linear_to_db(pop_vol), _rng.randf_range(0.95, 1.05))
+		_play_stream(_el_once("antilag"), 4.0 + linear_to_db(pop_vol), _rng.randf_range(0.95, 1.05))
 		return
 	if int(Settings.g("sound_set")) == 1 and int(Settings.g("pop_set")) == 0:
 		if _el_pops.is_empty():
@@ -276,7 +276,7 @@ func exhaust_pop(gain_db := 0.0) -> void:
 			var q := _pool[_pool_i]
 			_pool_i = (_pool_i + 1) % _pool.size()
 			q.stream = _el_pops[_rng.randi_range(0, _el_pops.size() - 1)]
-			q.volume_db = -3.0 - _interior_mix * 3.0 + gain_db + linear_to_db(pop_vol)
+			q.volume_db = 5.0 - _interior_mix * 3.0 + gain_db + linear_to_db(pop_vol)
 			q.pitch_scale = _rng.randf_range(0.93, 1.06)
 			q.play()
 			return
@@ -744,7 +744,7 @@ func _process(delta: float) -> void:
 	var flutter_vol := float(Settings.g("lift_flutter"))
 	if flutter_vol > 0.001 and _prev_thr >= 0.7 and _thr < 0.25 and _rpm > 3200.0 and _flutter_cd <= 0.0 and (_turbo_style or int(Settings.g("engine_set")) > 0):
 		_flutter_cd = 1.2
-		play("turbo_flutter", -21.0 - _interior_mix * 3.0 + linear_to_db(flutter_vol), _rng.randf_range(0.92, 1.08))
+		play("turbo_flutter", -10.0 - _interior_mix * 3.0 + linear_to_db(flutter_vol), _rng.randf_range(0.92, 1.08))
 	_prev_thr = _thr
 	if _antilag and _recent_load > 0.0 and _thr < 0.24 and _rpm > 3000.0 and _pop_cd <= 0.0:
 		_recent_load = 0.0

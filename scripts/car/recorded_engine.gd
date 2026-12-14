@@ -18,12 +18,12 @@ const EL_STYLE := {
 	"concept_relay": ["v6", 1.05], "concept_wedge": ["v8", 1.16],
 	"scorpion": ["buggy", 0.93], "sandrail": ["buggy", 1.08],
 	"classic": ["classic", 1.0], "mini": ["mini", 1.0], "escort": ["mini", 0.9], "estate": ["diesel", 1.1],
-	"stratos": ["stratos", 1.0], "groupb_rwd": ["strega", 1.0], "quattro": ["tempest", 1.0], "t16": ["lince", 1.0],
+	"stratos": ["v8", 0.85], "groupb_rwd": ["strega", 1.0], "quattro": ["tempest", 1.0], "t16": ["lince", 1.0],
 	"groups": ["grpb", 1.12], "integrale": ["boxer", 1.12], "gt4": ["boxer", 0.92], "impreza": ["boxer", 1.0],
 	"evo": ["five", 1.16], "wrc": ["wrc", 1.0], "rally2": ["rally2", 1.0], "rally1": ["grpb", 0.88],
 	"suv": ["diesel", 0.9], "truck": ["diesel", 0.78], "buggy": ["buggy", 1.0], "beetle": ["bug", 0.95],
 	"e36": ["classic", 1.12], "capri": ["v6", 0.86], "cossie": ["five", 1.06], "pikes": ["v8", 1.14],
-	"berlinette": ["stratos", 0.9], "gtv6": ["v6", 1.0], "m1": ["classic", 1.2], "r5": ["rook", 1.0],
+	"berlinette": ["v8", 0.78], "gtv6": ["v6", 1.0], "m1": ["classic", 1.2], "r5": ["rook", 1.0],
 	"sixr4": ["marmot", 1.0], "celica": ["mini", 1.22], "patrol": ["diesel", 0.84],
 }
 const BUS := &"Engine"

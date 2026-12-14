@@ -1667,6 +1667,8 @@ static func exterior_cabin(style: String, eye: Vector3, mat: Material) -> MeshIn
 		node.position += Vector3(.22 if style == "buggy" else 0., -.125, -.16)
 	else:
 		node.position.x = .31
+		if style == "berlinette":
+			node.position.y -= .1   # the pointed apex cabin is low: seat the driver lower so the helmet stays under the glass
 	if not _occupants.has(style):
 		_occupants[style] = _driver_mesh(node.position, buggy, prototype)
 	node.mesh = _occupants[style]
