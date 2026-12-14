@@ -11,6 +11,7 @@ signal compressed(strength: float)
 signal splashed(strength: float)
 
 const BASE_TOP := 33.0
+const SPEED_BOOST := 1.1   # every car 10% faster: top speed, pull and the gear speeds that go with them
 const BASE_ACC := 14.5
 const BASE_MU := 17.0
 const BRAKE := 28.0
@@ -2253,7 +2254,7 @@ func _is_buggy() -> bool:
 
 
 func top_speed() -> float:
-	return BASE_TOP * float(stats["top"])
+	return BASE_TOP * SPEED_BOOST * float(stats["top"])
 
 
 ## Wheel forces are expressed as acceleration per unit vehicle mass.
@@ -2372,7 +2373,7 @@ func _axle_forces(vl: float, thr: float, brk: float, hb: float, dt: float) -> fl
 	_transmission_ratio = move_toward(_transmission_ratio, float(GEAR_TORQUE[gear]), dt * 2.0)
 	var ratio := _transmission_ratio
 	var torque := 0.87 + 0.21*sin(PI*clampf((rpm-900.0)/6300.0,0.0,1.0))
-	var drive := BASE_ACC * float(stats.accel) * ratio * torque * thr * clampf(1.0-pow(maxf(vl,0.0)/top_speed(),2.0),0.0,1.0)
+	var drive := BASE_ACC * SPEED_BOOST * float(stats.accel) * ratio * torque * thr * clampf(1.0-pow(maxf(vl,0.0)/top_speed(),2.0),0.0,1.0)
 	if brk > 0.08 and thr < 0.05 and absf(vl) < 0.65:
 		_reverse_hold += dt
 	elif brk <= 0.08 or thr >= 0.05 or vl >= 0.65:
@@ -2640,7 +2641,7 @@ func _update_gear(vl: float, thr: float) -> void:
 	var v := absf(vl)
 	var g := 1
 	for i in range(1, GEARS.size()):
-		if v >= GEARS[i] * float(stats["top"]) * (0.90 if gear > i else 1.0):
+		if v >= GEARS[i] * SPEED_BOOST * float(stats["top"]) * (0.90 if gear > i else 1.0):
 			g = i + 1
 	g = clampi(g, 1, 5)
 	if vl < -0.5:
@@ -2651,8 +2652,8 @@ func _update_gear(vl: float, thr: float) -> void:
 		gear_changed.emit(g, previous)
 		if g > previous and thr > 0.75 and _backfire_capable() and randf() < 0.5:
 			backfire(0.6)   # a flame on the upshift under full throttle
-	var lo: float = GEARS[maxi(gear - 1, 0)] * float(stats["top"])
-	var hi: float = (GEARS[gear] if gear < GEARS.size() else GEARS[-1] + 6.0) * float(stats["top"])
+	var lo: float = GEARS[maxi(gear - 1, 0)] * SPEED_BOOST * float(stats["top"])
+	var hi: float = (GEARS[gear] if gear < GEARS.size() else GEARS[-1] + 6.0) * SPEED_BOOST * float(stats["top"])
 	var t := clampf((v - lo) / maxf(hi - lo, 1.0), 0.0, 1.0)
 	var target := 1100.0 + t * 5800.0
 	if frozen:
@@ -2663,7 +2664,7 @@ func _update_gear(vl: float, thr: float) -> void:
 	# Exhaust pitch follows a fixed ratio in each gear. A shift drops to the
 	# next ratio, while the handling model keeps its original torque curve.
 	var speed_at_redline := GEARS[1] if gear == 0 else float(GEARS[gear])
-	var coupled := 6900.0 * v / (speed_at_redline * float(stats.top))
+	var coupled := 6900.0 * v / (speed_at_redline * SPEED_BOOST * float(stats.top))
 	var free_rev := 900.0 + thr * 5500.0
 	var clutch := smoothstep(1.0, 4.0, v)
 	var driven_rpm := clampf(lerpf(minf(free_rev, 2500.0), coupled, clutch), 900.0, 7600.0)
