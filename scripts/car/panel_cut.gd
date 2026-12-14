@@ -30,7 +30,7 @@ func configure(style: String, zone: String, p: Dictionary) -> bool:
 		outward = Vector3.RIGHT*side
 		pivot = Vector3(side*w,top,front)
 		axis = -side*Vector3.UP
-		limit = 23.
+		limit = 46.   # doors hang well open when sprung, so a damaged car reads at a glance
 		bounds = AABB(Vector3(w-.19 if side>0 else -w-.09,p.ride+.113,rear),
 			Vector3(.28,p.low-.143,front-rear))
 	elif zone == "front":
@@ -40,21 +40,21 @@ func configure(style: String, zone: String, p: Dictionary) -> bool:
 		var start := maxf(p.cab_f+.04,minf(end-p.bon+.035,lip-.48))
 		pivot = Vector3(0,top,start)
 		axis = Vector3.LEFT
-		limit = 15. if lip-start < .45 else 11.
+		limit = 26. if lip-start < .45 else 19.
 		bounds = AABB(Vector3(-w*.54,top-.23,start),Vector3(w*1.08,.40,lip-start))
 	elif zone == "rear" and style != "truck" and p.deck >= .30:
 		# Limit travel below transverse aerofoils. Upright hatches have no deck.
 		var start: float = p.cab_r-(.16 if style=="stratos" else .04)
 		pivot = Vector3(0,top,start)
 		axis = Vector3.RIGHT
-		limit = 29.
+		limit = 52.
 		if p.wing=="boot":
 			# Restrict the cut to the spoiler slab and its brackets. The raised
 			# rear wheel arches also extend above the boot surface.
 			spoiler_bounds = AABB(Vector3(-p.W*.425,p.ride+p.tail+.063,-end+.09),
 				Vector3(p.W*.85,.14,.45))
 		elif p.wing not in ["none","roof"]:
-			limit = 9. if p.wing=="ducktail" else 17.
+			limit = 14. if p.wing=="ducktail" else 28.   # still has to clear the fixed aerofoil
 		bounds = AABB(Vector3(-w*.56,top-.26,-end+.13),Vector3(w*1.12,.33,start+end-.13))
 	else:
 		return false

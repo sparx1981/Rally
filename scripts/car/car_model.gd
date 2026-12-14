@@ -1872,7 +1872,7 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k :
 			palm = palm.interpolate_with(reach, shift)
 		elif flick_k > 0.0 and side < 0.0:
 			# The right hand lets go of the shifter and flicks a switch on the centre console.
-			var press := Transform3D(_palm_frame(Vector3.BACK, Vector3.DOWN), flick_at + Vector3(0, 0.03, -0.09))
+			var press := Transform3D(_palm_frame(Vector3.BACK, Vector3.DOWN), flick_at + Vector3(0, 0.03, -0.15))
 			palm = palm.interpolate_with(press, flick_k)
 		var shoulder: Vector3 = arm.shoulder
 		var link := palm.origin - shoulder
