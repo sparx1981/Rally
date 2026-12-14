@@ -497,25 +497,59 @@ func _process(delta: float) -> void:
 				var ang: float = a.phase + t * 0.35
 				var orbit_pos: Vector3 = a.center + Vector3(cos(ang) * a.radius, 0.0, sin(ang) * a.radius) + Vector3(0, sin(t * 1.3) * 0.6, 0)
 				a.cool = maxf(0.0, float(a.cool) - delta)
-				var overhead := Vector2(_focus.x - n.position.x, _focus.z - n.position.z).length()
-				# A car passing underneath: the drone drops in behind it and follows it for a while.
-				if float(a.follow) <= 0.0 and float(a.cool) <= 0.0 and overhead < 16.0 and _focus_speed > 6.0:
-					a.follow = 11.0
+				var apart := Vector2(_focus.x - n.position.x, _focus.z - n.position.z).length()
+				# A car comes by: the drone swoops down and works like a TV cameraman, one shot per visit (a low chase, a
+				# tracking shot alongside, a nose-first shot from ahead), then climbs away and goes back to circling.
+				if float(a.follow) <= 0.0 and float(a.cool) <= 0.0 and apart < 55.0 and _focus_speed > 6.0:
+					a.shot = (int(a.get("shot", 0)) + 1) % 3
+					a.dur = 14.0
+					a.follow = 14.0
 				var want: Vector3 = orbit_pos
 				var rate := 0.7
+				var filming := false
 				if float(a.follow) > 0.0:
 					a.follow = float(a.follow) - delta
-					want = _focus + _focus_dir * 9.0 + Vector3(0, 15.0, 0)
-					rate = 2.4
+					filming = true
+					var el: float = float(a.dur) - float(a.follow)
+					var right := Vector3(_focus_dir.z, 0.0, -_focus_dir.x)
+					match int(a.shot):
+						0:
+							want = _focus - _focus_dir * 8.5 + right * sin(el * 0.5) * 2.5 + Vector3(0, 3.4 + sin(el * 0.8) * 0.5, 0)
+						1:
+							want = _focus + right * 7.5 + _focus_dir * sin(el * 0.45) * 5.5 + Vector3(0, 3.0, 0)
+						_:
+							var swing := smoothstep(5.0, 12.0, el)   # sweeps round from ahead to over the car's shoulder
+							want = _focus + _focus_dir * lerpf(12.0, -3.0, swing) + right * lerpf(4.5, 6.5, swing) + Vector3(0, 2.8 + swing * 1.2, 0)
+					# Swoop in quickly, then hold the shot; the last two seconds climb away.
+					rate = lerpf(1.4, 4.0, smoothstep(0.0, 2.5, el))
+					if float(a.follow) < 2.0:
+						var out := 1.0 - float(a.follow) / 2.0
+						want += Vector3(0, out * 16.0, 0) + right * out * 10.0
+						rate = lerpf(4.0, 1.2, out)
 					if float(a.follow) <= 0.0:
-						a.cool = 14.0
+						a.cool = 16.0
+						filming = false
 				a.cur = (a.cur as Vector3).lerp(want, clampf(delta * rate, 0.0, 1.0))
+				if filming:
+					var cp: Vector3 = a.cur
+					cp.y = maxf(cp.y, _focus.y + 2.4)   # never lower than the car's roofline
+					a.cur = cp
 				var prev_p: Vector3 = n.position
 				n.position = a.cur
 				var mv := Vector2(n.position.x - prev_p.x, n.position.z - prev_p.z)
-				if mv.length() > 0.01:
-					n.rotation.y = lerp_angle(n.rotation.y, atan2(mv.x, mv.y), clampf(delta * 3.0, 0.0, 1.0))
-				n.rotation.z = lerpf(n.rotation.z, clampf(-mv.length() * 0.6, -0.25, 0.25) * 0.0, 0.1)
+				if filming:
+					# The camera ship keeps its nose on the car, tipping down at it and banking into its own sideways drift.
+					var to_car := Vector2(_focus.x - n.position.x, _focus.z - n.position.z)
+					n.rotation.y = lerp_angle(n.rotation.y, atan2(to_car.x, to_car.y), clampf(delta * 5.0, 0.0, 1.0))
+					var drop := atan2(n.position.y - _focus.y, maxf(to_car.length(), 1.0))
+					n.rotation.x = lerpf(n.rotation.x, drop * 0.7, clampf(delta * 4.0, 0.0, 1.0))
+					var drift := (mv.x * cos(n.rotation.y) - mv.y * sin(n.rotation.y)) / maxf(delta, 0.001)
+					n.rotation.z = lerpf(n.rotation.z, clampf(-drift * 0.03, -0.3, 0.3), clampf(delta * 3.0, 0.0, 1.0))
+				else:
+					if mv.length() > 0.01:
+						n.rotation.y = lerp_angle(n.rotation.y, atan2(mv.x, mv.y), clampf(delta * 3.0, 0.0, 1.0))
+					n.rotation.x = lerpf(n.rotation.x, 0.0, clampf(delta * 2.0, 0.0, 1.0))
+					n.rotation.z = lerpf(n.rotation.z, 0.0, clampf(delta * 2.0, 0.0, 1.0))
 			"rotor":
 				n.rotation.y += delta * 55.0 * float(a.get("dir", 1.0))
 			"flag":

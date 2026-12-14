@@ -10,6 +10,7 @@ var time_tag: PanelContainer
 var sub_tag: PanelContainer
 var speed_tag: PanelContainer
 var joker_tag: PanelContainer
+var _joker_pulse: Tween
 var pos_tag: PanelContainer
 var fps_label: Label
 var debug_panel: PanelContainer
@@ -54,8 +55,9 @@ func _ready() -> void:
 	add_child(joker_tag)
 	joker_tag.anchor_left = 1.0
 	joker_tag.anchor_right = 1.0
-	joker_tag.offset_left = -300
-	joker_tag.offset_right = -130
+	joker_tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN   # sized to its text, flush with the right edge
+	joker_tag.offset_left = -20
+	joker_tag.offset_right = -12
 	joker_tag.offset_top = 172
 	var cam := CameraButton.new()
 	add_child(cam)
@@ -157,6 +159,17 @@ func set_joker(present: bool, taken: bool, last_lap: bool) -> void:
 	var label := joker_tag.get_child(0) as Label
 	label.text = "JOKER: DONE" if taken else ("JOKER: NEEDED NOW" if last_lap else "JOKER: TO DO")
 	label.add_theme_color_override("font_color", Color("#2f7a3a") if taken else (Color("#b3362a") if last_lap else Color("#9a6b12")))
+	# "Needed now" pulses to draw the eye; the other states sit still.
+	var pulse := last_lap and not taken
+	if pulse and _joker_pulse == null:
+		joker_tag.pivot_offset = Vector2(joker_tag.size.x, joker_tag.size.y * 0.5)
+		_joker_pulse = create_tween().set_loops()
+		_joker_pulse.tween_property(joker_tag, "scale", Vector2(1.12, 1.12), 0.35).set_trans(Tween.TRANS_SINE)
+		_joker_pulse.tween_property(joker_tag, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_SINE)
+	elif not pulse and _joker_pulse != null:
+		_joker_pulse.kill()
+		_joker_pulse = null
+		joker_tag.scale = Vector2.ONE
 
 
 func set_position_text(text: String) -> void:

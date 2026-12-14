@@ -59,8 +59,12 @@ void fragment() {
 			d = (t2.a - 0.5) * 0.18 + (t1.g - 0.5) * 0.12;
 		} else if (kind < 3.5) {
 			d = (t2.a - 0.5) * 0.12;
-		} else {
+		} else if (kind < 5.5) {
 			d = (t1.g - 0.5) * 0.7 + (t2.g - 0.5) * 0.4;
+		} else {
+			// Sand: long soft wind ripples, no stones.
+			float rip = sin(wpos.x * 2.1 + wpos.z * 0.6 + (t2.r - 0.5) * 5.0);
+			d = rip * 0.10 + (t2.a - 0.5) * 0.25;
 		}
 		c *= 1.0 + d * 0.6 * surf_amount;
 	}
@@ -121,8 +125,9 @@ void light() {
 	float nl = dot(NORMAL, LIGHT);
 	float front = clamp((nl + wrap) / (1.0 + wrap), 0.0, 1.0);
 	if (LIGHT_IS_DIRECTIONAL) {
-		// Patches are thin overlays on the road: they take no shadow-map shading (it flickered them dark red-brown with camera movement).
-		vec3 shadowed = vec3(1.0);
+		// Patches cover the road, so they must show the same car/prop shadows the road does. A neutral, fairly light shade (not the road's
+		// red-brown leak colour, which flickered) and a softened edge keep the thin overlay from shimmering.
+		vec3 shadowed = mix(vec3(0.60, 0.58, 0.62), vec3(1.0), smoothstep(0.15, 0.85, ATTENUATION));
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * shadowed / PI;
 		if (ROUGHNESS < 0.9) {
 			float gloss = pow(max(dot(NORMAL, normalize(VIEW + LIGHT)),0.0), 28.0);

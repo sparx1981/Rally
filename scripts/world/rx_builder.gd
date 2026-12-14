@@ -104,7 +104,8 @@ static func _smooth_key(keys: Array, f: float) -> float:
 	return float(keys[-1][1])
 
 
-## Periodic Catmull-Rom through the keys (for altitude).
+## Periodic monotone cubic (Fritsch-Carlson) through the keys, for altitude. Unlike Catmull-Rom it never overshoots, so a flat run
+## meeting a climb (or the lap seam) cannot dip or bump the road there.
 static func _periodic_key(keys: Array, f: float) -> float:
 	var m := keys.size() - 1
 	f = fposmod(f, 1.0)
@@ -113,12 +114,37 @@ static func _periodic_key(keys: Array, f: float) -> float:
 		i += 1
 	var f0 := float(keys[i][0])
 	var f1 := float(keys[i + 1][0])
-	var t := (f - f0) / maxf(f1 - f0, 0.000001)
-	var p0 := float(keys[(i - 1 + m) % m][1])
-	var p1 := float(keys[i][1])
-	var p2 := float(keys[(i + 1) % m][1])
-	var p3 := float(keys[(i + 2) % m][1])
-	return 0.5 * (2.0 * p1 + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t * t * t)
+	var h := maxf(f1 - f0, 0.000001)
+	var t := (f - f0) / h
+	var y0 := float(keys[i][1])
+	var y1 := float(keys[i + 1][1])
+	var m0 := _mono_slope(keys, i)
+	var m1 := _mono_slope(keys, (i + 1) % m)
+	var t2 := t * t
+	var t3 := t2 * t
+	return (2.0 * t3 - 3.0 * t2 + 1.0) * y0 + (t3 - 2.0 * t2 + t) * h * m0 + (-2.0 * t3 + 3.0 * t2) * y1 + (t3 - t2) * h * m1
+
+
+## Slope at key i (per unit of f): zero at a turning point, else the weighted harmonic mean of the two neighbouring secants.
+static func _mono_slope(keys: Array, i: int) -> float:
+	var m := keys.size() - 1
+	var prev := (i - 1 + m) % m
+	var hl := float(keys[i][0]) - float(keys[prev][0])
+	var yl := float(keys[i][1]) - float(keys[prev][1])
+	if i == 0:
+		hl = 1.0 - float(keys[m - 1][0])
+		yl = float(keys[m][1]) - float(keys[m - 1][1])
+	var hr := float(keys[(i + 1) % (m + 1)][0]) - float(keys[i][0])
+	var yr := float(keys[(i + 1) % (m + 1)][1]) - float(keys[i][1])
+	hl = maxf(hl, 0.000001)
+	hr = maxf(hr, 0.000001)
+	var dl := yl / hl
+	var dr := yr / hr
+	if dl * dr <= 0.0:
+		return 0.0
+	var w1 := 2.0 * hr + hl
+	var w2 := hr + 2.0 * hl
+	return (w1 + w2) / (w1 / dl + w2 / dr)
 
 
 static func _wrap_dist(a: float, b: float, length: float) -> float:

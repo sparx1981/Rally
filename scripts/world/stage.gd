@@ -686,6 +686,9 @@ func _apply_road_relief(on: float) -> void:
 		if pm.has_meta("fine_gravel"):
 			ptex = "subcraft_fine_gravel"
 		var pstrength: float = [0.8, 0.95, 0.3, 0.0, 0.7][clampi(pk, 0, 4)]
+		if pk == 6:
+			ptex = "relief_sand"
+			pstrength = 0.3
 		pm.set_shader_parameter("mud_parallax", 1.0 if pk == 1 and Settings.fx_level() >= 2 else 0.0)
 		if on > 0.0 and ptex != "" and not OS.get_cmdline_user_args().has("--norelieftex") and ResourceLoader.exists("res://assets/textures/%s.png" % ptex):
 			pm.set_shader_parameter("relief_tex", load("res://assets/textures/%s.png" % ptex))
@@ -2124,6 +2127,8 @@ func _patch_kind_id(kind_name: String) -> float:
 			return 3.0
 		"bare road":
 			return 4.0
+		"sand":
+			return 6.0
 	return 0.0
 
 

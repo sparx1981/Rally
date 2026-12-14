@@ -3397,6 +3397,7 @@ func _settings() -> void:
 			list.add_child(_slider("Road noise volume", 0.0, 1.0, 0.05, float(Settings.g("road_vol")), func(v): Settings.set_value("road_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Scenery pop-up sound volume", 0.0, 1.0, 0.05, float(Settings.g("popup_vol")), func(v): Settings.set_value("popup_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Exhaust pop volume", 0.0, 1.0, 0.05, float(Settings.g("pop_vol")), func(v): Settings.set_value("pop_vol", v), "%d%%", 100.0))
+			list.add_child(_choice("Hear exhaust sounds", Sfx.POP_PREVIEW, 0, func(i): Sfx.preview_pop(i)))
 			if RecordedEngine.has_trial_engines():
 				list.add_child(_choice("Engine sound (test banks)", ["Original", "Celica 1989", "Citroën DS3"], int(Settings.g("engine_set")), func(i): Settings.set_value("engine_set", i)))
 				list.add_child(_slider("Test engine depth", 0.0, 1.0, 0.05, float(Settings.g("engine_depth")), func(v): Settings.set_value("engine_depth", v), "%d%%", 100.0))
