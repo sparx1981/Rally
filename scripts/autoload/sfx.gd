@@ -199,6 +199,20 @@ func _el_ogg(file: String, looped: bool) -> AudioStream:
 	return st
 
 
+## Turbo flutter: the current sound, or one of three alternatives (Settings > Audio) while the choice is being made.
+func _flutter_stream() -> AudioStream:
+	var alt := int(Settings.g("flutter_set"))
+	if alt > 0:
+		var st := _el_ogg("turbo_" + ["a", "b", "c"][clampi(alt - 1, 0, 2)], false)
+		if st != null:
+			return st
+	return _streams.get("turbo_flutter")
+
+
+func play_flutter_preview() -> void:
+	_play_master(_flutter_stream(), -6.0)
+
+
 var _master_pool: Array[AudioStreamPlayer] = []
 var _master_i := 0
 
@@ -759,7 +773,7 @@ func _process(delta: float) -> void:
 	var flutter_vol := float(Settings.g("lift_flutter"))
 	if flutter_vol > 0.001 and _prev_thr >= 0.7 and _thr < 0.25 and _rpm > 3200.0 and _flutter_cd <= 0.0 and (_turbo_style or int(Settings.g("engine_set")) > 0):
 		_flutter_cd = 1.2
-		_play_master(_streams.get("turbo_flutter"), -6.0 - _interior_mix * 3.0 + linear_to_db(flutter_vol), _rng.randf_range(0.92, 1.08))
+		_play_master(_flutter_stream(), -6.0 - _interior_mix * 3.0 + linear_to_db(flutter_vol), _rng.randf_range(0.92, 1.08))
 	_prev_thr = _thr
 	if _antilag and _recent_load > 0.0 and _thr < 0.24 and _rpm > 3000.0 and _pop_cd <= 0.0:
 		_recent_load = 0.0

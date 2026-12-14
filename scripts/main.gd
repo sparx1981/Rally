@@ -3356,12 +3356,15 @@ func _settings() -> void:
 		1:
 			list.add_child(_choice("On-screen controls", ["Auto (hide with controller)", "Always show", "Off"], int(Settings.g("touch_controls")), func(i): Settings.set_value("touch_controls", i)))
 			var tilt_row := _slider("Tilt sensitivity", 0.5, 2.0, 0.1, float(Settings.g("tilt_sens")), func(v): Settings.set_value("tilt_sens", v), "%.1fx", 1.0)
+			var invert_row := _choice("Invert tilt", ["Off", "On"], 1 if Settings.g("tilt_invert") else 0, func(i): Settings.set_value("tilt_invert", i == 1))
 			tilt_row.visible = int(Settings.g("touch_mode")) == 1
+			invert_row.visible = tilt_row.visible
 			list.add_child(_choice("Steering", ["Buttons", "Tilt the phone"], int(Settings.g("touch_mode")), func(i):
 				Settings.set_value("touch_mode", i)
-				tilt_row.visible = i == 1))
+				tilt_row.visible = i == 1
+				invert_row.visible = i == 1))
 			list.add_child(tilt_row)
-			list.add_child(_choice("Invert tilt", ["Off", "On"], 1 if Settings.g("tilt_invert") else 0, func(i): Settings.set_value("tilt_invert", i == 1)))
+			list.add_child(invert_row)
 			list.add_child(_choice("Camera view", ChaseCamera.VIEWS.map(func(v): return v["name"]), int(Settings.g("camera")), func(i): Settings.set_value("camera", i)))
 			list.add_child(_choice("Accelerator trigger", ["Match touch", "Progressive"], int(Settings.g("progressive_trigger")), func(i): Settings.set_value("progressive_trigger", i == 1)))
 			list.add_child(_choice("Controller triggers", ["Auto", "Zero rest", "Half rest", "Brake with X only"], int(Settings.g("controller_trigger_mode")), func(i):
@@ -3380,7 +3383,12 @@ func _settings() -> void:
 			list.add_child(_slider("Haptic strength", 0.2, 1.5, 0.1, float(Settings.g("haptic_strength")), func(v):
 				Settings.set_value("haptic_strength", v)
 				Haptics.impulse(0.6, 0.12), "%d%%", 100.0))
-			list.add_child(_button("Test vibration", func(): Haptics.test()))
+			var vib_row := HBoxContainer.new()
+			vib_row.add_theme_constant_override("separation", 12)
+			vib_row.add_child(_label("Test vibration"))
+			var vib_btn := _button("Test", func(): Haptics.test(), 220)
+			vib_row.add_child(vib_btn)
+			list.add_child(vib_row)
 			list.add_child(_slider("Master volume", 0.0, 1.0, 0.05, float(Settings.g("master_vol")), func(v): Settings.set_value("master_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Effects volume", 0.0, 1.0, 0.05, float(Settings.g("sfx_vol")), func(v): Settings.set_value("sfx_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Engine volume", 0.0, 1.0, 0.05, float(Settings.g("engine_vol")), func(v): Settings.set_value("engine_vol", v), "%d%%", 100.0))
@@ -3395,6 +3403,9 @@ func _settings() -> void:
 				list.add_child(_slider("Test engine pitch (lower = deeper)", 0.7, 1.1, 0.02, float(Settings.g("engine_pitch")), func(v): Settings.set_value("engine_pitch", v), "%d%%", 100.0))
 				list.add_child(_slider("Test engine throttle bark",0.0, 1.0, 0.05, float(Settings.g("engine_bark")), func(v): Settings.set_value("engine_bark", v), "%d%%", 100.0))
 			list.add_child(_slider("Turbo flutter on lift-off", 0.0, 1.0, 0.05, float(Settings.g("lift_flutter")), func(v): Settings.set_value("lift_flutter", v), "%d%%", 100.0))
+			list.add_child(_choice("Turbo flutter sound", ["Current", "Option A (chuff)", "Option B (blow-off)", "Option C (spool-down)"], int(Settings.g("flutter_set")), func(i):
+				Settings.set_value("flutter_set", i)
+				Sfx.play_flutter_preview()))
 			if Sfx.has_trial_pops():
 				list.add_child(_choice("Exhaust pop sound", ["Original", "Trial set (5 recorded)"], int(Settings.g("pop_set")), func(i):
 					Settings.set_value("pop_set", i)
