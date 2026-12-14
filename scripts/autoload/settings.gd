@@ -43,6 +43,7 @@ func _ready() -> void:
 	load_settings()
 	_shadow_test_guard()
 	data["camera"] = clampi(int(data["camera"]), 0, 5)
+	data["sound_set"] = 1   # the original synthesised set has been retired
 	if not FileAccess.file_exists(PATH) and OS.has_feature("mobile"):
 		# Medium and above crash the Adreno 840 shader compiler on a test phone, so new Android installs start on Low.
 		apply_preset("low" if OS.has_feature("android") else "medium")

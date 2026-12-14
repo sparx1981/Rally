@@ -22,8 +22,8 @@ const EL_STYLE := {
 	"groups": ["grpb", 1.12], "integrale": ["boxer", 1.12], "gt4": ["boxer", 0.92], "impreza": ["boxer", 1.0],
 	"evo": ["five", 1.16], "wrc": ["wrc", 1.0], "rally2": ["rally2", 1.0], "rally1": ["grpb", 0.88],
 	"suv": ["diesel", 0.9], "truck": ["diesel", 0.78], "buggy": ["buggy", 1.0], "beetle": ["bug", 0.95],
-	"e36": ["classic", 1.12], "capri": ["v6", 0.86], "cossie": ["five", 1.06], "pikes": ["v8", 1.14],
-	"berlinette": ["v8", 0.78], "gtv6": ["v6", 1.0], "m1": ["classic", 1.2], "r5": ["rook", 1.0],
+	"e36": ["classic", 1.05], "capri": ["v6", 0.86], "cossie": ["five", 1.06], "pikes": ["v8", 1.14],
+	"berlinette": ["v8", 0.78], "gtv6": ["v6", 1.0], "m1": ["classic", 1.1], "r5": ["rook", 1.0],
 	"sixr4": ["marmot", 1.0], "celica": ["mini", 1.22], "patrol": ["diesel", 0.84],
 }
 const BUS := &"Engine"

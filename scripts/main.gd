@@ -3337,7 +3337,7 @@ func _settings() -> void:
 			list.add_child(_choice("Frame rate", ["30 fps", "60 fps", "90 fps", "120 fps", "Match display"], maxi(0, fps_vals.find(int(Settings.g("fps")))), func(i): Settings.set_value("fps", fps_vals[i])))
 			list.add_child(_choice("Surface relief", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
 			list.add_child(_choice("Glow around bright lights", ["Off", "On"], 1 if Settings.g("glow") else 0, func(i): Settings.set_value("glow", i == 1)))
-			list.add_child(_choice("Depth effects (experimental)", ["Off", "Shading + haze", "Shading, haze + focus"], int(Settings.g("depth_fx")), func(i): Settings.set_value("depth_fx", i)))
+			list.add_child(_choice("Depth effects", ["Off", "Shading + haze", "Shading, haze + focus"], int(Settings.g("depth_fx")), func(i): Settings.set_value("depth_fx", i)))
 			list.add_child(_choice("Ink outlines & layer shadows", ["Off", "On"], 1 if Settings.g("ink_lines") else 0, func(i): Settings.set_value("ink_lines", i == 1)))
 			list.add_child(_choice("Paper edge sheen", ["Off", "On"], 1 if Settings.g("edge_sheen") else 0, func(i): Settings.set_value("edge_sheen", i == 1)))
 			list.add_child(_choice("Film colour look", ["Off", "On"], 1 if Settings.g("film_look") else 0, func(i): Settings.set_value("film_look", i == 1)))
@@ -3355,8 +3355,12 @@ func _settings() -> void:
 				_settings()))
 		1:
 			list.add_child(_choice("On-screen controls", ["Auto (hide with controller)", "Always show", "Off"], int(Settings.g("touch_controls")), func(i): Settings.set_value("touch_controls", i)))
-			list.add_child(_choice("Touch steering", ["Buttons", "Tilt the phone"], int(Settings.g("touch_mode")), func(i): Settings.set_value("touch_mode", i)))
-			list.add_child(_slider("Tilt sensitivity", 0.5, 2.0, 0.1, float(Settings.g("tilt_sens")), func(v): Settings.set_value("tilt_sens", v), "%.1fx", 1.0))
+			var tilt_row := _slider("Tilt sensitivity", 0.5, 2.0, 0.1, float(Settings.g("tilt_sens")), func(v): Settings.set_value("tilt_sens", v), "%.1fx", 1.0)
+			tilt_row.visible = int(Settings.g("touch_mode")) == 1
+			list.add_child(_choice("Steering", ["Buttons", "Tilt the phone"], int(Settings.g("touch_mode")), func(i):
+				Settings.set_value("touch_mode", i)
+				tilt_row.visible = i == 1))
+			list.add_child(tilt_row)
 			list.add_child(_choice("Invert tilt", ["Off", "On"], 1 if Settings.g("tilt_invert") else 0, func(i): Settings.set_value("tilt_invert", i == 1)))
 			list.add_child(_choice("Camera view", ChaseCamera.VIEWS.map(func(v): return v["name"]), int(Settings.g("camera")), func(i): Settings.set_value("camera", i)))
 			list.add_child(_choice("Accelerator trigger", ["Match touch", "Progressive"], int(Settings.g("progressive_trigger")), func(i): Settings.set_value("progressive_trigger", i == 1)))
@@ -3376,10 +3380,7 @@ func _settings() -> void:
 			list.add_child(_slider("Haptic strength", 0.2, 1.5, 0.1, float(Settings.g("haptic_strength")), func(v):
 				Settings.set_value("haptic_strength", v)
 				Haptics.impulse(0.6, 0.12), "%d%%", 100.0))
-			list.add_child(_choice("Phone vibration", ["Off", "On"], 1 if Settings.g("phone_vibration") else 0, func(i): Settings.set_value("phone_vibration", i == 1)))
 			list.add_child(_button("Test vibration", func(): Haptics.test()))
-			list.add_child(_note("Haptics is the master switch for all vibration: controller rumble and the phone motor. Phone vibration only decides whether the phone itself buzzes when no controller is connected."))
-			list.add_child(_choice("Sound set", ["Original", "New (realistic)"], int(Settings.g("sound_set")), func(i): Settings.set_value("sound_set", i)))
 			list.add_child(_slider("Master volume", 0.0, 1.0, 0.05, float(Settings.g("master_vol")), func(v): Settings.set_value("master_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Effects volume", 0.0, 1.0, 0.05, float(Settings.g("sfx_vol")), func(v): Settings.set_value("sfx_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Engine volume", 0.0, 1.0, 0.05, float(Settings.g("engine_vol")), func(v): Settings.set_value("engine_vol", v), "%d%%", 100.0))
@@ -3423,22 +3424,8 @@ func _settings() -> void:
 				_settings()))
 		3:
 			list.add_child(_note("Tools for finding and reporting problems."))
-			list.add_child(_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui()))
-			_audio_test_label = _note("Engine test: plays idle, a full-throttle pull and lift-offs for about 38 s and saves a WAV, so the sound can be judged without a recording rig.")
-			list.add_child(_button("Record engine test (saves a WAV)", func(): _record_audio_test()))
-			list.add_child(_audio_test_label)
-			list.add_child(_button("Automatic test (benchmark and crash hunt)", func(): _autotest_view(func(): _settings()), 520))
+			list.add_child(_button("Automatic test (benchmark, crash hunt and more)", func(): _autotest_view(func(): _settings()), 520))
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
-			var depth_note := _note("")
-			depth_note.visible = false
-			list.add_child(_button("Depth texture check (developer)", func():
-				depth_note.visible = true
-				depth_note.text = "Checking..."
-				var res: Dictionary = await DepthCheck.run(self)
-				depth_note.text = str(res["text"])
-				GameLog.note("DEPTH", str(res["text"])), 460))
-			list.add_child(depth_note)
-			list.add_child(_note("Checks whether the phone lets shaders read scene depth. Needed before fog, ambient occlusion or depth-of-field effects can be built. Result goes into the debug log."))
 			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
 			list.add_child(_choice("Debug panel (for bug reports)", ["Off", "On"], 1 if Settings.g("debug_hud") else 0, func(i): Settings.set_value("debug_hud", i == 1)))
 			list.add_child(_note("The debug panel shows car, track, sector, surface and speed in the corner of the race screen. Include it in screenshots when reporting a problem."))

@@ -94,6 +94,11 @@ func _ready() -> void:
 		var trial := "res://audio/trial/exhaust_pop_es_%d.wav" % i
 		if ResourceLoader.exists(trial):
 			_streams["pop_es_%d" % i] = load(trial)
+	for i in 4:
+		var mp := AudioStreamPlayer.new()
+		mp.bus = "Master"   # turbo flutter and exhaust pops follow only their own sliders, not Effects or Engine volume
+		add_child(mp)
+		_master_pool.append(mp)
 	for i in 12:
 		var p := AudioStreamPlayer.new()
 		p.bus = "SFX"
@@ -194,6 +199,21 @@ func _el_ogg(file: String, looped: bool) -> AudioStream:
 	return st
 
 
+var _master_pool: Array[AudioStreamPlayer] = []
+var _master_i := 0
+
+
+func _play_master(st: AudioStream, db: float, pitch := 1.0) -> void:
+	if st == null:
+		return
+	var p := _master_pool[_master_i]
+	_master_i = (_master_i + 1) % _master_pool.size()
+	p.stream = st
+	p.volume_db = db
+	p.pitch_scale = pitch
+	p.play()
+
+
 var _el_cache := {}
 
 ## One-shot from the new sound set; null when the set is off or the file is missing.
@@ -264,7 +284,7 @@ func exhaust_pop(gain_db := 0.0) -> void:
 	if pop_vol <= 0.001:
 		return
 	if _antilag and _rng.randf() < 0.22 and _el_once("antilag") != null:
-		_play_stream(_el_once("antilag"), 4.0 + linear_to_db(pop_vol), _rng.randf_range(0.95, 1.05))
+		_play_master(_el_once("antilag"), 4.0 + linear_to_db(pop_vol), _rng.randf_range(0.95, 1.05))
 		return
 	if int(Settings.g("sound_set")) == 1 and int(Settings.g("pop_set")) == 0:
 		if _el_pops.is_empty():
@@ -273,16 +293,11 @@ func exhaust_pop(gain_db := 0.0) -> void:
 				if ps != null:
 					_el_pops.append(ps)
 		if not _el_pops.is_empty():
-			var q := _pool[_pool_i]
-			_pool_i = (_pool_i + 1) % _pool.size()
-			q.stream = _el_pops[_rng.randi_range(0, _el_pops.size() - 1)]
-			q.volume_db = 5.0 - _interior_mix * 3.0 + gain_db + linear_to_db(pop_vol)
-			q.pitch_scale = _rng.randf_range(0.93, 1.06)
-			q.play()
+			_play_master(_el_pops[_rng.randi_range(0, _el_pops.size() - 1)], 5.0 - _interior_mix * 3.0 + gain_db + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
 			return
 	var use_trial := int(Settings.g("pop_set")) == 1 and _streams.has("pop_es_0")
 	var stream_name := ("pop_es_%d" % _rng.randi_range(0, 4)) if use_trial else ("pop_%d" % _rng.randi_range(0, 2))
-	play(stream_name, -4.5 - _interior_mix * 3.0 + gain_db + (4.0 if use_trial else 0.0) + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
+	_play_master(_streams.get(stream_name), -4.5 - _interior_mix * 3.0 + gain_db + (4.0 if use_trial else 0.0) + linear_to_db(pop_vol), _rng.randf_range(0.93, 1.06))
 
 
 ## Menu / loading-screen music (a private test track in audio/trial; absent in the public repo, then nothing plays).
@@ -744,7 +759,7 @@ func _process(delta: float) -> void:
 	var flutter_vol := float(Settings.g("lift_flutter"))
 	if flutter_vol > 0.001 and _prev_thr >= 0.7 and _thr < 0.25 and _rpm > 3200.0 and _flutter_cd <= 0.0 and (_turbo_style or int(Settings.g("engine_set")) > 0):
 		_flutter_cd = 1.2
-		play("turbo_flutter", -10.0 - _interior_mix * 3.0 + linear_to_db(flutter_vol), _rng.randf_range(0.92, 1.08))
+		_play_master(_streams.get("turbo_flutter"), -6.0 - _interior_mix * 3.0 + linear_to_db(flutter_vol), _rng.randf_range(0.92, 1.08))
 	_prev_thr = _thr
 	if _antilag and _recent_load > 0.0 and _thr < 0.24 and _rpm > 3000.0 and _pop_cd <= 0.0:
 		_recent_load = 0.0

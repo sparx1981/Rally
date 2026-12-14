@@ -67,7 +67,7 @@ func pattern_finish() -> void:
 
 
 func _phone(ms: int, amp: float) -> void:
-	if not bool(Settings.g("phone_vibration")) or not OS.has_feature("mobile"):
+	if not OS.has_feature("mobile"):
 		return
 	if has_controller():
 		return
