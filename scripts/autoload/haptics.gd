@@ -24,6 +24,33 @@ func has_controller() -> bool:
 	return Input.get_connected_joypads().size() > 0
 
 
+## Clip-on controllers (Razer Kishi and friends) have no rumble motors of their own: they pass the phone's vibration on, so the game has to
+## drive the phone's motor while they are plugged in.
+func _clip_controller() -> bool:
+	for d in Input.get_connected_joypads():
+		var nm := Input.get_joy_name(d).to_lower()
+		for key in ["kishi", "razer", "backbone", "gamesir x", "turtle beach atom", "scuf"]:
+			if nm.contains(key):
+				return true
+		if str(Input.get_joy_info(d).get("vendor_id", "")) == "5426":   # 0x1532, Razer
+			return true
+	return false
+
+
+## Settings "Vibration from": 0 auto, 1 controller only, 2 phone only, 3 both.
+func _use_phone() -> bool:
+	if not OS.has_feature("mobile"):
+		return false
+	match int(Settings.g("haptic_target")):
+		1: return false
+		2, 3: return true
+	return not has_controller() or _clip_controller()
+
+
+func _use_pad() -> bool:
+	return int(Settings.g("haptic_target")) != 2
+
+
 ## One-off kick: impacts, gear shifts, countdown, landing in a puddle.
 func impulse(strength: float, duration := 0.12) -> void:
 	if not enabled():
@@ -31,8 +58,9 @@ func impulse(strength: float, duration := 0.12) -> void:
 	var s := clampf(strength * _strength(), 0.0, 1.0)
 	if s <= 0.01:
 		return
-	for d in Input.get_connected_joypads():
-		Input.start_joy_vibration(d, s * 0.55, s, duration)
+	if _use_pad():
+		for d in Input.get_connected_joypads():
+			Input.start_joy_vibration(d, s * 0.55, s, duration)
 	_phone(int(duration * 1000.0), s)
 
 
@@ -70,9 +98,7 @@ func pattern_finish() -> void:
 
 
 func _phone(ms: int, amp: float) -> void:
-	if not OS.has_feature("mobile"):
-		return
-	if has_controller():
+	if not _use_phone():
 		return
 	var now := Time.get_ticks_msec()
 	if now - _last_phone_ms < 90:
@@ -95,11 +121,17 @@ func _process(delta: float) -> void:
 	var k := _strength()
 	var w := clampf(_weak * k, 0.0, 1.0)
 	var s := clampf(_strong * k, 0.0, 1.0)
-	for d in Input.get_connected_joypads():
-		if w < 0.02 and s < 0.02:
-			Input.stop_joy_vibration(d)
-		else:
-			Input.start_joy_vibration(d, w, s, 0.16)
-	# Phone: a light tick now and then when the surface is rough.
-	if s > 0.35:
+	if _use_pad():
+		for d in Input.get_connected_joypads():
+			if w < 0.02 and s < 0.02:
+				Input.stop_joy_vibration(d)
+			else:
+				Input.start_joy_vibration(d, w, s, 0.16)
+	if has_controller() and _use_phone():
+		# Clip-on pad: the phone's motor is the only motor, so give it the road texture continuously.
+		var m := maxf(s, w * 0.6)
+		if m > 0.1:
+			_phone(70, clampf(m * 0.9, 0.1, 1.0))
+	elif s > 0.35:
+		# Phone alone: a light tick now and then when the surface is rough.
 		_phone(14, s * 0.4)

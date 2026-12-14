@@ -138,24 +138,39 @@ func _draw() -> void:
 		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
 
 
-## A headlamp: a rounded lens with three beam lines. Lit, it fills warm yellow and the beams show.
+## The dipped-beam headlamp symbol: a D-shaped lamp with a reflector ring and four slanting beams. Lit, the lamp glows warm yellow
+## and the beams turn amber; off, it is a plain ink outline.
 func _draw_lamp_icon(face: Rect2, lit: bool) -> void:
-	var c := face.get_center() + Vector2(-face.size.x * 0.1, 0.0)
-	var rad := face.size.y * 0.3
-	var ink := Color("#514337")
-	var lens := PackedVector2Array()
-	for i in 17:
-		var a := -PI * 0.5 + PI * float(i) / 16.0
-		lens.append(c + Vector2(cos(a) * rad * 0.8, sin(a) * rad))
-	lens.append(c + Vector2(-rad * 0.35, rad))
-	lens.append(c + Vector2(-rad * 0.35, -rad))
-	draw_colored_polygon(lens, Color("#f2c24a") if lit else Color("#f7f0e0", 0.7))
-	draw_polyline(lens + PackedVector2Array([lens[0]]), ink, 2.5, true)
-	for i in 3:
-		var y := (float(i) - 1.0) * rad * 0.62
-		var a0 := c + Vector2(rad * 0.95, y)
-		var a1 := a0 + Vector2(rad * 0.75, y * 0.5)
-		draw_line(a0, a1, Color("#e0a020") if lit else Color(ink, 0.55), 3.0, true)
+	var cx := face.position.x + face.size.x * 0.36
+	var cy := face.get_center().y
+	var rx := face.size.y * 0.30
+	var ry := face.size.y * 0.35
+	var ink := Color("#3d3128")
+	if lit:
+		draw_circle(Vector2(cx, cy), ry * 1.55, Color("#ffd75a", 0.22))
+		draw_circle(Vector2(cx, cy), ry * 1.15, Color("#ffd75a", 0.26))
+	var outer := _lamp_d(Vector2(cx, cy), rx, ry)
+	draw_colored_polygon(outer, Color("#ffd24a") if lit else Color("#f7f0e0", 0.85))
+	draw_polyline(outer + PackedVector2Array([outer[0]]), ink, 2.8, true)
+	var inner := _lamp_d(Vector2(cx - rx * 0.1, cy), rx * 0.58, ry * 0.58)
+	draw_colored_polygon(inner, Color("#fff4c4") if lit else Color(ink, 0.12))
+	draw_polyline(inner + PackedVector2Array([inner[0]]), Color(ink, 0.55), 1.6, true)
+	var beam := Color("#e08a10") if lit else Color(ink, 0.7)
+	for i in 4:
+		var y := cy + (float(i) - 1.5) * ry * 0.58
+		var a0 := Vector2(cx + rx * 0.55, y)
+		var a1 := a0 + Vector2(face.size.x * 0.27, ry * 0.30)
+		draw_line(a0, a1, beam, 3.2, true)
+		draw_circle(a1, 1.6, beam)
+
+
+## A "D" lying on its back: round on the left, flat on the right.
+func _lamp_d(c: Vector2, rx: float, ry: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 25:
+		var a := PI * 0.5 + PI * float(i) / 24.0
+		pts.append(c + Vector2(cos(a) * rx * 1.25, sin(a) * ry))
+	return pts
 
 
 func _chamfer(r: Rect2, c: float) -> PackedVector2Array:

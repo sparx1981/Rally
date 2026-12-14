@@ -6,7 +6,7 @@ signal changed(key: String)
 
 const PATH := "user://settings.cfg"
 
-const AUDIO_KEYS := ["master_vol", "sfx_vol", "engine_vol", "pop_vol", "pop_set", "engine_set", "sound_set", "engine_depth", "engine_bark", "engine_pitch", "lift_flutter", "music_vol", "road_vol", "popup_vol", "haptics", "haptic_strength", "phone_vibration"]
+const AUDIO_KEYS := ["master_vol", "sfx_vol", "engine_vol", "pop_vol", "pop_set", "engine_set", "sound_set", "engine_depth", "engine_bark", "engine_pitch", "lift_flutter", "music_vol", "road_vol", "popup_vol", "haptics", "haptic_strength", "phone_vibration", "haptic_target"]
 const GRAPHICS_EXTRA := ["fps", "show_fps", "season", "supersample", "speed_fx", "glass_fx", "visual_damage", "backlit", "motes", "light_halos", "popups", "cockpit_fov"]
 var _defaults := {}
 const GRAPHICS_KEYS := ["render_scale", "shadows", "tilt_shift", "density", "draw_distance", "msaa", "particles", "paper_detail", "relief", "glow", "depth_fx", "car_gloss", "film_look", "ink_lines", "edge_sheen"]
@@ -29,7 +29,7 @@ var data := {
 	"ai_difficulty": 1, "opponents": 5, "same_class": true, "time_moves": false, "weather_turns": false, "glass_fx": true, "visual_damage": true, "snow_depth": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false, "dirt_depth": true, "backlit": true, "motes": true, "camera": 0, "units": 0,
 	"progressive_trigger": false, "controller_trigger_mode": 0, "cockpit_fov": 70.0,
 	"touch_mode": 0, "tilt_sens": 1.0, "tilt_invert": false, "touch_controls": 0,
-	"haptics": true, "haptic_strength": 1.0, "phone_vibration": true,
+	"haptics": true, "haptic_strength": 1.0, "phone_vibration": true, "haptic_target": 0,
 	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.8, "pop_set": 0, "engine_set": 0, "sound_set": 1, "engine_depth": 0.8, "engine_bark": 0.5, "engine_pitch": 1.0, "lift_flutter": 0.5, "music_vol": 0.5, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 4, "base_preset": "medium", "supersample": 1.0,
 	"codriver_on": true, "codriver_voice": "nick", "codriver_detail": 0, "codriver_timing": 2, "codriver_volume": 0.5, "crossing_audio": true,
 }
@@ -328,14 +328,7 @@ func _setup_input() -> void:
 				InputMap.action_erase_event(action, event)
 	_joy_btn("ui_accept", JOY_BUTTON_A)
 	_joy_btn("ui_cancel", JOY_BUTTON_B)
-	_joy_btn("ui_left", JOY_BUTTON_DPAD_LEFT)
-	_joy_btn("ui_right", JOY_BUTTON_DPAD_RIGHT)
-	_joy_btn("ui_up", JOY_BUTTON_DPAD_UP)
-	_joy_btn("ui_down", JOY_BUTTON_DPAD_DOWN)
-	_joy_axis("ui_left", JOY_AXIS_LEFT_X, -1.0)
-	_joy_axis("ui_right", JOY_AXIS_LEFT_X, 1.0)
-	_joy_axis("ui_up", JOY_AXIS_LEFT_Y, -1.0)
-	_joy_axis("ui_down", JOY_AXIS_LEFT_Y, 1.0)
+	# D-pad and stick directions come from the PadNav autoload (debounced, with repeat), not from raw bindings.
 
 	# Menus: shoulder buttons page through tabs.
 	_action("ui_tab_prev", 0.5)

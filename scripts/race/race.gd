@@ -1391,7 +1391,7 @@ func _feedback(dt: float) -> void:
 		var contact := float(p.wheel_load[i])
 		var surface := p.wheel_surface[i]
 		supported += contact
-		if surface == "gravel" or (surface == "verge" and kind != "snow") or (surface == "road" and surf == "dry"):
+		if surface in ["gravel", "fine_gravel", "coarse_gravel", "chalk", "granite"] or (surface == "verge" and kind != "snow") or (surface == "road" and surf == "dry" and not stage.track.rx):
 			loose += contact
 		elif surface == "mud":
 			loose += contact * 0.42

@@ -1427,12 +1427,13 @@ func _build_beam_dust(lamp: Vector3, night: bool, count: int) -> CPUParticles3D:
 	return p
 
 
+## What the driver has set: while a press is under way this is the lamps' coming state, so the on-screen button follows at once.
 func lights_on() -> bool:
-	return _last_level > 0.12
+	return _pending_on if _has_pending else _last_level > 0.12
 
 
 ## The on-screen lights button: flips the headlamps against what they are doing now. Daylight stages have no lamps built, so
-## they are made on demand.
+## they are made on demand. In the cockpit the driver reaches for the switch and the lamps change as the hand lands on it.
 func toggle_headlights() -> bool:
 	var turn_on := not lights_on()
 	_lights_override = 1 if turn_on else 0
@@ -1442,11 +1443,28 @@ func toggle_headlights() -> bool:
 	return turn_on
 
 
+var _has_pending := false      # lamps waiting for the driver's hand to reach the switch
+var _pending_on := false
+var _pending_raw := 0.0
+
+
 func set_headlight_level(raw_level: float) -> void:
 	if _lights_override == 0:
 		raw_level = 0.0
 	elif _lights_override == 1:
 		raw_level = maxf(raw_level, 0.7)
+	var want_on := raw_level >= 0.12
+	if want_on != (_last_level > 0.12) and _light_prev >= 0 and not _cockpit.is_empty() and _cockpit["root"].visible:
+		# Cockpit view: hold the change until the hand has pressed the switch (see the cockpit block in _process).
+		_has_pending = true
+		_pending_on = want_on
+		_pending_raw = raw_level
+		return
+	_has_pending = false
+	_apply_headlight_level(raw_level)
+
+
+func _apply_headlight_level(raw_level: float) -> void:
 	# Headlights are for dusk and night: in the daylight part of a time-of-day journey they stay off, so a night-strength
 	# lamp a metre or two in front of the cockpit camera cannot flood the hood and the road.
 	var level := 0.0 if raw_level < 0.12 else raw_level
@@ -2191,6 +2209,9 @@ func cockpit(show: bool) -> void:
 				_screen_weather.cold = wx_kind == "snow" or (stage != null and float(stage._winter) > 0.5)
 				_screen_weather.setup(_cockpit["screen"], rain_amt, dust_amt, dcol)
 				(_cockpit["root"] as Node3D).add_child(_screen_weather)
+	if _has_pending:
+		_has_pending = false   # leaving the cockpit mid-reach: just let the lamps change
+		_apply_headlight_level(_pending_raw)
 	_light_prev = -1
 	if not _cockpit.is_empty():
 		_cockpit["root"].visible = show
@@ -2766,12 +2787,12 @@ func _sync_visual(delta: float) -> void:
 		var flick: Node3D = _cockpit.get("flick")
 		var flick_k := 0.0
 		# Switching the headlamps on or off (the button, or dusk coming down) makes the driver press the red lights switch.
-		var lamps_now := 1 if lights_on() else 0
-		if _light_prev >= 0 and lamps_now != _light_prev and _lever_t <= 0.0:
+		if _light_prev < 0:
+			_light_prev = 1 if _last_level > 0.12 else 0
+		elif _has_pending and _flick_t < 0.0 and _lever_t <= 0.0:
 			_flick_kind = 1
 			_flick_t = 0.0
 			_flick_done = false
-		_light_prev = lamps_now
 		if flick != null or _flick_kind == 1:
 			# Now and then, on an easy stretch, the driver lets go of the shifter and flicks a console switch.
 			_flick_next -= delta
@@ -2787,6 +2808,10 @@ func _sync_visual(delta: float) -> void:
 					_flick_done = true
 					if _flick_kind == 0:
 						_flick_up = not _flick_up
+					elif _has_pending:
+						# The fingertip is on the switch: the lamps change now.
+						_has_pending = false
+						_apply_headlight_level(_pending_raw)
 				if fp >= 1.0:
 					_flick_t = -1.0
 					_flick_kind = 0

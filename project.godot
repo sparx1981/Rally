@@ -4,7 +4,7 @@ config_version=5
 [application]
 
 config/name="Paper Rally"
-config/version="1.0.124"
+config/version="1.0.125"
 config/description="A papercraft rally racing game."
 config/quit_on_go_back=false
 run/main_scene="res://scenes/main.tscn"
@@ -19,6 +19,7 @@ config/icon="res://icons/android/icon_512_preview.png"
 Settings="*res://scripts/autoload/settings.gd"
 Game="*res://scripts/autoload/game.gd"
 Haptics="*res://scripts/autoload/haptics.gd"
+PadNav="*res://scripts/autoload/pad_nav.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
 GameLog="*res://scripts/autoload/game_log.gd"
 
