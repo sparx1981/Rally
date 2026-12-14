@@ -4,6 +4,10 @@ extends Control
 ## accelerate, brake, handbrake and pause. Multi-touch; each finger is tracked by index.
 
 signal pause_pressed
+signal lights_pressed
+
+## Set by the race: whether the headlamps are lit, so the button shows its state.
+var lights_lit := false
 
 var steer := 0.0
 var throttle := 0.0
@@ -40,6 +44,7 @@ func _layout() -> void:
 	var bs := 150.0 * u
 	var m := 36.0 * u
 	_rects = {}
+	_rects["lights"] = Rect2(m, h - bs * 1.0 - m - bs * 0.62 - m * 0.45, bs, bs * 0.62)
 	if int(Settings.g("touch_mode")) == 0:
 		_rects["left"] = Rect2(m, h - bs - m, bs, bs)
 		_rects["right"] = Rect2(m * 1.6 + bs, h - bs - m, bs, bs)
@@ -60,6 +65,8 @@ func _input(event: InputEvent) -> void:
 				_touches[event.index] = b
 				if b == "pause":
 					pause_pressed.emit()
+				elif b == "lights":
+					lights_pressed.emit()
 				Haptics.impulse(0.12, 0.02)
 		else:
 			_touches.erase(event.index)
@@ -67,7 +74,7 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		if _touches.has(event.index):
 			var b := _hit(event.position)
-			if b != "" and b != "pause":
+			if b != "" and b != "pause" and b != "lights":
 				_touches[event.index] = b
 			_refresh()
 
@@ -101,7 +108,7 @@ func _draw() -> void:
 	var held := {}
 	for k in _touches.values():
 		held[k] = true
-	var labels := {"left": "<", "right": ">", "gas": "GAS", "brake": "BRAKE", "hb": "HAND", "pause": "II"}
+	var labels := {"left": "<", "right": ">", "gas": "GAS", "brake": "BRAKE", "hb": "HAND", "pause": "II", "lights": ""}
 	for k in _rects.keys():
 		var r: Rect2 = _rects[k]
 		var on := held.has(k)
@@ -115,6 +122,9 @@ func _draw() -> void:
 			draw_polyline(outline + PackedVector2Array([outline[0]]), Color("#2c2018", 0.9), 2.5, true)
 		else:
 			draw_style_box(_pressed if on else _idle, face)
+		if k == "lights":
+			_draw_lamp_icon(face, lights_lit)
+			continue
 		var txt: String = labels[k]
 		var fs := int(r.size.y * (0.42 if txt.length() <= 2 else 0.24))
 		var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
@@ -126,6 +136,26 @@ func _draw() -> void:
 			draw_string_outline(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 2, Color("#f7f0e0", 0.52))
 		var ink := Color("#2c2018") if k == "pause" else Color("#514337")
 		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
+
+
+## A headlamp: a rounded lens with three beam lines. Lit, it fills warm yellow and the beams show.
+func _draw_lamp_icon(face: Rect2, lit: bool) -> void:
+	var c := face.get_center() + Vector2(-face.size.x * 0.1, 0.0)
+	var rad := face.size.y * 0.3
+	var ink := Color("#514337")
+	var lens := PackedVector2Array()
+	for i in 17:
+		var a := -PI * 0.5 + PI * float(i) / 16.0
+		lens.append(c + Vector2(cos(a) * rad * 0.8, sin(a) * rad))
+	lens.append(c + Vector2(-rad * 0.35, rad))
+	lens.append(c + Vector2(-rad * 0.35, -rad))
+	draw_colored_polygon(lens, Color("#f2c24a") if lit else Color("#f7f0e0", 0.7))
+	draw_polyline(lens + PackedVector2Array([lens[0]]), ink, 2.5, true)
+	for i in 3:
+		var y := (float(i) - 1.0) * rad * 0.62
+		var a0 := c + Vector2(rad * 0.95, y)
+		var a1 := a0 + Vector2(rad * 0.75, y * 0.5)
+		draw_line(a0, a1, Color("#e0a020") if lit else Color(ink, 0.55), 3.0, true)
 
 
 func _chamfer(r: Rect2, c: float) -> PackedVector2Array:

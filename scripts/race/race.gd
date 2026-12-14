@@ -272,6 +272,10 @@ func _make_hud() -> void:
 	_hud_layer.add_child(touch)
 	touch.visible = touch.should_show()
 	touch.pause_pressed.connect(func(): pause_requested.emit())
+	touch.lights_pressed.connect(func():
+		if is_instance_valid(player):
+			touch.lights_lit = player.toggle_headlights()
+			touch.queue_redraw())
 	hud.camera_pressed.connect(cycle_camera)
 	hud.reset_requested.connect(_reset_player)
 	input.touch = touch
@@ -381,6 +385,9 @@ func _process(delta: float) -> void:
 	_clock += dt
 	if touch:
 		touch.visible = touch.should_show() and state != State.DONE
+		if touch.visible and is_instance_valid(player) and touch.lights_lit != player.lights_on():
+			touch.lights_lit = player.lights_on()
+			touch.queue_redraw()
 	if hud:
 		hud.set_controls_visible(state != State.DONE)
 	if not attract and state != State.DONE and not autopilot:

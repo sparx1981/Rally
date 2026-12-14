@@ -60,6 +60,9 @@ var _arm_gear := 1
 var _flick_t := -1.0       # seconds into the driver's switch flick, or -1 when idle
 var _flick_next := 1.0 if OS.get_cmdline_user_args().has("--flick") else 20.0
 var _flick_up := false
+var _flick_kind := 0       # 0 random console flick, 1 the lights switch
+var _light_prev := -1      # lamps on/off last frame in the cockpit (-1 = not seen yet)
+var _lights_override := -1 # -1 follow the stage, 0 forced off, 1 forced on (the lights button)
 var _flick_done := false
 var _lever_t := 0.0   # seconds left of the hand-to-gear-lever reach
 var _transmission_ratio := 1.0
@@ -1424,7 +1427,26 @@ func _build_beam_dust(lamp: Vector3, night: bool, count: int) -> CPUParticles3D:
 	return p
 
 
+func lights_on() -> bool:
+	return _last_level > 0.12
+
+
+## The on-screen lights button: flips the headlamps against what they are doing now. Daylight stages have no lamps built, so
+## they are made on demand.
+func toggle_headlights() -> bool:
+	var turn_on := not lights_on()
+	_lights_override = 1 if turn_on else 0
+	if turn_on and _lights.is_empty() and stage != null:
+		enable_lights(false, stage.tod == 2)
+	set_headlight_level(stage.headlight_level if stage != null else 0.0)
+	return turn_on
+
+
 func set_headlight_level(raw_level: float) -> void:
+	if _lights_override == 0:
+		raw_level = 0.0
+	elif _lights_override == 1:
+		raw_level = maxf(raw_level, 0.7)
 	# Headlights are for dusk and night: in the daylight part of a time-of-day journey they stay off, so a night-strength
 	# lamp a metre or two in front of the cockpit camera cannot flood the hood and the road.
 	var level := 0.0 if raw_level < 0.12 else raw_level
@@ -2169,6 +2191,7 @@ func cockpit(show: bool) -> void:
 				_screen_weather.cold = wx_kind == "snow" or (stage != null and float(stage._winter) > 0.5)
 				_screen_weather.setup(_cockpit["screen"], rain_amt, dust_amt, dcol)
 				(_cockpit["root"] as Node3D).add_child(_screen_weather)
+	_light_prev = -1
 	if not _cockpit.is_empty():
 		_cockpit["root"].visible = show
 	if stage != null:
@@ -2742,10 +2765,18 @@ func _sync_visual(delta: float) -> void:
 		_lever_t = maxf(_lever_t - delta, 0.0)
 		var flick: Node3D = _cockpit.get("flick")
 		var flick_k := 0.0
-		if flick != null:
+		# Switching the headlamps on or off (the button, or dusk coming down) makes the driver press the red lights switch.
+		var lamps_now := 1 if lights_on() else 0
+		if _light_prev >= 0 and lamps_now != _light_prev and _lever_t <= 0.0:
+			_flick_kind = 1
+			_flick_t = 0.0
+			_flick_done = false
+		_light_prev = lamps_now
+		if flick != null or _flick_kind == 1:
 			# Now and then, on an easy stretch, the driver lets go of the shifter and flicks a console switch.
 			_flick_next -= delta
-			if _flick_t < 0.0 and _flick_next <= 0.0 and _lever_t <= 0.0 and absf(steer) < 0.12 and v_long > 8.0:
+			if flick != null and _flick_t < 0.0 and _flick_next <= 0.0 and _lever_t <= 0.0 and absf(steer) < 0.12 and v_long > 8.0:
+				_flick_kind = 0
 				_flick_t = 0.0
 				_flick_done = false
 			if _flick_t >= 0.0:
@@ -2754,12 +2785,15 @@ func _sync_visual(delta: float) -> void:
 				flick_k = sin(PI * clampf(fp, 0.0, 1.0))
 				if fp >= 0.5 and not _flick_done:
 					_flick_done = true
-					_flick_up = not _flick_up
+					if _flick_kind == 0:
+						_flick_up = not _flick_up
 				if fp >= 1.0:
 					_flick_t = -1.0
+					_flick_kind = 0
 					_flick_next = 0.8 if OS.get_cmdline_user_args().has("--flick") else randf_range(18.0, 40.0)
-			flick.rotation.x = lerpf(flick.rotation.x, 0.5 if _flick_up else -0.5, 1.0 - exp(-delta * 18.0))
-		CarModel.update_rig(_cockpit["rig"], _cockpit["wheel"], sin(PI * clampf(1.0 - _lever_t / 0.5, 0.0, 1.0)) if _lever_t > 0.0 else 0.0, flick_k, _cockpit.get("flick_at", Vector3.ZERO))
+			if flick != null:
+				flick.rotation.x = lerpf(flick.rotation.x, 0.5 if _flick_up else -0.5, 1.0 - exp(-delta * 18.0))
+		CarModel.update_rig(_cockpit["rig"], _cockpit["wheel"], sin(PI * clampf(1.0 - _lever_t / 0.5, 0.0, 1.0)) if _lever_t > 0.0 else 0.0, flick_k, _cockpit.get("light_at" if _flick_kind == 1 else "flick_at", Vector3.ZERO))
 		(_cockpit["needle"] as Node3D).rotation.z = lerpf(-2.2, 1.8, clampf(acoustic_rpm / 7500.0, 0.0, 1.0))
 		var leds: MultiMesh = _cockpit["shift_leds"]
 		# Dial and map lights come up as the light fades (not in daylight, so they never wash out the dials).
