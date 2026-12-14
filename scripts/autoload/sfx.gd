@@ -96,7 +96,7 @@ func _ready() -> void:
 			_streams["pop_es_%d" % i] = load(trial)
 	for i in 4:
 		var mp := AudioStreamPlayer.new()
-		mp.bus = "Master"   # turbo flutter and exhaust pops follow only their own sliders, not Effects or Engine volume
+		mp.bus = "Master"   # exhaust pops follow only their own slider, not Effects or Engine volume
 		add_child(mp)
 		_master_pool.append(mp)
 	for i in 12:
@@ -197,20 +197,6 @@ func _el_ogg(file: String, looped: bool) -> AudioStream:
 	var st := (load(path) as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
 	st.loop = looped
 	return st
-
-
-## Turbo flutter: the current sound, or one of three alternatives (Settings > Audio) while the choice is being made.
-func _flutter_stream() -> AudioStream:
-	var alt := int(Settings.g("flutter_set"))
-	if alt > 0:
-		var st := _el_ogg("turbo_" + ["a", "b", "c"][clampi(alt - 1, 0, 2)], false)
-		if st != null:
-			return st
-	return _streams.get("turbo_flutter")
-
-
-func play_flutter_preview() -> void:
-	_play_master(_flutter_stream(), -6.0)
 
 
 var _master_pool: Array[AudioStreamPlayer] = []
@@ -768,12 +754,6 @@ func _process(delta: float) -> void:
 	# Allow a short high-load window for gradual releases on an analog trigger.
 	_pop_cd -= delta
 	_recent_load = 0.65 if _thr >= 0.60 and _rpm > 3600.0 else maxf(0.0, _recent_load - delta)
-	# Lifting off from hard throttle: a turbo flutter chirp (pops, when the car has anti-lag, follow it).
-	_flutter_cd -= delta
-	var flutter_vol := float(Settings.g("lift_flutter"))
-	if flutter_vol > 0.001 and _prev_thr >= 0.7 and _thr < 0.25 and _rpm > 3200.0 and _flutter_cd <= 0.0 and (_turbo_style or int(Settings.g("engine_set")) > 0):
-		_flutter_cd = 1.2
-		_play_master(_flutter_stream(), -6.0 - _interior_mix * 3.0 + linear_to_db(flutter_vol), _rng.randf_range(0.92, 1.08))
 	_prev_thr = _thr
 	if _antilag and _recent_load > 0.0 and _thr < 0.24 and _rpm > 3000.0 and _pop_cd <= 0.0:
 		_recent_load = 0.0

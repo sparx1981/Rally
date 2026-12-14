@@ -1725,8 +1725,8 @@ static func _driver_mesh(origin: Vector3, buggy: bool, prototype: bool) -> Array
 	for i in 10:
 		var a := Vector2.from_angle(i*TAU/10.)
 		var d := Vector2.from_angle((i+1)*TAU/10.)
-		var u := Vector3(a.x,a.y,.24*a.y)
-		var v := Vector3(d.x,d.y,.24*d.y)
+		var u := Vector3(a.x,a.y,-.24*a.y)
+		var v := Vector3(d.x,d.y,-.24*d.y)
 		Coachwork.panel(b,hub+u*.135,hub+v*.135,hub+v*.16,hub+u*.16,Vector3.BACK,charcoal)
 	return b.mesh()
 

@@ -3402,10 +3402,6 @@ func _settings() -> void:
 				list.add_child(_slider("Test engine depth", 0.0, 1.0, 0.05, float(Settings.g("engine_depth")), func(v): Settings.set_value("engine_depth", v), "%d%%", 100.0))
 				list.add_child(_slider("Test engine pitch (lower = deeper)", 0.7, 1.1, 0.02, float(Settings.g("engine_pitch")), func(v): Settings.set_value("engine_pitch", v), "%d%%", 100.0))
 				list.add_child(_slider("Test engine throttle bark",0.0, 1.0, 0.05, float(Settings.g("engine_bark")), func(v): Settings.set_value("engine_bark", v), "%d%%", 100.0))
-			list.add_child(_slider("Turbo flutter on lift-off", 0.0, 1.0, 0.05, float(Settings.g("lift_flutter")), func(v): Settings.set_value("lift_flutter", v), "%d%%", 100.0))
-			list.add_child(_choice("Turbo flutter sound", ["Current", "Option A (chuff)", "Option B (blow-off)", "Option C (spool-down)"], int(Settings.g("flutter_set")), func(i):
-				Settings.set_value("flutter_set", i)
-				Sfx.play_flutter_preview()))
 			if Sfx.has_trial_pops():
 				list.add_child(_choice("Exhaust pop sound", ["Original", "Trial set (5 recorded)"], int(Settings.g("pop_set")), func(i):
 					Settings.set_value("pop_set", i)
