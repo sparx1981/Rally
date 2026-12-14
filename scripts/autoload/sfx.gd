@@ -199,12 +199,12 @@ func _el_ogg(file: String, looped: bool) -> AudioStream:
 	return st
 
 
-## Settings > Audio preview of every exhaust sound in the bank: six single pops, the anti-lag crackle and the pop string.
-const POP_PREVIEW := ["Pop 1", "Pop 2", "Pop 3", "Pop 4", "Pop 5", "Pop 6", "Anti-lag crackle (2 s)", "Pop string (3 s)"]
+## Settings > Audio preview of every exhaust sound in the bank: six single pops, and the pop string.
+const POP_PREVIEW := ["Pop 1", "Pop 2", "Pop 3", "Pop 4", "Pop 5", "Pop 6", "Pop string (3 s)"]
 
 
 func preview_pop(i: int) -> void:
-	var file := ("pop_%d" % i) if i < 6 else ("antilag" if i == 6 else "pops")
+	var file := ("pop_%d" % i) if i < 6 else "pops"
 	_play_master(_el_ogg(file, false), 2.0)
 
 
@@ -291,9 +291,6 @@ func _looping_player(src: AudioStream, bus: String) -> AudioStreamPlayer:
 func exhaust_pop(gain_db := 0.0) -> void:
 	var pop_vol := float(Settings.g("pop_vol"))   # exhaust pop volume (Audio settings); 0 = silent
 	if pop_vol <= 0.001:
-		return
-	if _antilag and _rng.randf() < 0.08 and _el_once("antilag") != null:
-		_play_master(_el_once("antilag"), 4.0 + linear_to_db(pop_vol), _rng.randf_range(0.95, 1.05))
 		return
 	if int(Settings.g("sound_set")) == 1 and int(Settings.g("pop_set")) == 0:
 		if _el_pops.is_empty():

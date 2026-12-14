@@ -2046,11 +2046,12 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var trim_part: String = {"vintage":"Oak","groupb":"Brushed","modern":"Carbon","utility":"Vinyl"}[era]
 		kit.mount(trim_part, Vector3(0, top_y + .028, dash_z - .138), Basis.from_scale(Vector3(W*.81,1,1)))
 		kit.mount("Console", Vector3(0, top_y + .036, dash_z - .164))
+		var seat_cut := 0.17 if style == "beetle" else 0.0   # the Scarab's low canopy: shorter seat backs and headrests stay under the glass
 		for sx in [head.x, -head.x]:
-			b.box(Vector3(sx, top_y - 0.1, head.z - 0.3), Vector3(0.5, 0.75, 0.12), I, Color("#2e2a28"))
+			b.box(Vector3(sx, top_y - 0.1 - seat_cut * 0.5, head.z - 0.3), Vector3(0.5, 0.75 - seat_cut, 0.12), I, Color("#2e2a28"))
 			for side_x: float in [-0.215, 0.215]:
-				b.box(Vector3(sx + side_x, top_y - 0.11, head.z - 0.20), Vector3(0.085, 0.51, 0.19), I, dark.darkened(0.25))
-			b.box(Vector3(sx, top_y + 0.25, head.z - 0.3), Vector3(0.30, 0.18, 0.14), I, dark)
+				b.box(Vector3(sx + side_x, top_y - 0.11 - seat_cut * 0.5, head.z - 0.20), Vector3(0.085, 0.51 - seat_cut, 0.19), I, dark.darkened(0.25))
+			b.box(Vector3(sx, top_y + 0.25 - seat_cut, head.z - 0.3), Vector3(0.30, 0.18, 0.14), I, dark)
 			b.box(Vector3(sx, floor_y + 0.2, head.z + 0.05), Vector3(0.5, 0.12, 0.6), I, Color("#2e2a28"))
 		b.box(Vector3(0, floor_y + 0.2, head.z + 0.25), Vector3(0.22, 0.3, 0.8), I, Color("#3a3430"))
 		var cage := body_c if style in ["truck","suv","patrol"] else Color("#b8b2a8")

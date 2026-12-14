@@ -52,7 +52,9 @@ static func trace(verts: Array, scale: float) -> PackedVector2Array:
 	for i: int in order:
 		var cut = cuts[i]
 		var entry: Vector2 = cut.a if cut != null else points[i]
-		var steps := maxi(1, roundi(cur.distance_to(entry) / STEP))
+		# Two corners that fill the straight between them meet at one point: adding it again makes a zero-length segment in the
+		# road, whose undefined direction shows up as a bump in the surface there.
+		var steps := 0 if cur.distance_to(entry) < 0.02 else maxi(1, roundi(cur.distance_to(entry) / STEP))
 		for j in range(1, steps + 1):
 			out.append(cur.lerp(entry, float(j) / steps))
 		if cut != null:
@@ -64,7 +66,7 @@ static func trace(verts: Array, scale: float) -> PackedVector2Array:
 			cur = cut.b
 		else:
 			cur = points[i]
-	var close_steps := maxi(1, roundi(cur.distance_to(start) / STEP))
+	var close_steps := 0 if cur.distance_to(start) < 0.02 else maxi(1, roundi(cur.distance_to(start) / STEP))
 	for j in range(1, close_steps + 1):
 		out.append(cur.lerp(start, float(j) / close_steps))
 	out[out.size() - 1] = out[0]
