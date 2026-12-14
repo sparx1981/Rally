@@ -183,9 +183,13 @@ static func _fascia(b: PaperKit.Builder, era: String, extra: String, W: float, t
 			b.box(Vector3(-head.x * 0.7 + 0.04, top_y - 0.07, zf - 0.02), Vector3(0.07, 0.07, 0.04), I, Color("#d8d4cc"))
 		"toggles":
 			for k in 7:
-				b.box(Vector3(-W * 0.2 - 0.14 + k * 0.047, top_y - 0.098, zf - 0.012), Vector3(0.014, 0.034, 0.02), I, [Color("#d8d4cc"), Color("#e8b04a"), Color("#c8553d")][k % 3])
+				var tx := -W * 0.2 - 0.14 + k * 0.047
+				b.box(Vector3(tx + 0.006, top_y - 0.103, zf - 0.0015), Vector3(0.016, 0.034, 0.004), I, Color("#232a33"))   # drop shadow, down and left
+				b.box(Vector3(tx, top_y - 0.112, zf - 0.003), Vector3(0.022, 0.012, 0.006), I, Color("#2a2f36"))   # nut at the lever base
+				b.box(Vector3(tx, top_y - 0.098, zf - 0.012), Vector3(0.014, 0.034, 0.02), I, [Color("#d8d4cc"), Color("#e8b04a"), Color("#c8553d")][k % 3])
 		"switches":
 			for k in 5:
+				b.box(Vector3(-W * 0.2 - 0.1 + k * 0.05 + 0.006, top_y - 0.104, zf - 0.004), Vector3(0.042, 0.032, 0.006), I, Color("#232a33"))   # drop shadow under each rocker
 				b.box(Vector3(-W * 0.2 - 0.1 + k * 0.05, top_y - 0.098, zf - 0.012), Vector3(0.04, 0.03, 0.012), I, ink.lerp(accent, 0.12))
 				b.box(Vector3(-W * 0.2 - 0.1 + k * 0.05, top_y - 0.088, zf - 0.02), Vector3(0.036, 0.008, 0.006), I, accent if k % 2 == 0 else Color("#e0e3e6"))
 		"display":
