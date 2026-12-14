@@ -2331,6 +2331,8 @@ var lateral_force := Vector2.ZERO
 var service_brake := 0.0
 var _reverse_hold := 0.0
 var contact_pitch := 0.0
+var contact_roll := 0.0   # side-to-side tilt of the ground under the wheels (a banked corner, a camber)
+var _roll := 0.0
 var rear_lock := 0.0
 var traction_yaw := 0.0
 var suspension_travel := 0.15
@@ -2387,6 +2389,16 @@ func _sample_wheels(dt: float) -> void:
 	var rear_h := (wheel_height[2] + wheel_height[3]) * 0.5
 	var ground_pitch := clampf((front_h - rear_h) / wheelbase, -0.55, 0.55)
 	contact_pitch = lerpf(contact_pitch, ground_pitch, minf(dt * 18.0, 1.0))
+	# Roll to match the ground across the car: a banked corner leans the whole car with the road instead of staying level.
+	var right_h := 0.0
+	var left_h := 0.0
+	for i in 4:
+		if _wheel_base[i].x > 0.0:
+			right_h += wheel_height[i] * 0.5
+		else:
+			left_h += wheel_height[i] * 0.5
+	var gauge := maxf(2.0 * absf(_wheel_base[0].x), 0.5)
+	contact_roll = lerpf(contact_roll, clampf(atan((right_h - left_h) / gauge), -0.3, 0.3), minf(dt * 9.0, 1.0))
 	_previous_pose = _suspension_pose
 	_step_suspension(Vector2(front_h, rear_h) - Vector2.ONE * y, wheelbase, dt)
 
@@ -2762,7 +2774,8 @@ func _sync_visual(delta: float) -> void:
 	else:
 		slope_t = -atan(contact_pitch)
 	_slope = lerpf(_slope, slope_t, clampf(delta * 8.0, 0.0, 1.0))
-	rotation = Vector3(_slope, h, 0.0)
+	_roll = lerpf(_roll, 0.0 if airborne else contact_roll * (0.6 if mounted_view else 1.0), clampf(delta * 8.0, 0.0, 1.0))
+	rotation = Vector3(_slope, h, _roll)
 	# Body on its springs: small roll and pitch about the axle line, plus compression on landings.
 	var pose := _previous_pose.lerp(_suspension_pose, render_fraction)
 	# The cockpit and bonnet cameras ride on the body, so the full roll tips the whole view: keep it to a hint there.
