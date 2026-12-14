@@ -173,12 +173,12 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 		# Rival lenses use the stage emissive material. Reserve the mobile
 		# renderer's per-object spotlight slots for the driver's lamp array.
 		player.enable_lights(int(Settings.g("shadows")) > 0, stage.changing_light() or stage.tod == 2)
-		if stage.changing_light():
-			player.set_headlight_level(stage.headlight_level)
+		# Always set the level, so a fixed night race starts with the lamps, glow and light button all agreeing: on, once.
+		player.set_headlight_level(stage.car_lamp_level())
 		for rc in cars:
 			if rc != player:
 				rc.enable_rival_lights()
-				rc.set_headlight_level(stage.headlight_level)
+				rc.set_headlight_level(stage.car_lamp_level())
 	camera.follow(0.016)
 	var st: Dictionary = player.stats
 	var mu := Car.BASE_MU * float(st["grip"]) * stage.grip()
@@ -495,7 +495,7 @@ func _process(delta: float) -> void:
 	var lighting_station := clampf(_race_distance(player) / _laps, 0.0, stage.track.length) if _laps > 0 else player.s
 	if stage.advance_lighting(lighting_station):
 		for lc in cars:
-			lc.set_headlight_level(stage.headlight_level)
+			lc.set_headlight_level(stage.car_lamp_level())
 		lighting_changed.emit()
 	stage.update(dt, vf[0], float(vf[1]), player.s, camera, player.global_position.y)
 	_weather_turn_step()

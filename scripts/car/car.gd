@@ -1167,7 +1167,13 @@ func exhaust_puff(dur := 0.25) -> void:
 
 ## Headlights (and a little red tail glow) for dusk and night. Only the player's beam casts
 ## shadows, to keep phones fast.
+var _lamps_night := false   # the headlamps were built at night strength (so their level scales down by day)
+
+
 func enable_lights(shadows: bool, night := false) -> void:
+	if not _lights.is_empty():
+		return   # already built: never stack a second set of lamps
+	_lamps_night = night
 	# Two dipped-beam headlamps: a wide, soft-edged spread that lights the road ahead and the verges,
 	# brightest close in and fading with distance (no hard central hot-spot).
 	var lamp: Vector3 = _model["lamp"]
@@ -1439,7 +1445,7 @@ func toggle_headlights() -> bool:
 	_lights_override = 1 if turn_on else 0
 	if turn_on and _lights.is_empty() and stage != null:
 		enable_lights(false, stage.tod == 2)
-	set_headlight_level(stage.headlight_level if stage != null else 0.0)
+	set_headlight_level(stage.car_lamp_level() if stage != null else 0.0)
 	return turn_on
 
 
@@ -1452,7 +1458,8 @@ func set_headlight_level(raw_level: float) -> void:
 	if _lights_override == 0:
 		raw_level = 0.0
 	elif _lights_override == 1:
-		raw_level = maxf(raw_level, 0.7)
+		# Forced on in daylight. Lamps built for night run hard, so a daytime switch-on is a modest 30 percent of that.
+		raw_level = maxf(raw_level, 0.3 if _lamps_night else 1.0)
 	var want_on := raw_level >= 0.12
 	if want_on != (_last_level > 0.12) and _light_prev >= 0 and not _cockpit.is_empty() and _cockpit["root"].visible:
 		# Cockpit view: hold the change until the hand has pressed the switch (see the cockpit block in _process).
@@ -1639,7 +1646,7 @@ func _lamp_power(node: Node3D) -> float:
 func _update_mechanical() -> void:
 	var enabled := bool(Settings.g("visual_damage"))
 	if not _lamp_hits.is_empty():
-		set_headlight_level(_last_level)
+		_apply_headlight_level(_last_level)   # refresh the lamps for damage only: never disturbs a pending switch press
 	if not enabled or airborne or speed()<6. or _spark_t>0.:
 		return
 	for mount in _dragging:

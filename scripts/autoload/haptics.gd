@@ -24,31 +24,15 @@ func has_controller() -> bool:
 	return Input.get_connected_joypads().size() > 0
 
 
-## Clip-on controllers (Razer Kishi and friends) have no rumble motors of their own: they pass the phone's vibration on, so the game has to
-## drive the phone's motor while they are plugged in.
-func _clip_controller() -> bool:
-	for d in Input.get_connected_joypads():
-		var nm := Input.get_joy_name(d).to_lower()
-		for key in ["kishi", "razer", "backbone", "gamesir x", "turtle beach atom", "scuf"]:
-			if nm.contains(key):
-				return true
-		if str(Input.get_joy_info(d).get("vendor_id", "")) == "5426":   # 0x1532, Razer
-			return true
-	return false
-
-
-## Settings "Vibration from": 0 auto, 1 controller only, 2 phone only, 3 both.
+## Godot 4.4 on Android cannot rumble a game controller directly: its only haptic call is the phone's vibrator. Android passes that
+## on to a connected controller that has haptics of its own (a Razer Kishi Ultra, for one), so on a phone the vibrator call is the
+## way to reach the controller too. Pads on desktop use the normal rumble call.
 func _use_phone() -> bool:
-	if not OS.has_feature("mobile"):
-		return false
-	match int(Settings.g("haptic_target")):
-		1: return false
-		2, 3: return true
-	return not has_controller() or _clip_controller()
+	return OS.has_feature("mobile")
 
 
 func _use_pad() -> bool:
-	return int(Settings.g("haptic_target")) != 2
+	return true
 
 
 ## One-off kick: impacts, gear shifts, countdown, landing in a puddle.
@@ -128,7 +112,7 @@ func _process(delta: float) -> void:
 			else:
 				Input.start_joy_vibration(d, w, s, 0.16)
 	if has_controller() and _use_phone():
-		# Clip-on pad: the phone's motor is the only motor, so give it the road texture continuously.
+		# Pad on a phone: the vibrator call is what reaches the controller's haptics, so give it the road texture continuously.
 		var m := maxf(s, w * 0.6)
 		if m > 0.1:
 			_phone(70, clampf(m * 0.9, 0.1, 1.0))

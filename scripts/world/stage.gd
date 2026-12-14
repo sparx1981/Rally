@@ -778,6 +778,14 @@ func changing_light() -> bool:
 	return _moves
 
 
+## How hard the cars' own lamps should run right now. A stage whose light moves follows the sky; a fixed dusk or night stage
+## has its lamps simply on at full strength (and fixed daylight has them off).
+func car_lamp_level() -> float:
+	if _moves:
+		return headlight_level
+	return 1.0 if wx.get("headlights", false) else 0.0
+
+
 ## Advance the sky with completed course distance, so a retry starts at the
 ## same light and backing up or resetting cannot roll the sky back.
 func advance_lighting(station: float) -> bool:

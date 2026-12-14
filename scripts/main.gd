@@ -3380,9 +3380,6 @@ func _settings() -> void:
 			list.add_child(_note("Keyboard: W/S or arrows, Space handbrake, R reset, C camera, Esc pause."))
 		2:
 			list.add_child(_choice("Haptics", ["Off", "On"], 1 if Settings.g("haptics") else 0, func(i): Settings.set_value("haptics", i == 1)))
-			list.add_child(_choice("Vibration from", ["Auto", "Controller only", "Phone only", "Phone and controller"], int(Settings.g("haptic_target")), func(i):
-				Settings.set_value("haptic_target", i)
-				Haptics.impulse(0.6, 0.15)))
 			list.add_child(_slider("Haptic strength", 0.2, 1.5, 0.1, float(Settings.g("haptic_strength")), func(v):
 				Settings.set_value("haptic_strength", v)
 				Haptics.impulse(0.6, 0.12), "%d%%", 100.0))
