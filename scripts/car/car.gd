@@ -1893,24 +1893,46 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 	var zone := ("right" if x > 0 else "left") if side_hit else ("front" if z > 0 else "rear")
 	if side_hit and absf(z) > half_len*.45:
 		zone += "_front" if z > 0 else "_rear"
-	var state: Dictionary = _zone_hits.get(zone,{"last":-1.,"hits":0,"load":0.})
-	if _impact_clock-state.last < .45:
+	if not _register_hit(zone,x,z,side_hit,strength,1.):
 		return
+	# Doors also spring from front, rear and corner impacts, not just broadside ones; otherwise they would almost never open.
+	if zone != "left" and zone != "right" and not CarModel.has_open_wheels(stats.style):
+		var door_side := ""
+		if zone.begins_with("left") or zone.begins_with("right"):
+			door_side = zone.substr(0,zone.find("_"))
+		elif absf(x) > half_wid*.12:
+			door_side = "right" if x > 0.0 else "left"
+		else:
+			door_side = "right" if (_door_alt % 2) == 0 else "left"   # a square-on hit takes turns between the two doors
+			_door_alt += 1
+		_register_hit(door_side,half_wid if door_side == "right" else -half_wid,0.,true,strength,1.,true)
+
+
+var _door_alt := 0
+
+
+## Count a hit against a body zone and, once it has built up enough, apply it. Returns false when the hit was too soon after the last to count.
+func _register_hit(zone: String, x: float, z: float, side_hit: bool, strength: float, weight: float, door_only := false) -> bool:
+	var state: Dictionary = _zone_hits.get(zone,{"last":-1.,"hits":0,"load":0.})
+	if weight >= 1. and _impact_clock-state.last < .45:
+		return false
 	state.last = _impact_clock
 	state.hits += 1
-	state.load += minf(strength,18.)
+	state.load += minf(strength,18.)*weight
 	_zone_hits[zone] = state
 	if state.hits < 2 or state.load < 17.:
-		return
+		return true
 	# Preserve hit order while the previous cut is in flight. Capture local
 	# coordinates and cumulative thresholds now, even if the car later turns.
 	if _job:
-		_pending_hits.append([zone,state.duplicate(),x,z,side_hit,strength])
-		return
-	_apply_hit(zone,state,x,z,side_hit,strength)
+		_pending_hits.append([zone,state.duplicate(),x,z,side_hit,strength,door_only])
+		return true
+	_apply_hit(zone,state,x,z,side_hit,strength,door_only)
+	return true
 
 
-func _apply_hit(zone: String, state: Dictionary, x: float, z: float, side_hit: bool, strength: float) -> void:
+## door_only: a door is being sprung by a front or rear impact, so no dent is pressed into the side.
+func _apply_hit(zone: String, state: Dictionary, x: float, z: float, side_hit: bool, strength: float, door_only := false) -> void:
 	if zone in ["front","rear"] and state.hits >= 3 and state.load >= 33.:
 		_loosen_trim(zone,x)
 	_fail_components(zone,state,x,z)
@@ -1948,7 +1970,7 @@ func _apply_hit(zone: String, state: Dictionary, x: float, z: float, side_hit: b
 		center.x = outward.x * half_wid
 	else:
 		center.z = outward.z * half_len
-	var crush := clampf(strength * .0031, .023, .056)
+	var crush := 0.0 if door_only else clampf(strength * .0031, .023, .056)
 	var radius := .84 + crush * 3.
 	if not side_hit:
 		var bumper := _model.detach.get("bf" if z > 0 else "br") as MeshInstance3D
