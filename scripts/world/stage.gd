@@ -2974,21 +2974,28 @@ func _stone_bridge(b: PaperKit.Builder, org: Vector3, fx: Vector3, fz: Vector3, 
 	var crown := track.road_h(sc) - 0.75
 	var spring := wy + 0.4
 	for side: float in [-1.0, 1.0]:
+		# The card's printed face is +z. On one side that points into the bridge, so that side is turned half way round
+		# (mirroring the outline to match) and both faces end up dressed the same, facing out.
+		var out_z := signf(fx.cross(Vector3.UP).dot(fz)) * side
+		var flip := out_z < 0.0
+		var mx := -1.0 if flip else 1.0
 		# Spandrel face with the arch cut out of it.
 		var poly := PackedVector2Array()
 		var u := -L
 		while u <= L + 0.01:
-			poly.append(Vector2(u, track.road_h(sc + u) - 0.05))
+			poly.append(Vector2(u * mx, track.road_h(sc + u) - 0.05))
 			u += 1.0
-		poly.append(Vector2(L, wy - 1.2))
-		poly.append(Vector2(arch_a, wy - 1.2))
+		poly.append(Vector2(L * mx, wy - 1.2))
+		poly.append(Vector2(arch_a * mx, wy - 1.2))
 		for k in range(0, 13):
 			var th := float(k) / 12.0 * PI
-			poly.append(Vector2(cos(th) * arch_a, spring + sin(th) * (crown - spring)))
-		poly.append(Vector2(-arch_a, wy - 1.2))
-		poly.append(Vector2(-L, wy - 1.2))
-		var xf := Transform3D(Basis(fx, Vector3.UP, fx.cross(Vector3.UP)), org + fz * side * (hw + 0.25))
-		var zs := signf(fx.cross(Vector3.UP).dot(fz)) * side   # card +z pointing out of the bridge
+			poly.append(Vector2(cos(th) * arch_a * mx, spring + sin(th) * (crown - spring)))
+		poly.append(Vector2(-arch_a * mx, wy - 1.2))
+		poly.append(Vector2(-L * mx, wy - 1.2))
+		var basis := Basis(fx, Vector3.UP, fx.cross(Vector3.UP))
+		if flip:
+			basis = Basis(-fx, Vector3.UP, -fx.cross(Vector3.UP))
+		var xf := Transform3D(basis, org + fz * side * (hw + 0.25))
 		b.card(poly, xf, STONE, {"thick": 0.5, "edge": 0.08, "lip": 0.12, "back": STONE})
 		# Voussoirs: darker stones ringing the arch.
 		for k in range(0, 11):
@@ -2997,9 +3004,9 @@ func _stone_bridge(b: PaperKit.Builder, org: Vector3, fx: Vector3, fz: Vector3, 
 			var r0 := Vector2(arch_a, crown - spring)
 			var r1 := Vector2(arch_a + 0.55, crown - spring + 0.55)
 			var q := PackedVector2Array([
-				Vector2(cos(th0) * r0.x, spring + sin(th0) * r0.y), Vector2(cos(th0) * r1.x, spring + sin(th0) * r1.y),
-				Vector2(cos(th1) * r1.x, spring + sin(th1) * r1.y), Vector2(cos(th1) * r0.x, spring + sin(th1) * r0.y)])
-			b.card(q, xf * Transform3D(Basis(), Vector3(0, 0, zs * 0.27)), STONE_DARK, {"thick": 0.04, "edge": 0.03, "lip": 0.0})
+				Vector2(cos(th0) * r0.x * mx, spring + sin(th0) * r0.y), Vector2(cos(th0) * r1.x * mx, spring + sin(th0) * r1.y),
+				Vector2(cos(th1) * r1.x * mx, spring + sin(th1) * r1.y), Vector2(cos(th1) * r0.x * mx, spring + sin(th1) * r0.y)])
+			b.card(q, xf * Transform3D(Basis(), Vector3(0, 0, 0.27)), STONE_DARK, {"thick": 0.04, "edge": 0.03, "lip": 0.0})
 		# Parapet wall and its coping, following the hump.
 		var k2 := -L
 		while k2 < L - 0.01:

@@ -40,8 +40,11 @@ func impulse(strength: float, duration := 0.12) -> void:
 func test() -> void:
 	for d in Input.get_connected_joypads():
 		Input.start_joy_vibration(d, 0.6, 1.0, 0.4)
-	if OS.has_feature("mobile") and not has_controller():
-		Input.vibrate_handheld(350, 1.0)
+	if OS.has_feature("mobile"):
+		# The button's own click tick must not cancel this: start it a moment later. It runs even if a controller is listed,
+		# since some phones report a virtual pad.
+		await get_tree().create_timer(0.08, true).timeout
+		Input.vibrate_handheld(450)
 
 
 ## Continuous rumble (road texture, sliding, off-road). Call every frame; 0 stops it.
