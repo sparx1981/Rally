@@ -748,7 +748,7 @@ func _process(delta: float) -> void:
 	_shift_time = maxf(0.0, _shift_time - delta)
 	_shift_gain = 1.0 - 0.35 * smoothstep(0.0, 0.072, _shift_time)
 	var idle_level := lerpf(0.72, 1.0, smoothstep(1000.0, 2500.0, _rpm))
-	var gain := idle_level * _shift_gain * db_to_linear(-1.5 - 9.0 * _voice_duck + _interior_mix)
+	var gain := idle_level * _shift_gain * db_to_linear(-1.5 - 3.5 * _voice_duck + _interior_mix)
 	_engine_voice.mix(_rpm, _load, gain)
 	_mix_surface(delta)
 	# Allow a short high-load window for gradual releases on an analog trigger.
