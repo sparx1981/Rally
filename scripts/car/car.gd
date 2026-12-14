@@ -57,6 +57,10 @@ var slip := 0.0
 var v_long := 0.0
 var gear := 1
 var _arm_gear := 1
+var _flick_t := -1.0       # seconds into the driver's switch flick, or -1 when idle
+var _flick_next := 1.0 if OS.get_cmdline_user_args().has("--flick") else 20.0
+var _flick_up := false
+var _flick_done := false
 var _lever_t := 0.0   # seconds left of the hand-to-gear-lever reach
 var _transmission_ratio := 1.0
 var rpm := 900.0
@@ -2736,7 +2740,26 @@ func _sync_visual(delta: float) -> void:
 			_arm_gear = gear
 			_lever_t = 0.5
 		_lever_t = maxf(_lever_t - delta, 0.0)
-		CarModel.update_rig(_cockpit["rig"], _cockpit["wheel"], sin(PI * clampf(1.0 - _lever_t / 0.5, 0.0, 1.0)) if _lever_t > 0.0 else 0.0)
+		var flick: Node3D = _cockpit.get("flick")
+		var flick_k := 0.0
+		if flick != null:
+			# Now and then, on an easy stretch, the driver lets go of the shifter and flicks a console switch.
+			_flick_next -= delta
+			if _flick_t < 0.0 and _flick_next <= 0.0 and _lever_t <= 0.0 and absf(steer) < 0.12 and v_long > 8.0:
+				_flick_t = 0.0
+				_flick_done = false
+			if _flick_t >= 0.0:
+				_flick_t += delta
+				var fp := _flick_t / 1.3
+				flick_k = sin(PI * clampf(fp, 0.0, 1.0))
+				if fp >= 0.5 and not _flick_done:
+					_flick_done = true
+					_flick_up = not _flick_up
+				if fp >= 1.0:
+					_flick_t = -1.0
+					_flick_next = 0.8 if OS.get_cmdline_user_args().has("--flick") else randf_range(18.0, 40.0)
+			flick.rotation.x = lerpf(flick.rotation.x, 0.5 if _flick_up else -0.5, 1.0 - exp(-delta * 18.0))
+		CarModel.update_rig(_cockpit["rig"], _cockpit["wheel"], sin(PI * clampf(1.0 - _lever_t / 0.5, 0.0, 1.0)) if _lever_t > 0.0 else 0.0, flick_k, _cockpit.get("flick_at", Vector3.ZERO))
 		(_cockpit["needle"] as Node3D).rotation.z = lerpf(-2.2, 1.8, clampf(acoustic_rpm / 7500.0, 0.0, 1.0))
 		var leds: MultiMesh = _cockpit["shift_leds"]
 		# Dial and map lights come up as the light fades (not in daylight, so they never wash out the dials).
