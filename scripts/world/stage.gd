@@ -430,6 +430,29 @@ func _make_materials() -> void:
 	paper_mat.set_shader_parameter("wet_stone", 1.0 if wx["kind"] == "rain" else 0.0)
 
 
+## True while the cockpit camera is active: the sun's shadow map is pulled in around the cabin so the wheel, switches, gauges
+## and pillar throw crisp contact shadows onto the dash. High shadow quality keeps a second cascade for the road and
+## scenery; the single-map Low setting just covers a shorter distance meanwhile.
+var cockpit_view := false
+
+
+func set_cockpit_view(on: bool) -> void:
+	cockpit_view = on
+	_apply_cockpit_shadow_focus()
+
+
+func _apply_cockpit_shadow_focus() -> void:
+	if key_light == null:
+		return
+	if key_light.directional_shadow_mode == DirectionalLight3D.SHADOW_ORTHOGONAL:
+		if cockpit_view:
+			key_light.directional_shadow_max_distance = 9.0
+	else:
+		key_light.directional_shadow_split_1 = 0.04 if cockpit_view else 0.1
+	if cockpit_view:
+		key_light.shadow_blur = minf(key_light.shadow_blur, 1.0)
+
+
 func _make_lights() -> void:
 	var we := WorldEnvironment.new()
 	env = Environment.new()
@@ -858,6 +881,7 @@ func _apply_lighting(phase: float) -> void:
 	key_light.shadow_blur = lerpf(1.6, 3.4, low_sun) if Settings.fx_level() >= 1 else 1.6
 	var shade_far := 48.0 if int(Settings.g("shadows")) <= 1 else 75.0
 	key_light.directional_shadow_max_distance = lerpf(shade_far, shade_far * 1.6, low_sun) if Settings.fx_level() >= 1 else shade_far
+	_apply_cockpit_shadow_focus()
 	fill_light.light_color = wx.fill
 	fill_light.light_energy = float(wx.fill_e) * 1.7
 	for material in [paper_mat, ground_mat, road_mat]:
@@ -3805,6 +3829,7 @@ func _sync_car_mat() -> void:
 		_cockpit_mat.set_shader_parameter("craft_finish_scale", 2.4)
 		_cockpit_mat.set_shader_parameter("craft_finish_strength", .33 if Settings.fx_level() >= 1 else 0.0)
 		_cockpit_mat.set_shader_parameter("cockpit_flat", 1.0)
+		_cockpit_mat.set_shader_parameter("leak", Color(0.30, 0.33, 0.40))   # cool slate shadows keep the paper grain readable
 		_cockpit_mat.set_shader_parameter("car_finish", 0.0)
 		_cockpit_mat.set_shader_parameter("rim", 0.3 if Settings.fx_level() >= 1 else 0.0)   # edge light barely lifts the interior
 		if _cockpit_mat.has_meta("hopper_finish"):

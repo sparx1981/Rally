@@ -1784,8 +1784,6 @@ static func _build_rig(root: Node3D, head: Vector3, rim_r: float, mat: Material)
 	var arms := (load("res://assets/props/cockpit_arms.glb") as PackedScene).instantiate() as Node3D
 	root.add_child(arms)
 	var skeleton := arms.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	for mesh: MeshInstance3D in arms.find_children("*", "MeshInstance3D", true, false):
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var sides: Array[Dictionary] = []
 	for suffix in ["_l", "_r"]:
 		var side := 1.0 if suffix == "_l" else -1.0
@@ -1815,14 +1813,12 @@ static func _build_rig(root: Node3D, head: Vector3, rim_r: float, mat: Material)
 	lm.mesh = PropLib.mesh("gear_lever")
 	lm.material_override = mat
 	lm.position = lever_pos
-	lm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if lm.mesh != null:
 		root.add_child(lm)
 	var brake := MeshInstance3D.new()
 	brake.mesh = PropLib.mesh("cockpit_handbrake")
 	brake.material_override = mat
 	brake.position = lever_pos + Vector3(-0.09, 0, -0.09)
-	brake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(brake)
 	return {"skeleton": skeleton, "sides": sides, "radius": rim_r, "lever_pos": lever_pos}
 
@@ -2219,6 +2215,16 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		if not digital and not open_buggy:
 			kit.mount(bezel, speed_at + Vector3.FORWARD*.009, angle.scaled(Vector3.ONE*.94))
 	var dial_face := Transform3D((Basis(Vector3.RIGHT, -0.5) * Basis(Vector3.UP, PI)).scaled(Vector3.ONE * dial_scale), dial_pos)
+	if not hopper and not concept:
+		# Contact shadow under each gauge bezel, thrown down and to the left (sun upper right): cool slate cardstock, not black.
+		var shade := Color("#1d232b")
+		var shade_at: Array[Vector3] = [dial_pos]
+		if not digital and not open_buggy:
+			shade_at.append(speed_at)
+		for at: Vector3 in shade_at:
+			var shade_xf := Transform3D((Basis(Vector3.RIGHT, -0.5) * Basis(Vector3.UP, PI)).scaled(Vector3.ONE * dial_scale), at)
+			shade_xf = shade_xf.translated_local(Vector3(-0.016, -0.014, -0.012))
+			b.card(PaperKit.circle(0.1, 0, 0, 20), shade_xf, shade, {"thick": 0.004, "edge": 0.0, "lip": 0.0})
 	if not style.begins_with("concept_"):
 		b.card(PaperKit.circle(0.09, 0, 0, 16), dial_face, face_color, {"thick": 0.01, "edge": 0.012, "lip": 0.0})
 		for k in 33:
@@ -2236,22 +2242,27 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		root.add_child(gear_readout)
 		root.add_child(speed_readout)
 	# Light lenses sit on a dark backing strip. All lit lenses share a single draw call.
-	var strip := Vector3(0, 1.368, .531) if hopper else dial_pos + Vector3(0.08, 0.077, -0.037) * dial_scale
+	# Rev lights: a small row on top of the co-driver's tripmaster (the odometer box), never a bar floating over the dials.
+	# Classic cars (vintage cockpit, wood or bakelite wheel) have none at all, nor do cars without a tripmaster.
+	var spec: Array = Interior.spec(style)
+	var lights_on: bool = hopper or concept or (trip_display != null and str(spec[0]) != "vintage" and str(spec[2]) not in ["wood", "wood_small", "bakelite"])
+	var lamp_scale := dial_scale if (hopper or concept) else 0.55
+	var strip := Vector3(0, 1.368, .531) if hopper else (Vector3(-head.x, top_y + 0.158, dash_z - 0.058) if trip_display != null else dial_pos)
 	var leds := MultiMesh.new()
 	leds.transform_format = MultiMesh.TRANSFORM_3D
 	leds.use_colors = true
 	var lens := BoxMesh.new()
-	lens.size = Vector3(0.025, 0.016, 0.010) * dial_scale
+	lens.size = Vector3(0.025, 0.016, 0.010) * lamp_scale
 	var luminous := StandardMaterial3D.new()
 	luminous.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	luminous.vertex_color_use_as_albedo = true
 	lens.material = luminous
 	leds.mesh = lens
 	leds.instance_count = 5
-	if not concept:
+	if hopper and not concept:
 		b.box(strip + Vector3.BACK * 0.008, Vector3(0.19, 0.025, 0.014) * dial_scale, I, dark)
 	for i in 5:
-		var at := strip + Vector3((2 - i) * 0.035 * dial_scale, 0, -0.005)
+		var at := strip + Vector3((2 - i) * 0.035 * lamp_scale, 0, -0.005)
 		leds.set_instance_transform(i, Transform3D(Basis(), at))
 		leds.set_instance_color(i, [Color("#61cc68"), Color("#83dc70"), Color("#ffc24d"), Color("#ff9944"), Color("#ff5141")][i])
 	leds.visible_instance_count = 0
@@ -2276,7 +2287,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	halo_mat.disable_fog = true
 	halo_mat.no_depth_test = false
 	var halo_quad := QuadMesh.new()
-	halo_quad.size = Vector2(0.075, 0.075) * dial_scale
+	halo_quad.size = Vector2(0.075, 0.075) * lamp_scale
 	halo_quad.material = halo_mat
 	var shift_halos := MultiMesh.new()
 	shift_halos.transform_format = MultiMesh.TRANSFORM_3D
@@ -2284,24 +2295,23 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	shift_halos.mesh = halo_quad
 	shift_halos.instance_count = 5
 	for i in 5:
-		shift_halos.set_instance_transform(i, Transform3D(Basis(), strip + Vector3((2 - i) * 0.035 * dial_scale, 0, -0.012)))
+		shift_halos.set_instance_transform(i, Transform3D(Basis(), strip + Vector3((2 - i) * 0.035 * lamp_scale, 0, -0.012)))
 		shift_halos.set_instance_color(i, (leds.get_instance_color(i) as Color) * 0.8)
 	shift_halos.visible_instance_count = 0
 	if not concept:
 		var shift_halo_node := MultiMeshInstance3D.new()
 		shift_halo_node.multimesh = shift_halos
 		shift_halo_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shift_halo_node.visible = lights_on
 		root.add_child(shift_halo_node)
 	# Warning lamps under the dials: oil, battery, handbrake, check, high beam, indicator. They sit dim until they are lit.
-	var warn_base := Vector3(0, 1.091, .659) if hopper else strip + Vector3(0.0, 0.0, -0.001)
-	if not hopper and not concept:
-		b.box(warn_base + Vector3(0, 0, 0.010), Vector3(0.40, 0.027, 0.012) * dial_scale, I, dark)
+	var warn_base := Vector3(0, 1.091, .659) if hopper else strip + Vector3(0.0, 0.0, 0.03)
 	var warn_cols := [Color("#ff3b30"), Color("#ff3b30"), Color("#ff3b30"), Color("#ffb020"), Color("#3f8cff"), Color("#4fd45e")]
 	var warns := MultiMesh.new()
 	warns.transform_format = MultiMesh.TRANSFORM_3D
 	warns.use_colors = true
 	var wlens := BoxMesh.new()
-	wlens.size = Vector3(0.022, 0.015, 0.008) * dial_scale
+	wlens.size = Vector3(0.022, 0.015, 0.008) * lamp_scale
 	wlens.material = luminous
 	warns.mesh = wlens
 	warns.instance_count = 6
@@ -2311,7 +2321,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	warn_halos.mesh = halo_quad
 	warn_halos.instance_count = 6
 	for i in 6:
-		var wat := warn_base + Vector3((-0.115 - 0.030 * (i - 3) if i >= 3 else 0.115 + 0.030 * (2 - i)) * dial_scale, 0, -0.004)
+		var wat := warn_base + Vector3((-0.115 - 0.030 * (i - 3) if i >= 3 else 0.115 + 0.030 * (2 - i)) * lamp_scale, 0, -0.004)
 		if hopper:
 			wat.x = (i - 2.5) * .029
 		warns.set_instance_transform(i, Transform3D(Basis(), wat))
@@ -2357,21 +2367,23 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var warn_node := MultiMeshInstance3D.new()
 		warn_node.multimesh = warns
 		warn_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		warn_node.visible = lights_on
 		root.add_child(warn_node)
 		var warn_halo_node := MultiMeshInstance3D.new()
 		warn_halo_node.multimesh = warn_halos
 		warn_halo_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		warn_halo_node.visible = lights_on
 		root.add_child(warn_halo_node)
 	if not concept:
 		var bar := MultiMeshInstance3D.new()
 		bar.multimesh = leds
 		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bar.visible = lights_on
 		root.add_child(bar)
 	var mi := MeshInstance3D.new()
 	mi.mesh = b.mesh()
 	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(mi)
+	root.add_child(mi)   # the dash casts and receives sun shadow like every other cockpit part
 	var nose: MeshInstance3D
 	var nose_clip := float(P["cab_f"]) + 0.004
 	if style not in ["buggy", "scorpion", "sandrail"]:

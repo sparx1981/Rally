@@ -2167,6 +2167,8 @@ func cockpit(show: bool) -> void:
 				(_cockpit["root"] as Node3D).add_child(_screen_weather)
 	if not _cockpit.is_empty():
 		_cockpit["root"].visible = show
+	if stage != null:
+		stage.set_cockpit_view(show)
 	_exterior_cabin.visible = not show
 	# The open buggy's cage, exposed wheels and nose are visible from its seat.
 	var exterior_visible: bool = not show or stats["style"] in ["buggy", "scorpion", "sandrail"]
