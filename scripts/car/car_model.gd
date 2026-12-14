@@ -1732,7 +1732,10 @@ static func _driver_mesh(origin: Vector3, buggy: bool, prototype: bool) -> Array
 ## Returns {"root", "wheel" (rotates with steering), "needle" (rotates with rpm)}.
 ## Retain the real bodywork forward of the windscreen, including paint, vents and dents.
 static func cockpit_nose(shell: Mesh, scuttle: float) -> ArrayMesh:
-	var source := shell.surface_get_arrays(0)
+	return nose_builder(shell.surface_get_arrays(0),scuttle).mesh(true)
+
+
+static func nose_builder(source: Array, scuttle: float) -> PaperKit.Builder:
 	var vertices: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = source[Mesh.ARRAY_NORMAL]
 	var colors: PackedColorArray = source[Mesh.ARRAY_COLOR]
@@ -1768,7 +1771,7 @@ static func cockpit_nose(shell: Mesh, scuttle: float) -> ArrayMesh:
 				result.v.append(cut_vertices[point])
 				result.n.append(cut_normals[point])
 				result.c.append(cut_colors[point])
-	return result.mesh(true)
+	return result
 
 
 ## The skinned cockpit mesh is posed against wheel and lever targets in cockpit coordinates.

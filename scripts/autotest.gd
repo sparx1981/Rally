@@ -582,6 +582,9 @@ static func format_report(st: Dictionary) -> String:
 			if sc.get("damage_test",false):
 				lines.append("       scripted hits %d, body dents %d, loose panels %d, contact CPU %d us total" % [
 					r.get("damage_hits",0),r.get("dents",0),r.get("hinges",0),r.get("damage_us",0)])
+				lines.append("       damage us: contact peak %d, apply total %d / peak %d, worker elapsed %d. Shell vertices %d, pending %d" % [
+					r.get("contact_peak_us",0),r.get("apply_us",0),r.get("apply_peak_us",0),
+					r.get("worker_us",0),r.get("damage_vertices",0),r.get("damage_pending",0)])
 			elif sc.has("tier"):
 				_acc(by_tier, str(sc["tier"]), float(r["fps"]))
 		else:

@@ -1721,7 +1721,15 @@ func _loosen_trim(zone: String, x: float) -> void:
 
 
 
-var _unsplit: ArrayMesh
+const DamageJob := preload("res://scripts/car/damage_job.gd")
+var _shell_arrays: Array = []
+var _job: DamageJob
+var _pending_hits: Array = []
+var _cut_targets: Array = []
+var damage_worker_us := 0
+var damage_apply_us := 0
+var damage_peak_us := 0
+var damage_detail := -1
 var _whole_glass: ArrayMesh
 const PanelCut := preload("res://scripts/car/panel_cut.gd")
 
@@ -1825,7 +1833,7 @@ func _dent_trim(part: MeshInstance3D, center: Vector3, outward: Vector3, radius:
 		part.set_meta("rest_shape",v.duplicate())
 	var original: PackedVector3Array = part.get_meta("rest_shape")
 	for i in v.size():
-		v[i] = _crush_point(original[i],v[i],center,outward,radius,crush)
+		v[i] = _job._crush_point(original[i],v[i],center,outward,radius,crush)
 	a[Mesh.ARRAY_VERTEX] = v
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
@@ -1894,6 +1902,15 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 	_zone_hits[zone] = state
 	if state.hits < 2 or state.load < 17.:
 		return
+	# Preserve hit order while the previous cut is in flight. Capture local
+	# coordinates and cumulative thresholds now, even if the car later turns.
+	if _job:
+		_pending_hits.append([zone,state.duplicate(),x,z,side_hit,strength])
+		return
+	_apply_hit(zone,state,x,z,side_hit,strength)
+
+
+func _apply_hit(zone: String, state: Dictionary, x: float, z: float, side_hit: bool, strength: float) -> void:
 	if zone in ["front","rear"] and state.hits >= 3 and state.load >= 33.:
 		_loosen_trim(zone,x)
 	_fail_components(zone,state,x,z)
@@ -1913,13 +1930,18 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 		return
 	body_dents += 1
 	var shell := _body.get_child(0) as MeshInstance3D
-	var arrays := (_unsplit if _unsplit else shell.mesh).surface_get_arrays(0)
-	if _pristine_shell.is_empty():
-		arrays = PanelCut.refine(arrays)
-	var before: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var vertices := before.duplicate()
-	if _pristine_shell.is_empty():
-		_pristine_shell = vertices.duplicate()
+	_job = DamageJob.new()
+	if damage_detail<0:
+		var preset := str(Settings.g("preset"))
+		if preset=="custom":
+			preset = str(Settings.g("base_preset"))
+		damage_detail = {"low":0,"medium":1,"high":2,"ultra":3}.get(preset,1)
+	_job.detail = damage_detail
+	_job.arrays = shell.mesh.surface_get_arrays(0) if _shell_arrays.is_empty() else _shell_arrays.duplicate()
+	_job._pristine_shell = _pristine_shell
+	_job._wheel_base = _wheel_base
+	_job.wheel_r = wheel_r
+	_job.half_len = half_len
 	var outward := Vector3(signf(x), 0, 0) if side_hit else Vector3(0, 0, signf(z))
 	var center := Vector3(x, _model["lamp"].y, z)
 	if side_hit:
@@ -1932,11 +1954,18 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 		var bumper := _model.detach.get("bf" if z > 0 else "br") as MeshInstance3D
 		if bumper:
 			_dent_trim(bumper,center,outward,radius,crush)
-	for i in vertices.size():
-		var original := _pristine_shell[i]
-		vertices[i] = _crush_point(original, vertices[i], center, outward, radius, crush)
+	_job.center = center
+	_job.outward = outward
+	_job.crush = crush
+	_job.radius = radius
 	if state.hits>=3 and state.load>=33. and not CarModel.has_open_wheels(stats.style):
-		_bend_hardware(vertices,zone,x,z)
+		var p := CarModel.shape(stats.style)
+		_job.pipe = zone=="rear" and not _pipe_bent and x<half_wid*.15
+		_job.flap = zone.contains("_") and state.hits==3
+		_job.tip_x = -p.W*.29*(1.-CarModel._body_taper(stats.style).y)
+		_job.tip_y = p.ride+.05
+		_job.flap_z = signf(z)*(half_len-.8)-wheel_r-.12
+		_job.flap_x = signf(x)*(half_wid-.20)
 	# Keep the thin panes seated in the folded window seals after a side impact.
 	var panes := _model.glazing as MeshInstance3D
 	if panes:
@@ -1945,7 +1974,7 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 		if _pristine_glass.is_empty():
 			_pristine_glass = points.duplicate()
 		for i in points.size():
-			points[i] = _crush_point(_pristine_glass[i],points[i],center,outward,radius,crush)
+			points[i] = _job._crush_point(_pristine_glass[i],points[i],center,outward,radius,crush)
 		glass_arrays[Mesh.ARRAY_VERTEX] = points
 		var glass_normals: PackedVector3Array = glass_arrays[Mesh.ARRAY_NORMAL]
 		for i in range(0,points.size(),3):
@@ -1975,48 +2004,15 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 			light.set_meta("impact_count", hits)
 			if hits < 3:
 				continue
-		light.position = _crush_point(light.get_meta("undamaged_position"), light.position, center, outward, radius, crush)
+		light.position = _job._crush_point(light.get_meta("undamaged_position"), light.position, center, outward, radius, crush)
 		# A lamp inside the crushed patch is smashed: its beam, glow and lit lens go out for good.
 		var off: Vector3 = Vector3(light.get_meta("undamaged_position")) - center
 		off.y *= 1.55
 		if off.length() < radius * 0.62:
 			light.set_meta("broken", true)
 			light.visible = false
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	for i in range(0, vertices.size(), 3):
-		if vertices[i] == before[i] and vertices[i + 1] == before[i + 1] and vertices[i + 2] == before[i + 2]:
-			continue
-		var normal := (vertices[i + 2] - vertices[i]).cross(vertices[i + 1] - vertices[i]).normalized()
-		if normal.length_squared() > 0.5:
-			if normal.dot(normals[i]) < 0.0:
-				normal = -normal
-			normals[i] = normal
-			normals[i + 1] = normal
-			normals[i + 2] = normal
-			for v in range(i,i+3):
-				var shift := _pristine_shell[v].distance_to(vertices[v])
-				if shift > 0.035 and normals[v].dot(outward)>0.35:
-					var value := colors[v]
-					var wear := smoothstep(0.035,0.18,shift)*0.30
-					colors[v] = value.lerp(Color(0.28,0.24,0.20,value.a),wear)
-	for v in vertices.size():
-		if colors[v].a < 0.01:
-			var lo: Vector3 = _pristine_shell[v] - center
-			lo.y *= 1.55
-			if lo.length() < radius * 0.62:
-				# Broken lens facets alternate between the dark socket and exposed foil.
-				var facet := absf(sin(float(v/3)*13.57))
-				colors[v] = Color(.045,.039,.035).lerp(Color(.57,.52,.44),pow(facet,8.)*.72)
-	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	var dented := ArrayMesh.new()
-	dented.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	shell.mesh = dented
-	var nose := _cockpit.get("nose") as MeshInstance3D
-	if nose:
-		nose.mesh = CarModel.cockpit_nose(dented, _cockpit["nose_clip"])
+	if _cockpit.get("nose"):
+		_job.scuttle = _cockpit["nose_clip"]
 	if state.hits >= 3 and state.load >= 33.:
 		if zone in ["right","left"] and state.hits >= 4 and state.load >= 47. and z > .1:
 			_lose_mirror("mr" if x>0 else "ml",signf(x))
@@ -2026,89 +2022,67 @@ func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) ->
 				panel.twist = clampf(x/half_wid,-1.,1.)*.024
 				panel.material_override = shell.material_override
 				shell.add_child(panel)
-				panel.fit_window(stats.style,CarModel.shape(stats.style),stats.body,_model)
+				panel.set_meta("awaiting_skin",true)
 				loose_panels[zone] = panel
 			else:
 				panel.free()
-	if _wing_skin or not loose_panels.is_empty():
-		_unsplit = dented
-		if panes:
-			_whole_glass = panes.mesh
-		if _wing_skin:
-			_wing_skin.missing_tip = _broken_tip
-			shell.mesh = _wing_skin.cut(shell.mesh)
-		for panel in loose_panels.values():
-			shell.mesh = panel.cut(shell.mesh)
-			if panel.side_glass:
-				panes.mesh = panel.remove_fixed_pane(panes.mesh)
+	if _wing_skin:
+		_wing_skin.missing_tip = _broken_tip
+		_cut_targets.append(_wing_skin)
+	_cut_targets.append_array(loose_panels.values())
+	for target in _cut_targets:
+		_job.seams.append(target.snapshot())
+	_job.ready.connect(_install_damage,CONNECT_ONE_SHOT)
+	_job.start()
 
 
-# The conventional shell has a short tailpipe and four flexible cards behind
-# the tyres. Bend their free ends only, retaining the original mounting points.
-func _bend_hardware(points: PackedVector3Array, zone: String, x: float, z: float) -> void:
-	var pipe := zone=="rear" and not _pipe_bent and x<half_wid*.15
-	var flap: bool = zone.contains("_") and _zone_hits[zone].hits==3
-	if not pipe and not flap:
-		return
-	var p := CarModel.shape(stats.style)
-	var tip_x: float = -p.W*.29*(1.-CarModel._body_taper(stats.style).y)
-	var flap_z: float = signf(z)*(half_len-.8)-wheel_r-.12
-	var shift := Vector3(-.046,-.082,.019)
-	var moved := false
-	for i in points.size():
-		var v := _pristine_shell[i]
-		if pipe and absf(v.x-tip_x)<.076 and v.z < -half_len and absf(v.y-p.ride-.05)<.068:
-			points[i] += shift*smoothstep(0.,.135,-v.z-half_len)
-			moved = true
-		if flap and absf(v.z-flap_z)<.033 and absf(v.x-signf(x)*(half_wid-.20))<.15 and v.y<.26:
-			var bend := 1.-smoothstep(.02,.225,v.y)
-			points[i] += Vector3(.045*signf(x),.03,-.095)*bend
-	if moved:
+func damage_vertex_count() -> int:
+	return _pristine_shell.size()
+
+
+func damage_pending() -> int:
+	return _pending_hits.size()+int(_job!=null)
+
+
+func _install_damage() -> void:
+	var began := Time.get_ticks_usec()
+	damage_worker_us += _job.worker_us
+	_shell_arrays = _job.arrays
+	_pristine_shell = _job._pristine_shell
+	var shell := _body.get_child(0) as MeshInstance3D
+	var dented := ArrayMesh.new()
+	dented.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,_job.fixed)
+	shell.mesh = dented
+	if _job.nose:
+		_cockpit["nose"].mesh = _job.nose.mesh(true)
+	if _job.moved:
 		_pipe_bent = true
 		if _smoke:
-			_smoke.position += shift
+			_smoke.position += DamageJob.PIPE_SHIFT
 		if _flame:
-			_flame.position += shift
-
-
-func _crush_point(original: Vector3, current: Vector3, center: Vector3, outward: Vector3, radius: float, crush: float) -> Vector3:
-	var offset := original - center
-	offset.y *= 1.55
-	if offset.length_squared() >= radius * radius:
-		return current
-	var falloff := 1.0 - smoothstep(0.0, radius, offset.length())
-	# Evaluate folds in the original panel coordinates. Shared vertices, decals,
-	# lamp mounts and trim must track the same crease on successive impacts.
-	var across := offset.z if outward.x != 0. else offset.x
-	var along := across*signf(outward.x+outward.z)
-	var depth := -offset.dot(outward)
-	var seam := absf(along+.42*offset.y+.23*depth)
-	var crease := 1.-smoothstep(.015,.19,seam)
-	var shoulder := 1.-smoothstep(0.,.16,absf(seam-.25))
-	var lift := .2+.72*shoulder-.22*crease
-	var delta := Vector3.UP*lift-outward*(.83+.94*crease-.33*shoulder)
-	# Fold the return over the wheel outwards. Keep the rolling envelope open,
-	# including on a second strike to the adjoining corner.
-	var wheel: Vector3 = _wheel_base[0 if original.z>=0. else 2]
-	var radial := Vector2(original.z-wheel.z,original.y-wheel.y)
-	var distance := radial.length()
-	var near_wheel := smoothstep(absf(wheel.x)-.24,absf(wheel.x),absf(original.x))
-	var arch := near_wheel*(1.-smoothstep(wheel_r+.11,wheel_r+.30,distance))
-	if arch>0.:
-		var lip := Vector3(signf(original.x),0,0)
-		var flare := .25+.62*shoulder-.34*crease
-		delta = delta.lerp(lip*flare+Vector3.UP*(.18+.58*shoulder),arch)
-	# Keep the lamp cluster moving as a unit across the narrow front/rear fascia.
-	var fascia := smoothstep(half_len-.38,half_len-.13,absf(original.z))
-	delta = delta.lerp(-outward+Vector3.UP*.14,fascia)
-	var displacement := (current-original+delta*crush*falloff).limit_length(.145-.045*fascia)
-	if near_wheel>0. and distance>0. and distance<wheel_r+.20:
-		var moved := radial+Vector2(displacement.z,displacement.y)
-		var clearance := minf(distance,wheel_r+.046)
-		if moved.length_squared()<clearance*clearance:
-			var correction := moved.normalized()*clearance-moved
-			displacement += Vector3(0.,correction.y,correction.x)*near_wheel
-	return original+displacement
+			_flame.position += DamageJob.PIPE_SHIFT
+	var panes := _model.glazing as MeshInstance3D
+	if panes:
+		_whole_glass = panes.mesh
+	for i in _cut_targets.size():
+		var panel := _cut_targets[i] as PanelCut
+		var moving: Array = _job.seams[i].moving
+		if not moving[Mesh.ARRAY_VERTEX].is_empty():
+			var lid := ArrayMesh.new()
+			lid.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,moving)
+			panel.mesh = lid
+		if panel.has_meta("awaiting_skin"):
+			panel.remove_meta("awaiting_skin")
+			panel.fit_window(stats.style,CarModel.shape(stats.style),stats.body,_model)
+		if panel.side_glass:
+			panes.mesh = panel.remove_fixed_pane(panes.mesh)
+	_cut_targets.clear()
+	_job = null
+	while not _pending_hits.is_empty() and not _job:
+		_apply_hit.callv(_pending_hits.pop_front())
+	var elapsed := Time.get_ticks_usec()-began
+	damage_apply_us += elapsed
+	damage_peak_us = maxi(damage_peak_us,elapsed)
 
 
 ## The in-car view rig (dashboard, wheel, rev needle), shown only in the cockpit camera.

@@ -1488,6 +1488,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	var last_probe := Time.get_ticks_msec()
 	var damage_samples := 0
 	var damage_us := 0
+	var contact_peak_us := 0
 	var next_bump := float(sc.get("bump", 0))
 	var stuck_events := 0
 	GameLog.note("TEST", "scenario start: %s (stage %d, %d s)" % [str(sc["label"]), int(sc["stage"]), int(sc["secs"])])
@@ -1563,7 +1564,9 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			var impact := target.pos + target.right_axis()*target.half_wid
 			var began := Time.get_ticks_usec()
 			target.add_damage(impact,16.)
-			damage_us += Time.get_ticks_usec()-began
+			var contact_us := Time.get_ticks_usec()-began
+			damage_us += contact_us
+			contact_peak_us = maxi(contact_peak_us,contact_us)
 			damage_samples += 1
 		if next_bump > 0.0 and float(now - t0) / 1000.0 > next_bump and race.state == Race.State.RACING:
 			next_bump += float(sc["bump"])
@@ -1588,6 +1591,12 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		if sc.get("damage_test",false):
 			res.damage_hits = damage_samples
 			res.damage_us = damage_us
+			res.contact_peak_us = contact_peak_us
+			res.apply_us = race.player.damage_apply_us
+			res.apply_peak_us = race.player.damage_peak_us
+			res.worker_us = race.player.damage_worker_us
+			res.damage_vertices = race.player.damage_vertex_count()
+			res.damage_pending = race.player.damage_pending()
 			res.dents = race.player.body_dents
 			res.hinges = race.player.loose_panels.size()
 		res.frames = frames.size()
