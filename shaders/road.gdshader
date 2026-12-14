@@ -328,8 +328,8 @@ void fragment() {
 			if (i >= lamp_n) break;
 			vec3 d = lamp_pts[i] - wpos;
 			float dist = max(length(d),0.001);
-			float fade = (1.0 - smoothstep(14.0, 38.0, dist)) * smoothstep(0.0, 2.0, d.y);
-			sp += lamp_tint * fade * pow(max(dot(rv, d / dist), 0.0), 38.0) / (1.0 + dist * 0.02);
+			float lamp_fade = (1.0 - smoothstep(14.0, 38.0, dist)) * smoothstep(0.0, 2.0, d.y);
+			sp += lamp_tint * lamp_fade * pow(max(dot(rv, d / dist), 0.0), 38.0) / (1.0 + dist * 0.02);
 			if (streak > 0.0) {
 				// A lamp's image on wet tarmac is stretched along the line of sight: narrow across, long toward the viewer.
 				vec2 g = lamp_pts[i].xz - wpos.xz;
@@ -338,7 +338,7 @@ void fragment() {
 				float wd = 0.35 + 0.012 * vgl;
 				float reach = 2.5 + max(d.y, 0.0) * 2.6 + 0.05 * vgl;
 				float sh = exp(-(across * across) / (wd * wd)) * smoothstep(-0.4, 0.5, along) * exp(-max(along, 0.0) * 1.8 / reach);
-				sk += lamp_tint * fade * sh / (1.0 + dist * 0.015);
+				sk += lamp_tint * lamp_fade * sh / (1.0 + dist * 0.015);
 			}
 		}
 		EMISSION += mix(sp, sk * graze * 2.4 + sp * 0.35, streak) * refl * puddle * wet * 1.5;
