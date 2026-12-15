@@ -3,14 +3,25 @@ extends "res://scripts/main.gd"
 func _run_shot() -> void:
 	Settings.apply_preset("high")
 	Game.stage_index = int(_shot.get("stage", 17))
-	Game.time_of_day = 1
-	Game.weather_override = 1
+	Game.time_of_day = int(_arg_float("--tod=", 1.0))
+	Game.weather_override = int(_arg_float("--wx=", 1.0))
+	if OS.get_cmdline_user_args().has("--rxrace"):
+		Game.mode = Game.Mode.RACE
+		Settings.set_value("opponents", 5)
 	await _start_race()
-	race.player.place_at(6000.0, 0.0)
+	if not OS.get_cmdline_user_args().has("--rxrace"):
+		race.player.place_at(6000.0, 0.0)
 	if race.camera:
-		race.camera.force_view = 4
+		race.camera.force_view = int(_arg_float("--cam=", 4.0))
 	for frame in 90:
 		await get_tree().process_frame
+	var tp := 0.0
+	var tph := 0.0
+	for frame in 120:
+		await get_tree().process_frame
+		tp += Performance.get_monitor(Performance.TIME_PROCESS)
+		tph += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
+	print("DP CPU process ms=", snappedf(tp / 120.0 * 1000.0, 0.01), " physics ms=", snappedf(tph / 120.0 * 1000.0, 0.01), " nodes=", Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	await RenderingServer.frame_post_draw
 	var vp := get_viewport().get_viewport_rid()
 	print("DP total draws=", RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME))
