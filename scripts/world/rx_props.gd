@@ -1362,54 +1362,59 @@ func _ground_y(v: Vector3) -> float:
 	return track.terrain.height(Vector2(v.x, v.z)) if track.terrain else v.y - 18.0
 
 
-const SPONSORS := ["PAPERFUEL", "FOLDWORKS", "TURBOFLAP", "INKWELL OIL", "CRAFTLINE", "SCISSOR TYRES", "GLUESTICK", "CARDBOARD CUP"]
+var _board_mats := {}
+const SPONSOR_ART := ["paperrally", "plasmora", "marblix", "polyform", "reposhelf"]
 
 
-## Very large sponsor boards along the outside of the straight walls, standing on the ground below the raised stands.
+## The printed board art, lit evenly (the wall's own shadow would otherwise leave it dark).
+func _board_material(art: String) -> StandardMaterial3D:
+	if not _board_mats.has(art):
+		var m := Scenery.decal_material("res://assets/sponsors/%s_billboard.png" % art).duplicate() as StandardMaterial3D
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = Color(0.9, 0.88, 0.84)
+		m.emission_enabled = false
+		_board_mats[art] = m
+	return _board_mats[art]
+
+
+## Very large sponsor boards along the outside of the straight walls, standing on the ground below the raised stands. They
+## carry the game's own printed sponsor artwork (Paper Rally, Plasmora, Marblix, Polyform, Reposhelf).
 func _sponsor_boards(b: PaperKit.Builder, a: Vector2, z: Vector2, n: Vector2, seg: int) -> void:
 	var length := a.distance_to(z)
 	var count := int(length / 46.0)
 	if count < 1:
 		return
-	var palette := [Color("#c8553d"), Color("#3f6fa8"), Color("#2f7a58"), Color("#e8b04a"), Color("#6a5a9a"), Color("#b35443")]
 	var outward := Vector3(n.x, 0.0, n.y)
 	var along := Vector3(z.x - a.x, 0.0, z.y - a.y).normalized()
+	var half := 17.0
 	for k in count:
 		var centre2 := a.lerp(z, (float(k) + 0.5) / float(count)) + n * 17.2
-		var half := 17.0
-		var p0 := Vector2(centre2.x, centre2.y) - Vector2(along.x, along.z) * half
-		var p1 := Vector2(centre2.x, centre2.y) + Vector2(along.x, along.z) * half
+		var p0 := centre2 - Vector2(along.x, along.z) * half
+		var p1 := centre2 + Vector2(along.x, along.z) * half
 		var ground := -1000.0
 		for t in 5:
 			var q := p0.lerp(p1, float(t) / 4.0)
 			ground = maxf(ground, track.terrain.height(q) if track.terrain else 0.0)
 		var y0 := ground + 1.2
-		var y1 := y0 + 21.0
-		var col: Color = palette[(seg + k * 3) % palette.size()]
+		var y1 := y0 + half   # the artwork is 2:1
 		var out := outward * 0.15
 		var v0 := Vector3(p0.x, y0, p0.y) + out
 		var v1 := Vector3(p1.x, y0, p1.y) + out
 		var v2 := Vector3(p1.x, y1, p1.y) + out
 		var v3 := Vector3(p0.x, y1, p0.y) + out
-		b.quad(v0 - along * 0.6 - Vector3.UP * 0.6, v1 + along * 0.6 - Vector3.UP * 0.6, v2 + along * 0.6 + Vector3.UP * 0.6, v3 - along * 0.6 + Vector3.UP * 0.6, outward, PaperKit.lin(Color("#2b2b2e")))
-		b.quad(v0 + outward * 0.05, v1 + outward * 0.05, v2 + outward * 0.05, v3 + outward * 0.05, outward, PaperKit.lin(col))
-		var band := Vector3.UP * 2.2
-		b.quad(v0 + outward * 0.07 + band, v1 + outward * 0.07 + band, v1 + outward * 0.07 + band * 1.6, v0 + outward * 0.07 + band * 1.6, outward, PaperKit.lin(PaperKit.CREAM))
-		var label := Label3D.new()
-		label.text = SPONSORS[(seg + k * 5) % SPONSORS.size()]
-		var chars := float(label.text.length())
-		label.font = PaperTheme.font()
-		label.font_size = 160
-		label.pixel_size = clampf(29.0 / (chars * 0.62 * 160.0), 0.02, 0.05)   # the name fills most of the board's width
-		label.modulate = Color("#2b2b2e") if col == palette[3] else PaperKit.CREAM
-		label.outline_size = 0
-		label.shaded = false
-		label.double_sided = false
-		label.width = 4000.0
-		label.position = (v0 + v2) * 0.5 + outward * 0.12 + Vector3.UP * 0.2
-		label.basis = Basis.looking_at(-outward, Vector3.UP)
-		add_child(label)
-
+		var pad := along * 0.8 + Vector3.UP * 0.8
+		b.quad(v0 - pad, v1 + along * 0.8 - Vector3.UP * 0.8, v2 + pad, v3 - along * 0.8 + Vector3.UP * 0.8, outward, PaperKit.lin(Color("#2b2b2e")))
+		b.quad(v0 + outward * 0.05, v1 + outward * 0.05, v2 + outward * 0.05, v3 + outward * 0.05, outward, PaperKit.lin(PaperKit.CREAM))
+		var art: String = SPONSOR_ART[(seg + k * 2) % SPONSOR_ART.size()]
+		var quad := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(half * 2.0, half)
+		quad.mesh = qm
+		quad.material_override = _board_material(art)
+		quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		quad.basis = Basis(Vector3.UP.cross(outward).normalized(), Vector3.UP, outward)
+		quad.position = (v0 + v2) * 0.5 + outward * 0.1
+		add_child(quad)
 
 
 ## True when a ground point lies on or close beside the Joker lane (it measures sideways from the nearest road point).
