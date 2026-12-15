@@ -11,11 +11,12 @@ var track: Track
 var caps := PackedFloat32Array()     # speed each sample can be taken at on its own
 var plan := PackedFloat32Array()     # that, limited by what the car can brake down to in time
 var brake_decel := 20.0
-var _corner_floor := {}              # corner -> slowest sample speed inside it
+var top_speed := 80.0
 
 
 func setup(t: Track, mu: float, braking: float, accel: float, v_top: float) -> void:
 	track = t
+	top_speed = v_top
 	brake_decel = braking * SAFE_BRAKE
 	caps = t.limit_profile(mu * SAFE_GRIP, v_top)
 	# What the car may still be doing at each point if it is to brake down in time for everything beyond it (no acceleration
@@ -27,12 +28,6 @@ func setup(t: Track, mu: float, braking: float, accel: float, v_top: float) -> v
 			plan[i] = minf(plan[i], sqrt(plan[i + 1] * plan[i + 1] + 2.0 * brake_decel * Track.STEP))
 		if t.circuit:
 			plan[n - 1] = minf(plan[n - 1], sqrt(plan[0] * plan[0] + 2.0 * brake_decel * Track.STEP))
-	_corner_floor.clear()
-	for c: Dictionary in t.corners:
-		var lowest := 999.0
-		for i in range(t.index_at(float(c["s0"])), t.index_at(float(c["s1"])) + 1):
-			lowest = minf(lowest, caps[i])
-		_corner_floor[int(float(c["s0"]) * 10.0)] = lowest
 
 
 func ready() -> bool:
@@ -58,14 +53,15 @@ func brake_for(level: int, speed: float, s: float) -> Vector2:
 	return Vector2(brake, keep)
 
 
-## How a corner looks at the speed the car is doing now: 0 green (easily made), 1 yellow (about right), 2 red (too fast).
-## `distance` is how far ahead its entry is.
-func corner_state(corner: Dictionary, speed: float, distance: float) -> int:
-	var floor_speed: float = _corner_floor.get(int(float(corner["s0"]) * 10.0), 20.0)
-	var can_carry := sqrt(floor_speed * floor_speed + 2.0 * brake_decel * maxf(distance, 0.0))
-	var ratio := speed / maxf(can_carry, 1.0)
-	if ratio > 1.0:
+## How the road at `station` looks at the speed the car is doing now: 0 green (easily made), 1 yellow (about right),
+## 2 red (too fast, slow more). Straights the car can take flat out are always green.
+func point_state(speed: float, station: float) -> int:
+	var allowed := plan[track.index_at(station)]
+	if allowed >= top_speed * 0.97:
+		return 0
+	var ratio := speed / maxf(allowed, 1.0)
+	if ratio > 1.04:
 		return 2
-	if ratio > 0.8:
+	if ratio > 0.9:
 		return 1
 	return 0

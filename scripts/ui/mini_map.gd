@@ -11,8 +11,8 @@ var _start := Vector2.ZERO
 
 func setup(track: Track) -> void:
 	var box := track.bounds()
-	var pad := 14.0
-	var panel := Vector2(212, 212)
+	var pad := 10.0
+	var panel := Vector2(180, 180)
 	var inner := panel - Vector2(pad, pad) * 2.0
 	_scale = minf(inner.x / maxf(box.size.x, 1.0), inner.y / maxf(box.size.y, 1.0))
 	_origin = Vector2(pad, pad) + (inner - box.size * _scale) * 0.5 - box.position * _scale
@@ -35,10 +35,9 @@ func set_cars(cars: Array) -> void:
 
 
 func _draw() -> void:
-	draw_style_box(PaperTheme.box(Color(PaperTheme.CREAM, 0.82), PaperTheme.EDGE, 2, 10, 4), Rect2(Vector2.ZERO, size))
 	if _line.size() > 1:
-		draw_polyline(_line, Color(PaperTheme.EDGE, 0.9), 7.0, true)
-		draw_polyline(_line, Color("#f6efe0"), 3.5, true)
+		draw_polyline(_line, Color(0.14, 0.09, 0.05, 0.85), 8.0, true)
+		draw_polyline(_line, Color("#f6efe0"), 4.0, true)
 		draw_circle(_start, 4.0, PaperTheme.EDGE)
 	for m: Array in _cars:
 		var at := _to_map(m[0])

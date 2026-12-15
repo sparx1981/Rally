@@ -1,100 +1,112 @@
 class_name TrackAssist
 extends Node3D
-## Track Assist: a pair of posts and a strip across the road at the entry of the next few corners, coloured by how the
-## car's speed fits the corner: green easily made, yellow about right, red too fast.
+## Track Assist: cut-paper chevrons laid along the road ahead, pointing the way and coloured by how the car's speed suits
+## the road there: green easily made, yellow about right, red slow down more.
 
-const REACH := 190.0
-const COLOURS := [Color("#3fc25a"), Color("#f4c52e"), Color("#ec3b2c")]
-const SETS := 3
+const SPACING := 7.0
+const COUNT := 20
+const COLOURS := [Color("#3fd07c"), Color("#ffd23f"), Color("#ff4a3a")]
 
 var assist: DriverAssist
-var _sets: Array = []
+var _fill: MultiMeshInstance3D
+var _edge: MultiMeshInstance3D
+var _tints := {}   # station slot -> current colour, so a chevron eases between states instead of flicking
 
 
 func setup(a: DriverAssist) -> void:
 	assist = a
-	for k in SETS:
-		var root := Node3D.new()
-		add_child(root)
-		root.visible = false
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = COLOURS[0]
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		var strip_mat := mat.duplicate() as StandardMaterial3D
-		strip_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		var posts: Array = []
-		for side in 2:
-			var post := MeshInstance3D.new()
-			var box := BoxMesh.new()
-			box.size = Vector3(0.32, 2.0, 0.32)
-			post.mesh = box
-			post.material_override = mat
-			post.position = Vector3(0, 1.0, 0)
-			post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			root.add_child(post)
-			var cap := MeshInstance3D.new()
-			var sph := SphereMesh.new()
-			sph.radius = 0.38
-			sph.height = 0.76
-			cap.mesh = sph
-			cap.material_override = mat
-			cap.position = Vector3(0, 2.25, 0)
-			cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			root.add_child(cap)
-			posts.append([post, cap])
-		var strip := MeshInstance3D.new()
-		var quad := PlaneMesh.new()
-		quad.size = Vector2(1.0, 1.0)
-		strip.mesh = quad
-		strip.material_override = strip_mat
-		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(strip)
-		_sets.append({"root": root, "posts": posts, "strip": strip, "mat": mat, "strip_mat": strip_mat, "tint": Color(COLOURS[0])})
+	var mesh := _chevron_mesh()
+	_fill = _layer(mesh, 0.0)
+	_edge = _layer(mesh, -1.0)
+
+
+func _layer(mesh: Mesh, bias: float) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = COUNT
+	mm.visible_instance_count = 0
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.render_priority = 2 + int(bias)
+	var inst := MultiMeshInstance3D.new()
+	inst.multimesh = mm
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(inst)
+	return inst
+
+
+## A flat chevron pointing along -Z, one unit wide each side.
+func _chevron_mesh() -> ArrayMesh:
+	var p := PackedVector3Array([
+		Vector3(0, 0, -1.0), Vector3(1.0, 0, 0.15), Vector3(1.0, 0, 0.75), Vector3(0, 0, -0.34),
+		Vector3(-1.0, 0, 0.75), Vector3(-1.0, 0, 0.15)])
+	var idx := PackedInt32Array([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5])
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = p
+	arr[Mesh.ARRAY_INDEX] = idx
+	var nrm := PackedVector3Array()
+	var col := PackedColorArray()
+	for k in p.size():
+		nrm.append(Vector3.UP)
+		col.append(Color.WHITE)
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	arr[Mesh.ARRAY_COLOR] = col
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
 
 
 func update(s: float, speed: float, dt: float) -> void:
 	if assist == null or not assist.ready():
 		return
 	var tr := assist.track
-	var found: Array = []
-	for c: Dictionary in tr.corners:
-		var ahead := float(c["s0"]) - 10.0 - s
+	var first := int(floor(s / SPACING)) + 1
+	var shown := 0
+	var live := {}
+	for k in COUNT:
+		var slot := first + k
+		var st := float(slot) * SPACING
+		var d := st - s
+		var at := st
 		if tr.circuit:
-			ahead = fposmod(ahead + 6.0, tr.length) - 6.0   # (-6 .. length-6): a corner just passed counts as behind, not a lap ahead
-		if ahead > -6.0 and ahead < REACH:
-			found.append([ahead, c])
-	found.sort_custom(func(a, b): return a[0] < b[0])
-	for k in SETS:
-		var ms: Dictionary = _sets[k]
-		var root: Node3D = ms["root"]
-		if k >= found.size():
-			root.visible = false
-			continue
-		var ahead: float = found[k][0]
-		var corner: Dictionary = found[k][1]
-		var at := float(corner["s0"]) - 10.0
+			at = fposmod(st, tr.length)
+		elif at > tr.finish_s:
+			break
 		var i := tr.index_at(at)
+		var i0 := tr.index_at(at - 2.0)
+		var i1 := tr.index_at(at + 2.0)
 		var p := tr.pts[i]
-		var n := tr.nrm[i]
+		var rise := (tr.road_h_i(i1) - tr.road_h_i(i0)) / maxf(Track.STEP * 2.0, 0.1)
+		var fwd := Vector3(tr.tang[i].x, rise, tr.tang[i].y).normalized()
+		var zb := -fwd
+		var xb := Vector3.UP.cross(zb).normalized()
+		var yb := zb.cross(xb)
 		var half := tr.road_half_width(at)
-		root.visible = true
-		root.position = Vector3(p.x, tr.road_h_i(i) + Stage.ROAD_Y, p.y)
-		var state := assist.corner_state(corner, speed, maxf(ahead, 0.0))
-		var want: Color = COLOURS[state]
-		var tint: Color = ms["tint"]
-		tint = tint.lerp(want, clampf(dt * 8.0, 0.0, 1.0))
-		ms["tint"] = tint
-		(ms["mat"] as StandardMaterial3D).albedo_color = tint
-		(ms["strip_mat"] as StandardMaterial3D).albedo_color = Color(tint, 0.42)
-		# Posts stand on the road edges, the strip lies across the road between them.
-		var lateral := Vector3(n.x, 0, n.y)
-		var posts: Array = ms["posts"]
-		for side in 2:
-			var off := lateral * (half + 0.5) * (-1.0 if side == 0 else 1.0)
-			for node: MeshInstance3D in posts[side]:
-				node.position = Vector3(off.x, node.position.y, off.z)
-		var strip: MeshInstance3D = ms["strip"]
-		strip.position = Vector3(0, 0.07, 0)
-		strip.scale = Vector3(half * 2.0, 1.0, 2.4)
-		strip.rotation = Vector3(0, atan2(-n.y, n.x), 0)
+		var wide := clampf(half * 0.4, 1.0, 2.2)
+		var long := wide * 1.15
+		var y := tr.road_h_i(i) + Stage.ROAD_Y + 0.05 + d * 0.0012
+		var near := smoothstep(2.0, 12.0, d)
+		var far := 1.0 - smoothstep(COUNT * SPACING * 0.55, COUNT * SPACING, d)
+		var fade := near * far
+		var want: Color = COLOURS[assist.point_state(speed, at)]
+		var tint: Color = _tints.get(slot, want)
+		tint = tint.lerp(want, clampf(dt * 9.0, 0.0, 1.0))
+		live[slot] = tint
+		var body := Basis(xb * wide, yb, zb * long)
+		var origin := Vector3(p.x, y, p.y)
+		(_fill.multimesh as MultiMesh).set_instance_transform(shown, Transform3D(body, origin))
+		(_fill.multimesh as MultiMesh).set_instance_color(shown, Color(tint, 0.9 * fade))
+		var back := Basis(xb * wide * 1.22, yb, zb * long * 1.22)
+		(_edge.multimesh as MultiMesh).set_instance_transform(shown, Transform3D(back, origin - Vector3(0, 0.012, 0)))
+		(_edge.multimesh as MultiMesh).set_instance_color(shown, Color(0.12, 0.08, 0.05, 0.42 * fade))
+		shown += 1
+	_tints = live
+	(_fill.multimesh as MultiMesh).visible_instance_count = shown
+	(_edge.multimesh as MultiMesh).visible_instance_count = shown

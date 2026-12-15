@@ -87,12 +87,12 @@ func _ready() -> void:
 	minimap = MiniMap.new()
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(minimap)
-	minimap.anchor_left = 1.0
-	minimap.anchor_right = 1.0
-	minimap.offset_left = -232
-	minimap.offset_right = -20
-	minimap.offset_top = 232
-	minimap.offset_bottom = 444
+	# Top left, under the time and best-time tags: the right side holds the camera, position and Joker tags and, on a
+	# phone, the handbrake button sits low on the right.
+	minimap.offset_left = 20
+	minimap.offset_right = 200
+	minimap.offset_top = 150
+	minimap.offset_bottom = 330
 	minimap.visible = false
 	var cc := CenterContainer.new()
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -132,14 +132,14 @@ func _ready() -> void:
 	debug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(debug_panel)
 	debug_panel.offset_left = 12
-	debug_panel.offset_top = 172
+	debug_panel.offset_top = 340
 	debug_label = Label.new()
 	debug_label.add_theme_font_size_override("font_size", 14)
 	debug_label.add_theme_color_override("font_color", Color("#e8ffd8"))
 	debug_label.add_theme_constant_override("line_spacing", 0)
 	debug_panel.add_child(debug_label)
 	fps_label = Label.new()
-	fps_label.position = Vector2(24, 140)
+	fps_label.position = Vector2(280, 34)
 	fps_label.add_theme_font_size_override("font_size", 18)
 	add_child(fps_label)
 
