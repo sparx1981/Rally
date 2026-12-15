@@ -994,6 +994,7 @@ func _build_chunk(cid: int) -> void:
 				cs.mesh = _contact_mesh
 				cs.material_override = _contact_mat
 				cs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				cs.visibility_range_end = 60.0   # a soft pool is too faint to see further off; it used to draw for every standing piece in view
 				cs.position = Vector3(crect.x, 0.012, crect.y)
 				cs.scale = Vector3(crect.z, 1.0, crect.w)
 				mi.add_child(cs)
