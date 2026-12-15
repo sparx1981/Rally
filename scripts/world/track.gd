@@ -236,6 +236,10 @@ func on_stacked_span(station: float, margin := 0.0) -> bool:
 	return not stacked_crossing.is_empty() and absf(station - float(stacked_crossing.upper)) <= float(stacked_crossing.half) + margin
 
 
+func on_helix_span(station: float, margin := 0.0) -> bool:
+	return not helix.is_empty() and station >= float(helix.s0) - margin and station <= float(helix.s1) + margin
+
+
 func crossing_near(p: Vector2) -> bool:
 	return not stacked_crossing.is_empty() and p.distance_squared_to(stacked_crossing.center) < 40.0 * 40.0
 

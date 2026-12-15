@@ -53,6 +53,7 @@ uniform sampler2D craft_finish : hint_default_white, filter_linear_mipmap_anisot
 uniform float craft_finish_strength = 0.0;
 uniform float craft_finish_scale = 1.0;
 uniform bool craft_finish_world = false;
+uniform bool craft_finish_tone = false;   // the finish tile is a colour ratio (RGB, 0.5 = unchanged) plus height (A), baked in SubCraft by tools/subcraft/bake_worn.py: rust, soot, brick
 uniform float car_detail_bias = 0.0;   // mip bias: 1 on Medium
 uniform vec3 glow_color : source_color = vec3(1.0, 0.77, 0.35);
 // Car glass (recognised by its printed colour) mirrors the sky, with a faint glint of the lights at night.
@@ -191,7 +192,11 @@ void fragment() {
 		vec3 p = craft_finish_world ? wp3 : obj_pos;
 		vec2 uv = n.y > max(n.x, n.z) ? p.xz : vec2(n.x > n.z ? p.z : p.x, p.y);
 		vec4 finish = texture(craft_finish, uv * craft_finish_scale);
-		c *= 1.0 + ((finish.b - 0.5) * 1.5 + (finish.a - 0.5) * 0.28) * craft_finish_strength;
+		if (craft_finish_tone) {
+			c *= max(vec3(0.0), vec3(1.0) + (finish.rgb - vec3(0.5)) * 2.0 * craft_finish_strength) * (1.0 + (finish.a - 0.5) * 0.28 * craft_finish_strength);
+		} else {
+			c *= 1.0 + ((finish.b - 0.5) * 1.5 + (finish.a - 0.5) * 0.28) * craft_finish_strength;
+		}
 	}
 #endif
 #endif

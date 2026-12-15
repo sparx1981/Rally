@@ -260,6 +260,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 		rx_props = RxProps.new()
 		rx_props.name = "RallycrossProps"
 		add_child(rx_props)
+		rx_props.brick_material = worn_material("brick")
 		rx_props.build(track, def, paper_mat, tod > 0 or changing_light())
 		rx_props.set_lamp_level(_lamp_level)
 		for sd: Array in rx_props.solids:
@@ -302,7 +303,7 @@ func build_track_geometry() -> void:
 			helix_base = minf(helix_base, track.road_h_i(hi))
 		track.terrain.flatten_disc(track.helix.center, float(track.helix.R) + 8.0, helix_base - 0.2, 14.0)
 	if track.rx:
-		track.terrain.conform_to_road(track, 44.0 if bool(def.get("rx", {}).get("stadium", false)) else 0.0)
+		track.terrain.conform_to_road(track, 44.0 if bool(def.get("rx", {}).get("stadium", false)) else 0.0, helix_base if not track.helix.is_empty() else INF)
 	if not track.helix.is_empty():
 		# The embankments of the neighbouring raised road must not spill over the turns: level the footprint again.
 		track.terrain.flatten_disc(track.helix.center, float(track.helix.R) + 6.0, helix_base - 0.2, 10.0)
@@ -1028,7 +1029,7 @@ func _make_helix_structure() -> void:
 		b.box(Vector3.ZERO, Vector3(length, 1.1, 1.7), rib, concrete)
 	var mi := MeshInstance3D.new()
 	mi.mesh = b.mesh()
-	mi.material_override = paper_mat
+	mi.material_override = worn_material("rust")
 	add_child(mi)
 
 
@@ -2419,6 +2420,9 @@ func _barrier_footing(b: PaperKit.Builder, a: Vector2, z: Vector2, ya: float, yz
 			var low1 := minf(h1, track.terrain.height(p1) - 0.08)
 			if maxf(h0 - low0, h1 - low1) < 0.105:
 				continue
+			# Footings only fill shallow cuts; a deck standing on piers must not get a curtain down to the floor.
+			if minf(h0 - low0, h1 - low1) > 2.5:
+				continue
 			if side > 0. and maxf(h0-low0,h1-low1) > .16:
 				var across := Vector3(offset.x,0,offset.y)*2.
 				var top0 := Vector3(p0.x,h0,p0.y)
@@ -2452,7 +2456,8 @@ func _make_barriers() -> void:
 		var next_gate := s0 + 40.0 + fmod(s0 * 1.3, 50.0)
 		var s := s0
 		while s < s1:
-			var s_end := minf(s + 60.0, s1)
+			var in_helix := not track.helix.is_empty() and s >= float(track.helix.s0) - 30.0 and s <= float(track.helix.s1) + 30.0
+			var s_end := minf(s + (20.0 if in_helix else 60.0), s1)   # a corkscrew's rails come in short pieces so a turn's rail can hide with its road
 			var b := PaperKit.Builder.new(int(s))
 			var armco_mesh: ArrayMesh = _bar_mesh("armco_seg") if armco else null
 			var wire_mesh: ArrayMesh = _bar_mesh("wire_fence_seg") if kind == "fence" and fence_style == 5 else null
@@ -2554,6 +2559,9 @@ func _make_barriers() -> void:
 							next_board = k + 30.0
 				elif armco and armco_mesh != null:
 					b.add_mesh(armco_mesh, _bar_xf(p0, p1, y0, y1, track.nrm[i0] * side, 4.0))
+					if in_helix:
+						# A poured kerb under the rail on a raised turn: the rail sits on the deck edge instead of hovering over it.
+						_structural_member(b, Vector3(p0.x, y0 + 0.12, p0.y), Vector3(p1.x, y1 + 0.12, p1.y), 0.5, 0.58, Color("#b3ad9f"))
 				elif armco:
 					RxProps.guardrail(b,p0,p1,y0,y1,-track.nrm[i0]*side,-track.nrm[i1]*side,k>=next_post)
 				elif wire_mesh != null:
@@ -2604,6 +2612,8 @@ func _make_barriers() -> void:
 			add_child(mi)
 			if on_stack:
 				_stacked_extras.append(mi)
+			if in_helix and kind == "armco" and track.on_stacked_span((s + s_end) * 0.5):
+				_helix_chunks.append({"mi": mi, "y": track.road_h((s + s_end) * 0.5)})
 			s = s_end
 
 	var smi := MeshInstance3D.new()
@@ -3864,7 +3874,36 @@ func _sync_variants() -> void:
 	_sync_car_mat()
 
 
+## Old, weathered finishes baked in SubCraft (tools/subcraft/bake_worn.py): rusty concrete and sooty brick. They are the paper
+## material with a world-space colour-ratio tile on top, kept in step with it like the tunnel lining.
+const WORN := {
+	"rust": ["res://assets/textures/subcraft_worn_rust.png", 0.16, 0.95],
+	"brick": ["res://assets/textures/subcraft_brick_soot.png", 0.15, 1.3],
+}
+var _worn_mats := {}
+
+func worn_material(kind: String) -> ShaderMaterial:
+	if not _worn_mats.has(kind):
+		_worn_mats[kind] = paper_mat.duplicate() as ShaderMaterial
+	var m: ShaderMaterial = _worn_mats[kind]
+	if m.shader != paper_mat.shader:
+		m.shader = paper_mat.shader
+	for uniform in paper_mat.shader.get_shader_uniform_list():
+		var nm: String = uniform.name
+		if not nm.begins_with("craft_finish"):
+			m.set_shader_parameter(nm, paper_mat.get_shader_parameter(nm))
+	var spec: Array = WORN[kind]
+	m.set_shader_parameter("craft_finish", load(spec[0]))
+	m.set_shader_parameter("craft_finish_world", true)
+	m.set_shader_parameter("craft_finish_tone", true)
+	m.set_shader_parameter("craft_finish_scale", float(spec[1]))
+	m.set_shader_parameter("craft_finish_strength", float(spec[2]) if Settings.fx_level() >= 1 else 0.0)
+	return m
+
+
 func _sync_car_mat() -> void:
+	for kind: String in _worn_mats.keys():
+		worn_material(kind)
 	if _car_mat == null:
 		return
 	for u in paper_mat.shader.get_shader_uniform_list():
@@ -4919,6 +4958,23 @@ func _make_circuit_stands() -> void:
 	_crowd.append([stand, 1.0, randf() * TAU, true])
 
 
+## A pier or cross beam must never pass through another stretch of road: where a raised road crosses over a lower one
+## (a corkscrew's turns, the lap's exit over its entry) the deck is left to span the gap.
+func _pier_blocked(s: float, left: Vector2, right: Vector2, deck_c: float) -> bool:
+	var n := track.pts.size()
+	for j in range(0, n, 2):
+		if absf(track.dist[j] - s) < 40.0:
+			continue   # the same road
+		var reach := track.road_half_width(track.dist[j]) + 1.8
+		var hj := track.road_h_i(j)
+		if hj > deck_c - 0.8 or hj < track.terrain.height(track.pts[j]) - 1.0:
+			continue
+		for q: Vector2 in [left, right, (left + right) * 0.5]:
+			if track.pts[j].distance_to(q) < reach:
+				return true
+	return false
+
+
 ## Rallycross: concrete piers and a cross beam under any stretch of road that stands clear of the ground,
 ## so no deck or ramp appears to float.
 func _rx_supports() -> void:
@@ -4935,6 +4991,9 @@ func _rx_supports() -> void:
 			if deck_c - floor_c > 1.8:
 				var left := track.pts[i] - track.nrm[i] * (hw - 1.4)
 				var right := track.pts[i] + track.nrm[i] * (hw - 1.4)
+				if _pier_blocked(s, left, right, deck_c):
+					s += 12.0
+					continue
 				for q: Vector2 in [left, right]:
 					var lat := (q - track.pts[i]).dot(track.nrm[i])
 					var top := deck_c + lat * track.bank_slope(i) - 0.5

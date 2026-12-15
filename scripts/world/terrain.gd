@@ -418,7 +418,9 @@ func build_meshes(parent: Node3D, mat: Material, chunk := 28, track: Track = nul
 ## Level the ground in a disc (the parc fermé lot), blending out over the rim.
 ## Rallycross circuits: make the ground meet the road surface exactly (banking, wide bowls, the Joker lane),
 ## with an embankment that eases out to the surrounding land, so no road is buried or left floating.
-func conform_to_road(track: Track, hold := 0.0) -> void:
+## ceiling: the ground never rises above this level to meet a road. Raised roads above it stand on piers (a viaduct) over a
+## level stadium floor, instead of an earth embankment whose fill would wall in the lower roads.
+func conform_to_road(track: Track, hold := 0.0, ceiling := INF) -> void:
 	var free := PackedByteArray()
 	free.resize(nx * nz)
 	var total := nx * nz
@@ -444,7 +446,7 @@ func conform_to_road(track: Track, hold := 0.0) -> void:
 	sink_i.resize(n)
 	for i in n:
 		var si := track.dist[i]
-		base_i[i] = track.road_h(si)
+		base_i[i] = minf(track.road_h(si), ceiling)
 		var gr := absf(track.road_h(si + 4.0) - track.road_h(si - 4.0)) / 8.0
 		# The grid is coarse: sink the ground by the road's tilt across a quarter cell so it never pokes through.
 		sink_i[i] = 0.22 + cell * 0.3 * (absf(track.bank_slope(i)) + gr)
@@ -467,8 +469,8 @@ func conform_to_road(track: Track, hold := 0.0) -> void:
 	var reach := 46.0
 	var rc := int(ceil(reach / cell))
 	for i in range(0, n, 2):
-		if track.on_stacked_span(track.dist[i]):
-			continue
+		if track.on_stacked_span(track.dist[i]) and not track.on_helix_span(track.dist[i]):
+			continue   # (a corkscrew's turns count as ground-level road here: the ceiling holds the floor at their lowest turn)
 		var p := track.pts[i]
 		var cx := int((p.x - origin.x) / cell)
 		var cz := int((p.y - origin.y) / cell)

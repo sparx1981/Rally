@@ -30,6 +30,7 @@ var _celebrate_t := 0.0
 var _burst_t := 0.0
 var _confetti_t := 0.0
 var solids: Array = []        # [Vector2 position, radius] the car cannot drive through
+var brick_material: Material   # weathered brick for the hall and chimneys (set by the stage)
 
 
 func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
@@ -43,8 +44,9 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	_lamp_mat.emission = Color("#ffe9a0")
 	_lamp_mat.emission_energy_multiplier = 0.85 if night else 0.25
 	var b := PaperKit.Builder.new(int(d.seed))
+	var landmark_b := PaperKit.Builder.new(int(d.seed) + 77)   # the brick landmarks get their own weathered brick material
 	if d.has("rx"):
-		_landmarks(b, d.rx)   # first, so trackside props keep clear of them
+		_landmarks(landmark_b, d.rx)   # first, so trackside props keep clear of them
 	_control_tower(b)
 	_floodlights(b)
 	if not d.has("rx"):
@@ -79,6 +81,11 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	mi.mesh = b.mesh()
 	mi.material_override = material
 	add_child(mi)
+	if landmark_b.v.size() > 0:
+		var lmi := MeshInstance3D.new()
+		lmi.mesh = landmark_b.mesh()
+		lmi.material_override = brick_material if brick_material != null else material
+		add_child(lmi)
 	if d.has("rx"):
 		_drone()
 		_video_screens()
@@ -1607,7 +1614,7 @@ func _brick_hall(b: PaperKit.Builder, c: Vector2, w: float, d: float, h: float) 
 		for oz: float in [-0.5, 0.5]:
 			base = minf(base, track.terrain.height(c + Vector2(ox * w, oz * d)) if track.terrain else 0.0)
 	var I := Transform3D(Basis.IDENTITY, Vector3(c.x, base, c.y))
-	var brick := Color("#a8553c")
+	var brick := Color("#b8644a")
 	var dark := Color("#6e3426")
 	var glass := Color("#4f7487")
 	b.box(Vector3(0, h * 0.5 - 4.0, 0), Vector3(w, h + 8.0, d), I, brick)
@@ -1658,20 +1665,31 @@ func _chimney(b: PaperKit.Builder, p: Vector2, sc: float) -> void:
 	solids.append([p, 4.8 * sc])
 
 
-## Refresh the drone's picture a few times a second while any screen is within reach of the player.
+## Refresh the drone's picture quickly, but only while a screen is actually in view of the player's camera:
+## the shared feed costs a second scene render, so it idles whenever every screen is behind the camera or out of range.
 func _feed_step(delta: float) -> void:
 	if _feed_vp == null:
 		return
 	_feed_t -= delta
 	if _feed_t > 0.0:
 		return
-	_feed_t = 0.22
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
 	for sp in _screens:
-		if sp.distance_to(_focus) < 130.0:
+		if sp.distance_to(cam.global_position) > 190.0:
+			continue
+		var seen := false
+		for off: Vector3 in [Vector3.ZERO, Vector3(9, 0, 0), Vector3(-9, 0, 0), Vector3(0, 0, 9), Vector3(0, 0, -9), Vector3(0, 5, 0)]:
+			if cam.is_position_in_frustum(sp + off):
+				seen = true
+				break
+		if seen:
+			_feed_t = 0.05 if Settings.fx_level() >= 2 else 0.075   # about 20 or 13 pictures a second, up from 4.5
 			_feed_cam.transform = _gimbal.global_transform
 			_feed_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 			return
-
+	_feed_t = 0.1   # nothing in view: look again in a tenth of a second
 
 func _drone() -> void:
 	if track.corners.is_empty():
