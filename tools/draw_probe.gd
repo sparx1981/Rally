@@ -33,6 +33,14 @@ func _walk(n: Node, counts: Dictionary, group: String, depth: int) -> void:
 		if c is Node3D and not (c as Node3D).visible:
 			continue
 		var add := 0
+		if c is MeshInstance3D and group.begins_with("Stage/@MeshInstance"):
+			var mi := c as MeshInstance3D
+			var cam := get_viewport().get_camera_3d()
+			var d := mi.global_position.distance_to(cam.global_position) if cam else 0.0
+			if d < 160.0:
+				var m: Material = mi.material_override
+				var key := "near " + (m.get_class() + ":" + (str((m as ShaderMaterial).shader.resource_path.get_file()) if m is ShaderMaterial else str(m.resource_name)) if m else "nomat") + " surf=" + str(mi.mesh.get_surface_count() if mi.mesh else 0) + " shadow=" + str(mi.cast_shadow) + " vr=" + str(mi.visibility_range_end)
+				counts[key] = counts.get(key, 0) + 1
 		if c is MeshInstance3D:
 			add = (c as MeshInstance3D).get_surface_override_material_count()
 			add = maxi(add, 1)
