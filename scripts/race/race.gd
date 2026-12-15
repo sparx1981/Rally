@@ -52,6 +52,8 @@ var _prev_speed := 0.0
 var _log_t := 0.0
 var _log_state := State.COUNTDOWN
 var _laps := 0
+var driver_assist := DriverAssist.new()
+var track_assist: TrackAssist
 var _circuit_progress := {}
 var _lap_log := {}       # car -> race time at each completed lap
 var _joker_state := {}   # car -> {run, prev}
@@ -185,6 +187,11 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 	var mu := Car.BASE_MU * float(st["grip"]) * stage.grip()
 	var ideal := tr.ideal_time(mu * 0.95, player.profile_braking() * 0.85, player.profile_acceleration() * 0.75, player.top_speed())
 	medals = [ideal * 1.06, ideal * 1.3, ideal * 1.48]
+	if not attract:
+		driver_assist.setup(tr, mu, player.profile_braking(), player.profile_acceleration(), player.top_speed())
+		track_assist = TrackAssist.new()
+		add_child(track_assist)
+		track_assist.setup(driver_assist)
 	if attract:
 		for c in cars:
 			c.frozen = false
@@ -395,6 +402,9 @@ func _process(delta: float) -> void:
 		hud.set_controls_visible(state != State.DONE)
 	if not attract and state != State.DONE and not autopilot:
 		input.apply(player, dt)
+		_apply_assists(dt, true)
+	elif not attract:
+		_apply_assists(dt, false)
 	_update_state(dt)
 	# Plants lean away from the player's car as it passes (read by paper.gdshader); not on Low, not in the attract loop.
 	if player != null and not attract and Settings.fx_level() >= 2:
@@ -747,7 +757,7 @@ func _check_finish() -> void:
 			if _laps > 0 and stage.rx_props and (c == player or not _celebrated):
 				_celebrated = true
 				stage.rx_props.celebrate()
-			if _laps > 0 and not stage.track.joker.is_empty() and not c.joker_taken:
+			if _laps > 0 and not stage.track.joker.is_empty() and not c.joker_taken and not _tt_circuit():
 				c.joker_penalty = JOKER_PENALTY
 				c.finish_time += JOKER_PENALTY
 				if c == player:
@@ -907,6 +917,8 @@ func _update_circuit(car: Car) -> void:
 
 
 var _lap_start := 0.0
+var _minimap_ready := false
+var _tt_sub_key := ""
 var _splits_best := [0.0, 0.0, 0.0, 0.0]
 var _splits_now := [0.0, 0.0, 0.0, 0.0]
 var _best_lap := INF
@@ -957,13 +969,31 @@ func _update_joker(c: Car) -> void:
 ## Prompt the player to use the Joker lane while they still owe it.
 func _joker_prompt(dt: float) -> void:
 	var tr := stage.track
-	if attract or tr.joker.is_empty() or player.joker_taken or state != State.RACING:
+	if attract or tr.joker.is_empty() or player.joker_taken or state != State.RACING or _tt_circuit():
 		return
 	_joker_hint_t -= dt
 	var ahead := fposmod(float(tr.joker.s0) - player.s, tr.length)
 	if _joker_hint_t <= 0.0 and ahead < 130.0 and ahead > 20.0:
 		_joker_hint_t = 6.0
 		hud.show_hint_timed("JOKER LANE REQUIRED - LAST CHANCE" if player.lap + 1 >= _laps else "JOKER LANE AHEAD", 2.6)
+
+
+## Time Trial on a circuit scores the best single lap, not the total for every lap.
+## Automatic braking and the Track Assist posts, from the Assists settings.
+func _apply_assists(dt: float, driving: bool) -> void:
+	var level := int(Settings.g("auto_brake"))
+	if driving and level > 0 and state == State.RACING:
+		var help := driver_assist.brake_for(level, player.v_long, player.s)
+		player.brake = maxf(player.brake, help.x)
+		player.throttle *= help.y
+	if track_assist:
+		track_assist.visible = bool(Settings.g("track_assist")) and state != State.DONE
+		if track_assist.visible:
+			track_assist.update(player.s, player.speed(), dt)
+
+
+func _tt_circuit() -> bool:
+	return mode == Game.Mode.TIME_TRIAL and _laps > 0 and not attract
 
 
 func _race_time_for_bench() -> float:
@@ -1514,7 +1544,19 @@ func kind_label() -> String:
 
 func _update_hud() -> void:
 	hud.set_debug(_debug_text() if bool(Settings.g("debug_hud")) else "")
-	hud.set_time(race_time if state != State.DONE else player.finish_time)
+	if _tt_circuit():
+		# The clock shows the lap in progress (nothing before the first crossing of the line); after the run, the best lap.
+		var started: bool = _circuit_progress[player].started
+		hud.set_time(_best_lap if state == State.DONE and _best_lap < INF else (race_time - _lap_start if started else 0.0))
+		var lap_now := mini(int(_circuit_progress[player].completed) + 1, _laps)
+		var saved := Game.best_time(stage_index)
+		var best_now := minf(_best_lap, saved) if saved >= 0.0 else (_best_lap if _best_lap < INF else -1.0)
+		var sub_key := "%d|%.2f" % [lap_now, best_now]
+		if sub_key != _tt_sub_key:
+			_tt_sub_key = sub_key
+			hud.set_sub("Lap %d/%d   Best %s   Gold %s" % [lap_now, _laps, Game.fmt_time(best_now), Game.fmt_time(medals[0])])
+	else:
+		hud.set_time(race_time if state != State.DONE else player.finish_time)
 	hud.set_speed(player.speed(), player.gear)
 	hud.pace.set_note(stage.track.next_note(player.s, 70.0), player.s)
 	var tr := stage.track
@@ -1524,13 +1566,24 @@ func _update_hud() -> void:
 		var total := tr.length * _laps if _laps > 0 else tr.finish_s - tr.start_s
 		marks.append([1.0 if c.finished else clampf(_race_distance(c) / total, 0.0, 1.0), col, c == player])
 	hud.strip.marks = marks
+	hud.strip.visible = bool(Settings.g("hud_progress")) and _laps == 0
 	hud.strip.queue_redraw()
+	var show_map := bool(Settings.g("hud_minimap")) and _laps > 0 and not attract
+	hud.minimap.visible = show_map
+	if show_map:
+		if not _minimap_ready:
+			_minimap_ready = true
+			hud.minimap.setup(tr)
+		var dots: Array = []
+		for c in cars:
+			dots.append([c.pos, c.stats["body"], c == player])
+		hud.minimap.set_cars(dots)
 	if mode != Game.Mode.TIME_TRIAL:
 		var pos := _positions().find(player) + 1
 		var lap := mini(int(_circuit_progress[player].completed) + 1, _laps) if _laps > 0 else 0
 		var lap_text := "  Â·  Lap %d/%d" % [lap, _laps] if _laps > 0 else ""
 		hud.set_position_text("P%d/%d%s" % [pos, cars.size(), lap_text])
-	hud.set_joker(not tr.joker.is_empty() and not attract, player.joker_taken, player.lap + 1 >= _laps)
+	hud.set_joker(not tr.joker.is_empty() and not attract and not _tt_circuit(), player.joker_taken, player.lap + 1 >= _laps)
 	stage.set_lap_wear(player.lap + 1)
 	var wrong := player.vel.length() > 3.0 and player.vel.normalized().dot(tr.tang[player.track_i]) < -0.4
 	var lost := _off_track_time >= RECOVERY_WARNING and state == State.RACING
@@ -1564,7 +1617,18 @@ func _results() -> Dictionary:
 		if player.finish_time <= medals[i]:
 			medal = i
 			break
-	return {"rows": rows, "player_time": player.finish_time, "medal": medal, "medals": medals, "stage": stage_index}
+	var player_time: float = player.finish_time
+	if _tt_circuit() and _best_lap < INF:
+		player_time = _best_lap
+		medal = 3
+		for i in 3:
+			if player_time <= medals[i]:
+				medal = i
+				break
+		for row: Dictionary in rows:
+			if row["player"]:
+				row["time"] = player_time
+	return {"rows": rows, "player_time": player_time, "medal": medal, "medals": medals, "stage": stage_index}
 
 
 func resume_input() -> void:

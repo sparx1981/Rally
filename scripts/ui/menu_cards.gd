@@ -195,6 +195,19 @@ class Card:
 			var tapes := TapedCorners.new()
 			tapes.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			frame.add_child(tapes)
+			if bool(o.get("reverse_plate", false)):
+				# Circuits run the other way round: a small paper plate in the corner, the same style as the page title.
+				var overlay := Control.new()
+				overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				frame.add_child(overlay)
+				var plate := PaperTheme.plate("Reverse", 20)
+				plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				overlay.add_child(plate)
+				plate.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+				plate.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+				plate.grow_vertical = Control.GROW_DIRECTION_BEGIN
+				plate.offset_right = -8
+				plate.offset_bottom = -8
 			if str(o.get("badge", "")) != "":
 				var badge := Label.new()
 				badge.text = str(o.badge).to_upper()

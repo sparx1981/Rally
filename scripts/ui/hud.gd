@@ -20,6 +20,7 @@ var reset_button := Button.new()
 var hint_tag: PanelContainer
 var pace: PaceNote
 var strip: ProgressStrip
+var minimap: MiniMap
 var _center_t := 0.0
 
 
@@ -83,6 +84,16 @@ func _ready() -> void:
 	strip.anchor_right = 0.75
 	strip.offset_top = 14
 	strip.offset_bottom = 38
+	minimap = MiniMap.new()
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(minimap)
+	minimap.anchor_left = 1.0
+	minimap.anchor_right = 1.0
+	minimap.offset_left = -232
+	minimap.offset_right = -20
+	minimap.offset_top = 232
+	minimap.offset_bottom = 444
+	minimap.visible = false
 	var cc := CenterContainer.new()
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cc)

@@ -203,15 +203,6 @@ func _el_ogg(file: String, looped: bool) -> AudioStream:
 	return st
 
 
-## Settings > Audio preview of every exhaust sound in the bank: six single pops, and the pop string.
-const POP_PREVIEW := ["Pop 1", "Pop 2", "Pop 3", "Pop 4", "Pop 5", "Pop 6", "Pop string (3 s)"]
-
-
-func preview_pop(i: int) -> void:
-	var file := ("pop_%d" % i) if i < 6 else "pops"
-	_play_master(_el_ogg(file, false), 2.0)
-
-
 var _master_pool: Array[AudioStreamPlayer] = []
 var _master_i := 0
 

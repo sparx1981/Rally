@@ -12,7 +12,7 @@ var menu_layer: CanvasLayer
 var menu: Control
 var _back: Callable = Callable()
 var _paused := false
-const SETTINGS_TABS := ["Graphics", "Controls", "Audio & Haptics", "Debug", "Help"]
+const SETTINGS_TABS := ["Graphics", "Controls", "Assists", "Audio & Haptics", "Debug"]
 var _settings_tab := 0
 const OPP_CHOICES := [3, 5, 7, 9]
 const OPP_LABELS := ["3", "5", "7", "9"]
@@ -2067,14 +2067,13 @@ func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> voi
 		var sd: Dictionary = e.sd
 		# No text over the preview: only a small sticker for circuits and for reversed stages.
 		var stickers: Array[String] = []
-		if circuits:
-			stickers.append("Circuit")
-		if bool(e.reverse):
+		if bool(e.reverse) and not circuits:
 			stickers.append("Reverse")
 		var item := {"title": str(sd.name), "title_size": 25, "size": Vector2(260, 280), "badge": " · ".join(stickers),
 			"image": Catalog.stage_preview(e.preview)}
 		if circuits:
 			item["route"] = sd
+			item["reverse_plate"] = bool(e.reverse)
 		items.append(item)
 	# Open on the entry that matches the current stage; a given focus is a location (or circuit) number.
 	var start := 0
@@ -3327,7 +3326,6 @@ func _settings() -> void:
 				list.add_child(_choice("Supersampling (PC graphics card)", ["Off", "1.25x", "1.5x", "2x"], [1.0, 1.25, 1.5, 2.0].find(float(Settings.g("supersample"))) if [1.0, 1.25, 1.5, 2.0].has(float(Settings.g("supersample"))) else 0,
 					func(i): Settings.set_value("supersample", [1.0, 1.25, 1.5, 2.0][i])))
 			list.add_child(_choice("Shadows", ["Off", "Low", "High"], int(Settings.g("shadows")), func(i): Settings.set_value("shadows", i)))
-			list.add_child(_choice("Rear-view mirror (cockpit & bonnet)", RearMirror.NAMES, int(Settings.g("mirror")), func(i): Settings.set_value("mirror", i)))
 			list.add_child(_choice("Tilt-shift lens blur", ["Off", "Low", "High"], int(Settings.g("tilt_shift")), func(i): Settings.set_value("tilt_shift", i)))
 			list.add_child(_choice("Anti-aliasing (MSAA)", ["Off", "2x", "4x"], int(Settings.g("msaa")), func(i): Settings.set_value("msaa", i)))
 			list.add_child(_slider("Scenery density", 0.3, 1.0, 0.05, float(Settings.g("density")), func(v): Settings.set_value("density", v), "%d%%", 100.0))
@@ -3381,6 +3379,17 @@ func _settings() -> void:
 			list.add_child(_note(pad_txt + "  Menus: D-pad or left stick to move, A to select, B to go back. Driving: RT/A accelerate, LT/X brake, B/RB handbrake, Y reset, Start pause, Back/LB or the camera icon cycles camera views."))
 			list.add_child(_note("Keyboard: W/S or arrows, Space handbrake, R reset, C camera, Esc pause."))
 		2:
+			list.add_child(_section("Driving aids"))
+			list.add_child(_choice("Auto braking", ["None", "Helpful", "Full"], int(Settings.g("auto_brake")), func(i): Settings.set_value("auto_brake", i)))
+			list.add_child(_note("Helpful brakes lightly when you are carrying far too much speed into a corner. You still need to brake early and pick your line. Full brakes for every corner for you."))
+			list.add_child(_choice("Track assist", ["Off", "On"], 1 if Settings.g("track_assist") else 0, func(i): Settings.set_value("track_assist", i == 1)))
+			list.add_child(_note("Posts and a strip on the road show how your speed suits each corner ahead: red means slow down more, yellow means about right, green means you will easily make it."))
+			list.add_child(_section("HUD"))
+			list.add_child(_choice("Mini map (circuits only)", ["Off", "On"], 1 if Settings.g("hud_minimap") else 0, func(i): Settings.set_value("hud_minimap", i == 1)))
+			list.add_child(_choice("Stage progress (stages only)", ["Off", "On"], 1 if Settings.g("hud_progress") else 0, func(i): Settings.set_value("hud_progress", i == 1)))
+			list.add_child(_choice("Rear-view mirror (cockpit & bonnet)", RearMirror.NAMES, int(Settings.g("mirror")), func(i): Settings.set_value("mirror", i)))
+			list.add_child(_aligned_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings())))
+		3:
 			list.add_child(_choice("Haptics", ["Off", "On"], 1 if Settings.g("haptics") else 0, func(i): Settings.set_value("haptics", i == 1)))
 			list.add_child(_slider("Haptic strength", 0.2, 1.5, 0.1, float(Settings.g("haptic_strength")), func(v):
 				Settings.set_value("haptic_strength", v)
@@ -3399,7 +3408,6 @@ func _settings() -> void:
 			list.add_child(_slider("Road noise volume", 0.0, 1.0, 0.05, float(Settings.g("road_vol")), func(v): Settings.set_value("road_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Scenery pop-up sound volume", 0.0, 1.0, 0.05, float(Settings.g("popup_vol")), func(v): Settings.set_value("popup_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Exhaust pop volume", 0.0, 1.0, 0.05, float(Settings.g("pop_vol")), func(v): Settings.set_value("pop_vol", v), "%d%%", 100.0))
-			list.add_child(_choice("Hear exhaust sounds", Sfx.POP_PREVIEW, 0, func(i): Sfx.preview_pop(i)))
 			if RecordedEngine.has_trial_engines():
 				list.add_child(_choice("Engine sound (test banks)", ["Original", "Celica 1989", "Citroën DS3"], int(Settings.g("engine_set")), func(i): Settings.set_value("engine_set", i)))
 				list.add_child(_slider("Test engine depth", 0.0, 1.0, 0.05, float(Settings.g("engine_depth")), func(v): Settings.set_value("engine_depth", v), "%d%%", 100.0))
@@ -3432,15 +3440,13 @@ func _settings() -> void:
 			list.add_child(_aligned_button("Default (reset audio & haptics)", func():
 				Settings.reset_keys(Settings.AUDIO_KEYS)
 				_settings()))
-		3:
+		4:
 			list.add_child(_note("Tools for finding and reporting problems."))
 			list.add_child(_button("Automatic test (benchmark, crash hunt and more)", func(): _autotest_view(func(): _settings()), 520))
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
 			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
 			list.add_child(_choice("Debug panel (for bug reports)", ["Off", "On"], 1 if Settings.g("debug_hud") else 0, func(i): Settings.set_value("debug_hud", i == 1)))
 			list.add_child(_note("The debug panel shows car, track, sector, surface and speed in the corner of the race screen. Include it in screenshots when reporting a problem."))
-		4:
-			list.add_child(_aligned_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings())))
 	var rows: Array = [tab_btns]
 	for child in list.get_children():
 		var controls := _focus_controls(child)
@@ -3484,6 +3490,17 @@ func _record_audio_test() -> void:
 	add_child(scene)
 	if is_instance_valid(_audio_test_label):
 		_audio_test_label.text = "Recording... keep this screen open (about 38 s)."
+
+
+## A heading that splits a settings page into sections.
+func _section(t: String) -> Label:
+	var l := Label.new()
+	l.text = t.to_upper()
+	l.add_theme_font_size_override("font_size", 31)
+	l.add_theme_color_override("font_color", Color("#8a4b22"))
+	l.custom_minimum_size.y = 52
+	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	return l
 
 
 func _note(t: String) -> Label:
@@ -3673,7 +3690,7 @@ func _tt_results(r: Dictionary) -> void:
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(head)
 	var kick := Label.new()
-	kick.text = "STAGE TIME"
+	kick.text = "BEST LAP" if bool(Catalog.stages()[int(r["stage"])].get("circuit", false)) else "STAGE TIME"
 	kick.add_theme_font_override("font", PaperCraft.font("cond", 700))
 	kick.add_theme_font_size_override("font_size", 24)
 	kick.add_theme_color_override("font_color", PaperCraft.RED)
@@ -3841,6 +3858,10 @@ func _parse_args() -> void:
 			Settings.data["edge_sheen"] = a.substr(12) == "1"
 		elif a.begins_with("--engineset="):
 			Settings.data["engine_set"] = int(a.substr(12))
+		elif a.begins_with("--autobrake="):
+			Settings.data["auto_brake"] = int(a.substr(12))
+		elif a.begins_with("--trackassist="):
+			Settings.data["track_assist"] = a.substr(14) == "1"
 		elif a.begins_with("--ink="):
 			Settings.data["ink_lines"] = a.substr(6) == "1"
 		elif a.begins_with("--filmlook="):

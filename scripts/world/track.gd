@@ -711,8 +711,9 @@ func bounds() -> Rect2:
 	return r
 
 
-## Ideal speed per sample for a given lateral grip (u/s^2), braking and acceleration.
-func speed_profile(a_lat: float, a_brake: float, a_acc: float, v_top: float) -> PackedFloat32Array:
+## Fastest speed each sample can be taken at on its own (its curvature, hazards and loose surfaces), before braking
+## and acceleration limits link the samples together.
+func limit_profile(a_lat: float, v_top: float) -> PackedFloat32Array:
 	var n := pts.size()
 	var v := PackedFloat32Array()
 	v.resize(n)
@@ -730,6 +731,13 @@ func speed_profile(a_lat: float, a_brake: float, a_acc: float, v_top: float) -> 
 	for p in patches:
 		for i in range(index_at(p["s0"]), index_at(p["s1"]) + 1):
 			v[i] *= sqrt(float(p["grip"]))
+	return v
+
+
+## Ideal speed per sample for a given lateral grip (u/s^2), braking and acceleration.
+func speed_profile(a_lat: float, a_brake: float, a_acc: float, v_top: float) -> PackedFloat32Array:
+	var n := pts.size()
+	var v := limit_profile(a_lat, v_top)
 	for i in range(n - 2, -1, -1):
 		v[i] = minf(v[i], sqrt(v[i + 1] * v[i + 1] + 2.0 * a_brake * STEP))
 	if not circuit:
