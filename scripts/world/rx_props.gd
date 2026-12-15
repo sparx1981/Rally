@@ -1296,7 +1296,7 @@ func _stadium_bowl() -> void:
 						b.box(mount, Vector3(5.4, 1.4, .45), Transform3D(banks.back().basis), wall)
 					bay_index += 1
 		if i % 7 == 6 and str(def.get("id", "")).begins_with("turbine_hall"):
-			_sponsor_boards(b, ring[i], ring[j], normals[i], i)
+			_sponsor_boards(ring[i], ring[j], normals[i], i, base_y)
 		var stand := MeshInstance3D.new()
 		stand.mesh = b.mesh()
 		stand.material_override = material
@@ -1377,43 +1377,35 @@ func _board_material(art: String) -> StandardMaterial3D:
 	return _board_mats[art]
 
 
-## Very large sponsor boards along the outside of the straight walls, standing on the ground below the raised stands. They
-## carry the game's own printed sponsor artwork (Paper Rally, Plasmora, Marblix, Polyform, Reposhelf).
-func _sponsor_boards(b: PaperKit.Builder, a: Vector2, z: Vector2, n: Vector2, seg: int) -> void:
+## Large sponsor boards on the arena-facing wall under the stands (straight sections only; nothing is built on the outside,
+## which is never seen). They carry the game's own printed artwork (Paper Rally, Plasmora, Marblix, Polyform, Reposhelf).
+func _sponsor_boards(a: Vector2, z: Vector2, n: Vector2, seg: int, base_y: float) -> void:
 	var length := a.distance_to(z)
-	var count := int(length / 46.0)
+	var count := int(length / 34.0)
 	if count < 1:
 		return
-	var outward := Vector3(n.x, 0.0, n.y)
+	var inward := Vector3(-n.x, 0.0, -n.y)
 	var along := Vector3(z.x - a.x, 0.0, z.y - a.y).normalized()
-	var half := 17.0
 	for k in count:
-		var centre2 := a.lerp(z, (float(k) + 0.5) / float(count)) + n * 17.2
-		var p0 := centre2 - Vector2(along.x, along.z) * half
-		var p1 := centre2 + Vector2(along.x, along.z) * half
-		var ground := -1000.0
+		var centre2 := a.lerp(z, (float(k) + 0.5) / float(count))
+		var ground := 1000.0
 		for t in 5:
-			var q := p0.lerp(p1, float(t) / 4.0)
-			ground = maxf(ground, track.terrain.height(q) if track.terrain else 0.0)
-		var y0 := ground + 1.2
-		var y1 := y0 + half   # the artwork is 2:1
-		var out := outward * 0.15
-		var v0 := Vector3(p0.x, y0, p0.y) + out
-		var v1 := Vector3(p1.x, y0, p1.y) + out
-		var v2 := Vector3(p1.x, y1, p1.y) + out
-		var v3 := Vector3(p0.x, y1, p0.y) + out
-		var pad := along * 0.8 + Vector3.UP * 0.8
-		b.quad(v0 - pad, v1 + along * 0.8 - Vector3.UP * 0.8, v2 + pad, v3 - along * 0.8 + Vector3.UP * 0.8, outward, PaperKit.lin(Color("#2b2b2e")))
-		b.quad(v0 + outward * 0.05, v1 + outward * 0.05, v2 + outward * 0.05, v3 + outward * 0.05, outward, PaperKit.lin(PaperKit.CREAM))
+			var q := centre2 - Vector2(along.x, along.z) * 9.0 + Vector2(along.x, along.z) * 4.5 * float(t) - n * 1.0
+			ground = minf(ground, track.terrain.height(q) if track.terrain else base_y - 8.0)
+		var y0 := ground - 0.4   # stands a little into the floor so it never hovers
+		var y1 := minf(y0 + 9.0, base_y + 1.0)
+		var h := y1 - y0
+		if h < 3.0:
+			continue
 		var art: String = SPONSOR_ART[(seg + k * 2) % SPONSOR_ART.size()]
 		var quad := MeshInstance3D.new()
 		var qm := QuadMesh.new()
-		qm.size = Vector2(half * 2.0, half)
+		qm.size = Vector2(h * 2.0, h)
 		quad.mesh = qm
 		quad.material_override = _board_material(art)
 		quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		quad.basis = Basis(Vector3.UP.cross(outward).normalized(), Vector3.UP, outward)
-		quad.position = (v0 + v2) * 0.5 + outward * 0.1
+		quad.basis = Basis(Vector3.UP.cross(inward).normalized(), Vector3.UP, inward)
+		quad.position = Vector3(centre2.x, (y0 + y1) * 0.5, centre2.y) + inward * 0.2
 		add_child(quad)
 
 
