@@ -4747,9 +4747,12 @@ func cover_at(station: float) -> float:
 
 
 func update_tunnel_roof(cam: Camera3D, station: float, car_y := NAN) -> void:
+	# The cut-aways (corkscrew turns above the car, the upper bridge deck, tunnel roofs) exist so an outside camera can see the car.
+	# From the cockpit or the bonnet the driver looks along the road, so every deck, underside and roof stays in place.
+	var mounted := cam is ChaseCamera and ChaseCamera.is_mounted((cam as ChaseCamera).view_index())
 	if not _helix_chunks.is_empty() and not is_nan(car_y):
 		# Looking down on a corkscrew, the turns above the car would hide it: they drop out while the car is among them.
-		var among := track.on_stacked_span(station, 12.0) and cam.global_position.y > car_y + 3.5
+		var among := not mounted and track.on_stacked_span(station, 12.0) and cam.global_position.y > car_y + 3.5
 		for ch: Dictionary in _helix_chunks:
 			(ch.mi as MeshInstance3D).visible = not (among and float(ch.y) > car_y + 5.0)
 	if _stacked_deck:
@@ -4757,7 +4760,7 @@ func update_tunnel_roof(cam: Camera3D, station: float, car_y := NAN) -> void:
 		var lower: float = track.stacked_crossing.lower
 		var near := 1.0 - smoothstep(16.0, 36.0, absf(station - lower))
 		var high := smoothstep(0.5, 3.0, cam.global_position.y - track.road_h(lower))   # any camera above the lower road: the deck would otherwise hide the car
-		if cam is ChaseCamera and ChaseCamera.is_ground_level((cam as ChaseCamera).view_index()):
+		if mounted or (cam is ChaseCamera and ChaseCamera.is_ground_level((cam as ChaseCamera).view_index())):
 			high = 0.0
 		var upper_s: float = track.stacked_crossing.upper
 		var on_top := 1.0 - smoothstep(60.0, 90.0, absf(station - upper_s))   # car on the bridge: the deck is never hidden
@@ -4782,7 +4785,7 @@ func update_tunnel_roof(cam: Camera3D, station: float, car_y := NAN) -> void:
 			extra.cast_shadow = mode
 	if _tunnel_roofs.is_empty():
 		return
-	var overhead := cam.global_position.y > track.road_h(station) + 4.9
+	var overhead := not mounted and cam.global_position.y > track.road_h(station) + 4.9
 	for i in _tunnel_roofs.size():
 		var span := track.tunnels[i]
 		var hidden: bool = overhead and station >= span.s0 - 3.0 and station <= span.s1 + 3.0

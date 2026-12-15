@@ -2441,7 +2441,7 @@ func _sample_wheels(dt: float) -> void:
 func _step_suspension(ground: Vector2, wheelbase: float, dt: float) -> void:
 	var travel := suspension_travel
 	var static_pitch := contact_pitch * wheelbase * 0.5
-	var weight_shift := (front_weight - 0.53) * 0.14 * float(era.pitch_gain)
+	var weight_shift := (front_weight - 0.53) * 0.14 * float(era.pitch_gain) * (float(stats.get("launch_lean", 1.0)) if front_weight < 0.53 else 1.0)   # buggies squat harder than they dive
 	var target := ground - Vector2(static_pitch + weight_shift, -static_pitch - weight_shift)
 	_bump_cooldown = maxf(0.0, _bump_cooldown - dt)
 	for axle in 2:
@@ -2496,7 +2496,7 @@ func _axle_forces(vl: float, thr: float, brk: float, hb: float, dt: float) -> fl
 	for axle in 2:
 		var right := capacities[axle * 2]
 		var left := capacities[axle * 2 + 1]
-		limits[axle] = minf(right + left, minf(right, left) * (1.0 + bias))
+		limits[axle] = minf(right + left, minf(right, left) * (1.0 + bias) + float(era.diff_preload) * (right + left))
 	var engine_demand := Vector2(split, 1.0 - split) * drive
 	if split > 0.0 and split < 1.0:
 		# Limited centre transfer sends some surplus torque to the axle with
@@ -2524,7 +2524,12 @@ func _axle_forces(vl: float, thr: float, brk: float, hb: float, dt: float) -> fl
 		longitudinal_force[axle] = right_force+left_force
 		traction_yaw += (left_force-right_force)*half_wid / ((half_len*half_len+half_wid*half_wid)/3.0)
 		axle_slip[axle] = clampf(absf(axle_demand[axle]-longitudinal_force[axle])/maxf(1.0,a+b),0,1)
-		lateral_capacity[axle] = sqrt(maxf(0.0,a*a-right_force*right_force))+sqrt(maxf(0.0,b*b-left_force*left_force))
+		# The friction circle: drive force spent on a tyre is grip it no longer has for cornering. Modern tyres and torque-vectoring diffs let
+		# a powerful car do both at once, so only part of the drive force counts against the lateral grip (the era's circle_relief).
+		var charged := 1.0 - float(era.circle_relief) * clampf(thr, 0.0, 1.0)
+		var rf := right_force * charged
+		var lf := left_force * charged
+		lateral_capacity[axle] = sqrt(maxf(0.0,a*a-rf*rf))+sqrt(maxf(0.0,b*b-lf*lf))
 		# Without ABS a wheel braked beyond its grip locks, and a locked wheel cannot steer or hold the car in line.
 		if service_brake > 0.3 and absf(vl) > 3.0:
 			lateral_capacity[axle] *= 1.0 - 0.5 * (1.0 - float(era.abs)) * clampf(axle_slip[axle] * 2.5, 0.0, 1.0)
@@ -2729,7 +2734,11 @@ func step(dt: float) -> void:
 	vt *= 1.0 - clampf(dt * lerpf(0.6, 0.30, hb), 0.0, 1.0)
 	# Sliding scrubs speed; a little lateral energy carries forward (rally momentum).
 	slip = clampf(absf(vt) / maxf(absf(vl), 4.0), 0.0, 1.0)
-	vl *= 1.0 - slip * 0.35 * dt
+	# A sideways slide scrubs speed, but a powerful car on the throttle drives through it: the era's corner_hold share of the scrub is
+	# cancelled at full throttle (scaled by how strong the car is), so hard cornering in a modern car does not feel like losing power.
+	var power_k := clampf((float(stats.accel) - 0.85) / 0.45, 0.3, 1.0)
+	var hold := float(era.corner_hold) * power_k * (0.0 if frozen else throttle) * (1.0 if brk <= 0.0 else 0.0)
+	vl *= 1.0 - slip * 0.35 * (1.0 - hold) * dt
 	vl += absf(removed) * 0.12 * signf(vl)
 	vel = f * vl + r * vt
 	v_long = vl

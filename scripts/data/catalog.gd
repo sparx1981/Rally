@@ -20,7 +20,9 @@ static func cars() -> Array:
 			return {"id": id, "name": name, "class": cls, "style": style, "drive": drive, "body": Color(body), "accent": Color(acc),
 				"front_split": {"quattro":0.50,"t16":0.40,"rally1":0.46}.get(style,0.48),
 				"differential_bias": CarEraProfile.diff_bias(cls, drive),
-				"stripe": Color(stripe), "top": top, "accel": accel, "grip": grip, "steer": steer, "offroad": offroad, "desc": desc}
+				"stripe": Color(stripe), "top": top, "accel": accel, "grip": grip, "steer": steer, "offroad": offroad, "desc": desc,
+				# Light, brutally quick buggies squat hard on launch: the nose rises and can lift the front wheels (1 = every other car).
+				"launch_lean": 3.0 if id in ["jackrabbit", "scorpion"] else 1.0}
 		_cars = [
 			C.call("ventura", "Ventura 60", "1960s Classic", "classic", "rwd", "#6f9bb0", "#efe3c8", "#c8553d", 0.90, 0.90, 0.94, 1.05, 0.2, "A rounded sixties sports coupe. Light, lively and tail-happy."),
 			C.call("pip", "Pip 1300", "1960s Mini", "mini", "fwd", "#c8553d", "#efe3c8", "#efe3c8", 0.85, 0.89, 1.02, 1.22, 0.2, "A tiny front-drive box with a contrast roof and four spot lamps. Darts through hairpins."),
@@ -59,8 +61,8 @@ static func cars() -> Array:
 			C.call("aurelia", "Aurelia C3", "Concept", "concept_aurelia", "awd", "#edf0ec", "#b43429", "#c44330", 1.52, 1.42, 1.24, 1.0, 0.45, "Competition prototype with roof intake, dorsal fin and twin-plane rear aero. Digital instruments and high-speed all-wheel drive."),
 			C.call("relay", "Relay C4", "Concept", "concept_relay", "awd", "#edf0ec", "#b43429", "#c44330", 1.4, 1.37, 1.18, 1.05, 0.45, "Retro-future two-seat racer with oval intake and long sculpted rear body. Digital instruments and high-speed all-wheel drive."),
 			C.call("wedge", "Wedge C5", "Concept", "concept_wedge", "awd", "#edf0ec", "#b43429", "#c44330", 1.46, 1.46, 1.19, 1.1, 0.45, "Compact open-tail prototype with exposed engine and inboard pushrod suspension. Digital instruments and high-speed all-wheel drive."),
-			C.call("scorpion", "Scorpion XT", "Dune Buggy", "scorpion", "awd", "#e8edee", "#efa72c", "#282c31", 1.04, 1.28, 1.08, 1.12, 0.98, "Armoured desert buggy with exposed long-travel suspension, orange trailing-arm guards and beadlock wheels."),
-			C.call("jackrabbit", "Jackrabbit RX", "Dune Buggy", "sandrail", "rwd", "#3ea6a0", "#e0a63a", "#e9e5d6", 1.03, 1.32, 1.05, 1.18, 0.96, "Lightweight sand rail with an open cage, narrow nose and twin rear cooling fans. Agile Sandhopper-class handling."),
+			C.call("scorpion", "Scorpion XT", "Dune Buggy", "scorpion", "awd", "#e8edee", "#efa72c", "#282c31", 1.04, 1.58, 1.08, 1.12, 0.98, "Armoured desert buggy with exposed long-travel suspension, orange trailing-arm guards and beadlock wheels."),
+			C.call("jackrabbit", "Jackrabbit RX", "Dune Buggy", "sandrail", "rwd", "#3ea6a0", "#e0a63a", "#e9e5d6", 1.03, 1.62, 1.05, 1.18, 0.96, "Lightweight sand rail with an open cage, narrow nose and twin rear cooling fans. Agile Sandhopper-class handling."),
 		]
 		for c in _cars:
 			c["gold_wheels"] = c["id"] == "nimbus"
