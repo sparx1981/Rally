@@ -43,6 +43,8 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	_lamp_mat.emission = Color("#ffe9a0")
 	_lamp_mat.emission_energy_multiplier = 0.85 if night else 0.25
 	var b := PaperKit.Builder.new(int(d.seed))
+	if d.has("rx"):
+		_landmarks(b, d.rx)   # first, so trackside props keep clear of them
 	_control_tower(b)
 	_floodlights(b)
 	if not d.has("rx"):
@@ -587,12 +589,12 @@ func _at(s: float, side: float, offset: float) -> Dictionary:
 		# trying the other side of the road as well; keep the clearest spot found.
 		var need := 21.0 + minf(offset, 12.0) * 0.3
 		var best_p := p
-		var best_c := track.clearance(p)
+		var best_c := -1.0 if _in_keepout(p) else track.clearance(p)
 		for sd: float in [side, -side]:
 			var push := 0.0
 			while push <= 56.0 and best_c < need:
 				var q: Vector2 = track.pts[i] + track.nrm[i] * sd * (reach + offset + push)
-				var cq := track.clearance(q)
+				var cq := -1.0 if _in_keepout(q) else track.clearance(q)
 				if cq > best_c:
 					best_c = cq
 					best_p = q
@@ -1573,6 +1575,87 @@ func _build_screen(sb: PaperKit.Builder, p: Vector2, face: Vector2, w: float) ->
 	add_child(dot)
 	_anim.append({"node": dot, "kind": "rec", "phase": float(_screens.size()) * 0.37})
 	_screens.append(xf * Vector3(0, leg + h * 0.5, 0))
+
+
+var _keepout: Array[Rect2] = []   # ground the landmarks stand on: trackside props avoid it
+
+
+func _in_keepout(q: Vector2) -> bool:
+	for r: Rect2 in _keepout:
+		if r.has_point(q):
+			return true
+	return false
+
+
+## Circuit landmarks from the circuit's "props" list: {"kind": "hall"|"chimney", "p": [x, z]} in the circuit's own coordinates.
+func _landmarks(b: PaperKit.Builder, rx: Dictionary) -> void:
+	var rx_scale := RxBuilder.autoscale(rx.verts, float(rx.length))
+	for pr: Dictionary in rx.get("props", []):
+		var pp := Vector2(float(pr.p[0]), float(pr.p[1])) * rx_scale
+		match str(pr.kind):
+			"chimney":
+				_chimney(b, pp, 1.0)
+			"hall":
+				_brick_hall(b, pp, float(pr.w), float(pr.d), float(pr.h))
+
+
+## A long brick power-station hall with a ridge roof, a row of tall windows on both long faces and a chimney at each corner.
+func _brick_hall(b: PaperKit.Builder, c: Vector2, w: float, d: float, h: float) -> void:
+	_keepout.append(Rect2(c.x - w * 0.5 - 6.0, c.y - d * 0.5 - 6.0, w + 12.0, d + 12.0))
+	var base := INF
+	for ox: float in [-0.5, 0.5]:
+		for oz: float in [-0.5, 0.5]:
+			base = minf(base, track.terrain.height(c + Vector2(ox * w, oz * d)) if track.terrain else 0.0)
+	var I := Transform3D(Basis.IDENTITY, Vector3(c.x, base, c.y))
+	var brick := Color("#a8553c")
+	var dark := Color("#6e3426")
+	var glass := Color("#4f7487")
+	b.box(Vector3(0, h * 0.5 - 2.0, 0), Vector3(w, h + 4.0, d), I, brick)
+	b.box(Vector3(0, h + 0.9, 0), Vector3(w + 1.2, 1.8, d + 1.2), I, dark)
+	b.box(Vector3(0, h + 2.6, 0), Vector3(w * 0.96, 2.2, d * 0.5), I, brick.darkened(0.12))
+	var bays := int(w / 7.0)
+	for k in bays:
+		var x := -w * 0.5 + (float(k) + 0.5) * w / float(bays)
+		for sz: float in [-1.0, 1.0]:
+			b.box(Vector3(x, h * 0.55, sz * (d * 0.5 + 0.04)), Vector3(2.4, h * 0.6, 0.12), I, glass, Color(-1, 0, 0), night)
+			b.box(Vector3(x, h * 0.25, sz * (d * 0.5 + 0.1)), Vector3(3.0, 0.4, 0.2), I, dark)
+	for ox: float in [-0.5, 0.5]:
+		for oz: float in [-0.5, 0.5]:
+			_chimney(b, c + Vector2((ox * w) + (-3.5 if ox > 0.0 else 3.5), (oz * d) + (-3.5 if oz > 0.0 else 3.5)), 0.72)
+	var along := Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(c.x, base, c.y))   # local z runs along the hall
+	_solid_line(along, w, d * 0.5)
+
+
+## A tall brick-and-cream power-station chimney: a tapering stack with dark bands, a flared cap and a blinking red warning light.
+func _chimney(b: PaperKit.Builder, p: Vector2, sc: float) -> void:
+	var y := track.terrain.height(p) if track.terrain else 0.0
+	var I := Transform3D(Basis.IDENTITY, Vector3(p.x, y, p.y))
+	var cream := Color("#e9e0cb")
+	var band := Color("#3f3a36")
+	b.box(Vector3(0, 1.0 * sc, 0), Vector3(10.0, 2.0, 10.0) * sc, I, Color("#a4573f"))
+	var h0 := 2.0 * sc
+	var segs := 9
+	var seg_h := 4.6 * sc
+	for k in segs:
+		var wd := lerpf(7.2, 4.6, float(k) / float(segs - 1)) * sc
+		b.box(Vector3(0, h0 + seg_h * (float(k) + 0.5), 0), Vector3(wd, seg_h, wd), I, cream)
+		if k % 3 == 2:
+			b.box(Vector3(0, h0 + seg_h * (float(k) + 1.0) - 0.4, 0), Vector3(wd + 0.35, 0.8 * sc, wd + 0.35), I, band)
+	var top := h0 + seg_h * float(segs)
+	b.box(Vector3(0, top + 0.5, 0), Vector3(5.6, 1.0, 5.6) * sc, I, band)
+	var lamp := MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(0.8, 0.8, 0.8) * sc
+	lamp.mesh = lm
+	var lmat := StandardMaterial3D.new()
+	lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lmat.albedo_color = Color("#ff3b30")
+	lamp.material_override = lmat
+	lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(lamp)
+	lamp.position = Vector3(p.x, y + top + 1.4 * sc, p.y)
+	_anim.append({"node": lamp, "kind": "rec", "phase": 0.0})
+	solids.append([p, 4.8 * sc])
 
 
 ## Refresh the drone's picture a few times a second while any screen is within reach of the player.
