@@ -103,14 +103,14 @@ func _run() -> void:
 			vp.add_child(mi)
 			var t := fi / 3.0
 			if s["name"] == "tumbleweed":
-				mi.mesh = _weed()
+				mi.mesh = Critters._build_weed()
 				var x := lerpf(-3.4, 3.4, t)
 				var hop := absf(sin(t * TAU * 1.5)) * 0.18
 				mi.scale = Vector3.ONE * 0.9
 				mi.position = Vector3(x, 0.45 + hop, 0)
 				mi.rotation = Vector3(0, 0, -x / 0.45)   # rolls along the road
 			else:
-				mi.mesh = _snowman()
+				mi.mesh = Critters._build_snowman()
 				# pop-up: hinge from flat on the ground, springy overshoot
 				var amt: float = [0.0, 0.45, 0.85, 1.0][fi]
 				var ang: float = (1.0 - amt) * deg_to_rad(88.0)

@@ -91,6 +91,10 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 		stage.enable_turn()
 	var tr := stage.track
 	_laps = clampi(Game.circuit_laps, 3, 12) if tr.circuit else 0
+	if not attract_v:
+		var crit := Critters.new()
+		crit.name = "Critters"
+		crit.setup(self, stage.paper_mat)
 	var n := entrants.size()
 	var player_slot := n - 1 if mode != Game.Mode.TIME_TRIAL else 0
 	var order: Array = []
