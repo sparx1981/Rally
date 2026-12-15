@@ -4,7 +4,7 @@ config_version=5
 [application]
 
 config/name="Paper Rally"
-config/version="1.0.135"
+config/version="1.0.136"
 config/description="A papercraft rally racing game."
 config/quit_on_go_back=false
 run/main_scene="res://scenes/main.tscn"
@@ -50,6 +50,8 @@ lights_and_shadows/directional_shadow/size.mobile=2048
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=2
 anti_aliasing/quality/msaa_3d=1
+limits/opengl/max_lights_per_object=12
+limits/opengl/max_renderable_lights=40
 environment/defaults/default_clear_color=Color(0.86, 0.82, 0.72, 1)
 
 [shader_globals]

@@ -514,11 +514,40 @@ static func fade_far_light(lamp: Light3D, begin := 70.0, length := 18.0) -> void
 	lamp.distance_fade_enabled = true
 	lamp.distance_fade_begin = begin
 	lamp.distance_fade_length = length
+	_fixture_lights.append(lamp)
+
+
+## Every fixed lamp in the stage (floodlights, street lamps, arch and tunnel lamps). Only the few nearest the car are allowed to
+## light the scenery at any moment (see _budget_fixture_lights), so the car's own headlamps always have a slot.
+static var _fixture_lights: Array = []
+const FIXTURE_BUDGET := 4   # fixed lamps that may light the world at once; the car's lamps use the rest of the 12 per surface
+const ALL_LAYERS := 0xFFFFF
+
+
+func _budget_fixture_lights(focus: Vector3) -> void:
+	var live: Array = []
+	for l in _fixture_lights:
+		if is_instance_valid(l) and (l as Light3D).is_inside_tree():
+			live.append(l)
+	_fixture_lights = live
+	if live.size() <= FIXTURE_BUDGET:
+		return
+	var ranked: Array = []
+	for l: Light3D in live:
+		var d := l.global_position.distance_squared_to(focus)
+		# Lamps already dark (dusk not yet fallen, switched off) must not use up the budget.
+		ranked.append([d if l.is_visible_in_tree() and l.light_energy > 0.01 else 1.0e12, l])
+	ranked.sort_custom(func(a, b): return a[0] < b[0])
+	for k in ranked.size():
+		var l: Light3D = ranked[k][1]
+		# A lamp outside the budget stays in the scene but lights no surface (an empty cull mask is not paired with any mesh).
+		l.light_cull_mask = ALL_LAYERS if k < FIXTURE_BUDGET else 0
 
 
 ## Fixed local lights fade out beyond the racing camera. Only nearby lights
 ## use shadow maps on desktop High/Ultra. Keep the Android caster guard.
 static func configure_local_light(lamp: Light3D) -> void:
+	_fixture_lights.append(lamp)
 	lamp.distance_fade_enabled = true
 	lamp.distance_fade_begin = 70.
 	lamp.distance_fade_length = 18.
@@ -4388,6 +4417,7 @@ func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Came
 	if _reflect_t <= 0.0:
 		_reflect_t = 0.25
 		_update_wet_reflections(focus)
+		_budget_fixture_lights(focus)
 	if scenery:
 		scenery.update(Vector2(focus.x, focus.z), radius, dt)
 	if leaf_litter:
