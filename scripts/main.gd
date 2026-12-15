@@ -3327,6 +3327,7 @@ func _settings() -> void:
 				list.add_child(_choice("Supersampling (PC graphics card)", ["Off", "1.25x", "1.5x", "2x"], [1.0, 1.25, 1.5, 2.0].find(float(Settings.g("supersample"))) if [1.0, 1.25, 1.5, 2.0].has(float(Settings.g("supersample"))) else 0,
 					func(i): Settings.set_value("supersample", [1.0, 1.25, 1.5, 2.0][i])))
 			list.add_child(_choice("Shadows", ["Off", "Low", "High"], int(Settings.g("shadows")), func(i): Settings.set_value("shadows", i)))
+			list.add_child(_choice("Rear-view mirror (cockpit & bonnet)", RearMirror.NAMES, int(Settings.g("mirror")), func(i): Settings.set_value("mirror", i)))
 			list.add_child(_choice("Tilt-shift lens blur", ["Off", "Low", "High"], int(Settings.g("tilt_shift")), func(i): Settings.set_value("tilt_shift", i)))
 			list.add_child(_choice("Anti-aliasing (MSAA)", ["Off", "2x", "4x"], int(Settings.g("msaa")), func(i): Settings.set_value("msaa", i)))
 			list.add_child(_slider("Scenery density", 0.3, 1.0, 0.05, float(Settings.g("density")), func(v): Settings.set_value("density", v), "%d%%", 100.0))

@@ -2341,6 +2341,7 @@ var era: Dictionary = CarEraProfile.resolve(CarEraProfile.WRC)   # chassis, tyre
 var _roll_ang := 0.0   # body roll (rad) on its springs and anti-roll bar; positive = the +x side is loaded
 var _roll_vel := 0.0
 var _wheel_spin := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var wheel_gap := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])    # how far the ground is below each wheel's mounting, with the body's roll and pitch
 var wheel_lift := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])   # 0 planted .. 1 hanging at full droop (its grip is gone and it spins freely)
 var _bump_cooldown := 0.0
 var telemetry_enabled := false
@@ -2375,7 +2376,8 @@ func _sample_wheels(dt: float) -> void:
 	var roll_target := 0.0 if airborne else clampf(cornering / BASE_MU, -1.5, 1.5) * float(era.roll_grad)
 	var roll_w: float = era.roll_freq
 	_roll_vel += (roll_w * roll_w * (roll_target - _roll_ang) - 2.0 * float(era.roll_zeta) * roll_w * _roll_vel) * dt
-	_roll_ang = clampf(_roll_ang + _roll_vel * dt, -0.22, 0.22)
+	var roll_stop: float = float(era.lift_roll) * 1.35   # the outside bump stop: the body cannot roll further than this
+	_roll_ang = clampf(_roll_ang + _roll_vel * dt, -roll_stop, roll_stop)
 	for i in 4:
 		var point: Vector3 = _wheel_base[i]
 		var offset := forward * point.z + right * point.x
@@ -2424,6 +2426,13 @@ func _sample_wheels(dt: float) -> void:
 		var gap := y + _suspension_pose.x + point.z * (contact_pitch - _suspension_pose.y) + point.x * (cross_slope - _roll_ang) - wheel_height[i]
 		var support := (1.0 - smoothstep(suspension_travel * 0.25, suspension_travel, gap)) * clampf(1.0 - gap * 1.2, 0.82, 1.20)
 		wheel_lift[i] = smoothstep(suspension_travel * 0.25, suspension_travel, gap)
+		wheel_gap[i] = gap
+		# Past the era's roll limit the inside wheels leave the road for good: the front one first, then the rear.
+		if signf(point.x) != signf(_roll_ang):
+			var limit: float = float(era.lift_roll) * (1.0 if i < 2 else float(era.lift_rear))
+			var rolled := smoothstep(limit * 0.8, limit, absf(_roll_ang))
+			wheel_lift[i] = maxf(wheel_lift[i], rolled)
+			support *= 1.0 - rolled
 		var axle_weight := front_weight if i < 2 else 1.0 - front_weight
 		wheel_load[i] = support * axle_weight * (0.5 + signf(point.x) * roll_load)
 	_suspension_pose.z = -_roll_ang
@@ -2925,7 +2934,11 @@ func _sync_visual(delta: float) -> void:
 	# Suspension travel: wheels droop in the air and jiggle over rough ground, within the arches.
 	for i in _wheels.size():
 		var wnode: Node3D = _wheels[i]
-		var travel := clampf(wheel_height[i] - y - contact_pitch * _wheel_base[i].z, -suspension_travel, suspension_travel * 0.62)
+		# The wheel droops after the ground as the body rolls away from it, and hangs once it reaches full droop. A wheel the roll limit
+		# has lifted hovers a hand's breadth above the road.
+		var travel := clampf(-wheel_gap[i], -suspension_travel, suspension_travel * 0.62) if i < 4 else clampf(wheel_height[i] - y - contact_pitch * _wheel_base[i].z, -suspension_travel, suspension_travel * 0.62)
+		if i < 4:
+			travel += wheel_lift[i] * 0.12
 		wnode.position.y = lerpf(wnode.position.y, float(_wheel_base[i].y) + travel, clampf(delta * 12.0, 0.0, 1.0))
 		if i < 2:
 			wnode.rotation.y = -(_wheel_vis if _open_steering else steer) * 0.45

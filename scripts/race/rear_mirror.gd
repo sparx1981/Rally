@@ -1,0 +1,103 @@
+class_name RearMirror
+extends Control
+## Rear-view mirror for the cockpit and bonnet views: a small second camera on the back of the car, drawn into a
+## mirror-shaped panel at the top of the screen (flipped, like a real mirror). It only renders while it is visible,
+## so it costs nothing in the chase views or when the setting is Off.
+
+## Settings "mirror": 0 Off, 1 Low, 2 Medium, 3 High. Each entry: viewport width, update interval (s), draw distance (m).
+const QUALITY := [
+	{},
+	{"w": 224, "dt": 1.0 / 15.0, "far": 70.0},
+	{"w": 320, "dt": 1.0 / 24.0, "far": 110.0},
+	{"w": 448, "dt": 0.0, "far": 150.0},
+]
+const ASPECT := 3.4
+const NAMES := ["Off", "Low", "Medium", "High"]
+
+var car: Node3D
+var _vp: SubViewport
+var _cam: Camera3D
+var _tex: TextureRect
+var _quality := -1
+var _clock := 0.0
+var _want := false
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	visible = false
+	_tex = TextureRect.new()
+	_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tex.flip_h = true   # a mirror reverses left and right
+	_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_tex.stretch_mode = TextureRect.STRETCH_SCALE
+	add_child(_tex)
+	resized.connect(_layout)
+
+
+## Called every frame by the race: shown only in a mounted view with the setting on.
+func set_active(on: bool) -> void:
+	var q := clampi(int(Settings.g("mirror")), 0, 3)
+	on = on and q > 0 and car != null and is_instance_valid(car)
+	if on != _want or (on and q != _quality):
+		_want = on
+		visible = on
+		if on:
+			_build(q)
+		elif _vp:
+			_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+
+func _build(q: int) -> void:
+	_quality = q
+	var spec: Dictionary = QUALITY[q]
+	if _vp == null:
+		_vp = SubViewport.new()
+		_vp.msaa_3d = Viewport.MSAA_DISABLED
+		_vp.positional_shadow_atlas_size = 0
+		_vp.gui_disable_input = true
+		add_child(_vp)
+		_cam = Camera3D.new()
+		_cam.fov = 62.0
+		_cam.near = 0.5
+		_vp.add_child(_cam)
+		_cam.current = true
+		_tex.texture = _vp.get_texture()
+	var w := int(spec["w"])
+	_vp.size = Vector2i(w, int(round(w / ASPECT)))
+	_cam.far = float(spec["far"])
+	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if float(spec["dt"]) <= 0.0 else SubViewport.UPDATE_DISABLED
+	_layout()
+
+
+func _layout() -> void:
+	if _tex == null:
+		return
+	var vw := get_viewport_rect().size
+	var w := clampf(vw.x * 0.30, 200.0, 520.0)
+	var h := w / ASPECT
+	size = Vector2(w, h)
+	position = Vector2((vw.x - w) * 0.5, maxf(vw.y * 0.065, 40.0))
+	_tex.position = Vector2.ZERO
+	_tex.size = size
+	queue_redraw()
+
+
+func _process(dt: float) -> void:
+	if not _want or _vp == null or car == null or not is_instance_valid(car):
+		return
+	# Mounted on the rear of the roof line, looking straight back along the car's own pitch and roll.
+	var xf := car.global_transform
+	_cam.global_transform = Transform3D(xf.basis, xf.origin + xf.basis * Vector3(0.0, 1.2, -2.3))
+	var spec: Dictionary = QUALITY[_quality]
+	if float(spec["dt"]) > 0.0:
+		_clock += dt
+		if _clock >= float(spec["dt"]):
+			_clock = 0.0
+			_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func _draw() -> void:
+	var r := Rect2(Vector2.ZERO, size)
+	draw_rect(r.grow(3.0), Color(0.06, 0.06, 0.07, 0.95), true)
+	draw_rect(r.grow(3.0), Color(0.62, 0.62, 0.64), false, 1.5)

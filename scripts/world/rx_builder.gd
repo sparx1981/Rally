@@ -6,6 +6,7 @@ const STEP := 2.0
 const BRIDGE_CLEARANCE := 7.6     # deck, 5.5 m of headroom and a margin
 const ISLAND_GAP := 2.0           # island between the main road and the Joker lane
 const EDGE_OFFSET := 0.9          # barrier line outside the road edge
+const ARMCO_OFFSET := 0.25        # the armco's collision line outside the road edge
 
 
 # --- shape -----------------------------------------------------------------------------------------
@@ -565,4 +566,5 @@ static func dist_from_start_ok(track: Track, i: int, jk: Dictionary) -> bool:
 
 
 static func _bar(s0: float, s1: float, side: float, kind: String, ref: String) -> Dictionary:
-	return {"s0": s0, "s1": s1, "side": side, "kind": kind, "ref": ref, "offset": EDGE_OFFSET}
+	# Armco stands right at the road edge (no strip of dirt for a wheel to drop into); walls and tyre stacks keep their run-off.
+	return {"s0": s0, "s1": s1, "side": side, "kind": kind, "ref": ref, "offset": ARMCO_OFFSET if kind == "armco" else EDGE_OFFSET}

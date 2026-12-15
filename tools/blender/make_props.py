@@ -935,6 +935,8 @@ import make_tyres   # tarmac, gravel and snow tyres
 BUILDERS.update(make_tyres.register(Prop, lin))
 import make_signs   # warning triangle, distance board, marker post and chevrons
 BUILDERS.update(make_signs.register(Prop, lin))
+import make_landmarks   # the Turbine Hall power station
+BUILDERS.update(make_landmarks.register(Prop, lin))
 
 
 def main():

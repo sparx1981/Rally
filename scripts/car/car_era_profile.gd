@@ -10,6 +10,8 @@ extends RefCounted
 ##   arb          anti-roll bar stiffness, 0 = none (the two wheels of an axle move independently)
 ##   travel_scale suspension travel against the stage's base travel; the inside wheel leaves the road once the body has rolled
 ##                further than this travel allows ("max droop")
+##   lift_roll    body roll (rad) at which the inside front wheel leaves the road and the body meets its bump stop; the inside
+##                rear wheel follows once the roll reaches lift_rear times this, so a hard corner lifts one wheel and then two
 ##   com_h        centre of mass height in metres: raises weight transfer in corners, braking and acceleration
 ##   pitch_gain   how far the body dives and squats for a given weight shift
 ##   roll_freq / roll_zeta   natural frequency (rad/s) and damping ratio of the body's roll motion
@@ -23,24 +25,28 @@ extends RefCounted
 ##   abs          0 none (hard braking locks the wheels and the car stops steering) .. 1 full
 
 const CLASSIC := {
+	"lift_roll": 0.085, "lift_rear": 1.18,
 	"id": "1970s_Classic", "spring": 0.62, "bump_damp": 6.5, "rebound_damp": 8.5, "bump_stop": 170.0, "arb": 0.05,
 	"travel_scale": 1.25, "com_h": 0.52, "pitch_gain": 1.9, "roll_freq": 5.0, "roll_zeta": 0.34,
 	"grip_peak": 0.97, "slip_peak": 0.26, "slip_far": 0.70, "slip_tail": 0.86, "slip_snap": 1.7, "load_exp": 0.82, "unload_knee": 0.65,
 	"aero": 0.0, "diff_2wd": 1.0, "diff_awd": 1.4, "abs": 0.0,
 }
 const GROUP_B := {
+	"lift_roll": 0.11, "lift_rear": 1.12,
 	"id": "1980s_GroupB", "spring": 0.85, "bump_damp": 10.0, "rebound_damp": 14.0, "bump_stop": 280.0, "arb": 0.5,
 	"travel_scale": 1.1, "com_h": 0.46, "pitch_gain": 1.3, "roll_freq": 7.0, "roll_zeta": 0.5,
 	"grip_peak": 0.99, "slip_peak": 0.20, "slip_far": 0.60, "slip_tail": 0.80, "slip_snap": 1.2, "load_exp": 0.88, "unload_knee": 0.5,
 	"aero": 0.05, "diff_2wd": 1.5, "diff_awd": 2.2, "abs": 0.0,
 }
 const WRC := {
+	"lift_roll": 0.16, "lift_rear": 1.08,
 	"id": "1990s_WRC", "spring": 1.1, "bump_damp": 14.0, "rebound_damp": 20.0, "bump_stop": 420.0, "arb": 0.9,
 	"travel_scale": 1.0, "com_h": 0.44, "pitch_gain": 1.0, "roll_freq": 9.0, "roll_zeta": 0.65,
 	"grip_peak": 1.0, "slip_peak": 0.15, "slip_far": 0.50, "slip_tail": 0.72, "slip_snap": 0.9, "load_exp": 0.92, "unload_knee": 0.35,
 	"aero": 0.12, "diff_2wd": 2.2, "diff_awd": 3.0, "abs": 0.5,
 }
 const MODERN := {
+	"lift_roll": 0.22, "lift_rear": 1.0,
 	"id": "2020s_Modern", "spring": 1.35, "bump_damp": 18.0, "rebound_damp": 25.0, "bump_stop": 600.0, "arb": 1.3,
 	"travel_scale": 0.9, "com_h": 0.40, "pitch_gain": 0.75, "roll_freq": 11.0, "roll_zeta": 0.8,
 	"grip_peak": 1.03, "slip_peak": 0.12, "slip_far": 0.45, "slip_tail": 0.62, "slip_snap": 0.6, "load_exp": 0.95, "unload_knee": 0.25,

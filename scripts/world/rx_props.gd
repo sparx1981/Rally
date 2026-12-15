@@ -30,6 +30,7 @@ var _celebrate_t := 0.0
 var _burst_t := 0.0
 var _confetti_t := 0.0
 var solids: Array = []        # [Vector2 position, radius] the car cannot drive through
+var _stone_b: PaperKit.Builder
 var brick_material: Material   # weathered brick for the hall and chimneys (set by the stage)
 
 
@@ -45,6 +46,7 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	_lamp_mat.emission_energy_multiplier = 0.85 if night else 0.25
 	var b := PaperKit.Builder.new(int(d.seed))
 	var landmark_b := PaperKit.Builder.new(int(d.seed) + 77)   # the brick landmarks get their own weathered brick material
+	_stone_b = PaperKit.Builder.new(int(d.seed) + 78)   # cream stone and glass on landmarks: plain paper material, no soot tile
 	if d.has("rx"):
 		_landmarks(landmark_b, d.rx)   # first, so trackside props keep clear of them
 	_control_tower(b)
@@ -86,6 +88,11 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 		lmi.mesh = landmark_b.mesh()
 		lmi.material_override = brick_material if brick_material != null else material
 		add_child(lmi)
+	if _stone_b.v.size() > 0:
+		var smi := MeshInstance3D.new()
+		smi.mesh = _stone_b.mesh()
+		smi.material_override = material
+		add_child(smi)
 	if d.has("rx"):
 		_drone()
 		_video_screens()
@@ -1515,7 +1522,7 @@ func _video_screens() -> void:
 		_feed_vp.gui_disable_input = true
 		add_child(_feed_vp)
 		_feed_cam = Camera3D.new()
-		_feed_cam.fov = 68.0
+		_feed_cam.fov = 52.0
 		_feed_cam.near = 0.4
 		_feed_cam.far = 260.0
 		_feed_cam.cull_mask = 0xFFFFF & ~SCREEN_LAYER
@@ -1616,6 +1623,10 @@ func _brick_hall(b: PaperKit.Builder, c: Vector2, w: float, d: float, h: float) 
 		for oz: float in [-0.5, 0.5]:
 			base = minf(base, track.terrain.height(c + Vector2(ox * w, oz * d)) if track.terrain else 0.0)
 	var I := Transform3D(Basis.IDENTITY, Vector3(c.x, base, c.y))
+	var blender_hall := PropLib.mesh("turbine_hall")
+	if blender_hall != null:
+		_blender_hall(b, blender_hall, c, base, w, d, h)
+		return
 	var brick := Color("#b8644a")
 	var dark := Color("#6e3426")
 	var glass := Color("#4f7487")
@@ -1631,6 +1642,63 @@ func _brick_hall(b: PaperKit.Builder, c: Vector2, w: float, d: float, h: float) 
 	for ox: float in [-0.5, 0.5]:
 		for oz: float in [-0.5, 0.5]:
 			_chimney(b, c + Vector2((ox * w) + (-3.5 if ox > 0.0 else 3.5), (oz * d) + (-3.5 if oz > 0.0 else 3.5)), 0.72)
+	var along := Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(c.x, base, c.y))   # local z runs along the hall
+	_solid_line(along, w, d * 0.5)
+
+
+## The Blender-built hall (tools/blender/make_landmarks.py, authored 150 x 22 x 13 m): brick body with arched slot windows,
+## stone bands, a glazed lantern and a fluted cream chimney on each end tower. Scaled to the circuit's hall rectangle.
+const HALL_AUTHORED := Vector3(150.0, 13.0, 22.0)   # width, height, depth it was modelled at
+const HALL_CHIMNEY_TOP := 13.0 + 8.0 + 30.0 + 2.6   # crown height at the authored size
+
+
+func _blender_hall(b: PaperKit.Builder, m: ArrayMesh, c: Vector2, base: float, w: float, d: float, h: float) -> void:
+	var sc := Vector3(w / HALL_AUTHORED.x, h / HALL_AUTHORED.y, d / HALL_AUTHORED.z)
+	var xf := Transform3D(Basis.from_scale(sc), Vector3(c.x, base, c.y))
+	# Brick and dark steel take the sooty brick tile; cream stone and glass (blue channel well above brick's) keep the plain paper look.
+	var arr := m.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	var brick_m := ArrayMesh.new()
+	var stone_m := ArrayMesh.new()
+	var bv := PackedVector3Array(); var bn := PackedVector3Array(); var bc := PackedColorArray()
+	var sv := PackedVector3Array(); var sn := PackedVector3Array(); var sc_ := PackedColorArray()
+	for t in range(0, vs.size() - 2, 3):
+		var col := cs[t]
+		var plain := col.b > 0.15
+		for k in 3:
+			if plain:
+				sv.append(vs[t + k]); sn.append(ns[t + k]); sc_.append(cs[t + k])
+			else:
+				bv.append(vs[t + k]); bn.append(ns[t + k]); bc.append(cs[t + k])
+	for pair in [[bv, bn, bc, brick_m], [sv, sn, sc_, stone_m]]:
+		if (pair[0] as PackedVector3Array).is_empty():
+			continue
+		var a2 := []
+		a2.resize(Mesh.ARRAY_MAX)
+		a2[Mesh.ARRAY_VERTEX] = pair[0]
+		a2[Mesh.ARRAY_NORMAL] = pair[1]
+		a2[Mesh.ARRAY_COLOR] = pair[2]
+		(pair[3] as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a2)
+	b.add_mesh(brick_m, xf)
+	_stone_b.add_mesh(stone_m, xf)
+	for sx: float in [-1.0, 1.0]:
+		var p := Vector2(c.x + sx * (w * 0.5 - 6.5 * sc.x), c.y)
+		var top := HALL_CHIMNEY_TOP * sc.y
+		var lamp := MeshInstance3D.new()
+		var lm := BoxMesh.new()
+		lm.size = Vector3(0.8, 0.8, 0.8)
+		lamp.mesh = lm
+		var lmat := StandardMaterial3D.new()
+		lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		lmat.albedo_color = Color("#ff3b30")
+		lamp.material_override = lmat
+		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(lamp)
+		lamp.position = Vector3(p.x, base + top + 0.9, p.y)
+		_anim.append({"node": lamp, "kind": "rec", "phase": 0.0 if sx < 0.0 else 0.5})
+		solids.append([p, 5.0])
 	var along := Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(c.x, base, c.y))   # local z runs along the hall
 	_solid_line(along, w, d * 0.5)
 
@@ -1669,6 +1737,38 @@ func _chimney(b: PaperKit.Builder, p: Vector2, sc: float) -> void:
 
 ## Refresh the drone's picture quickly, but only while a screen is actually in view of the player's camera:
 ## the shared feed costs a second scene render, so it idles whenever every screen is behind the camera or out of range.
+## The picture on the big screens: a TV camera a little ahead of the player's car on its left or right, looking back at it, so the
+## screen shows this car on this stretch of track (the drone prop still circles the first corner for show). It changes side every
+## few seconds, like a director cutting between cameras, and glides to each new position instead of jumping.
+var tv_target: Node3D   # the player's car, set by the race
+var _tv_pos := Vector3.ZERO
+var _tv_side := 1.0
+var _tv_cut := 7.0
+
+
+func _tv_shot(_viewer: Vector3) -> Transform3D:
+	var dt := 0.05
+	_tv_cut -= dt
+	if _tv_cut <= 0.0:
+		_tv_cut = randf_range(6.0, 10.0)
+		_tv_side = -_tv_side
+	var at := _focus
+	var fwd := _focus_dir if _focus_dir.length() > 0.1 else Vector3(0, 0, 1)
+	var speed := _focus_speed
+	if tv_target != null and is_instance_valid(tv_target):
+		at = tv_target.global_position
+		var f2: Vector2 = tv_target.fwd()
+		fwd = Vector3(f2.x, 0.0, f2.y)
+		speed = absf(float(tv_target.v_long))
+	fwd = Vector3(fwd.x, 0.0, fwd.z).normalized()
+	var right := fwd.cross(Vector3.UP).normalized()
+	var ahead := clampf(7.0 + speed * 0.18, 7.0, 15.0)   # further ahead when the car is fast
+	var want := at + fwd * ahead + right * _tv_side * 4.5 + Vector3.UP * 2.1
+	_tv_pos = want if _tv_pos == Vector3.ZERO else _tv_pos.lerp(want, 0.12)
+	var look := at + Vector3.UP * 0.7
+	return Transform3D(Basis.looking_at((look - _tv_pos).normalized(), Vector3.UP), _tv_pos)
+
+
 func _feed_step(delta: float) -> void:
 	if _feed_vp == null:
 		return
@@ -1688,7 +1788,7 @@ func _feed_step(delta: float) -> void:
 				break
 		if seen:
 			_feed_t = 0.05 if Settings.fx_level() >= 2 else 0.075   # about 20 or 13 pictures a second, up from 4.5
-			_feed_cam.transform = _gimbal.global_transform
+			_feed_cam.global_transform = _tv_shot(cam.global_position)
 			_feed_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 			return
 	_feed_t = 0.1   # nothing in view: look again in a tenth of a second
