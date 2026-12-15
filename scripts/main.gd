@@ -3350,6 +3350,7 @@ func _settings() -> void:
 			list.add_child(_choice("Backlit paper", ["Off", "On"], 1 if Settings.g("backlit") else 0, func(i): Settings.set_value("backlit", i == 1)))
 			list.add_child(_choice("Drifting dust and pollen", ["Off", "On"], 1 if Settings.g("motes") else 0, func(i): Settings.set_value("motes", i == 1)))
 			list.add_child(_choice("Light glow (night)", ["Off", "On"], 1 if Settings.g("light_halos") else 0, func(i): Settings.set_value("light_halos", i == 1)))
+			list.add_child(_choice("Drone camera on video screens", ["Off", "On"], 1 if Settings.g("drone_screen") else 0, func(i): Settings.set_value("drone_screen", i == 1)))
 			list.add_child(_aligned_button("Default (reset graphics)", func():
 				Settings.reset_keys(Settings.GRAPHICS_KEYS + Settings.GRAPHICS_EXTRA, true)
 				_settings()))

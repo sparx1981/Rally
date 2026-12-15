@@ -7,7 +7,7 @@ signal changed(key: String)
 const PATH := "user://settings.cfg"
 
 const AUDIO_KEYS := ["master_vol", "sfx_vol", "engine_vol", "pop_vol", "pop_set", "engine_set", "sound_set", "engine_depth", "engine_bark", "engine_pitch", "lift_flutter", "music_vol", "road_vol", "popup_vol", "haptics", "haptic_strength", "phone_vibration"]
-const GRAPHICS_EXTRA := ["fps", "show_fps", "season", "supersample", "speed_fx", "glass_fx", "visual_damage", "backlit", "motes", "light_halos", "popups", "cockpit_fov"]
+const GRAPHICS_EXTRA := ["fps", "show_fps", "season", "supersample", "speed_fx", "glass_fx", "visual_damage", "backlit", "motes", "light_halos", "drone_screen", "popups", "cockpit_fov"]
 var _defaults := {}
 const GRAPHICS_KEYS := ["render_scale", "shadows", "tilt_shift", "density", "draw_distance", "msaa", "particles", "paper_detail", "relief", "glow", "depth_fx", "car_gloss", "film_look", "ink_lines", "edge_sheen"]
 
@@ -25,7 +25,7 @@ var data := {
 	"render_scale": 1.0, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1,
 	"particles": 0.7, "paper_detail": true,
 	"popups": true,            # pop-up / unfolding scenery animation (test toggle)
-	"fps": 60, "show_fps": false, "debug_hud": false, "speed_fx": true, "season": 0, "benchmarked": false, "joker_intro_seen": false, "light_halos": true,
+	"fps": 60, "show_fps": false, "debug_hud": false, "speed_fx": true, "season": 0, "benchmarked": false, "joker_intro_seen": false, "light_halos": true, "drone_screen": true,
 	"ai_difficulty": 1, "opponents": 5, "same_class": true, "time_moves": false, "weather_turns": false, "glass_fx": true, "visual_damage": true, "snow_depth": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false, "dirt_depth": true, "backlit": true, "motes": true, "camera": 0, "units": 0,
 	"progressive_trigger": false, "controller_trigger_mode": 0, "cockpit_fov": 70.0,
 	"touch_mode": 0, "tilt_sens": 1.0, "tilt_invert": false, "touch_controls": 0,

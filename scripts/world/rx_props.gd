@@ -79,6 +79,7 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	add_child(mi)
 	if d.has("rx"):
 		_drone()
+		_video_screens()
 
 
 func _add_cone(p: Vector2, y: float) -> void:
@@ -477,6 +478,7 @@ func _process(delta: float) -> void:
 					c.vel = v
 					c.spin *= 0.6
 	var t := Time.get_ticks_msec() * 0.001
+	_feed_step(delta)
 	for ph in _photographers:
 		var on: bool = fmod(t * float(ph[2]) + float(ph[3]), 3.0) < 0.12
 		(ph[0] as Node3D).visible = on
@@ -552,6 +554,8 @@ func _process(delta: float) -> void:
 					n.rotation.z = lerpf(n.rotation.z, 0.0, clampf(delta * 2.0, 0.0, 1.0))
 			"rotor":
 				n.rotation.y += delta * 55.0 * float(a.get("dir", 1.0))
+			"rec":
+				n.visible = fmod(t + float(a.phase), 1.3) < 0.85
 			"flag":
 				var near := 1.0 - clampf(n.global_position.distance_to(_focus) / 22.0, 0.0, 1.0)
 				n.rotation.z = sin(t * 2.8 + a.phase) * (0.014 + 0.010 * near)
@@ -1442,6 +1446,150 @@ func _mining_relics(b: PaperKit.Builder) -> void:
 		_solid_line(xf, 5.0, 2.2, 1.0)
 
 
+# --- video screens -----------------------------------------------------------------------------------
+
+## What the broadcast drone films, shown on trackside video screens so the player sees why it is there. One small camera on the
+## drone draws into a low-resolution texture a few times a second, and only while a screen is close enough to be read. Race of
+## Champions has a ring of big screens; other circuits get one beside the first corner, where the drone circles.
+const SCREEN_LAYER := 1 << 19   # the screens live on their own layer so the drone camera never films them (no feedback loop)
+var _gimbal: Node3D
+var _feed_vp: SubViewport
+var _feed_cam: Camera3D
+var _feed_mat: StandardMaterial3D
+var _screens: Array[Vector3] = []
+var _feed_t := 0.0
+
+
+func _video_screens() -> void:
+	if _gimbal == null:
+		return
+	var spots: Array = []   # [position, face_toward, width]
+	if bool(def.get("rx", {}).get("stadium", false)):
+		var bounds := Rect2(track.pts[0], Vector2.ZERO)
+		for pt in track.pts:
+			bounds = bounds.expand(pt)
+		var centre := bounds.get_center()
+		var half := bounds.size * 0.5 + Vector2(46, 46)
+		for sx: float in [-1.0, 1.0]:
+			spots.append([centre + Vector2(sx * (half.x - 9.0), 0.0), centre, 15.0])
+		for sz: float in [-1.0, 1.0]:
+			for k: float in [-0.6, 0.0, 0.6]:
+				spots.append([centre + Vector2(k * (half.x - 30.0), sz * (half.y - 9.0)), centre, 12.0])
+	elif not track.corners.is_empty():
+		var s: float = track.dist[int(track.corners[0].apex)] - 14.0
+		var best := {}
+		var best_c := -1.0
+		for side: float in [1.0, -1.0]:
+			var pt := _at(s, side, 9.0)
+			var c := track.clearance(pt.p)
+			if _beside_joker(pt.p) or _on_joker_lane(pt.p, 14.0) or track.tunnel_at(s, 20.0):
+				continue
+			if c > best_c:
+				best_c = c
+				best = pt
+		if not best.is_empty():
+			spots.append([best.p, track.pts[best.i], 9.0])
+	if spots.is_empty():
+		return
+	var live := Settings.fx_level() >= 1 and bool(Settings.g("drone_screen"))
+	_feed_mat = StandardMaterial3D.new()
+	_feed_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_feed_mat.albedo_color = Color("#27343b")
+	if live:
+		_feed_vp = SubViewport.new()
+		_feed_vp.size = Vector2i(320, 180)
+		_feed_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_feed_vp.msaa_3d = Viewport.MSAA_DISABLED
+		_feed_vp.positional_shadow_atlas_size = 0
+		_feed_vp.gui_disable_input = true
+		add_child(_feed_vp)
+		_feed_cam = Camera3D.new()
+		_feed_cam.fov = 68.0
+		_feed_cam.near = 0.4
+		_feed_cam.far = 260.0
+		_feed_cam.cull_mask = 0xFFFFF & ~SCREEN_LAYER
+		_feed_vp.add_child(_feed_cam)
+		_feed_cam.current = true
+		_feed_mat.albedo_color = Color.WHITE
+		_feed_mat.albedo_texture = _feed_vp.get_texture()
+	var sb := PaperKit.Builder.new(41)
+	for spot: Array in spots:
+		_build_screen(sb, spot[0], spot[1], float(spot[2]))
+	var frame := MeshInstance3D.new()
+	frame.mesh = sb.mesh()
+	frame.material_override = material
+	add_child(frame)
+
+
+func _build_screen(sb: PaperKit.Builder, p: Vector2, face: Vector2, w: float) -> void:
+	var h := w * 9.0 / 16.0
+	var y := (track.terrain.height(p) + 0.1) if track.terrain else 0.0
+	var yaw := atan2(face.x - p.x, face.y - p.y)
+	var xf := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, y, p.y))
+	var leg := 2.4 + w * 0.12
+	var steel := Color("#6a6e75")
+	var dark := Color("#1d1f23")
+	for sx: float in [-0.32, 0.32]:
+		sb.box(Vector3(sx * w, leg * 0.5, -0.2), Vector3(0.45, leg, 0.45), xf, steel)
+		sb.box(Vector3(sx * w, 0.15, -0.2), Vector3(1.3, 0.3, 1.3), xf, Color("#4b4f56"))
+		var wp := xf * Vector3(sx * w, 0.0, -0.2)
+		solids.append([Vector2(wp.x, wp.z), 0.9, "rx"])
+	sb.box(Vector3(0, leg + h * 0.5, 0), Vector3(w + 0.9, h + 0.9, 0.5), xf, dark)
+	sb.box(Vector3(0, leg + h + 0.7, -0.1), Vector3(w + 1.3, 0.3, 0.8), xf, steel)
+	sb.box(Vector3(0, leg + h * 0.5, -0.6), Vector3(w * 0.9, 0.35, 0.5), xf, steel)
+	var quad := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(w, h)
+	quad.mesh = qm
+	quad.material_override = _feed_mat
+	quad.layers = SCREEN_LAYER
+	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	quad.transform = xf * Transform3D(Basis.IDENTITY, Vector3(0, leg + h * 0.5, 0.26))
+	add_child(quad)
+	var tag := Label3D.new()
+	tag.text = "LIVE  DRONE CAM"
+	tag.font = PaperTheme.font()
+	tag.font_size = 48
+	tag.pixel_size = w * 0.00075
+	tag.modulate = Color("#f7f0e0")
+	tag.outline_modulate = Color("#1d1f23")
+	tag.outline_size = 10
+	tag.shaded = false
+	tag.double_sided = false
+	tag.layers = SCREEN_LAYER
+	tag.transform = xf * Transform3D(Basis.IDENTITY, Vector3(-w * 0.5 + w * 0.1 + w * 0.12, leg + h - h * 0.08, 0.32))
+	add_child(tag)
+	var dot := MeshInstance3D.new()
+	var dm := BoxMesh.new()
+	dm.size = Vector3(w * 0.03, w * 0.03, 0.02)
+	dot.mesh = dm
+	var dmat := StandardMaterial3D.new()
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dmat.albedo_color = Color("#ff3b30")
+	dot.material_override = dmat
+	dot.layers = SCREEN_LAYER
+	dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dot.transform = xf * Transform3D(Basis.IDENTITY, Vector3(-w * 0.5 + w * 0.055, leg + h - h * 0.08, 0.32))
+	add_child(dot)
+	_anim.append({"node": dot, "kind": "rec", "phase": float(_screens.size()) * 0.37})
+	_screens.append(xf * Vector3(0, leg + h * 0.5, 0))
+
+
+## Refresh the drone's picture a few times a second while any screen is within reach of the player.
+func _feed_step(delta: float) -> void:
+	if _feed_vp == null:
+		return
+	_feed_t -= delta
+	if _feed_t > 0.0:
+		return
+	_feed_t = 0.22
+	for sp in _screens:
+		if sp.distance_to(_focus) < 130.0:
+			_feed_cam.transform = _gimbal.global_transform
+			_feed_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+			return
+
+
 func _drone() -> void:
 	if track.corners.is_empty():
 		return
@@ -1474,6 +1622,11 @@ func _drone() -> void:
 	body.mesh = b.mesh()
 	body.material_override = material
 	drone.add_child(body)
+	# The camera gimbal under the nose: its view is what the video screens show.
+	_gimbal = Node3D.new()
+	_gimbal.position = Vector3(0, -0.2, 0.85)
+	_gimbal.rotation = Vector3(-0.42, PI, 0.0)   # a Camera3D looks down its own -z: turn it to the drone's nose and tip it down
+	drone.add_child(_gimbal)
 	# Rotors: two tapered, swept blades on a hub, plus a faint spinning disc so they read as moving.
 	var blade := PackedVector2Array([Vector2(0.0, -0.045), Vector2(0.18, -0.05), Vector2(0.46, -0.02), Vector2(0.49, 0.025), Vector2(0.2, 0.06), Vector2(0.0, 0.05)])
 	var blade_l := PackedVector2Array()
