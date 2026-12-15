@@ -1279,7 +1279,10 @@ func _stadium_bowl() -> void:
 						if LightHalo.enabled() and tier >= 1 and tier <= 7 and flash_spots.size() < flash_cap and rng.randf() < 0.035:
 							flash_spots.append(at + Vector3.UP * 0.7 + outward * 0.3)
 				if tier == 8:
-					b.quad(back, back_end, back_end - Vector3.UP * 18, back - Vector3.UP * 18, outward, PaperKit.lin(wall))
+					# The outer wall comes right down to the ground (the arena floor can stand well above the land outside).
+					var low_a := minf(back.y - 18.0, _ground_y(back) - 0.6)
+					var low_b := minf(back_end.y - 18.0, _ground_y(back_end) - 0.6)
+					b.quad(back, back_end, Vector3(back_end.x, low_b, back_end.z), Vector3(back.x, low_a, back.z), outward, PaperKit.lin(wall))
 					var roof := Vector3.UP * 5.8
 					b.slab(front + roof - outward * 7, end + roof - outward * 7, back_end + roof, back + roof, 0.3, Color("#95a3aa"))
 					b.box(back + roof * 0.5, Vector3(0.26, roof.y, 0.26), Transform3D.IDENTITY, wall)
@@ -1292,6 +1295,8 @@ func _stadium_bowl() -> void:
 						banks.append(Transform3D(Basis.looking_at(-outward - Vector3.UP * .3), mount))
 						b.box(mount, Vector3(5.4, 1.4, .45), Transform3D(banks.back().basis), wall)
 					bay_index += 1
+		if i % 7 == 6 and str(def.get("id", "")).begins_with("turbine_hall"):
+			_sponsor_boards(b, ring[i], ring[j], normals[i], i)
 		var stand := MeshInstance3D.new()
 		stand.mesh = b.mesh()
 		stand.material_override = material
@@ -1350,6 +1355,61 @@ func _stadium_bowl() -> void:
 		fh.global_position = spot
 		fh.visible = false
 		_crowd_flashes.append([fh, randf_range(0.35, 1.5), randf() * 4.0])
+
+
+## Height of the land at a point (for walls that must reach the ground).
+func _ground_y(v: Vector3) -> float:
+	return track.terrain.height(Vector2(v.x, v.z)) if track.terrain else v.y - 18.0
+
+
+const SPONSORS := ["PAPERFUEL", "FOLDWORKS", "TURBOFLAP", "INKWELL OIL", "CRAFTLINE", "SCISSOR TYRES", "GLUESTICK", "CARDBOARD CUP"]
+
+
+## Very large sponsor boards along the outside of the straight walls, standing on the ground below the raised stands.
+func _sponsor_boards(b: PaperKit.Builder, a: Vector2, z: Vector2, n: Vector2, seg: int) -> void:
+	var length := a.distance_to(z)
+	var count := int(length / 46.0)
+	if count < 1:
+		return
+	var palette := [Color("#c8553d"), Color("#3f6fa8"), Color("#2f7a58"), Color("#e8b04a"), Color("#6a5a9a"), Color("#b35443")]
+	var outward := Vector3(n.x, 0.0, n.y)
+	var along := Vector3(z.x - a.x, 0.0, z.y - a.y).normalized()
+	for k in count:
+		var centre2 := a.lerp(z, (float(k) + 0.5) / float(count)) + n * 17.2
+		var half := 17.0
+		var p0 := Vector2(centre2.x, centre2.y) - Vector2(along.x, along.z) * half
+		var p1 := Vector2(centre2.x, centre2.y) + Vector2(along.x, along.z) * half
+		var ground := -1000.0
+		for t in 5:
+			var q := p0.lerp(p1, float(t) / 4.0)
+			ground = maxf(ground, track.terrain.height(q) if track.terrain else 0.0)
+		var y0 := ground + 1.2
+		var y1 := y0 + 21.0
+		var col: Color = palette[(seg + k * 3) % palette.size()]
+		var out := outward * 0.15
+		var v0 := Vector3(p0.x, y0, p0.y) + out
+		var v1 := Vector3(p1.x, y0, p1.y) + out
+		var v2 := Vector3(p1.x, y1, p1.y) + out
+		var v3 := Vector3(p0.x, y1, p0.y) + out
+		b.quad(v0 - along * 0.6 - Vector3.UP * 0.6, v1 + along * 0.6 - Vector3.UP * 0.6, v2 + along * 0.6 + Vector3.UP * 0.6, v3 - along * 0.6 + Vector3.UP * 0.6, outward, PaperKit.lin(Color("#2b2b2e")))
+		b.quad(v0 + outward * 0.05, v1 + outward * 0.05, v2 + outward * 0.05, v3 + outward * 0.05, outward, PaperKit.lin(col))
+		var band := Vector3.UP * 2.2
+		b.quad(v0 + outward * 0.07 + band, v1 + outward * 0.07 + band, v1 + outward * 0.07 + band * 1.6, v0 + outward * 0.07 + band * 1.6, outward, PaperKit.lin(PaperKit.CREAM))
+		var label := Label3D.new()
+		label.text = SPONSORS[(seg + k * 5) % SPONSORS.size()]
+		var chars := float(label.text.length())
+		label.font = PaperTheme.font()
+		label.font_size = 160
+		label.pixel_size = clampf(29.0 / (chars * 0.62 * 160.0), 0.02, 0.05)   # the name fills most of the board's width
+		label.modulate = Color("#2b2b2e") if col == palette[3] else PaperKit.CREAM
+		label.outline_size = 0
+		label.shaded = false
+		label.double_sided = false
+		label.width = 4000.0
+		label.position = (v0 + v2) * 0.5 + outward * 0.12 + Vector3.UP * 0.2
+		label.basis = Basis.looking_at(-outward, Vector3.UP)
+		add_child(label)
+
 
 
 ## True when a ground point lies on or close beside the Joker lane (it measures sideways from the nearest road point).

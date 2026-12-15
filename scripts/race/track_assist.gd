@@ -8,6 +8,7 @@ const COUNT := 20
 const COLOURS := [Color("#3fd07c"), Color("#ffd23f"), Color("#ff4a3a")]
 
 var assist: DriverAssist
+var car_width := 1.9
 var _fill: MultiMeshInstance3D
 var _edge: MultiMeshInstance3D
 var _tints := {}   # station slot -> current colour, so a chevron eases between states instead of flicking
@@ -94,9 +95,8 @@ func update(s: float, speed: float, dt: float) -> void:
 		var zb := -fwd
 		var xb := Vector3.UP.cross(zb).normalized()
 		var yb := zb.cross(xb)
-		var half := tr.road_half_width(at)
-		var wide := clampf(half * 0.4, 1.0, 2.2)
-		var long := wide * 1.15
+		var wide := car_width * 0.75 * 0.5   # each side: the whole arrow is three quarters of the car's width
+		var long := maxf(wide * 1.5, 0.9)
 		var y := tr.road_h_i(i) + tr.bank_at(at) * lat + Stage.ROAD_Y + 0.05 + d * 0.0012
 		var near := smoothstep(2.0, 12.0, d)
 		var far := 1.0 - smoothstep(COUNT * SPACING * 0.55, COUNT * SPACING, d)

@@ -194,6 +194,7 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 		track_assist = TrackAssist.new()
 		add_child(track_assist)
 		track_assist.setup(driver_assist)
+		track_assist.car_width = player.half_wid * 2.0
 	if attract:
 		for c in cars:
 			c.frozen = false
