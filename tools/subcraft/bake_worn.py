@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bake the stadium's weathered finishes with SubCraft: rusty old concrete (the corkscrew) and sooty brick (hall, chimneys).
+"""Bake the stadium's weathered finishes with SubCraft: rusty old concrete (the corkscrew) sooty brick (hall, chimneys) and stained cream plaster (hall and chimney stone).
 
     python3 tools/subcraft/bake_worn.py [--subcraft /path/to/subcraft-mcp]
 
@@ -158,6 +158,48 @@ def sooty_brick(m):
     return pack(tone, height)
 
 
+def stained_plaster(m):
+    """Old cream plaster and stone (references: damp rising from the foot of the wall, black mould in vertical streaks and
+    speckle, ochre and rust run-off, paint flaking to bare plaster, hairline cracks). A medium-wear tone ratio against the
+    cream the stone is painted in, so a clean wall stays clearly cream from a distance."""
+    conc = m["Concrete"]
+    damp = rank(fractal(3, 3.0, 1) + 0.08 * fractal(14, 1.5, 4))                # big damp blotches
+    streak = rank(fractal(17, 2.4, 2, 0.28))                                     # stretched: vertical run-off
+    runs = smooth(rank(wrap_blur(streak, 91, 3)), 0.7, 0.95)
+    mould_core = rank(fractal(29, 2.8, 2, 0.35))
+    mould = smooth(rank(wrap_blur(mould_core, 101, 3)), 0.84, 0.97) * smooth(rank(fractal(7, 0.9, 10)), 0.25, 0.7)   # speckled streaks
+    speck = smooth(rank(fractal(41, 0.3, 30)), 0.985, 0.996) * smooth(rank(fractal(44, 2.5, 1)), 0.3, 0.7)                       # black mould dots
+    peel_a = rank(fractal(53, 3.4, 1) + 0.07 * fractal(9, 1.5, 4))
+    peel = smooth(peel_a, 0.925, 0.935)                                             # paint lost: bare plaster showing
+    peel_rim = np.exp(-((peel_a - 0.929) / 0.008) ** 2)
+    under = smooth(rank(fractal(61, 3.0, 2)), 0.5, 0.56)                            # some peeled patches show old yellow paint
+    ochre = np.array([0.95, 0.80, 0.55])
+    damp_c = np.array([0.88, 0.82, 0.70])
+    black = np.array([0.30, 0.29, 0.24])
+    rust = np.array([0.86, 0.62, 0.40])
+    bare = np.array([0.98, 0.95, 0.88])
+    gold = np.array([0.96, 0.82, 0.52])
+    col = np.ones((SIZE, SIZE, 3), dtype=np.float32)
+    dm = smooth(damp, 0.6, 0.95)[..., None]
+    col = col * (1 - 0.5 * dm) + damp_c * 0.5 * dm * (0.92 + 0.16 * rank(fractal(71, 1.2, 6))[..., None])
+    col = col * (1 - 0.3 * runs[..., None]) + col * ochre * 0.3 * runs[..., None]
+    rr = (runs * smooth(rank(fractal(83, 2.8, 2, 0.3)), 0.55, 0.85))[..., None]
+    col = col * (1 - 0.4 * rr) + col * rust * 0.4 * rr
+    col = col * (1 - 0.7 * mould[..., None]) + black * 0.7 * mould[..., None] * (0.7 + 0.5 * rank(fractal(91, 1.0, 8))[..., None])
+    col = col * (1 - 0.7 * speck[..., None]) + black * 0.7 * speck[..., None]
+    pk = (peel * (1 - under))[..., None]
+    col = col * (1 - pk) + bare * 0.97 * pk
+    gk = (peel * under)[..., None]
+    col = col * (1 - gk) + gold * gk
+    col = col + (np.array([0.78, 0.72, 0.62]) - col) * (0.55 * peel_rim)[..., None]   # ragged shadowed edge of the flake
+    crack = smooth(wrap_blur(np.abs(rank(fractal(97, 2.2, 2)) - 0.5), 3, 3), 0.0, 0.004)
+    col = col * (1 - 0.25 * (1 - crack)[..., None])
+    grain = 0.94 + 0.12 * conc["height"].mean(2) if conc["height"].ndim == 3 else 0.94 + 0.12 * conc["height"]
+    col *= grain[..., None]
+    height = 0.5 + (conc["height"] - 0.5) * 0.7 - 0.12 * peel + 0.05 * dm[..., 0]
+    return pack(col, height)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--subcraft", default=os.environ.get("SUBCRAFT_MCP", "subcraft-mcp"))
@@ -166,7 +208,8 @@ def main():
         m = bake(a.subcraft, work)
     rusty_concrete(m).save(os.path.join(TARGET, "subcraft_worn_rust.png"))
     sooty_brick(m).save(os.path.join(TARGET, "subcraft_brick_soot.png"))
-    print("wrote subcraft_worn_rust.png and subcraft_brick_soot.png")
+    stained_plaster(m).save(os.path.join(TARGET, "subcraft_stained_plaster.png"))
+    print("wrote subcraft_worn_rust.png, subcraft_brick_soot.png and subcraft_stained_plaster.png")
 
 
 if __name__ == "__main__":

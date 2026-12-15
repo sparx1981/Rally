@@ -30,7 +30,9 @@ var _celebrate_t := 0.0
 var _burst_t := 0.0
 var _confetti_t := 0.0
 var solids: Array = []        # [Vector2 position, radius] the car cannot drive through
-var _stone_b: PaperKit.Builder
+var _stone_b: PaperKit.Builder    # cream stone on landmarks (stained plaster tile)
+var _glass_b: PaperKit.Builder    # glass and lit panes on landmarks (plain paper material)
+var stone_material: Material      # stained cream plaster for the hall's stone and chimneys (set by the stage)
 var brick_material: Material   # weathered brick for the hall and chimneys (set by the stage)
 
 
@@ -46,7 +48,8 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	_lamp_mat.emission_energy_multiplier = 0.85 if night else 0.25
 	var b := PaperKit.Builder.new(int(d.seed))
 	var landmark_b := PaperKit.Builder.new(int(d.seed) + 77)   # the brick landmarks get their own weathered brick material
-	_stone_b = PaperKit.Builder.new(int(d.seed) + 78)   # cream stone and glass on landmarks: plain paper material, no soot tile
+	_stone_b = PaperKit.Builder.new(int(d.seed) + 78)
+	_glass_b = PaperKit.Builder.new(int(d.seed) + 79)
 	if d.has("rx"):
 		_landmarks(landmark_b, d.rx)   # first, so trackside props keep clear of them
 	_control_tower(b)
@@ -91,8 +94,13 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	if _stone_b.v.size() > 0:
 		var smi := MeshInstance3D.new()
 		smi.mesh = _stone_b.mesh()
-		smi.material_override = material
+		smi.material_override = stone_material if stone_material != null else material
 		add_child(smi)
+	if _glass_b.v.size() > 0:
+		var gmi := MeshInstance3D.new()
+		gmi.mesh = _glass_b.mesh()
+		gmi.material_override = material
+		add_child(gmi)
 	if d.has("rx"):
 		_drone()
 		_video_screens()
@@ -1655,24 +1663,29 @@ const HALL_CHIMNEY_TOP := 13.0 + 8.0 + 30.0 + 2.6   # crown height at the author
 func _blender_hall(b: PaperKit.Builder, m: ArrayMesh, c: Vector2, base: float, w: float, d: float, h: float) -> void:
 	var sc := Vector3(w / HALL_AUTHORED.x, h / HALL_AUTHORED.y, d / HALL_AUTHORED.z)
 	var xf := Transform3D(Basis.from_scale(sc), Vector3(c.x, base, c.y))
-	# Brick and dark steel take the sooty brick tile; cream stone and glass (blue channel well above brick's) keep the plain paper look.
+	# Brick and dark steel take the sooty brick tile, cream stone the stained-plaster tile, and glass / lit panes stay plain paper.
 	var arr := m.surface_get_arrays(0)
 	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
 	var brick_m := ArrayMesh.new()
 	var stone_m := ArrayMesh.new()
+	var glass_m := ArrayMesh.new()
 	var bv := PackedVector3Array(); var bn := PackedVector3Array(); var bc := PackedColorArray()
 	var sv := PackedVector3Array(); var sn := PackedVector3Array(); var sc_ := PackedColorArray()
+	var gv := PackedVector3Array(); var gn := PackedVector3Array(); var gc := PackedColorArray()
 	for t in range(0, vs.size() - 2, 3):
 		var col := cs[t]
 		var plain := col.b > 0.15
+		var stone := plain and col.g > 0.3 and col.a > 0.3
 		for k in 3:
-			if plain:
+			if plain and not stone:
+				gv.append(vs[t + k]); gn.append(ns[t + k]); gc.append(cs[t + k])
+			elif plain:
 				sv.append(vs[t + k]); sn.append(ns[t + k]); sc_.append(cs[t + k])
 			else:
 				bv.append(vs[t + k]); bn.append(ns[t + k]); bc.append(cs[t + k])
-	for pair in [[bv, bn, bc, brick_m], [sv, sn, sc_, stone_m]]:
+	for pair in [[bv, bn, bc, brick_m], [sv, sn, sc_, stone_m], [gv, gn, gc, glass_m]]:
 		if (pair[0] as PackedVector3Array).is_empty():
 			continue
 		var a2 := []
@@ -1683,6 +1696,7 @@ func _blender_hall(b: PaperKit.Builder, m: ArrayMesh, c: Vector2, base: float, w
 		(pair[3] as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a2)
 	b.add_mesh(brick_m, xf)
 	_stone_b.add_mesh(stone_m, xf)
+	_glass_b.add_mesh(glass_m, xf)
 	for sx: float in [-1.0, 1.0]:
 		var p := Vector2(c.x + sx * (w * 0.5 - 6.5 * sc.x), c.y)
 		var top := HALL_CHIMNEY_TOP * sc.y
