@@ -198,7 +198,9 @@ def register(Prop, lin):
         # ---- plant on the roof: ventilator stacks and a service tank
         for k in range(8):
             x = -W / 2 + 24 + k * 14.5
-            p.box((x, H + 1.4 + rise + 2.6, rnd.choice((-1, 1)) * 5.0), (1.6, 1.6, 1.6), STEEL)
+            zz = rnd.choice((-1, 1)) * 6.5
+            roof_y = H + 1.35 + rise * (1.0 - abs(zz) / hw) + 0.09   # roof surface under the block, so it sits on the slope
+            p.box((x, roof_y + 0.8 - 0.1, zz), (1.6, 1.6, 1.6), STEEL)
         return p
 
     B["turbine_hall"] = turbine_hall
