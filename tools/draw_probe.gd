@@ -14,6 +14,7 @@ func _run_shot() -> void:
 	await RenderingServer.frame_post_draw
 	var vp := get_viewport().get_viewport_rid()
 	print("DP total draws=", RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME))
+	print("DP PRIMS ", RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME))
 	var counts := {}
 	_walk(race, counts, "", 0)
 	var keys := counts.keys()

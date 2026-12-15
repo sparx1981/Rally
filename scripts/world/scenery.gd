@@ -21,6 +21,7 @@ var material: Material
 var sway_material: Material      # plants: wind sway
 var flutter_material: Material   # cloth flags: a travelling ripple
 var big_material: Material       # houses and large props: darkened edge
+const MID_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "flowers"]
 const SWAY_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "tuft", "flowers", "fern", "heather", "bulrush"]
 const BIG_KINDS := ["tractor", "trailer_rig", "lorry", "van", "van_wreck", "house", "barn", "cabin", "mesa", "farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace",
 	"inn", "watchtower", "stone_barn", "dutch_barn", "water_tower", "lighthouse", "market_stall", "granary"]
@@ -106,6 +107,13 @@ func _build_library() -> void:
 			var far_m: Mesh = Pieces.far_mesh(k, pal, made)
 			if far_m != null:
 				made["far"] = far_m
+			if k in MID_KINDS and not Pieces.VEHICLES.has(k):
+				# Mid-distance form: the same shape without the cut-edge bevels and corrugated flutes (about a third of the triangles).
+				PaperKit.Builder.lite = true
+				var lite: Dictionary = Pieces.make(k, pal, seed_base * 31 + hash(k) % 1000 + i * 101, i, stage_def["loc_id"])
+				PaperKit.Builder.lite = false
+				if lite.has("mesh") and lite["mesh"] != null and (lite["mesh"] as Mesh).get_surface_count() > 0:
+					made["mid"] = lite["mesh"]
 			vars.append(made)
 		lib[k] = vars
 	lib["gate_fence"] = [Pieces.gate_fence(pal)]
@@ -926,6 +934,11 @@ func lod_distance() -> float:
 	return clampf(draw_distance * 0.4, 32.0, 56.0)
 
 
+## Trees and bushes beyond this swap to their lighter mid form (full detail only right beside the camera).
+func mid_distance() -> float:
+	return clampf(lod_distance() * 0.45, 12.0, 24.0)
+
+
 ## Buildings swap to their trimmed form much later than small props do, so the change is far too small to see.
 func far_distance(info: Dictionary, kind: String) -> float:
 	if kind in ["house", "barn", "cabin"] or kind in Pieces.BUILDINGS:
@@ -993,6 +1006,19 @@ func _build_chunk(cid: int) -> void:
 				fmi.visibility_range_end = draw_distance
 				fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				pivot.add_child(fmi)
+			if far_info.has("mid"):
+				var md := mid_distance()
+				var far_end: float = float(mi.visibility_range_end)
+				mi.visibility_range_end = md
+				var mmi_mid := MeshInstance3D.new()
+				mmi_mid.mesh = far_info["mid"]
+				mmi_mid.material_override = _mat_for(str(pl["kind"]))
+				mmi_mid.rotation.y = mi.rotation.y
+				mmi_mid.visibility_range_begin = md
+				mmi_mid.visibility_range_end = far_end
+				if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					mmi_mid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				pivot.add_child(mmi_mid)
 			pivot.add_child(mi)
 			# The soft contact pool under each prop is drawn by one shared MultiMesh (_pool_step), not one node per piece.
 			_pool_rect[i] = _contact_rect(str(pl["kind"]), far_info)
