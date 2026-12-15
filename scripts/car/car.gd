@@ -1179,6 +1179,7 @@ func enable_lights(shadows: bool, night := false) -> void:
 	# brightest close in and fading with distance (no hard central hot-spot).
 	var lamp: Vector3 = _model["lamp"]
 	var mounts: PackedVector3Array = _model.beam_mounts
+	var shadow_given := false
 	for i in mounts.size():
 		var mount := mounts[i]
 		var main_lens := mount.z >= half_len - 0.10
@@ -1192,7 +1193,10 @@ func enable_lights(shadows: bool, night := false) -> void:
 		# A shadow-casting spot light renders the scene again. Dusk and rain beams are short and soft, so only a night beam in
 		# the dry or snow casts shadows (the cost breakdown showed the extra passes took roughly half the frame rate in rain).
 		var beam_shadow := shadows and night and stage.kind() != "rain" and not Settings.no_shadow_lights()
-		sl.shadow_enabled = beam_shadow and main_lens and (i == 0 or (i > 0 and mount.x*mounts[i-1].x < 0))
+		# One shadow map serves both lamps: they sit about a metre apart and throw near-identical shadows, and a second
+		# shadow pass cost roughly three times the first in testing.
+		sl.shadow_enabled = beam_shadow and main_lens and not shadow_given
+		shadow_given = shadow_given or sl.shadow_enabled
 		sl.shadow_bias = 0.08
 		sl.position = mount
 		sl.rotation = Vector3(-0.085, PI + signf(mount.x)*0.035, 0.0)

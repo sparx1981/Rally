@@ -3,11 +3,13 @@ extends "res://scripts/main.gd"
 ## Run: xvfb-run -a godot --rendering-driver opengl3 --resolution 960x540 --path . res://tools/light_cost.tscn -- --shot=x.png --stage=0 --tod=2
 func _run_shot() -> void:
 	Game.stage_index = int(_shot.get("stage", 0))
-	Game.time_of_day = 2
+	Game.time_of_day = int(_shot.get("tod", 2))
 	await _start_race()
 	for frame in 30:
 		await get_tree().process_frame
 	var car = race.player
+	if car._lights.is_empty():
+		car.toggle_headlights()   # daylight stages build the lamps on demand
 	var lights: Array = car._lights.duplicate()
 	var spots: Array = []
 	for l in lights:
@@ -17,7 +19,7 @@ func _run_shot() -> void:
 	var base_shadow: Array = spots.map(func(s): return s.shadow_enabled)
 	var results := {}
 	# 0 off, 1 on, 2 on without beam shadows, 3 no cones, 4 no halos/wash, 5 no dust, 6 spots only dark, 7 only shadow spots, 8 everything cheap
-	for cfg in [0, 1, 9, 13, 14, 15, 16, 1, 0]:
+	for cfg in [0, 1, 0, 1]:
 		RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
 		for i in spots.size():
 			spots[i].spot_range = 72.0
