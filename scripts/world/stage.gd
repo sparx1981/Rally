@@ -1023,7 +1023,7 @@ func _make_ground() -> void:
 		_make_coast_dressing()
 
 
-const ROAD_VERTICES_PER_ROW := 12
+const ROAD_VERTICES_PER_ROW := 14   # 0-1 top, 2-5 skirts, 6-11 shoulders, 12-13 underside
 
 
 ## A corkscrew's supports: a stout central column with a radial beam under each raised turn, reaching the inner edge of the deck.
@@ -1107,6 +1107,7 @@ func _make_road() -> void:
 		var col := PackedColorArray()
 		var idx := PackedInt32Array()
 		var shoulder_idx := PackedInt32Array()
+		var lifted := {}   # row -> the road stands clear of the ground here, so its underside can be seen
 		for i in range(i0, i1 + 1):
 			var p := track.pts[i]
 			var hw := track.road_half_width(track.dist[i])
@@ -1139,6 +1140,10 @@ func _make_road() -> void:
 					nn.append(tn.lerp(ground_normal, band).normalized())
 					uv.append(Vector2(band, vv))
 					col.append(Color(track.dist[i] / track.dist[-1], 1, 0))
+			# The underside of a raised road (a corkscrew turn, a ramp): seen from below, from the cockpit, it must not be open sky.
+			v.append(Vector3(l.x, low, l.y)); nn.append(Vector3(0, 0.55, 0).normalized()); uv.append(Vector2(0, vv)); col.append(Color.BLACK)
+			v.append(Vector3(r.x, low, r.y)); nn.append(Vector3(0, 0.55, 0).normalized()); uv.append(Vector2(1, vv)); col.append(Color.BLACK)
+			lifted[i] = hy - absf(tilt) - track.terrain.height(p) > 0.9
 			if i > i0:
 				var pb := base - ROAD_VERTICES_PER_ROW
 				_quad_idx(idx, v, pb + 0, pb + 1, base + 1, base + 0, Vector3.UP)
@@ -1146,6 +1151,8 @@ func _make_road() -> void:
 				if i0 != stack_start:
 					_quad_idx(idx, v, pb + 2, base + 2, base + 3, pb + 3, on)
 					_quad_idx(idx, v, pb + 4, pb + 5, base + 5, base + 4, -on)
+					if lifted[i] and lifted[i - 1]:
+						_quad_idx(idx, v, pb + 12, pb + 13, base + 13, base + 12, Vector3.DOWN)
 				for side: float in [1.0, -1.0]:
 					if not track.has_road_shoulder(track.dist[i], side) or not track.has_road_shoulder(track.dist[i - 1], side):
 						continue

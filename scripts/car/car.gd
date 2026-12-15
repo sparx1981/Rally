@@ -1298,7 +1298,12 @@ func _update_beam_cones(level: float) -> void:
 		return
 	var kind := stage.kind() if stage != null else "dry"
 	var air := 0.95 if kind == "rain" else (0.8 if kind == "snow" else (0.30 if stage != null and stage.tod > 0 else 0.20))
-	_beam_cone_mat.set_shader_parameter("k", 1.0 if OS.get_cmdline_user_args().has("--cone") else smoothstep(0.12, 0.7, level) * air)
+	var k := 1.0 if OS.get_cmdline_user_args().has("--cone") else smoothstep(0.12, 0.7, level) * air
+	_beam_cone_mat.set_shader_parameter("k", k)
+	# A beam too faint to see (clear air in a daytime lights-on) is not drawn at all: it is two long blended cones across the view.
+	var drawn := k > 0.03
+	for cone in _beam_cones:
+		cone.visible = drawn and _lamp_power(cone) > .36
 
 
 ## Rally driving lamps: a pair of narrow, long-range spots with their own glow, for the cars that carry them.
