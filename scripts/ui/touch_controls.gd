@@ -138,30 +138,26 @@ func _draw() -> void:
 		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
 
 
-## The dipped-beam headlamp symbol: a D-shaped lamp with a reflector ring and four slanting beams. Lit, the lamp glows warm yellow
-## and the beams turn amber; off, it is a plain ink outline.
+## The dipped-beam headlamp symbol: a D-shaped lamp with a bar by its flat face and four slightly slanting beam lines. Drawn
+## in the same ink as the GAS label; lit, the lamp fills warm yellow behind the lines.
 func _draw_lamp_icon(face: Rect2, lit: bool) -> void:
-	var cx := face.position.x + face.size.x * 0.36
+	var cx := face.position.x + face.size.x * 0.46
 	var cy := face.get_center().y
 	var rx := face.size.y * 0.30
-	var ry := face.size.y * 0.35
-	var ink := Color("#3d3128")
-	if lit:
-		draw_circle(Vector2(cx, cy), ry * 1.55, Color("#ffd75a", 0.22))
-		draw_circle(Vector2(cx, cy), ry * 1.15, Color("#ffd75a", 0.26))
+	var ry := face.size.y * 0.34
+	var ink := Color("#514337")
 	var outer := _lamp_d(Vector2(cx, cy), rx, ry)
-	draw_colored_polygon(outer, Color("#ffd24a") if lit else Color("#f7f0e0", 0.85))
-	draw_polyline(outer + PackedVector2Array([outer[0]]), ink, 2.8, true)
-	var inner := _lamp_d(Vector2(cx - rx * 0.1, cy), rx * 0.58, ry * 0.58)
-	draw_colored_polygon(inner, Color("#fff4c4") if lit else Color(ink, 0.12))
-	draw_polyline(inner + PackedVector2Array([inner[0]]), Color(ink, 0.55), 1.6, true)
-	var beam := Color("#e08a10") if lit else Color(ink, 0.7)
+	if lit:
+		draw_circle(Vector2(cx - rx * 0.4, cy), ry * 1.12, Color("#ffd75a", 0.2))
+	draw_colored_polygon(outer, Color("#ffd24a", 0.95) if lit else Color("#f7f0e0", 0.0))
+	draw_polyline(outer + PackedVector2Array([outer[0]]), ink, 3.2, true)
+	var bar_x := cx - rx * 0.4
+	draw_line(Vector2(bar_x, cy - ry * 0.74), Vector2(bar_x, cy + ry * 0.74), ink, 3.2, true)
 	for i in 4:
-		var y := cy + (float(i) - 1.5) * ry * 0.58
-		var a0 := Vector2(cx + rx * 0.55, y)
-		var a1 := a0 + Vector2(face.size.x * 0.27, ry * 0.30)
-		draw_line(a0, a1, beam, 3.2, true)
-		draw_circle(a1, 1.6, beam)
+		var y := cy + (float(i) - 1.5) * ry * 0.56
+		var a0 := Vector2(cx + rx * 0.42, y - ry * 0.10)
+		var a1 := a0 + Vector2(face.size.x * 0.22, ry * 0.26)
+		draw_line(a0, a1, ink, 3.2, true)
 
 
 ## A "D" lying on its back: round on the left, flat on the right.

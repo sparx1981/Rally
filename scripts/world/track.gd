@@ -713,12 +713,13 @@ func bounds() -> Rect2:
 
 ## Fastest speed each sample can be taken at on its own (its curvature, hazards and loose surfaces), before braking
 ## and acceleration limits link the samples together.
-func limit_profile(a_lat: float, v_top: float) -> PackedFloat32Array:
+func limit_profile(a_lat: float, v_top: float, k_abs := PackedFloat32Array()) -> PackedFloat32Array:
 	var n := pts.size()
 	var v := PackedFloat32Array()
 	v.resize(n)
+	var ks := k_abs if k_abs.size() == n else curv_abs
 	for i in n:
-		v[i] = minf(v_top, sqrt(a_lat / maxf(curv_abs[i], 0.0005)))
+		v[i] = minf(v_top, sqrt(a_lat / maxf(ks[i], 0.0005)))
 	# Hazards: slow for chicanes, splashes and jump take-offs; loose surfaces cost grip.
 	for f in features:
 		var cap := 99.0

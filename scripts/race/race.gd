@@ -187,6 +187,8 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 	var mu := Car.BASE_MU * float(st["grip"]) * stage.grip()
 	var ideal := tr.ideal_time(mu * 0.95, player.profile_braking() * 0.85, player.profile_acceleration() * 0.75, player.top_speed())
 	medals = [ideal * 1.06, ideal * 1.3, ideal * 1.48]
+	if mode == Game.Mode.TIME_TRIAL and not attract:
+		_build_gold_ref(mu)
 	if not attract:
 		driver_assist.setup(tr, mu, player.profile_braking(), player.profile_acceleration(), player.top_speed())
 		track_assist = TrackAssist.new()
@@ -290,10 +292,7 @@ func _make_hud() -> void:
 	hud.reset_requested.connect(_reset_player)
 	input.touch = touch
 	hud.pos_tag.visible = mode != Game.Mode.TIME_TRIAL
-	if mode == Game.Mode.TIME_TRIAL:
-		var best := Game.best_time(stage_index)
-		hud.set_sub("Best %s   Gold %s" % [Game.fmt_time(best), Game.fmt_time(medals[0])])
-	else:
+	if mode != Game.Mode.TIME_TRIAL:
 		hud.set_sub(Catalog.stage_title(stage_index))
 	Sfx.popped.connect(_on_popped)
 
@@ -911,6 +910,9 @@ func _update_circuit(car: Car) -> void:
 		progress.started = true
 		if car == player:
 			_lap_start = race_time
+			_lap_ref_n = 1
+			if not _lap_ref.is_empty():
+				_lap_ref[0] = 0.0
 		if car == player:
 			_seek_stage_audio(true)
 	progress.gate = (int(progress.gate) + 1) % 4
@@ -937,6 +939,11 @@ func _split_delta(gate: int) -> void:
 		if t < _best_lap:
 			_best_lap = t
 			_splits_best = _splits_now.duplicate()
+			if not _lap_ref.is_empty():
+				for k in range(_lap_ref_n, _lap_ref.size()):
+					_lap_ref[k] = t
+				_lap_ref[_lap_ref.size() - 1] = t
+				_best_ref = _lap_ref.duplicate()
 
 
 ## Joker lane: counts the distance driven inside the lane; half of it counts as taken.
@@ -1542,21 +1549,114 @@ func kind_label() -> String:
 	return String(stage.kind()).capitalize()
 
 
+# --- Time Trial gaps ---------------------------------------------------------------------------------
+const REF_BIN := 10.0
+var _gold_ref := PackedFloat32Array()   # time on the Gold pace at each REF_BIN of the lap (or stage)
+var _best_ref := PackedFloat32Array()   # this run's best lap, the same way
+var _lap_ref := PackedFloat32Array()    # the lap in progress
+var _lap_ref_n := 0
+var _timing_at := 0.0
+
+
+func _ref_span() -> float:
+	var tr := stage.track
+	return tr.length if _laps > 0 else tr.finish_s - tr.start_s
+
+
+## Where the Gold time says the car should be at each REF_BIN: the ideal speed profile, scaled to the Gold total.
+func _build_gold_ref(mu: float) -> void:
+	var tr := stage.track
+	var v := tr.speed_profile(mu * 0.95, player.profile_braking() * 0.85, player.profile_acceleration() * 0.75, player.top_speed())
+	var span := _ref_span()
+	var origin := 0.0 if _laps > 0 else tr.start_s
+	var bins := int(ceil(span / REF_BIN))
+	_gold_ref.resize(bins + 1)
+	_gold_ref[0] = 0.0
+	var t := 0.0
+	var prev := tr.index_at(origin)
+	for b in range(1, bins + 1):
+		var i := tr.index_at(origin + minf(float(b) * REF_BIN, span - 0.05))
+		for k in range(prev, i):
+			t += Track.STEP / maxf((v[k] + v[k + 1]) * 0.5, 1.0)
+		prev = maxi(prev, i)
+		_gold_ref[b] = t
+	var gold_scale: float = medals[0] / maxf(t, 0.01)
+	for b in bins + 1:
+		_gold_ref[b] *= gold_scale
+	_lap_ref.resize(bins + 1)
+	_lap_ref.fill(0.0)
+
+
+static func _ref_lookup(ref: PackedFloat32Array, station: float, scale: float) -> float:
+	if ref.is_empty():
+		return -1.0
+	var f := clampf(station / REF_BIN, 0.0, float(ref.size() - 1) - 0.001)
+	var i := int(f)
+	return lerpf(ref[i], ref[i + 1], f - i) * scale
+
+
+static func _gap_text(d: float) -> String:
+	return "%s%.2f" % ["+" if d >= 0.0 else "-", absf(d)]
+
+
+## The Time Trial tags: line 1 "Lap n/N  Best t  Delta" (the gap to the best time so far), line 2 "Gold t  Delta".
+## A gap is the time on the clock against the time the chased lap had at the same place on the road.
+func _update_timing(force: bool) -> void:
+	var tr := stage.track
+	var circuit := _laps > 0
+	var started: bool = _circuit_progress[player].started if circuit else state == State.RACING
+	var elapsed := (race_time - _lap_start) if circuit else race_time
+	var station := fposmod(player.s, tr.length) if circuit else clampf(player.s - tr.start_s, 0.0, tr.finish_s - tr.start_s)
+	if started and state == State.RACING and not _lap_ref.is_empty():
+		var b := int(station / REF_BIN)
+		while _lap_ref_n <= b and _lap_ref_n < _lap_ref.size():
+			_lap_ref[_lap_ref_n] = elapsed
+			_lap_ref_n += 1
+	if not force and race_time < _timing_at:
+		return
+	_timing_at = race_time + 0.1
+	var saved := Game.best_time(stage_index)
+	var best_now := minf(_best_lap, saved) if saved >= 0.0 else (_best_lap if _best_lap < INF else -1.0)
+	var best_gap := ""
+	var best_kind := 0
+	var gold_gap := ""
+	var gold_kind := 0
+	if started and elapsed > 0.0 and state != State.DONE:
+		var chase := -1.0
+		if _best_lap < INF and (saved < 0.0 or _best_lap <= saved + 0.001):
+			chase = _ref_lookup(_best_ref, station, 1.0)
+		elif saved >= 0.0:
+			chase = _ref_lookup(_gold_ref, station, saved / maxf(medals[0], 0.01))
+		if chase >= 0.0:
+			var d := elapsed - chase
+			best_gap = _gap_text(d)
+			best_kind = 2 if d > 0.0 else 1
+		var gold := _ref_lookup(_gold_ref, station, 1.0)
+		if gold >= 0.0:
+			var dg := elapsed - gold
+			gold_gap = _gap_text(dg)
+			gold_kind = 2 if dg > 0.0 else 1
+	if best_gap == "" and best_now >= 0.0 and started:
+		best_gap = "--"
+	if circuit:
+		var lap_now := mini(int(_circuit_progress[player].completed) + 1, _laps)
+		hud.set_sub("Lap %d/%d   Best %s   Delta" % [lap_now, _laps, Game.fmt_time(best_now)], best_gap if best_gap != "" else "--", best_kind)
+	else:
+		hud.set_sub("Best %s   Delta" % Game.fmt_time(best_now), best_gap if best_gap != "" else "--", best_kind)
+	hud.set_sub2("Gold %s   Delta" % Game.fmt_time(medals[0]), gold_gap if gold_gap != "" else "--", gold_kind)
+
+
 func _update_hud() -> void:
 	hud.set_debug(_debug_text() if bool(Settings.g("debug_hud")) else "")
 	if _tt_circuit():
 		# The clock shows the lap in progress (nothing before the first crossing of the line); after the run, the best lap.
 		var started: bool = _circuit_progress[player].started
 		hud.set_time(_best_lap if state == State.DONE and _best_lap < INF else (race_time - _lap_start if started else 0.0))
-		var lap_now := mini(int(_circuit_progress[player].completed) + 1, _laps)
-		var saved := Game.best_time(stage_index)
-		var best_now := minf(_best_lap, saved) if saved >= 0.0 else (_best_lap if _best_lap < INF else -1.0)
-		var sub_key := "%d|%.2f" % [lap_now, best_now]
-		if sub_key != _tt_sub_key:
-			_tt_sub_key = sub_key
-			hud.set_sub("Lap %d/%d   Best %s   Gold %s" % [lap_now, _laps, Game.fmt_time(best_now), Game.fmt_time(medals[0])])
+		_update_timing(false)
 	else:
 		hud.set_time(race_time if state != State.DONE else player.finish_time)
+		if mode == Game.Mode.TIME_TRIAL and not attract:
+			_update_timing(false)
 	hud.set_speed(player.speed(), player.gear)
 	hud.pace.set_note(stage.track.next_note(player.s, 70.0), player.s)
 	var tr := stage.track

@@ -641,7 +641,7 @@ func set_ambience(kind: String, env := "") -> void:
 			var c := _el_ogg("crowd", true)
 			if c != null:
 				_amb2.stream = c
-				_amb2.volume_db = -13.0
+				_amb2.volume_db = -3.0   # was -13: the crowd is a big part of a stadium
 				_amb2.play()
 			var an := _el_ogg("announcer", true)
 			if an != null:

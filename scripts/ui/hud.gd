@@ -8,6 +8,7 @@ signal camera_pressed
 
 var time_tag: PanelContainer
 var sub_tag: PanelContainer
+var sub2_tag: PanelContainer
 var speed_tag: PanelContainer
 var joker_tag: PanelContainer
 var _joker_pulse: Tween
@@ -30,8 +31,11 @@ func _ready() -> void:
 	theme = PaperTheme.get_theme()
 	time_tag = PaperTheme.tag("0:00.00", 38)
 	_place(time_tag, Vector2(24, 20))
-	sub_tag = PaperTheme.tag("", 22)
+	sub_tag = _split_tag()
 	_place(sub_tag, Vector2(24, 92))
+	sub2_tag = _split_tag()
+	_place(sub2_tag, Vector2(24, 146))
+	sub2_tag.visible = false
 	pos_tag = PaperTheme.tag("", 34)
 	pos_tag.visible = false
 	speed_tag = PaperTheme.tag("0 km/h  1", 30)
@@ -91,8 +95,8 @@ func _ready() -> void:
 	# phone, the handbrake button sits low on the right.
 	minimap.offset_left = 20
 	minimap.offset_right = 200
-	minimap.offset_top = 150
-	minimap.offset_bottom = 330
+	minimap.offset_top = 206
+	minimap.offset_bottom = 386
 	minimap.visible = false
 	var cc := CenterContainer.new()
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -132,7 +136,7 @@ func _ready() -> void:
 	debug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(debug_panel)
 	debug_panel.offset_left = 12
-	debug_panel.offset_top = 340
+	debug_panel.offset_top = 396
 	debug_label = Label.new()
 	debug_label.add_theme_font_size_override("font_size", 14)
 	debug_label.add_theme_color_override("font_color", Color("#e8ffd8"))
@@ -150,16 +154,51 @@ func _place(c: Control, p: Vector2) -> void:
 
 
 static func _txt(tag: PanelContainer, text: String) -> void:
-	(tag.get_child(0) as Label).text = text
+	var c := tag.get_child(0)
+	if c is HBoxContainer:
+		c = c.get_child(0)
+	(c as Label).text = text
+
+
+## A tag with a line of text and, after it, a coloured figure (a time gap).
+static func _split_tag() -> PanelContainer:
+	var t := PaperTheme.tag("", 22)
+	var l := t.get_child(0) as Label
+	t.remove_child(l)
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t.add_child(box)
+	box.add_child(l)
+	var d := Label.new()
+	d.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	d.add_theme_font_size_override("font_size", 22)
+	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(d)
+	return t
+
+
+static func _set_split(tag: PanelContainer, text: String, delta: String, kind: int) -> void:
+	tag.visible = text != ""
+	_txt(tag, text)
+	var d := (tag.get_child(0) as HBoxContainer).get_child(1) as Label
+	d.visible = delta != ""
+	d.text = delta
+	# kind: 1 ahead of the time being chased (green), 2 behind it (red), anything else plain ink.
+	d.add_theme_color_override("font_color", Color("#2f8a4f") if kind == 1 else (Color("#c23a2a") if kind == 2 else PaperCraft.INK))
 
 
 func set_time(t: float) -> void:
 	_txt(time_tag, Game.fmt_time(maxf(t, 0.0)))
 
 
-func set_sub(text: String) -> void:
-	sub_tag.visible = text != ""
-	_txt(sub_tag, text)
+func set_sub(text: String, delta := "", kind := 0) -> void:
+	_set_split(sub_tag, text, delta, kind)
+
+
+## The second timing line (Time Trial: the Gold time and the gap to it); empty text hides it.
+func set_sub2(text: String, delta := "", kind := 0) -> void:
+	_set_split(sub2_tag, text, delta, kind)
 
 
 ## Rallycross: whether this race's Joker lane has been driven (hidden on stages without one).

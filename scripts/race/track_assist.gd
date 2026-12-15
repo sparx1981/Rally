@@ -1,6 +1,6 @@
 class_name TrackAssist
 extends Node3D
-## Track Assist: cut-paper chevrons laid along the road ahead, pointing the way and coloured by how the car's speed suits
+## Track Assist: cut-paper chevrons laid along the racing line ahead, pointing the way and coloured by how the car's speed suits
 ## the road there: green easily made, yellow about right, red slow down more.
 
 const SPACING := 7.0
@@ -82,16 +82,22 @@ func update(s: float, speed: float, dt: float) -> void:
 		var i := tr.index_at(at)
 		var i0 := tr.index_at(at - 2.0)
 		var i1 := tr.index_at(at + 2.0)
-		var p := tr.pts[i]
+		var lat := assist.line_at(at)
+		var lat0 := assist.line_at(at - 2.0)
+		var lat1 := assist.line_at(at + 2.0)
+		var p: Vector2 = tr.pts[i] + tr.nrm[i] * lat
+		var q0: Vector2 = tr.pts[i0] + tr.nrm[i0] * lat0
+		var q1: Vector2 = tr.pts[i1] + tr.nrm[i1] * lat1
+		var dir := (q1 - q0).normalized()
 		var rise := (tr.road_h_i(i1) - tr.road_h_i(i0)) / maxf(Track.STEP * 2.0, 0.1)
-		var fwd := Vector3(tr.tang[i].x, rise, tr.tang[i].y).normalized()
+		var fwd := Vector3(dir.x, rise, dir.y).normalized()
 		var zb := -fwd
 		var xb := Vector3.UP.cross(zb).normalized()
 		var yb := zb.cross(xb)
 		var half := tr.road_half_width(at)
 		var wide := clampf(half * 0.4, 1.0, 2.2)
 		var long := wide * 1.15
-		var y := tr.road_h_i(i) + Stage.ROAD_Y + 0.05 + d * 0.0012
+		var y := tr.road_h_i(i) + tr.bank_at(at) * lat + Stage.ROAD_Y + 0.05 + d * 0.0012
 		var near := smoothstep(2.0, 12.0, d)
 		var far := 1.0 - smoothstep(COUNT * SPACING * 0.55, COUNT * SPACING, d)
 		var fade := near * far
