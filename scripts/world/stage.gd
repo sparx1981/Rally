@@ -347,7 +347,11 @@ func _shadow_min_h() -> float:
 	var sh := int(Settings.g("shadows"))
 	if OS.has_feature("android") and Settings.android_shadow_level() > 0 and int(Settings.data.get("android_casters", 0)) == 1:
 		return 1.0e9   # test: no scenery casts
-	return 0.0 if sh <= 0 else (3.0 if sh == 1 else 1.6)
+	var base := 0.0 if sh <= 0 else (3.0 if sh == 1 else 1.6)
+	# Rain and dusk light is soft and low: only the taller pieces throw a shadow worth its draw call.
+	if sh >= 2 and (kind() == "rain" or tod == 1):
+		base = 3.0
+	return base
 
 
 func apply_settings() -> void:
