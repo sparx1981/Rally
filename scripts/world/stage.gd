@@ -102,6 +102,9 @@ var birds: Birds
 var _tunnel_roofs: Array[MeshInstance3D] = []
 var _stacked_deck: MeshInstance3D
 var _stacked_road: MeshInstance3D
+var _tunnel_fades: Array = []   # per tunnel: fade entries for the roof and its shoulder strip
+var _fade_shaders := {}   # base Shader -> its dithering twin (compiled once, shared by every faded chunk)
+var _fade_clock := 0
 var _helix_chunks: Array = []   # corkscrew road chunks {mi, y}: the turns above the car hide when the camera looks down on it
 var _stacked_extras: Array[MeshInstance3D] = []   # upper-road barrier chunks that hide with the deck
 var _road_chunks: Array = []   # {mi, arr, i0, i1}: kept so the verge blend can be switched off where buildings crowd the road
@@ -1161,7 +1164,7 @@ func _make_road() -> void:
 		mi.mesh = _road_mesh(arr, material, shoulder_idx)
 		_road_chunks.append({"mi": mi, "arr": arr, "i0": i0, "i1": i1, "material": material, "shoulders": shoulder_idx})
 		if hx0 >= 0 and i0 >= hx0 and i1 <= hx1:
-			_helix_chunks.append({"mi": mi, "y": track.road_h_i((i0 + i1) / 2)})
+			_helix_chunks.append(_fade_entry(mi, track.road_h_i((i0 + i1) / 2), [material, ground_mat] if not shoulder_idx.is_empty() else [material], false, false))
 		terrain_cast(mi)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
@@ -2665,7 +2668,7 @@ func _make_barriers() -> void:
 			if on_stack:
 				_stacked_extras.append(mi)
 			if in_helix and kind == "armco" and track.on_stacked_span((s + s_end) * 0.5):
-				_helix_chunks.append({"mi": mi, "y": track.road_h((s + s_end) * 0.5)})
+				_helix_chunks.append(_fade_entry(mi, track.road_h((s + s_end) * 0.5), [mi.material_override], true, false))
 			s = s_end
 
 	var smi := MeshInstance3D.new()
@@ -3890,6 +3893,69 @@ func _sync_fades() -> void:
 		_copy_params(_fade_road, road_mat)
 
 
+## A dithering twin of a material: same shader plus a `fade` uniform. The twin shader is built once per base shader.
+func _fade_twin(base: ShaderMaterial) -> ShaderMaterial:
+	var sh: Shader = _fade_shaders.get(base.shader)
+	if sh == null:
+		sh = Shader.new()
+		sh.code = base.shader.code.replace("void fragment() {\n", FADE_DITHER)
+		_fade_shaders[base.shader] = sh
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.render_priority = base.render_priority
+	_copy_params(m, base)
+	return m
+
+
+## A chunk that can fade out: it keeps its normal materials until a fade starts, so only chunks mid-fade pay for a twin.
+func _fade_entry(mi: MeshInstance3D, y: float, bases: Array, override: bool, shadow: bool) -> Dictionary:
+	return {"mi": mi, "y": y, "f": 1.0, "state": 0, "bases": bases, "override": override, "shadow": shadow, "twins": []}
+
+
+func _fade_apply(e: Dictionary, mats: Array) -> void:
+	var mi: MeshInstance3D = e.mi
+	if bool(e.override):
+		mi.material_override = mats[0]
+	else:
+		for k in mats.size():
+			mi.mesh.surface_set_material(k, mats[k])
+
+
+## Moves one chunk's fade toward its target (about half a second end to end). Fully in: plain materials. Fully out: not drawn.
+func _fade_step(e: Dictionary, target: float, dt: float) -> void:
+	var f := move_toward(float(e.f), target, dt * 2.2)
+	if f == float(e.f) and (int(e.state) == 0) == (f >= 0.999):
+		return
+	e.f = f
+	if f >= 0.999:
+		if int(e.state) != 0:
+			_fade_apply(e, e.bases)
+			e.state = 0
+		(e.mi as MeshInstance3D).visible = true
+		return
+	if f <= 0.01:
+		if bool(e.shadow):   # a roof that is gone still shades the road: keep it as a shadow caster only (the caller sets the cast mode)
+			_fade_apply(e, e.bases)
+		else:
+			(e.mi as MeshInstance3D).visible = false
+		e.state = 2
+		return
+	if int(e.state) != 1:
+		if (e.twins as Array).is_empty():
+			var twins: Array = []
+			for b: ShaderMaterial in e.bases:
+				twins.append(_fade_twin(b))
+			e.twins = twins
+		else:   # weather and lighting may have moved on since the last fade
+			for k in (e.twins as Array).size():
+				_copy_params(e.twins[k], e.bases[k])
+		_fade_apply(e, e.twins)
+	e.state = 1
+	(e.mi as MeshInstance3D).visible = true
+	for t: ShaderMaterial in e.twins:
+		t.set_shader_parameter("fade", f)
+
+
 var _variants := {}
 
 
@@ -4750,11 +4816,14 @@ func update_tunnel_roof(cam: Camera3D, station: float, car_y := NAN) -> void:
 	# The cut-aways (corkscrew turns above the car, the upper bridge deck, tunnel roofs) exist so an outside camera can see the car.
 	# From the cockpit or the bonnet the driver looks along the road, so every deck, underside and roof stays in place.
 	var mounted := cam is ChaseCamera and ChaseCamera.is_mounted((cam as ChaseCamera).view_index())
+	var now := Time.get_ticks_usec()
+	var fdt := clampf(float(now - _fade_clock) / 1000000.0, 0.0, 0.1) if _fade_clock > 0 else 0.016
+	_fade_clock = now
 	if not _helix_chunks.is_empty() and not is_nan(car_y):
 		# Looking down on a corkscrew, the turns above the car would hide it: they drop out while the car is among them.
 		var among := not mounted and track.on_stacked_span(station, 12.0) and cam.global_position.y > car_y + 3.5
 		for ch: Dictionary in _helix_chunks:
-			(ch.mi as MeshInstance3D).visible = not (among and float(ch.y) > car_y + 5.0)
+			_fade_step(ch, 0.0 if among and float(ch.y) > car_y + 5.0 else 1.0, fdt)
 	if _stacked_deck:
 		# Seen from above, the upper bridge dissolves as the car nears the crossing and returns as it leaves.
 		var lower: float = track.stacked_crossing.lower
@@ -4789,7 +4858,13 @@ func update_tunnel_roof(cam: Camera3D, station: float, car_y := NAN) -> void:
 	for i in _tunnel_roofs.size():
 		var span := track.tunnels[i]
 		var hidden: bool = overhead and station >= span.s0 - 3.0 and station <= span.s1 + 3.0
-		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if hidden else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		var parts: Array = _tunnel_fades[i]
+		var gone := true
+		for e: Dictionary in parts:
+			_fade_step(e, 0.0 if hidden else 1.0, fdt)
+			gone = gone and float(e.f) <= 0.01
+		# While the roof dissolves it still shades the road; once gone it only casts its shadow.
+		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if gone else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		var cover := _tunnel_roofs[i]
 		cover.cast_shadow = mode
 		for part in cover.get_children():
@@ -4909,6 +4984,7 @@ func _make_tunnel_span(extent: Dictionary) -> void:
 	shoulders.material_override = paper_mat
 	cover.add_child(shoulders)
 	_tunnel_roofs.append(cover)
+	_tunnel_fades.append([_fade_entry(cover, 0.0, [_tunnel_lining_material()], true, true), _fade_entry(shoulders, 0.0, [paper_mat], true, true)])
 
 
 ## A short, warm wall wash makes the sponsor print readable at night.
