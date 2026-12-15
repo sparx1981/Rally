@@ -508,6 +508,14 @@ func _make_lights() -> void:
 	_apply_lighting(_from_phase)
 
 
+## Fixed lamps that are far from the racing camera drop out entirely. The phone renderer lights each frame with at most 32 lights and
+## each surface with at most 8, so a night stadium full of floodlights could crowd the car's own headlamps off the road.
+static func fade_far_light(lamp: Light3D, begin := 70.0, length := 18.0) -> void:
+	lamp.distance_fade_enabled = true
+	lamp.distance_fade_begin = begin
+	lamp.distance_fade_length = length
+
+
 ## Fixed local lights fade out beyond the racing camera. Only nearby lights
 ## use shadow maps on desktop High/Ultra. Keep the Android caster guard.
 static func configure_local_light(lamp: Light3D) -> void:
@@ -1560,6 +1568,7 @@ func _make_sponsor_arches() -> void:
 				under.omni_range = height * 1.7 + 3.0
 				under.omni_attenuation = 1.3
 				under.shadow_enabled = false
+				fade_far_light(under, 60.0, 15.0)
 				add_child(under)
 				under.global_position = base3 + Vector3(0, height - band - 0.6, 0)
 			else:
@@ -1571,6 +1580,7 @@ func _make_sponsor_arches() -> void:
 					lamp.light_energy = 2.2
 					lamp.omni_range = height
 					lamp.position = foot + Vector3(0, 0.6, 0)
+					fade_far_light(lamp, 60.0, 15.0)
 					add_child(lamp)
 					var gl := LightHalo.make(warm, 2.2, 0.9)
 					add_child(gl)
@@ -4880,6 +4890,7 @@ func _tunnel_sponsor_lamp(b: PaperKit.Builder, centre: Vector3, toward: Vector2)
 	lamp.spot_angle = 58.0
 	lamp.spot_attenuation = 1.4
 	lamp.shadow_enabled = false
+	fade_far_light(lamp, 40.0, 12.0)
 	add_child(lamp)
 
 

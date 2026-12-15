@@ -1144,6 +1144,7 @@ func _stadium_bowl() -> void:
 			spill.spot_angle = 66.0
 			spill.spot_attenuation = .65
 			spill.transform = Transform3D(Basis.looking_at(xf.basis.z - Vector3.UP * 1.9), xf.origin)
+			Stage.fade_far_light(spill, 55.0, 15.0)
 			add_child(spill)
 			_lit_nodes.append(spill)
 	var lenses := MultiMeshInstance3D.new()
@@ -1225,6 +1226,7 @@ func _floodlights(b: PaperKit.Builder) -> void:
 			fl.omni_range = 46.0 if stadium else 24.0
 			fl.omni_attenuation = 1.1
 			fl.shadow_enabled = false
+			Stage.fade_far_light(fl, 75.0, 20.0)
 			add_child(fl)
 			fl.global_position = xf * Vector3(0, 13.0, -9.0)   # out over the track, where the lamp bank is aimed
 			_lit_nodes.append(fl)

@@ -119,8 +119,9 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 	number = num
 	stage = stg
 	track = stg.track
+	era = CarEraProfile.for_stats(car_stats)
 	var compliant: bool = stg.def.loc_id in ["moor","canyon","gorge","pinewood","meadow","lakes","taiga"]
-	suspension_travel = (0.16 if compliant else 0.10) + 0.06*float(stats.offroad)
+	suspension_travel = ((0.16 if compliant else 0.10) + 0.06*float(stats.offroad)) * float(era.travel_scale)
 	var m := CarModel.build(stats, num, mat, is_player)
 	add_child(m["root"])
 	_body = m["body"]
@@ -2336,6 +2337,11 @@ var _roll := 0.0
 var rear_lock := 0.0
 var traction_yaw := 0.0
 var suspension_travel := 0.15
+var era: Dictionary = CarEraProfile.resolve(CarEraProfile.WRC)   # chassis, tyre and drivetrain tuning for the car's era (see car_era_profile.gd)
+var _roll_ang := 0.0   # body roll (rad) on its springs and anti-roll bar; positive = the +x side is loaded
+var _roll_vel := 0.0
+var _wheel_spin := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var wheel_lift := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])   # 0 planted .. 1 hanging at full droop (its grip is gone and it spins freely)
 var _bump_cooldown := 0.0
 var telemetry_enabled := false
 signal handling_sample(data: Dictionary)
@@ -2349,10 +2355,10 @@ func drive_split() -> float:
 func profile_acceleration() -> float:
 	var split := drive_split()
 	var traction := BASE_MU * stage.grip() * float(stats.grip)
-	return minf(BASE_ACC * float(stats.accel), traction * (0.52 if split == 1.0 else (0.56 if split == 0.0 else 1.0)))
+	return minf(BASE_ACC * float(stats.accel), traction * float(era.grip_peak) * (0.52 if split == 1.0 else (0.56 if split == 0.0 else 1.0)))
 
 func profile_braking() -> float:
-	return minf(BRAKE, BASE_MU * stage.grip() * float(stats.grip))
+	return minf(BRAKE, BASE_MU * stage.grip() * float(stats.grip) * float(era.grip_peak))
 
 
 func _sample_wheels(dt: float) -> void:
@@ -2361,8 +2367,15 @@ func _sample_wheels(dt: float) -> void:
 	var course := track.tang[track_i]
 	var normal := track.nrm[track_i]
 	var wheelbase := 2.0 * _wheel_base[0].z
-	front_weight = clampf(0.53 - longitudinal_accel * 0.44 / (9.81 * wheelbase), 0.28, 0.76)
-	var roll_load := clampf(-yaw_rate * v_long * 0.013, -0.22, 0.22)
+	# Braking and acceleration shift weight in proportion to the height of the centre of mass.
+	front_weight = clampf(0.53 - longitudinal_accel * float(era.com_h) / (9.81 * wheelbase), 0.28, 0.76)
+	var cornering := -yaw_rate * v_long   # sideways acceleration; its sign says which side of the car is the outside
+	var roll_load := clampf(cornering * 0.013 * float(era.com_h) / 0.46, -0.30, 0.30)
+	# The body rolls on its springs and anti-roll bar: a soft old chassis leans far, slowly and overshoots; a modern one barely moves.
+	var roll_target := 0.0 if airborne else clampf(cornering / BASE_MU, -1.5, 1.5) * float(era.roll_grad)
+	var roll_w: float = era.roll_freq
+	_roll_vel += (roll_w * roll_w * (roll_target - _roll_ang) - 2.0 * float(era.roll_zeta) * roll_w * _roll_vel) * dt
+	_roll_ang = clampf(_roll_ang + _roll_vel * dt, -0.22, 0.22)
 	for i in 4:
 		var point: Vector3 = _wheel_base[i]
 		var offset := forward * point.z + right * point.x
@@ -2406,27 +2419,29 @@ func _sample_wheels(dt: float) -> void:
 	var cross_slope := track.bank_slope(track_i) * right.dot(normal)
 	for i in 4:
 		var point: Vector3 = _wheel_base[i]
-		var gap := y + _suspension_pose.x + point.z * (contact_pitch - _suspension_pose.y) + point.x * cross_slope - wheel_height[i]
+		# Rolling presses the outside wheel into its arch and lets the inside one drop away; past the suspension's droop
+		# limit the inside wheel hangs, and its grip and share of the car's weight fade to nothing.
+		var gap := y + _suspension_pose.x + point.z * (contact_pitch - _suspension_pose.y) + point.x * (cross_slope - _roll_ang) - wheel_height[i]
 		var support := (1.0 - smoothstep(suspension_travel * 0.25, suspension_travel, gap)) * clampf(1.0 - gap * 1.2, 0.82, 1.20)
+		wheel_lift[i] = smoothstep(suspension_travel * 0.25, suspension_travel, gap)
 		var axle_weight := front_weight if i < 2 else 1.0 - front_weight
 		wheel_load[i] = support * axle_weight * (0.5 + signf(point.x) * roll_load)
-	var side_load := wheel_load[0] + wheel_load[2] - wheel_load[1] - wheel_load[3]
-	_suspension_pose.z = lerpf(_suspension_pose.z, clampf(-side_load * 0.13, -0.055, 0.055), minf(dt * 10.0, 1.0))
+	_suspension_pose.z = -_roll_ang
 
 
 func _step_suspension(ground: Vector2, wheelbase: float, dt: float) -> void:
 	var travel := suspension_travel
 	var static_pitch := contact_pitch * wheelbase * 0.5
-	var weight_shift := (front_weight - 0.53) * 0.14
+	var weight_shift := (front_weight - 0.53) * 0.14 * float(era.pitch_gain)
 	var target := ground - Vector2(static_pitch + weight_shift, -static_pitch - weight_shift)
 	_bump_cooldown = maxf(0.0, _bump_cooldown - dt)
 	for axle in 2:
 		var desired := clampf(target[axle], -travel, travel)
 		var offset := _suspension_offset[axle]
 		var velocity := _suspension_velocity[axle]
-		var damping := 14.0 if velocity > 0.0 else 20.0
+		var damping: float = era.bump_damp if velocity > 0.0 else era.rebound_damp
 		var stop := maxf(absf(offset) - travel * 0.67, 0.0) * signf(offset)
-		velocity += ((desired - offset) * (23.0 / travel) - damping * velocity - stop * 420.0) * dt
+		velocity += ((desired - offset) * (23.0 * float(era.spring) / travel) - damping * velocity - stop * float(era.bump_stop)) * dt
 		var next := clampf(offset + velocity * dt, -travel, travel)
 		_suspension_offset[axle] = next
 		_suspension_velocity[axle] = (next - offset) / dt
@@ -2456,12 +2471,19 @@ func _axle_forces(vl: float, thr: float, brk: float, hb: float, dt: float) -> fl
 	if vl > 1.0 and thr < 0.05 and service_brake == 0.0:
 		drive -= ratio * 1.3
 	rear_lock = move_toward(rear_lock,hb,dt*(12.0 if hb>rear_lock else 3.8))
-	var bias := float(stats.get("differential_bias",1.0))
+	# Open or weak limited-slip diffs (old cars) hand the torque to whichever wheel has least grip: with the inside wheel hanging
+	# in the air the axle can deliver almost nothing, and the free wheel spins up. Modern active diffs keep both wheels pulling.
+	var bias := float(stats.get("differential_bias", era.diff_awd if stats.drive == "awd" else era.diff_2wd))   # the catalog fills this from the era preset
 	traction_yaw = 0.0
 	var limits := Vector2.ZERO
 	var capacities := Vector4.ZERO
+	var aero := 1.0 + float(era.aero) * clampf(pow(absf(vl) / top_speed(), 2.0), 0.0, 1.2)   # downforce presses the tyres down at speed
 	for i in 4:
-		capacities[i] = wheel_load[i] * wheel_grip[i] * BASE_MU * float(stats.grip)
+		# Tyre load sensitivity: a heavily loaded tyre gives less than its share, and a nearly unloaded one gives almost nothing,
+		# so weight transfer in a corner costs total grip (and a wheel at full droop contributes none).
+		var share := wheel_load[i] / 0.25
+		var effective := 0.25 * pow(maxf(share, 0.0), float(era.load_exp)) * CarEraProfile.unload_factor(era, share)
+		capacities[i] = effective * wheel_grip[i] * BASE_MU * float(stats.grip) * float(era.grip_peak) * aero
 	for axle in 2:
 		var right := capacities[axle * 2]
 		var left := capacities[axle * 2 + 1]
@@ -2494,6 +2516,9 @@ func _axle_forces(vl: float, thr: float, brk: float, hb: float, dt: float) -> fl
 		traction_yaw += (left_force-right_force)*half_wid / ((half_len*half_len+half_wid*half_wid)/3.0)
 		axle_slip[axle] = clampf(absf(axle_demand[axle]-longitudinal_force[axle])/maxf(1.0,a+b),0,1)
 		lateral_capacity[axle] = sqrt(maxf(0.0,a*a-right_force*right_force))+sqrt(maxf(0.0,b*b-left_force*left_force))
+		# Without ABS a wheel braked beyond its grip locks, and a locked wheel cannot steer or hold the car in line.
+		if service_brake > 0.3 and absf(vl) > 3.0:
+			lateral_capacity[axle] *= 1.0 - 0.5 * (1.0 - float(era.abs)) * clampf(axle_slip[axle] * 2.5, 0.0, 1.0)
 		if axle==1:
 			lateral_capacity.y *= 1.0-0.85*rear_lock
 	return longitudinal_force.x+longitudinal_force.y
@@ -2684,6 +2709,8 @@ func step(dt: float) -> void:
 		vl *= 1.0 - 0.25 * lean * dt
 	else:
 		lean = 0.0
+	# Tyre slip-angle curve: full force up to the era's peak slip angle, then a gentle (old bias-ply) or abrupt (modern radial) fall-off.
+	lateral_capacity *= CarEraProfile.slip_curve(era, atan2(absf(vt), maxf(absf(vl), 3.0)))
 	var lateral_wish := vt / dt
 	var applied_front := clampf(lateral_wish * front_weight, -lateral_capacity.x, lateral_capacity.x)
 	var applied_rear := clampf(lateral_wish - applied_front, -lateral_capacity.y, lateral_capacity.y)
@@ -2778,6 +2805,7 @@ func _sync_visual(delta: float) -> void:
 	rotation = Vector3(_slope, h, _roll)
 	# Body on its springs: small roll and pitch about the axle line, plus compression on landings.
 	var pose := _previous_pose.lerp(_suspension_pose, render_fraction)
+	pose.z *= 0.5 if mounted_view else 1.0   # a soft chassis leans a lot: keep the cockpit and bonnet views steadier than the outside ones
 	# The cockpit and bonnet cameras ride on the body, so the full roll tips the whole view: keep it to a hint there.
 	_lean_vis = lerpf(_lean_vis, lean * _lean_dir * (0.08 if mounted_view else 0.34), clampf(delta * 12.0, 0.0, 1.0))
 	pose.z += _lean_vis
@@ -2793,6 +2821,11 @@ func _sync_visual(delta: float) -> void:
 		for i in fans.size():
 			(fans[i] as Node3D).rotation.z = _fan_angle * (1.0 if i == 0 else -1.0)
 	_spin += v_long * delta / wheel_r
+	# A wheel hanging at full droop spins up freely when the engine drives it (the open differential sends it the torque).
+	var driven := Vector2(1.0 if drive_split() > 0.0 else 0.0, 1.0 if drive_split() < 1.0 else 0.0)
+	for wi in 4:
+		var free_spin := 0.0 if frozen else wheel_lift[wi] * throttle * driven[wi >> 1] * (1.0 - brake)
+		_wheel_spin[wi] += (v_long / wheel_r + free_spin * 55.0) * delta
 	if _open_steering:
 		_advance_open_steering(delta)
 	if not _cockpit.is_empty() and _cockpit["root"].visible:
@@ -2896,7 +2929,7 @@ func _sync_visual(delta: float) -> void:
 		wnode.position.y = lerpf(wnode.position.y, float(_wheel_base[i].y) + travel, clampf(delta * 12.0, 0.0, 1.0))
 		if i < 2:
 			wnode.rotation.y = -(_wheel_vis if _open_steering else steer) * 0.45
-		wnode.get_child(0).rotation.x = _spin
+		wnode.get_child(0).rotation.x = _wheel_spin[i] if i < 4 else _spin
 		if _rim_runout[i]>0.:
 			wnode.rotation.z = sin(_spin)*_rim_runout[i]
 	if _model.has("suspension"):
