@@ -224,7 +224,11 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 	scenery.big_material = variant_material(false, 0.5, false, true)
 	scenery.flutter_material = variant_material(false, 0.0, true)
 	scenery.shadow_min_h = _shadow_min_h()
-	scenery.setup(track, def, paper_mat, float(Settings.g("density")), float(Settings.g("draw_distance")), bool(Settings.g("popups")))
+	# Rain and dusk fog hides the far edge anyway: High and Ultra stop drawing scenery a little sooner there.
+	var scenery_reach := float(Settings.g("draw_distance"))
+	if int(Settings.g("shadows")) >= 2 and (kind() == "rain" or tod == 1):
+		scenery_reach = minf(scenery_reach, 112.0)
+	scenery.setup(track, def, paper_mat, float(Settings.g("density")), scenery_reach, bool(Settings.g("popups")))
 	_make_puddles()
 	if not track.rx:
 		_apply_verge_openness()
