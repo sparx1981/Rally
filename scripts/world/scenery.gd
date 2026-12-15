@@ -54,6 +54,11 @@ var _ppos := PackedVector2Array()
 var _jitter := PackedFloat32Array()
 var _pgrid := {}            # Vector2i (16-unit cells) -> PackedInt32Array of piece indices
 var _up := {}               # pieces currently standing or rising
+var _pool_rect := {}        # piece index -> contact pool rect (x, z, size x, size z) for pieces of built chunks
+var _pool_mmi: MultiMeshInstance3D
+var _pool_t := 0.0
+const POOL_SLOTS := 360
+const POOL_RANGE := 62.0
 var _active := {}           # pieces whose spring is moving
 const PCELL := 16.0
 var _content: Node3D
@@ -883,6 +888,8 @@ func rebuild_visuals(use_popups: bool) -> void:
 	_content = Node3D.new()
 	_content.name = "Content"
 	add_child(_content)
+	_pool_mmi = null
+	_pool_rect.clear()
 	_live.clear()
 	_chunk_fx.clear()
 	_rocking.clear()
@@ -987,17 +994,8 @@ func _build_chunk(cid: int) -> void:
 				fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				pivot.add_child(fmi)
 			pivot.add_child(mi)
-			var crect := _contact_rect(str(pl["kind"]), far_info)
-			if crect.z > 0.0:
-				_contact_resources()
-				var cs := MeshInstance3D.new()
-				cs.mesh = _contact_mesh
-				cs.material_override = _contact_mat
-				cs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				cs.visibility_range_end = 60.0   # a soft pool is too faint to see further off; it used to draw for every standing piece in view
-				cs.position = Vector3(crect.x, 0.012, crect.y)
-				cs.scale = Vector3(crect.z, 1.0, crect.w)
-				mi.add_child(cs)
+			# The soft contact pool under each prop is drawn by one shared MultiMesh (_pool_step), not one node per piece.
+			_pool_rect[i] = _contact_rect(str(pl["kind"]), far_info)
 			_make_labels(mi, lib[pl["kind"]][pl["var"]], pl.get("text", ""))
 			pivot.rotation.x = PI * 0.5
 			pivot.visible = false
@@ -1089,10 +1087,52 @@ func _build_chunk(cid: int) -> void:
 	_chunk_fx[cid] = _make_fx(members, node)
 
 
+## One draw call for every contact pool in view: the pools follow the standing pieces near the player.
+func _pool_step(center: Vector2) -> void:
+	_contact_resources()
+	if _pool_mmi == null:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _contact_mesh
+		mm.instance_count = POOL_SLOTS
+		mm.visible_instance_count = 0
+		_pool_mmi = MultiMeshInstance3D.new()
+		_pool_mmi.multimesh = mm
+		_pool_mmi.material_override = _contact_mat
+		_pool_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_pool_mmi.extra_cull_margin = 4000.0   # instances are scattered over the whole stage; never cull the batch as one box
+		_content.add_child(_pool_mmi)
+	var mm := _pool_mmi.multimesh
+	var n := 0
+	var r2 := POOL_RANGE * POOL_RANGE
+	for i: int in _up.keys():
+		if n >= POOL_SLOTS:
+			break
+		if not _pool_rect.has(i) or broken.has(i) or _springs[i] == null:
+			continue
+		var cr: Vector4 = _pool_rect[i]
+		if cr.z <= 0.0:
+			continue
+		var p: Vector2 = _ppos[i]
+		if p.distance_squared_to(center) > r2:
+			continue
+		var grow := clampf((_springs[i] as FlapSpring).p, 0.0, 1.0)
+		if grow < 0.4:
+			continue
+		var yaw := float(placements[i]["yaw"])
+		var bs := Basis(Vector3.UP, yaw)
+		var pv: Node3D = _pivots[i]
+		var origin := Vector3(p.x, pv.position.y, p.y) + bs * Vector3(cr.x, 0.012, cr.y)
+		mm.set_instance_transform(n, Transform3D(bs * Basis.from_scale(Vector3(cr.z * grow, 1.0, cr.w * grow)), origin))
+		n += 1
+	mm.visible_instance_count = n
+
+
 func _free_chunk(cid: int) -> void:
 	for i in _chunk_members[cid]:
 		_pivots[i] = null
 		_springs[i] = null
+		_pool_rect.erase(i)
 		_up.erase(i)
 		_active.erase(i)
 		_rocking.erase(i)
@@ -1304,5 +1344,9 @@ func update(center: Vector2, radius: float, dt: float) -> void:
 		pv.visible = p > 0.01 and not broken.has(i)
 		if sp.at_rest:
 			_active.erase(i)
+	_pool_t -= dt
+	if _pool_t <= 0.0:
+		_pool_t = 0.1
+		_pool_step(center)
 	if rose > 0:
 		Sfx.flap(-20.0 + minf(rose, 6.0))
