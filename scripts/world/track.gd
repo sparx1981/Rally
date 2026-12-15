@@ -42,6 +42,7 @@ var gate_distances := PackedFloat32Array()
 var bridges: Array = []              # {s, kind: stone | covered, half, a, b (river ends), water_y}
 var tunnels: Array[Dictionary] = []
 var stacked_crossing := {}
+var helix := {}   # a corkscrew: {center, R, i0, i1, s0, s1} - the road winds up stacked turns around one point
 var chapters: Array = []
 
 
@@ -230,6 +231,8 @@ func _register_stacked_bridge() -> void:
 
 
 func on_stacked_span(station: float, margin := 0.0) -> bool:
+	if not helix.is_empty() and station >= float(helix.s0) - margin and station <= float(helix.s1) + margin:
+		return true
 	return not stacked_crossing.is_empty() and absf(station - float(stacked_crossing.upper)) <= float(stacked_crossing.half) + margin
 
 
@@ -547,6 +550,14 @@ func project(p: Vector2, hint: int, altitude := INF) -> Array:
 				if d + 0.25 < score:
 					best = index
 					score = d
+	if is_finite(altitude) and not helix.is_empty() and p.distance_squared_to(helix.center) < pow(float(helix.R) + 8.0, 2.0):
+		# Stacked turns of a corkscrew sit on top of each other: pick the turn by height as well as by distance.
+		var hscore := p.distance_squared_to(pts[best]) + pow((altitude - road_h_i(best)) * 2.0, 2.0)
+		for index in range(int(helix.i0), int(helix.i1) + 1):
+			var hd := p.distance_squared_to(pts[index]) + pow((altitude - road_h_i(index)) * 2.0, 2.0)
+			if hd + 0.25 < hscore:
+				best = index
+				hscore = hd
 	var i0 := best
 	var i1 := mini(best + 1, n - 1)
 	if best > 0 and (p - pts[best]).dot(tang[best]) < 0.0:

@@ -224,6 +224,8 @@ static func build(track: Track, def: Dictionary) -> void:
 		_add_covered_bridge(track, float(rx.bridge.f) * length)
 	if int(rx.get("tchicane", 0)) > 0:
 		_add_tyre_chicane(track)
+	if rx.has("corkscrew"):
+		_register_helix(track, rx.corkscrew, scale)
 	_find_crossing(track, (0 if bool(rx.get("reverse", false)) else 1) if bool(rx.get("stadium", false)) else -1)
 	_build_barriers(track, rx)
 	# The lap line must not carry a step in the road: make the end of the lap meet the start.
@@ -273,6 +275,31 @@ static func _add_patch(track: Track, s0: float, s1: float, lat0: float, lat1: fl
 
 
 ## First place the line crosses itself: the second pass becomes the upper deck.
+## A corkscrew: the road spirals several stacked turns round a centre point. The stretch of road inside `R` of the centre is one
+## block of samples; its turns lie over one another, so the track resolves them by height (Track.project).
+static func _register_helix(track: Track, cs: Dictionary, scale: float) -> void:
+	var center := Vector2(float(cs.c[0]), float(cs.c[1])) * scale
+	var radius := float(cs.R)
+	var first := -1
+	var last := -1
+	var best_len := 0
+	var run_start := -1
+	for i in track.pts.size():
+		var inside := track.pts[i].distance_to(center) <= radius
+		if inside and run_start < 0:
+			run_start = i
+		if (not inside or i == track.pts.size() - 1) and run_start >= 0:
+			var run_end := i if inside else i - 1
+			if run_end - run_start > best_len:
+				best_len = run_end - run_start
+				first = run_start
+				last = run_end
+			run_start = -1
+	if first < 0:
+		return
+	track.helix = {"center": center, "R": radius, "i0": first, "i1": last, "s0": track.dist[first], "s1": track.dist[last]}
+
+
 static func _find_crossing(track: Track, upper_first := -1) -> void:
 	var n := track.pts.size()
 	var skip := 60
@@ -280,10 +307,16 @@ static func _find_crossing(track: Track, upper_first := -1) -> void:
 	var lower := 0
 	var upper := 0
 	var center := Vector2.ZERO
+	var h0 := int(track.helix.i0) if not track.helix.is_empty() else -1
+	var h1 := int(track.helix.i1) if not track.helix.is_empty() else -2
 	for i in range(0, n - 1):
+		if i >= h0 and i <= h1:
+			continue   # a corkscrew's own turns are not "the" crossing
 		for j in range(i + skip, n - 1):
 			if (n - 1) - (j - i) < skip:
 				continue   # neighbours across the lap line are not a crossing (this matters when the lap is driven backwards)
+			if j >= h0 and j <= h1:
+				continue
 			if track.pts[i].distance_squared_to(track.pts[j]) > 9.0:
 				continue
 			var hit = Geometry2D.segment_intersects_segment(track.pts[i], track.pts[i + 1], track.pts[j], track.pts[j + 1])

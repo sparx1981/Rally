@@ -102,6 +102,7 @@ var birds: Birds
 var _tunnel_roofs: Array[MeshInstance3D] = []
 var _stacked_deck: MeshInstance3D
 var _stacked_road: MeshInstance3D
+var _helix_chunks: Array = []   # corkscrew road chunks {mi, y}: the turns above the car hide when the camera looks down on it
 var _stacked_extras: Array[MeshInstance3D] = []   # upper-road barrier chunks that hide with the deck
 var _road_chunks: Array = []   # {mi, arr, i0, i1}: kept so the verge blend can be switched off where buildings crowd the road
 var _time := 0.0
@@ -243,6 +244,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 	else:
 		_make_parc_ferme()
 	_make_bridges()
+	_make_helix_structure()
 	_make_switchback_tunnel()
 	_make_hazards()
 	_make_barriers()
@@ -293,8 +295,17 @@ func build_track_geometry() -> void:
 	if not track.stacked_crossing.is_empty():
 		var center: Vector2 = track.stacked_crossing.center
 		track.terrain.flatten_disc(center, 14.5, track.road_h(track.stacked_crossing.lower) - 0.20, 11.0)
+	var helix_base := INF
+	if not track.helix.is_empty():
+		# A corkscrew stands on level ground at the height of its lowest turn.
+		for hi in range(int(track.helix.i0), int(track.helix.i1) + 1):
+			helix_base = minf(helix_base, track.road_h_i(hi))
+		track.terrain.flatten_disc(track.helix.center, float(track.helix.R) + 8.0, helix_base - 0.2, 14.0)
 	if track.rx:
 		track.terrain.conform_to_road(track, 44.0 if bool(def.get("rx", {}).get("stadium", false)) else 0.0)
+	if not track.helix.is_empty():
+		# The embankments of the neighbouring raised road must not spill over the turns: level the footprint again.
+		track.terrain.flatten_disc(track.helix.center, float(track.helix.R) + 6.0, helix_base - 0.2, 10.0)
 	track.index_watercourses()
 	for br in track.bridges:
 		if br.get("stacked", false):
@@ -972,6 +983,55 @@ func _make_ground() -> void:
 const ROAD_VERTICES_PER_ROW := 12
 
 
+## A corkscrew's supports: a stout central column with a radial beam under each raised turn, reaching the inner edge of the deck.
+func _make_helix_structure() -> void:
+	if track.helix.is_empty():
+		return
+	var c: Vector2 = track.helix.center
+	var i0 := int(track.helix.i0)
+	var i1 := int(track.helix.i1)
+	var base_y := INF
+	var top_y := -INF
+	for i in range(i0, i1 + 1):
+		base_y = minf(base_y, track.road_h_i(i))
+		top_y = maxf(top_y, track.road_h_i(i))
+	var ground := track.terrain.height(c)
+	var b := PaperKit.Builder.new(11)
+	var concrete := Color("#c4bdae")
+	var dark := Color("#8f887a")
+	var col_h := top_y + ROAD_Y - ground + 2.5
+	for k in 4:
+		var xf := Transform3D(Basis(Vector3.UP, float(k) * PI / 8.0), Vector3(c.x, ground, c.y))
+		b.box(Vector3(0, col_h * 0.5, 0), Vector3(8.4, col_h, 8.4), xf, concrete)
+	for lvl in range(1, 4):
+		var y_band := base_y + 8.4 * float(lvl) - 1.1
+		if y_band > top_y + 1.0:
+			break
+		for k in 2:
+			var xf2 := Transform3D(Basis(Vector3.UP, float(k) * PI / 4.0), Vector3(c.x, y_band, c.y))
+			b.box(Vector3.ZERO, Vector3(10.4, 0.7, 10.4), xf2, dark)
+	for i in range(i0, i1 + 1, 5):
+		var hy := track.road_h_i(i)
+		if hy < base_y + 3.5:
+			continue
+		var out := track.pts[i] - c
+		var r := out.length()
+		if r < 6.0:
+			continue
+		var dir := out / r
+		var inner := r - track.road_half_width(track.dist[i]) + 0.4
+		var length := inner - 4.0
+		if length < 1.0:
+			continue
+		var mid := c + dir * (4.0 + length * 0.5)
+		var rib := Transform3D(Basis(Vector3.UP, -atan2(dir.y, dir.x)), Vector3(mid.x, ROAD_Y + hy - 1.55, mid.y))
+		b.box(Vector3.ZERO, Vector3(length, 1.1, 1.7), rib, concrete)
+	var mi := MeshInstance3D.new()
+	mi.mesh = b.mesh()
+	mi.material_override = paper_mat
+	add_child(mi)
+
+
 func _make_road() -> void:
 	var n := track.pts.size()
 	var chunk := 60
@@ -983,8 +1043,14 @@ func _make_road() -> void:
 		var half: float = track.stacked_crossing.half
 		stack_start = track.index_at(middle-half)
 		stack_end = track.index_at(middle+half)
+	var hx0 := int(track.helix.i0) if not track.helix.is_empty() else -1
+	var hx1 := int(track.helix.i1) if not track.helix.is_empty() else -1
 	while i0 < n - 1:
-		var i1 := mini(i0 + chunk, n - 1)
+		var i1 := mini(i0 + (12 if (hx0 >= 0 and i0 >= hx0 and i0 < hx1) else chunk), n - 1)   # short chunks in a corkscrew: one turn's road can hide separately
+		if hx0 > i0 and hx0 < i1:
+			i1 = hx0
+		if hx1 > i0 and hx1 < i1:
+			i1 = hx1
 		if stack_start > i0 and stack_start < i1:
 			i1 = stack_start
 		elif i0 == stack_start:
@@ -1054,6 +1120,8 @@ func _make_road() -> void:
 		var material := fade_road_mat() if i0 == stack_start else road_mat
 		mi.mesh = _road_mesh(arr, material, shoulder_idx)
 		_road_chunks.append({"mi": mi, "arr": arr, "i0": i0, "i1": i1, "material": material, "shoulders": shoulder_idx})
+		if hx0 >= 0 and i0 >= hx0 and i1 <= hx1:
+			_helix_chunks.append({"mi": mi, "y": track.road_h_i((i0 + i1) / 2)})
 		terrain_cast(mi)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
@@ -4585,6 +4653,11 @@ func cover_at(station: float) -> float:
 
 
 func update_tunnel_roof(cam: Camera3D, station: float, car_y := NAN) -> void:
+	if not _helix_chunks.is_empty() and not is_nan(car_y):
+		# Looking down on a corkscrew, the turns above the car would hide it: they drop out while the car is among them.
+		var among := track.on_stacked_span(station, 12.0) and cam.global_position.y > car_y + 3.5
+		for ch: Dictionary in _helix_chunks:
+			(ch.mi as MeshInstance3D).visible = not (among and float(ch.y) > car_y + 5.0)
 	if _stacked_deck:
 		# Seen from above, the upper bridge dissolves as the car nears the crossing and returns as it leaves.
 		var lower: float = track.stacked_crossing.lower
