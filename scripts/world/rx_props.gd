@@ -27,6 +27,12 @@ var _photographers: Array = []
 var cones: Array = []         # knockable apex cones: {node, pos, y, hit, vel, axis, spin, rest}
 var _cone_mesh: ArrayMesh
 var _celebrate_t := 0.0
+var _pops: Array = []         # paper pop-ups: {pivot, spring, pos, y, r, soft, up, hold, jit, active}
+var _use_popups := true
+var _main_b: PaperKit.Builder    # the merged static mesh, used when pop-ups are off
+var _pop_seed := 900
+const POP_RISE := 64.0        # a piece unfolds when the car is this close
+const POP_FALL := 92.0        # and folds flat again once it is this far behind
 var _burst_t := 0.0
 var _confetti_t := 0.0
 var solids: Array = []        # [Vector2 position, radius] the car cannot drive through
@@ -49,6 +55,8 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	_lamp_mat.emission = Color("#ffe9a0")
 	_lamp_mat.emission_energy_multiplier = 0.85 if night else 0.25
 	var b := PaperKit.Builder.new(int(d.seed))
+	_main_b = b
+	_use_popups = bool(Settings.g("popups"))
 	var landmark_b := PaperKit.Builder.new(int(d.seed) + 77)   # the brick landmarks get their own weathered brick material
 	_stone_b = PaperKit.Builder.new(int(d.seed) + 78)
 	_glass_b = PaperKit.Builder.new(int(d.seed) + 79)
@@ -66,6 +74,7 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 		_braking_boards_and_booths(b)
 		_tyre_chicanes(b)
 		_flags()
+		_pop_cards()
 		if night:
 			_photographers_at_start()
 		if not t.joker.is_empty():
@@ -139,6 +148,7 @@ func knock_cones(car) -> int:
 		return 0
 	if not tyres.is_empty():
 		_kick_tyres(car)
+	_pop_hit(car)
 	var f: Vector2 = car.fwd()
 	var r: Vector2 = car.right_axis()
 	var hits := 0
@@ -324,8 +334,7 @@ func _flags() -> void:
 		fm.material_override = material
 		cloth.add_child(fm)
 		pole.add_child(cloth)
-		add_child(pole)
-		pole.position = Vector3(pt.p.x, pt.y - 0.1, pt.p.y)
+		_pop_node(pole, Transform3D(Basis(), Vector3(pt.p.x, pt.y - 0.1, pt.p.y)), 0.5, 0.5, true)
 		_anim.append({"node": cloth, "kind": "flag", "phase": float(k) * 0.9, "base": randf() * TAU})
 		cloth.rotation.y = float(_anim[-1]["base"])
 
@@ -491,6 +500,7 @@ func _process(delta: float) -> void:
 		_tyres_step(delta)
 	if _celebrate_t > 0.0:
 		_celebration_step(delta)
+	_pops_step(delta)
 	for c: Dictionary in cones:
 		if c.hit and not c.rest:
 			var n: Node3D = c.node
@@ -593,6 +603,151 @@ func _process(delta: float) -> void:
 				n.rotation.z = sin(t * 2.8 + a.phase) * (0.014 + 0.010 * near)
 				n.rotation.y = sin(t * 2.1 + a.phase) * (0.018 + 0.012 * near)
 
+
+
+# --- paper pop-ups -----------------------------------------------------------------------------------
+
+## Trackside furniture drawn as a paper pop-up: it lies flat until the car comes near, unfolds on the paper-flap spring,
+## folds down again behind the car, and is knocked flat (springing back up a few seconds later) if the car hits it.
+## `fn(builder, transform)` draws the piece. With pop-ups off it is merged into the static mesh instead.
+## Returns the pivot node (for lights or labels to ride along) or null when it is static.
+func _pop(pt: Dictionary, yaw_extra: float, r: float, size: float, fn: Callable, soft := true) -> Node3D:
+	var xf := _frame(pt, yaw_extra)
+	if not _use_popups:
+		fn.call(_main_b, xf)
+		return null
+	_pop_seed += 1
+	var pb := PaperKit.Builder.new(_pop_seed)
+	fn.call(pb, Transform3D.IDENTITY)
+	var mi := MeshInstance3D.new()
+	mi.mesh = pb.mesh()
+	mi.material_override = material
+	var holder := Node3D.new()
+	holder.add_child(mi)
+	return _pop_node(holder, xf, r, size, soft)
+
+
+## Hinges an already-built node at `xf` so it unfolds like the pieces made by `_pop`.
+func _pop_node(content: Node3D, xf: Transform3D, r: float, size: float, soft: bool) -> Node3D:
+	if not _use_popups:
+		add_child(content)
+		content.transform = xf
+		return null
+	var hinge := Node3D.new()
+	add_child(hinge)
+	hinge.transform = xf
+	hinge.add_child(content)
+	content.rotation.x = PI * 0.5
+	content.visible = false
+	_pop_seed += 1
+	var h := float(_pop_seed * 7919 % 1000) / 1000.0
+	_pops.append({"pivot": content, "spring": FlapSpring.new(size, h * 2.0 - 1.0), "pos": Vector2(xf.origin.x, xf.origin.z), "y": xf.origin.y,
+		"r": r, "soft": soft, "up": false, "hold": 0.0, "jit": h * 16.0, "active": false})
+	return content
+
+
+func _pops_step(delta: float) -> void:
+	if _pops.is_empty():
+		return
+	var f2 := Vector2(_focus.x, _focus.z)
+	var rose := 0
+	for pp: Dictionary in _pops:
+		var sp: FlapSpring = pp.spring
+		var d := (pp.pos as Vector2).distance_to(f2)
+		pp.hold = maxf(0.0, float(pp.hold) - delta)
+		if pp.up:
+			if d > POP_FALL or float(pp.hold) > 0.0:
+				pp.up = false
+				sp.set_target(0.0)
+				pp.active = true
+		elif float(pp.hold) <= 0.0 and d < POP_RISE - float(pp.jit):
+			pp.up = true
+			sp.set_target(1.0)
+			pp.active = true
+			rose += 1
+		if pp.active:
+			var p := sp.step(delta)
+			var pv: Node3D = pp.pivot
+			pv.rotation.x = (1.0 - p) * PI * 0.5
+			pv.visible = p > 0.01
+			if sp.at_rest:
+				pp.active = false
+	if rose > 0:
+		Sfx.flap(-20.0 + minf(rose, 6.0))
+
+
+## The car runs into a standing pop-up: it is knocked flat and unfolds again after a few seconds.
+func _pop_hit(car) -> void:
+	if _pops.is_empty():
+		return
+	var f: Vector2 = car.fwd()
+	var rt: Vector2 = car.right_axis()
+	for pp: Dictionary in _pops:
+		if not pp.soft or not pp.up:
+			continue
+		var d: Vector2 = (pp.pos as Vector2) - car.pos
+		if d.length_squared() > 49.0 or absf(car.y - float(pp.y)) > 1.6:
+			continue
+		if absf(d.dot(rt)) < car.half_wid + float(pp.r) and absf(d.dot(f)) < car.half_len + float(pp.r):
+			pp.hold = 3.5
+			Sfx.flap(-12.0)
+
+
+## Cardboard cut-outs along the verges: sponsor hoardings, cheering fans and bunting masts that pop up out of the paper as
+## the car comes by, so the arena shares the pop-up look of the other stages.
+func _pop_cards() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(def.seed) + 4242
+	var palette := [Color("#c8553d"), Color("#3f6fa8"), Color("#e8b04a"), Color("#2f8a8a"), Color("#b35443"), Color("#6a5a9a")]
+	var dark := Color("#2b2b2e")
+	var cream := PaperKit.CREAM
+	var big := Transform3D(Basis.from_scale(Vector3.ONE * 1.45), Vector3.ZERO)
+	var step := 15.0
+	var count := int(track.length / step)
+	for k in count:
+		var s := float(k) * step + rng.randf_range(0.0, 7.0)
+		if not track.circuit and (s < 18.0 or s > track.length - 30.0):
+			continue
+		var side := 1.0 if (k + rng.randi() % 2) % 2 == 0 else -1.0
+		var kind := rng.randi() % 4
+		var pt := _at(s, side, rng.randf_range(2.6, 4.8))
+		if _in_keepout(pt.p):
+			continue
+		var c: Color = palette[rng.randi() % palette.size()]
+		var c2: Color = palette[rng.randi() % palette.size()]
+		if kind <= 1:
+			# Sponsor hoarding on two legs, its wide face along the road.
+			_pop(pt, 0.0, 2.4, 0.45, func(pb: PaperKit.Builder, xf: Transform3D) -> void:
+				var sx := xf * big
+				for z: float in [-1.2, 1.2]:
+					pb.box(Vector3(0, 0.35, z), Vector3(0.08, 0.7, 0.08), sx, dark)
+				pb.box(Vector3(0, 0.03, 0), Vector3(0.7, 0.05, 3.2), sx, c2)
+				pb.box(Vector3(0, 1.3, 0), Vector3(0.07, 1.1, 3.2), sx, c)
+				for face: float in [-1.0, 1.0]:
+					pb.box(Vector3(face * 0.045, 1.55, 0), Vector3(0.03, 0.22, 3.2), sx, cream)
+					for j in 5:
+						pb.box(Vector3(face * 0.045, 1.05, -1.2 + j * 0.6), Vector3(0.03, 0.4, 0.26), sx, dark if j % 2 == 0 else c2))
+		elif kind == 2:
+			# Three cheering cut-out fans with their arms up.
+			_pop(pt, 0.0, 1.8, 0.3, func(pb: PaperKit.Builder, xf: Transform3D) -> void:
+				var sx := xf * big
+				pb.box(Vector3(0, 0.03, 0), Vector3(0.8, 0.05, 2.7), sx, cream)
+				for j in 3:
+					var z := (float(j) - 1.0) * 0.8
+					var body: Color = palette[(j + int(s)) % palette.size()]
+					pb.box(Vector3(0, 0.5, z), Vector3(0.06, 1.0, 0.5), sx, body)
+					pb.box(Vector3(0, 1.2, z), Vector3(0.06, 0.32, 0.32), sx, Color("#e9c9a0"))
+					for arm: float in [-1.0, 1.0]:
+						pb.box(Vector3(0, 1.3, z + arm * 0.34), Vector3(0.06, 0.55, 0.1), sx, body))
+		else:
+			# A bunting mast: pennants strung along a cross-beam.
+			_pop(pt, 0.0, 0.7, 0.35, func(pb: PaperKit.Builder, xf: Transform3D) -> void:
+				var sx := xf * big
+				pb.box(Vector3(0, 0.03, 0), Vector3(0.9, 0.05, 2.7), sx, cream)
+				pb.box(Vector3(0, 1.7, 0), Vector3(0.09, 3.4, 0.09), sx, Color("#5a5f66"))
+				pb.box(Vector3(0, 3.2, 0), Vector3(0.06, 0.06, 2.6), sx, Color("#5a5f66"))
+				for j in 7:
+					pb.box(Vector3(0, 2.95, -1.2 + j * 0.4), Vector3(0.04, 0.34, 0.26), sx, c if j % 2 == 0 else cream))
 
 # --- helpers ---------------------------------------------------------------------------------------
 
@@ -931,13 +1086,13 @@ func _braking_boards_and_booths(b: PaperKit.Builder) -> void:
 				if s < 8.0:
 					continue
 				var pt := _at(s, outer, 1.6)
-				var xf := _frame(pt, PI)
-				b.box(Vector3(0, 0.6, 0), Vector3(0.07, 1.2, 0.07), xf, Color("#6a4a32"))
-				b.box(Vector3(0, 1.25, 0), Vector3(1.0, 0.6, 0.06), xf, Color("#f2f2ee"))
-				for k in int(dist / 50.0):
-					b.box(Vector3(-0.28 + k * 0.28, 1.25, -0.04), Vector3(0.12, 0.42, 0.03), xf, Color("#c8553d"))
-				if dist < 60.0:
-					b.box(Vector3(0, 1.25, -0.04), Vector3(0.3, 0.1, 0.03), xf, Color("#2b2b2e"))
+				_pop(pt, PI, 0.8, 0.3, func(pb: PaperKit.Builder, xf: Transform3D) -> void:
+					pb.box(Vector3(0, 0.6, 0), Vector3(0.07, 1.2, 0.07), xf, Color("#6a4a32"))
+					pb.box(Vector3(0, 1.25, 0), Vector3(1.0, 0.6, 0.06), xf, Color("#f2f2ee"))
+					for k in int(dist / 50.0):
+						pb.box(Vector3(-0.28 + k * 0.28, 1.25, -0.04), Vector3(0.12, 0.42, 0.03), xf, Color("#c8553d"))
+					if dist < 60.0:
+						pb.box(Vector3(0, 1.25, -0.04), Vector3(0.3, 0.1, 0.03), xf, Color("#2b2b2e")))
 			# Apex cones on the inside kerb, each standing on the road at its own station. They can be knocked down.
 			for k in 3:
 				var sb: float = float(c.apex_s if c.has("apex_s") else track.dist[i]) + (k - 1) * 5.0
@@ -950,15 +1105,21 @@ func _braking_boards_and_booths(b: PaperKit.Builder) -> void:
 		if absf(float(c.s1) - float(c.s0)) > 14.0 and booths < 9:
 			var pt := _at(float(c.s1) + 8.0, outer, 4.5)
 			var xf := _frame(pt)
-			b.box(Vector3(0, 1.1, 0), Vector3(2.0, 2.2, 2.0), xf, Color("#efe3c8"))
-			b.box(Vector3(0, 2.3, 0), Vector3(2.3, 0.2, 2.3), xf, Color("#c8553d"))
-			b.box(Vector3(1.6, 1.6, 0), Vector3(0.1, 3.2, 0.1), xf, Color("#5a5f66"))
-			b.box(Vector3(1.6, 3.3, 0), Vector3(0.1, 0.9, 1.1), xf, Color("#f2c630") if booths % 2 == 0 else Color("#3f6fa8"), Color(-1, 0, 0), true)
+			var yellow_flag := booths % 2 == 0
+			var pv := _pop(pt, 0.0, 1.6, 0.55, func(pb: PaperKit.Builder, bx: Transform3D) -> void:
+				pb.box(Vector3(0, 1.1, 0), Vector3(2.0, 2.2, 2.0), bx, Color("#efe3c8"))
+				pb.box(Vector3(0, 2.3, 0), Vector3(2.3, 0.2, 2.3), bx, Color("#c8553d"))
+				pb.box(Vector3(1.6, 1.6, 0), Vector3(0.1, 3.2, 0.1), bx, Color("#5a5f66"))
+				pb.box(Vector3(1.6, 3.3, 0), Vector3(0.1, 0.9, 1.1), bx, Color("#f2c630") if yellow_flag else Color("#3f6fa8"), Color(-1, 0, 0), true))
 			if night and LightHalo.enabled():
-				var bh := LightHalo.make(Color("#f2c630") if booths % 2 == 0 else Color("#6fa0e0"), 3.2, 0.5)
-				add_child(bh)
+				var bh := LightHalo.make(Color("#f2c630") if yellow_flag else Color("#6fa0e0"), 3.2, 0.5)
+				if pv != null:
+					pv.add_child(bh)
+					bh.position = Vector3(1.6, 3.3, 0)
+				else:
+					add_child(bh)
+					bh.global_position = xf * Vector3(1.6, 3.3, 0)
 				_lit_nodes.append(bh)
-				bh.global_position = xf * Vector3(1.6, 3.3, 0)
 			booths += 1
 
 
@@ -971,10 +1132,11 @@ func _joker_signage(b: PaperKit.Builder) -> void:
 	for entry in [[float(jk.s0) - 50.0, "JOKER", true], [float(jk.s1) - 30.0, "MERGE", false]]:
 		var pt := _at(entry[0], -side if entry[2] else side, 1.8)
 		var xf := _frame(pt, PI)
-		b.box(Vector3(0, 0.9, 0), Vector3(0.08, 1.8, 0.08), xf, Color("#5a5f66"))
-		b.box(Vector3(0, 1.9, 0), Vector3(1.8, 1.0, 0.08), xf, yellow)
-		for k in 5:
-			b.box(Vector3(-0.8 + k * 0.4, 1.9, -0.05), Vector3(0.18, 0.9, 0.03), xf, black if k % 2 == 0 else yellow)
+		var pv := _pop(pt, PI, 1.1, 0.4, func(pb: PaperKit.Builder, bx: Transform3D) -> void:
+			pb.box(Vector3(0, 0.9, 0), Vector3(0.08, 1.8, 0.08), bx, Color("#5a5f66"))
+			pb.box(Vector3(0, 1.9, 0), Vector3(1.8, 1.0, 0.08), bx, yellow)
+			for k in 5:
+				pb.box(Vector3(-0.8 + k * 0.4, 1.9, -0.05), Vector3(0.18, 0.9, 0.03), bx, black if k % 2 == 0 else yellow))
 		var label := Label3D.new()
 		label.text = entry[1]
 		label.font = PaperTheme.font()
@@ -983,8 +1145,13 @@ func _joker_signage(b: PaperKit.Builder) -> void:
 		label.modulate = Color("#232326")
 		label.shaded = true
 		label.double_sided = false
-		label.transform = xf * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 1.9, 0.07))
-		add_child(label)
+		var local_xf := Transform3D(Basis(Vector3.UP, PI), Vector3(0, 1.9, 0.07))
+		if pv != null:
+			pv.add_child(label)
+			label.transform = local_xf
+		else:
+			add_child(label)
+			label.transform = xf * local_xf
 	# Fluorescent gantry over the lane entrance.
 	var s_g: float = float(jk.s0) + (float(jk.s1) - float(jk.s0)) * 0.2
 	var band := track.joker_band(s_g)
