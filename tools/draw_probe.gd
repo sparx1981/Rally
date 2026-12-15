@@ -15,17 +15,21 @@ func _run_shot() -> void:
 	var vp := get_viewport().get_viewport_rid()
 	print("DP total draws=", RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME))
 	var counts := {}
-	_walk(race, counts, "")
+	_walk(race, counts, "", 0)
 	var keys := counts.keys()
 	keys.sort_custom(func(a: String, b: String) -> bool: return counts[a] > counts[b])
-	for k: String in keys.slice(0, 25):
+	for k: String in keys.slice(0, 40):
 		print("DP ", counts[k], "  ", k)
 	get_tree().quit()
 
 
-func _walk(n: Node, counts: Dictionary, group: String) -> void:
+func _walk(n: Node, counts: Dictionary, group: String, depth: int) -> void:
 	for c in n.get_children():
-		var g: String = group if group != "" else String(c.name)
+		var g: String = group
+		if depth <= 1:
+			g = (group + "/" if group != "" else "") + String(c.name).rstrip("0123456789@")
+		if c is Node3D and not (c as Node3D).is_visible_in_tree():
+			continue
 		if c is Node3D and not (c as Node3D).visible:
 			continue
 		var add := 0
@@ -36,4 +40,4 @@ func _walk(n: Node, counts: Dictionary, group: String) -> void:
 			add = 1
 		if add > 0:
 			counts[g + " (" + c.get_class() + ")"] = counts.get(g + " (" + c.get_class() + ")", 0) + add
-		_walk(c, counts, g)
+		_walk(c, counts, g, depth + 1)
