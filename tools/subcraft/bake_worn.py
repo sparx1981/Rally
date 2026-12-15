@@ -178,7 +178,7 @@ def stained_plaster(m):
     black = np.array([0.30, 0.29, 0.24])
     rust = np.array([0.86, 0.62, 0.40])
     bare = np.array([0.98, 0.95, 0.88])
-    gold = np.array([0.96, 0.82, 0.52])
+    gold = np.array([0.95, 0.88, 0.68])
     col = np.ones((SIZE, SIZE, 3), dtype=np.float32)
     dm = smooth(damp, 0.6, 0.95)[..., None]
     col = col * (1 - 0.5 * dm) + damp_c * 0.5 * dm * (0.92 + 0.16 * rank(fractal(71, 1.2, 6))[..., None])
@@ -200,6 +200,60 @@ def stained_plaster(m):
     return pack(col, height)
 
 
+HALL_BRICK_BASE = np.array([0.51, 0.30, 0.19])   # linear colour the Blender hall paints its brick in (make_landmarks.py BRICK); the tile is a ratio to it
+
+
+def lin(srgb):
+    c = np.asarray(srgb, dtype=np.float32) / 255.0
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def old_red_brick(m):
+    """Weathered red brick laid in stretcher bond (references: orange-red and dark purple-brown bricks, pale limewash
+    smeared over some, cream lime mortar eroded back from the faces, chipped corners). Layout and palette are drawn here;
+    SubCraft's Bricks bake supplies the fine grain. Returned as a tone ratio against HALL_BRICK_BASE (ratios cap at 2)."""
+    rows, per = 32, 12
+    ch, bw = SIZE / rows, SIZE / per
+    yy, xx = np.meshgrid(np.arange(SIZE, dtype=np.float32), np.arange(SIZE, dtype=np.float32), indexing="ij")
+    wx = (fractal(101, 2.6, 1) - 0.5) * 7.0 + (fractal(102, 0.8, 24) - 0.5) * 2.4      # wobbly, chipped edges
+    wy = (fractal(103, 2.6, 1) - 0.5) * 4.0 + (fractal(104, 0.8, 24) - 0.5) * 1.8
+    X, Y = xx + wx, yy + wy
+    r = np.floor(Y / ch).astype(int)
+    off = (r % 2) * (bw * 0.5)
+    i = np.floor((X - off) / bw).astype(int)
+    u, v = (X - off) - i * bw, Y - r * ch
+    mortar_w = 1.5
+    edge = np.minimum(np.minimum(u, bw - u) / mortar_w, np.minimum(v, ch - v) / (mortar_w * 0.9))
+    face = smooth(edge, 0.55, 1.15)                                                      # 0 = mortar joint, 1 = brick face
+    rid, bid = r % rows, i % per
+    rng = np.random.default_rng(5)
+    kind = rng.choice(5, size=(rows, per), p=[0.38, 0.22, 0.16, 0.12, 0.12])             # red, dark red-brown, bright orange, purple-brown, limewashed
+    jit = rng.uniform(0.82, 1.14, size=(rows, per)).astype(np.float32)
+    wash_seed = rng.uniform(0.0, 0.5, size=(rows, per)).astype(np.float32)
+    pal = np.stack([lin((178, 72, 48)), lin((130, 58, 46)), lin((205, 105, 52)), lin((86, 50, 52)), lin((168, 70, 48))])
+    k = kind[rid, bid]
+    col = pal[k] * jit[rid, bid][..., None]
+    grain_src = m["Bricks"]["color"].mean(2)
+    grain = np.clip(0.86 + 0.34 * (grain_src - grain_src.mean()) / (grain_src.std() * 3 + 1e-3), 0.65, 1.3)
+    fine = 0.82 + 0.36 * rank(fractal(111, 1.0, 10))
+    col = col * (grain * fine)[..., None]
+    blot = rank(fractal(121, 2.2, 5) + 0.15 * fractal(122, 1.0, 12))
+    wash_c = lin((206, 190, 168))
+    wk = ((k == 4) * smooth(blot + wash_seed[rid, bid] * 0.5, 0.5, 0.62) + (k != 4) * 0.55 * smooth(blot, 0.93, 0.96) * 0.0)[..., None]
+    col = col * (1 - wk) + wash_c * (0.85 + 0.25 * fine[..., None]) * wk
+    cl = smooth(wrap_blur(m["Concrete"]["height"], 21, 21), 0.25, 0.8)[..., None]
+    col *= 1 - 0.28 * cl                                                                  # smoke staining
+    pits = smooth(rank(fractal(131, 0.4, 28)), 0.965, 0.99)[..., None]
+    col *= 1 - 0.55 * pits
+    mort_c = lin((212, 194, 160)) * (0.78 + 0.4 * rank(fractal(141, 1.6, 6))[..., None])
+    mort_c = mort_c * (1 - 0.35 * smooth(rank(fractal(142, 2.4, 2)), 0.7, 0.95)[..., None])   # darker eroded patches
+    f = face[..., None]
+    out = col * f + mort_c * (1 - f)
+    tone = out * 1.5 / HALL_BRICK_BASE   # lit brick in the photos is brighter than the raw palette; the shader's shading takes it back down
+    height = 0.5 + 0.08 * (fine - 0.9) - 0.2 * (1 - face)
+    return pack(np.clip(tone, 0.0, 2.0), height)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--subcraft", default=os.environ.get("SUBCRAFT_MCP", "subcraft-mcp"))
@@ -209,7 +263,8 @@ def main():
     rusty_concrete(m).save(os.path.join(TARGET, "subcraft_worn_rust.png"))
     sooty_brick(m).save(os.path.join(TARGET, "subcraft_brick_soot.png"))
     stained_plaster(m).save(os.path.join(TARGET, "subcraft_stained_plaster.png"))
-    print("wrote subcraft_worn_rust.png, subcraft_brick_soot.png and subcraft_stained_plaster.png")
+    old_red_brick(m).save(os.path.join(TARGET, "subcraft_old_red_brick.png"))
+    print("wrote subcraft_worn_rust.png, subcraft_brick_soot.png, subcraft_stained_plaster.png and subcraft_old_red_brick.png")
 
 
 if __name__ == "__main__":

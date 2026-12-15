@@ -32,6 +32,8 @@ var _confetti_t := 0.0
 var solids: Array = []        # [Vector2 position, radius] the car cannot drive through
 var _stone_b: PaperKit.Builder    # cream stone on landmarks (stained plaster tile)
 var _glass_b: PaperKit.Builder    # glass and lit panes on landmarks (plain paper material)
+var _hall_brick_b: PaperKit.Builder   # the Blender hall's brick (old-red-brick tile)
+var hall_brick_material: Material     # SubCraft old red brick, set by the stage
 var stone_material: Material      # stained cream plaster for the hall's stone and chimneys (set by the stage)
 var brick_material: Material   # weathered brick for the hall and chimneys (set by the stage)
 
@@ -50,6 +52,7 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	var landmark_b := PaperKit.Builder.new(int(d.seed) + 77)   # the brick landmarks get their own weathered brick material
 	_stone_b = PaperKit.Builder.new(int(d.seed) + 78)
 	_glass_b = PaperKit.Builder.new(int(d.seed) + 79)
+	_hall_brick_b = PaperKit.Builder.new(int(d.seed) + 80)
 	if d.has("rx"):
 		_landmarks(landmark_b, d.rx)   # first, so trackside props keep clear of them
 	_control_tower(b)
@@ -96,6 +99,11 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 		smi.mesh = _stone_b.mesh()
 		smi.material_override = stone_material if stone_material != null else material
 		add_child(smi)
+	if _hall_brick_b.v.size() > 0:
+		var hmi := MeshInstance3D.new()
+		hmi.mesh = _hall_brick_b.mesh()
+		hmi.material_override = hall_brick_material if hall_brick_material != null else (brick_material if brick_material != null else material)
+		add_child(hmi)
 	if _glass_b.v.size() > 0:
 		var gmi := MeshInstance3D.new()
 		gmi.mesh = _glass_b.mesh()
@@ -1663,11 +1671,13 @@ const HALL_CHIMNEY_TOP := 13.0 + 8.0 + 30.0 + 2.6   # crown height at the author
 func _blender_hall(b: PaperKit.Builder, m: ArrayMesh, c: Vector2, base: float, w: float, d: float, h: float) -> void:
 	var sc := Vector3(w / HALL_AUTHORED.x, h / HALL_AUTHORED.y, d / HALL_AUTHORED.z)
 	var xf := Transform3D(Basis.from_scale(sc), Vector3(c.x, base, c.y))
-	# Brick and dark steel take the sooty brick tile, cream stone the stained-plaster tile, and glass / lit panes stay plain paper.
+	# Brick (neutral mid-tone in the glb) takes the old-red-brick tile, cream stone the stained-plaster tile; dark steel, glass and lit panes stay plain paper.
 	var arr := m.surface_get_arrays(0)
 	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	# Without the tile (Low graphics) the neutral mid-tone would read as sand, so paint an average red-brick colour instead.
+	var flat_red := Color(1.0, 0.5, 0.42, 1.0) if Settings.fx_level() < 1 else Color.WHITE
 	var brick_m := ArrayMesh.new()
 	var stone_m := ArrayMesh.new()
 	var glass_m := ArrayMesh.new()
@@ -1676,15 +1686,15 @@ func _blender_hall(b: PaperKit.Builder, m: ArrayMesh, c: Vector2, base: float, w
 	var gv := PackedVector3Array(); var gn := PackedVector3Array(); var gc := PackedColorArray()
 	for t in range(0, vs.size() - 2, 3):
 		var col := cs[t]
-		var plain := col.b > 0.15
-		var stone := plain and col.g > 0.3 and col.a > 0.3
+		var is_brick := col.a > 0.3 and col.r > 0.25 and col.r > 1.35 * col.g
+		var stone := not is_brick and col.a > 0.3 and col.g > 0.3 and col.b > 0.15
 		for k in 3:
-			if plain and not stone:
-				gv.append(vs[t + k]); gn.append(ns[t + k]); gc.append(cs[t + k])
-			elif plain:
+			if is_brick:
+				bv.append(vs[t + k]); bn.append(ns[t + k]); bc.append(flat_red * cs[t + k] if flat_red != Color.WHITE else cs[t + k])
+			elif stone:
 				sv.append(vs[t + k]); sn.append(ns[t + k]); sc_.append(cs[t + k])
 			else:
-				bv.append(vs[t + k]); bn.append(ns[t + k]); bc.append(cs[t + k])
+				gv.append(vs[t + k]); gn.append(ns[t + k]); gc.append(cs[t + k])
 	for pair in [[bv, bn, bc, brick_m], [sv, sn, sc_, stone_m], [gv, gn, gc, glass_m]]:
 		if (pair[0] as PackedVector3Array).is_empty():
 			continue
@@ -1694,7 +1704,7 @@ func _blender_hall(b: PaperKit.Builder, m: ArrayMesh, c: Vector2, base: float, w
 		a2[Mesh.ARRAY_NORMAL] = pair[1]
 		a2[Mesh.ARRAY_COLOR] = pair[2]
 		(pair[3] as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a2)
-	b.add_mesh(brick_m, xf)
+	_hall_brick_b.add_mesh(brick_m, xf)
 	_stone_b.add_mesh(stone_m, xf)
 	_glass_b.add_mesh(glass_m, xf)
 	for sx: float in [-1.0, 1.0]:

@@ -262,6 +262,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 		add_child(rx_props)
 		rx_props.brick_material = worn_material("brick")
 		rx_props.stone_material = worn_material("plaster")
+		rx_props.hall_brick_material = worn_material("old_brick")
 		rx_props.build(track, def, paper_mat, tod > 0 or changing_light())
 		rx_props.set_lamp_level(_lamp_level)
 		for sd: Array in rx_props.solids:
@@ -3930,6 +3931,7 @@ func _sync_variants() -> void:
 const WORN := {
 	"rust": ["res://assets/textures/subcraft_worn_rust.png", 0.16, 0.95],
 	"brick": ["res://assets/textures/subcraft_brick_soot.png", 0.15, 1.3],
+	"old_brick": ["res://assets/textures/subcraft_old_red_brick.png", 0.17, 1.0],   # the Blender hall: red / orange / purple-brown bricks, limewash, cream mortar
 	"plaster": ["res://assets/textures/subcraft_stained_plaster.png", 0.2, 0.85],   # cream stone: damp, mould streaks, run-off, flaked paint
 }
 var _worn_mats := {}

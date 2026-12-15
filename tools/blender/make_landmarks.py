@@ -17,7 +17,9 @@ CHIMNEY_TOP = CHIMNEY_BASE + 30.0 + 2.6   # top of the crown; the game puts the 
 
 def register(Prop, lin):
     B = {}
-    BRICK, BRICK_D, BRICK_L = "#c26a45", "#96543a", "#d18556"
+    # Brick is painted a neutral mid tone (linear 0.51, 0.30, 0.19): the SubCraft old-red-brick tile (bake_worn.py HALL_BRICK_BASE) turns it
+    # into red and orange bricks with cream mortar, so these only set the light/dark variation between wall parts.
+    BRICK, BRICK_D, BRICK_L = "#bd947a", "#a07e68", "#cfa88e"
     STONE, STONE_D = "#f2ead6", "#d6cdb6"
     GLASS, GLASS_D, WARM = "#4d6f80", "#2e4552", "#ffd488"
     ROOF, STEEL = "#7f8b8d", "#3b3f40"
