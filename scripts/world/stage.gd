@@ -1483,6 +1483,17 @@ func _make_sponsor_arches() -> void:
 		# feet
 		for sx: float in [-1.0, 1.0]:
 			b.box(base3 + side3 * sx * (hw - band * 0.5) + Vector3(0, 0.15, 0), Vector3(band + 0.4, 0.3, depth + 0.5), Transform3D(), Color("#1a1a1d"))
+		# On a viaduct the feet stand beyond the deck: carry them on a shelf from the deck edge and a pier down to the ground.
+		var arch_xf := Transform3D(Basis(Vector3.UP, track.heading_at(i)), base3)
+		var shelf_c := Color("#a9a49a")
+		for sx: float in [-1.0, 1.0]:
+			var foot_xz := base + nrm2 * sx * (hw - band * 0.5)
+			var ground := track.terrain.height(foot_xz) if track.terrain else y0
+			if y0 - ground > 1.2:
+				var inner := hw - 3.5
+				var mid := (inner + hw) * 0.5
+				b.box(Vector3(sx * mid, -0.2, 0), Vector3(hw - inner + 0.4, 0.5, depth + 1.4), arch_xf, shelf_c)
+				b.box(Vector3(sx * (hw - band * 0.5), -(y0 - ground) * 0.5 - 0.3, 0), Vector3(1.5, y0 - ground - 0.4, 1.5), arch_xf, shelf_c)
 		var sp: Array = Pieces.SPONSORS[(n + int(def.seed)) % Pieces.SPONSORS.size()]
 		var word := String(sp[0]).to_upper()
 		var rxm := hw - band * 0.5
@@ -4999,7 +5010,9 @@ func _rx_supports() -> void:
 					var top := deck_c + lat * track.bank_slope(i) - 0.5
 					var bottom := minf(track.terrain.height(q), top - 0.5) - 0.3
 					_structural_member(b, Vector3(q.x, bottom, q.y), Vector3(q.x, top, q.y), 1.1, 1.1, concrete)
-				_structural_member(b, Vector3(left.x, deck_c - 0.7, left.y), Vector3(right.x, deck_c - 0.7, right.y), 0.9, 0.9, concrete)
+				# The cross beam follows the road's tilt: a level beam under a banked deck pokes up through the low side.
+				var tilt := track.bank_slope(i) * (hw - 1.4)
+				_structural_member(b, Vector3(left.x, deck_c - tilt - 0.9, left.y), Vector3(right.x, deck_c + tilt - 0.9, right.y), 0.8, 0.8, concrete)
 				count += 1
 		s += 12.0
 	if count == 0:

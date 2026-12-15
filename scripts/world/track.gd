@@ -842,6 +842,12 @@ func surface_height(p: Vector2, s: float, lat: float) -> float:
 				ext = maxf(ext, jb.y)
 			elif lat < 0.0 and jb.x < 0.0:
 				ext = maxf(ext, -jb.x)
+		# A barrier stands out from the edge: the strip between the road and its wall is kerb, not a drop, so it keeps the
+		# road's height up to the wall (otherwise a wheel sinks into the gap, and on a viaduct that is a long way down).
+		var side := 1.0 if lat > 0.0 else -1.0
+		var bar := barrier_at(s, side)
+		if not bar.is_empty() and str(bar.get("kind", "")) != "cliff":
+			ext = maxf(ext, barrier_wall(bar, s) + 0.5)
 		var over := absf(lat) - ext
 		if over < 3.0 and terrain:
 			var edge_h := road_h(s) + clampf(lat, -ext, ext) * bank_at(s)
