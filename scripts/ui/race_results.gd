@@ -161,14 +161,14 @@ func _header() -> Control:
 		gap.text = "%.2f s behind %s" % [my_time - float(rows[0]["time"]), String(rows[0]["name"])]
 	if champ.get("final", false) and champ.has("unlock"):
 		var unlock := PaperTheme.tag("%s unlocked" % champ["unlock"], 20, Color("#f0cf6a"))
-		unlock.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		unlock.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		facts.add_child(unlock)
 	else:
 		facts.add_child(gap)
 	if champ.has("earned"):
 		var pts: int = int(champ["earned"].get("You", 0))
 		var chip := PaperTheme.tag("+%d points" % pts if pts > 0 else "No points", 20, Color("#f0cf6a") if pts >= 8 else PaperTheme.CREAM)
-		chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		facts.add_child(chip)
 	var count := create_tween()
 	count.tween_interval(0.45)
