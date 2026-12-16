@@ -1530,6 +1530,11 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	var previous_us := Time.get_ticks_usec()
 	var unwedge0 := int(GameLog.counts.get("UNWEDGE", 0))
 	var err0 := int(GameLog.counts.get("ERROR", 0))
+	var trend_every := float(sc.get("trend", 0.0))
+	var trend_next := t0 + int(trend_every * 1000.0)
+	var trend: Array = []
+	var trend_ms := 0.0
+	var trend_n := 0
 	while Time.get_ticks_msec() < t_end and not _at_cancel and race != null and race.state != Race.State.DONE:
 		await get_tree().process_frame
 		if race == null:
@@ -1542,6 +1547,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		previous_us = current_us
 		if now - t0 > (5000 if comparison else 1500):
 			frames.append(ms)
+			trend_ms += ms
+			trend_n += 1
 			worst = maxf(worst, ms)
 			if ms > 50.0:
 				hitches += 1
@@ -1558,6 +1565,17 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			last_probe = now
 			for pf in _autotest_probe(float(now - t0) / 1000.0):
 				seen[pf] = int(seen.get(pf, 0)) + 1
+		if trend_every > 0.0 and now >= trend_next:
+			trend_next += int(trend_every * 1000.0)
+			var tp := {"t": float(now - t0) / 1000.0, "fps": 1000.0 * float(trend_n) / maxf(trend_ms, 1.0),
+				"mem": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+				"vram": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
+				"nodes": int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), "objs": int(Performance.get_monitor(Performance.OBJECT_COUNT)),
+				"draws": int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))}
+			trend.append(tp)
+			trend_ms = 0.0
+			trend_n = 0
+			GameLog.note("TREND", "t=%ds fps=%d mem=%dMB vram=%dMB nodes=%d objs=%d draws=%d s=%d" % [int(tp["t"]), int(tp["fps"]), int(tp["mem"]), int(tp["vram"]), int(tp["nodes"]), int(tp["objs"]), int(tp["draws"]), int(race.player.s)])
 		draws = maxi(draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 		vram = maxf(vram, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)
 		# Measured in race time, not wall time, so a very slow machine cannot look "stuck" while the race has hardly started.
@@ -1641,6 +1659,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	res["s"] = race.player.s if race else last_s
 	res["stuck"] = stuck
 	res["stuck_events"] = stuck_events
+	if not trend.is_empty():
+		res["trend"] = trend
 	res["counts"] = GameLog.counts.duplicate()
 	# Anything that points at a real problem turns the scenario from OK to FLAG, with the reasons listed in the report.
 	var flags: Array = []
@@ -1739,6 +1759,15 @@ func _autotest_probe(t: float) -> Array:
 
 var _at_set_undo := {}
 var _at_sel := "tiers"
+var _at_stage := 17   # stage for the long tests; -1 = every forward stage
+
+
+## The suite name to run: the long tests carry the chosen stage ("sweep:17", "long:all").
+func _at_suite_name(key: String) -> String:
+	for e: Dictionary in AutoTest.CATALOG:
+		if str(e["key"]) == key and bool(e.get("staged", false)):
+			return "%s:%s" % [key, "all" if _at_stage < 0 else str(_at_stage)]
+	return key
 var _at_more := false   # the older checks (stability, crash hunts) stay hidden unless asked for
 
 
@@ -1829,6 +1858,29 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	var facts := Label.new()
 	facts.add_theme_font_size_override("font_size", 17)
 	pv.add_child(facts)
+	# Stage chooser for the long tests: step through the forward stages, or run them all.
+	var stage_row := HBoxContainer.new()
+	stage_row.add_theme_constant_override("separation", 8)
+	pv.add_child(stage_row)
+	var stage_lbl := Label.new()
+	stage_lbl.add_theme_font_size_override("font_size", 20)
+	stage_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stage_lbl.clip_text = true
+	var refresh_ref := [Callable()]
+	var stage_ids := AutoTest.forward_stages()
+	var step_stage := func(dir: int) -> void:
+		# order: all, then each forward stage
+		var pos := -1 if _at_stage < 0 else stage_ids.find(_at_stage)
+		pos = posmod(pos + 1 + dir, stage_ids.size() + 1) - 1
+		_at_stage = -1 if pos < 0 else stage_ids[pos]
+		(refresh_ref[0] as Callable).call()
+	var prev_b := _button("<", func(): step_stage.call(-1), 0)
+	var next_b := _button(">", func(): step_stage.call(1), 0)
+	for sb: Button in [prev_b, next_b]:
+		sb.custom_minimum_size = Vector2(64, 50)
+	stage_row.add_child(prev_b)
+	stage_row.add_child(stage_lbl)
+	stage_row.add_child(next_b)
 	var start := _button("Start this test", func(): pass, 0)
 	start.custom_minimum_size = Vector2(0, 84)
 	start.add_theme_font_size_override("font_size", 34)
@@ -1852,7 +1904,11 @@ func _autotest_view(back: Callable, exported := "") -> void:
 		for e: Dictionary in AutoTest.CATALOG:
 			if str(e["key"]) == key:
 				entry = e
-		var sm := AutoTest.summary(AutoTest.suite(key))
+		var staged_entry := bool(entry.get("staged", false))
+		stage_row.visible = staged_entry
+		if staged_entry:
+			stage_lbl.text = "Stage: ALL forward stages" if _at_stage < 0 else "Stage: %s" % str((Catalog.stages()[_at_stage] as Dictionary)["name"])
+		var sm := AutoTest.summary(AutoTest.suite(_at_suite_name(key)))
 		title.text = str(entry["name"])
 		desc.text = str(entry["desc"])
 		start.text = "Start  ·  %d runs, about %d min" % [int(sm["runs"]), int(sm["minutes"])]
@@ -1868,6 +1924,7 @@ func _autotest_view(back: Callable, exported := "") -> void:
 				pb.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
 			else:
 				pb.remove_theme_stylebox_override("normal")
+	refresh_ref[0] = func(): show_suite.call(_at_sel, false)
 	show_suite.call(_at_sel, false)
 	paint_picks.call()
 	pick_scroll.ensure_control_visible.call_deferred(pick_btns[_at_sel])
@@ -1882,7 +1939,7 @@ func _autotest_view(back: Callable, exported := "") -> void:
 			await get_tree().process_frame
 			if not is_instance_valid(start):
 				return
-		_autotest_run(_autotest_new(_at_sel)))
+		_autotest_run(_autotest_new(_at_suite_name(_at_sel))))
 
 	# ---- right: results
 	var res := PanelContainer.new()

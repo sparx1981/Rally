@@ -965,7 +965,7 @@ func build_hazards(seed_v: int, kind: String, twist: float) -> void:
 					continue
 				heights[i] = maxf(heights[i], _bump(f, dist[i]))
 	# Loose-surface patches on the road (gravel / mud / ice / deep snow).
-	var pk := {"dry": ["gravel", 0.78, 0.1], "rain": ["mud", 0.62, 0.45], "snow": ["ice", 0.53, 0.0]}
+	var pk := {"dry": ["gravel", 0.78, 0.1], "rain": ["mud", 0.62, 0.22], "snow": ["ice", 0.53, 0.0]}
 	for k in int(6 * maxf(1.0, length / 2200.0)):
 		var sc := rng.randf_range(120.0, length - 120.0)
 		var near := false

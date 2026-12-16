@@ -213,7 +213,10 @@ const CATALOG := [
 	{"key": "hunt", "hidden": true, "group": "3 Crash hunts", "name": "Hunt: marathon stages at night", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
 	{"key": "tiers", "group": "4 Performance", "name": "Compare Low, Medium, High, Ultra", "desc": "Seven scenarios (including the dusk snow forest cockpit stage) plus matched body damage off/on runs at every preset. Includes dry and wet runs on the same route, night snow and stadium racing. Send the exported log from each device."},
 	{"key": "cost", "group": "4 Performance", "name": "Where does the time go? (rain scene)", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
-	{"key": "soak", "hidden": true, "group": "4 Performance", "name": "Endurance: 4 long runs", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
+	{"key": "sweep", "staged": true, "group": "4 Performance", "name": "Feature sweep (pick a stage or all)", "desc": "The same 30 seconds at the start of the stage, repeated at Ultra with one feature changed each time (shadows, draw distance, glows, bloom, depth effects, particles, scenery and more). The fps change on each line shows where the big wins are. Choosing all stages runs a shorter list on every forward stage."},
+	{"key": "long", "staged": true, "group": "4 Performance", "name": "Long run (pick a stage or all)", "desc": "One long drive with the time of day and weather changing, logging fps, memory, graphics memory and node counts every 30 seconds. Shows memory that is not released and slowdowns that build up. A single stage runs 10 minutes (or until the stage ends); all stages runs 2.5 minutes on each forward stage."},
+	{"key": "cockpit", "staged": true, "group": "4 Performance", "name": "Cockpit view cost (pick a stage or all)", "desc": "The cockpit camera with one cockpit feature switched off at a time (rear view mirror, windscreen effects, shadows, depth effects and more), plus the same scene in chase view. Shows what makes cockpit view slower."},
+	{"key": "soak", "group": "4 Performance", "name": "Endurance: 4 long runs", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
 ]
 
 
@@ -388,7 +391,100 @@ static func jumpdiag() -> Array:
 	return out
 
 
+## Stages the long tests can run: every forward stage and circuit (reversed ones share their layout).
+static func forward_stages() -> Array[int]:
+	var out: Array[int] = []
+	var all := Catalog.stages()
+	for i in all.size():
+		if not bool((all[i] as Dictionary).get("reverse", false)):
+			out.append(i)
+	return out
+
+
+const SWEEP_CASES := [
+	["BASELINE (Ultra)", {}],
+	["no shadows", {"shadows": 0}],
+	["shadows Medium (one cascade)", {"shadows": 1}],
+	["draw distance 110", {"draw_distance": 110.0}],
+	["draw distance 80", {"draw_distance": 80.0}],
+	["no light glows (halos)", {"light_halos": false}],
+	["no screen glow (bloom)", {"glow": false}],
+	["no depth effects (shading, haze)", {"depth_fx": 0}],
+	["depth effects without focus blur", {"depth_fx": 1}],
+	["no tilt-shift blur", {"tilt_shift": 0}],
+	["no film colour look", {"film_look": false}],
+	["no ink outlines", {"ink_lines": false}],
+	["no paper edge sheen", {"edge_sheen": false}],
+	["no surface relief", {"relief": false}],
+	["no car clear coat", {"car_gloss": 0.0}],
+	["no paper fibre detail", {"paper_detail": false}],
+	["half the particles", {"particles": 0.5}],
+	["no particles (rain, dust, snow)", {"particles": 0.0}],
+	["no floating motes", {"motes": false}],
+	["no speed effects", {"speed_fx": false}],
+	["no snow and dirt depth", {"snow_depth": false, "dirt_depth": false}],
+	["no body damage visuals", {"visual_damage": false}],
+	["scenery density 0.7", {"density": 0.7}],
+	["scenery density 0.5", {"density": 0.5}],
+	["no pop-up scenery", {"popups": false}],
+	["no anti-aliasing", {"msaa": 0}],
+	["render scale 0.8", {"render_scale": 0.8}],
+	["BASELINE again", {}],
+]
+## The shorter list used when every stage is swept: index into SWEEP_CASES.
+const SWEEP_SHORT := [0, 1, 4, 5, 6, 7, 17, 23, 27]
+
+const COCKPIT_CASES := [
+	["BASELINE cockpit", {}, 4],
+	["same scene, chase camera", {}, 0],
+	["no rear view mirror", {"mirror_view": 0}, 4],
+	["rear mirror Low quality", {"mirror": 1}, 4],
+	["no windscreen rain and dust", {"glass_fx": false}, 4],
+	["no shadows", {"shadows": 0}, 4],
+	["shadows Medium (one cascade)", {"shadows": 1}, 4],
+	["no depth effects", {"depth_fx": 0}, 4],
+	["no tilt-shift blur", {"tilt_shift": 0}, 4],
+	["no car clear coat and relief", {"car_gloss": 0.0, "relief": false}, 4],
+	["no light glows (halos)", {"light_halos": false}, 4],
+	["no screen glow (bloom)", {"glow": false}, 4],
+	["no speed effects", {"speed_fx": false}, 4],
+	["no particles", {"particles": 0.0}, 4],
+	["no pop-up scenery", {"popups": false}, 4],
+	["half the scenery", {"density": 0.5}, 4],
+	["no anti-aliasing", {"msaa": 0}, 4],
+	["BASELINE cockpit again", {}, 4],
+]
+const COCKPIT_SHORT := [0, 1, 2, 4, 5, 7, 17]
+
+
+## "sweep:17" runs one stage, "sweep:all" every forward stage with the shorter list.
+static func staged(kind: String, which: String) -> Array:
+	var n := Catalog.stages().size()
+	var out: Array = []
+	var every := which == "all"
+	var stages: Array = forward_stages() if every else [clampi(int(which), 0, n - 1)]
+	for st: int in stages:
+		var nm := str((Catalog.stages()[st] as Dictionary)["name"])
+		if kind == "long":
+			out.append({"cam": 0, "tod": -1, "wx": -1, "moves": true, "turn": true, "secs": 150 if every else 600, "glass": true, "mode": 0, "opp": 3, "bump": 0,
+				"hazard": false, "car": 11, "stage": st, "trend": 30.0, "label": "LONG %s" % nm})
+		elif kind == "sweep":
+			for ci in (SWEEP_SHORT if every else range(SWEEP_CASES.size())):
+				var c: Array = SWEEP_CASES[ci]
+				out.append({"cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 30, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false, "car": 11,
+					"tier": "ultra", "stage": st, "set": c[1], "comparison": true, "label": "SWEEP %s | %s" % [nm.left(28), str(c[0])]})
+		elif kind == "cockpit":
+			for ci in (COCKPIT_SHORT if every else range(COCKPIT_CASES.size())):
+				var c: Array = COCKPIT_CASES[ci]
+				out.append({"cam": int(c[2]), "tod": -1, "wx": -1, "moves": false, "secs": 30, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false, "car": 11,
+					"tier": "ultra", "stage": st, "set": c[1], "comparison": true, "label": "COCKPIT %s | %s" % [nm.left(28), str(c[0])]})
+	return out
+
+
 static func suite(name: String) -> Array:
+	for kind in ["sweep", "long", "cockpit"]:
+		if name == kind or name.begins_with(kind + ":"):
+			return staged(kind, name.substr(kind.length() + 1) if ":" in name else "17")
 	if name.begins_with("survey"):
 		return survey(name)
 	if name == "patchdiag":
@@ -571,6 +667,20 @@ static func format_report(st: Dictionary) -> String:
 				int(counts.get("IMPACT", 0)), int(counts.get("BUMP", 0)), int(counts.get("RESET", 0)), int(r.get("stuck_events", 0))])
 			for fl in r.get("flags", []):
 				lines.append("       ! " + str(fl))
+			var trend: Array = r.get("trend", [])
+			if not trend.is_empty():
+				lines.append("       time    fps   mem MB  gfx MB  nodes  objects  draws")
+				for tp: Dictionary in trend:
+					lines.append("       %4ds  %4d  %6d  %6d  %5d  %7d  %5d" % [int(tp["t"]), int(tp["fps"]), int(tp["mem"]), int(tp["vram"]), int(tp["nodes"]), int(tp["objs"]), int(tp["draws"])])
+				if trend.size() >= 3:
+					var t0p: Dictionary = trend[1]
+					var t1p: Dictionary = trend[-1]
+					if float(t1p["mem"]) - float(t0p["mem"]) > 60.0:
+						lines.append("       ! memory grew %d MB between %ds and %ds (possible leak)" % [int(float(t1p["mem"]) - float(t0p["mem"])), int(t0p["t"]), int(t1p["t"])])
+					if float(t1p["fps"]) < 0.85 * float(t0p["fps"]):
+						lines.append("       ! fps fell from %d to %d over the run (builds up with time)" % [int(t0p["fps"]), int(t1p["fps"])])
+					if int(t1p["nodes"]) > int(float(t0p["nodes"]) * 1.4) + 200:
+						lines.append("       ! node count grew from %d to %d (objects not being freed)" % [int(t0p["nodes"]), int(t1p["nodes"])])
 			if float(r["mem1"]) - float(r["mem0"]) > 160.0:
 				lines.append("       ! memory grew %d MB during this run" % int(float(r["mem1"]) - float(r["mem0"])))
 			if int(r.get("stuck_events", 0)) > 0:

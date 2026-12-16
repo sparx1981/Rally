@@ -341,7 +341,7 @@ var _rx_grip := 1.0
 # Relative bite, extra rolling loss per second and lateral force retention.
 # Apply on top of each course's authored grip and drag.
 const LOOSE_RESPONSE := {
-	"mud": Vector3(.92,.062,.78), "deep snow": Vector3(.91,.085,.81),
+	"mud": Vector3(.92,.035,.78), "deep snow": Vector3(.91,.085,.81),
 	"ice": Vector3(.78,.004,.62), "sand": Vector3(.95,.075,.82),
 	"gravel": Vector3(.98,.023,.90), "fine_gravel": Vector3(.99,.016,.93),
 	"coarse_gravel": Vector3(.96,.029,.86), "chalk": Vector3(.98,.019,.91),

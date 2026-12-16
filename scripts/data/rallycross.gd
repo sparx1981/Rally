@@ -27,7 +27,7 @@ const SURFACES := {
 	"sand": {"grip": 0.86, "drag": 0.15, "color": "#e2d09a", "bump": 0.02, "name": "Sand and gravel"},
 	"coarse_gravel": {"grip": 0.9, "drag": 0.17, "color": "#b6a68c", "bump": 0.04, "name": "Coarse gravel"},
 	"industrial": {"grip": 0.95, "drag": 0.12, "color": "#938878", "bump": 0.03, "name": "Dockyard dirt"},
-	"mud": {"grip": 0.62, "drag": 0.3, "color": "#6b4f38", "bump": 0.05, "name": "Watered mud"},
+	"mud": {"grip": 0.62, "drag": 0.15, "color": "#6b4f38", "bump": 0.05, "name": "Watered mud"},
 	"ford": {"grip": 0.7, "drag": 0.6, "color": "#6f9db8", "bump": 0.005, "name": "Water ford"},
 }
 
