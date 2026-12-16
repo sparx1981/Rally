@@ -15,6 +15,7 @@ const GOLD_INK := Color("#b9821a")
 var rows: Array = []
 var champ := {}
 var pos := 1
+var postcard := false   # sits on a Postcard page instead of its own clipboard
 var _tweens: Array[Tween] = []
 var _podium: Podium
 var _stamp: Stamp
@@ -65,16 +66,35 @@ func setup(r: Dictionary, info := {}) -> RaceResults:
 	_podium.size_flags_stretch_ratio = 0.9
 	_podium.custom_minimum_size = Vector2(380, 360)
 	_podium.setup(rows, pos)
-	add_child(_podium)
-
-	var sheet := PaperSheet.new(14)
-	sheet.deco = PaperSheet.Deco.CLIP
-	sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sheet.size_flags_stretch_ratio = 1.05
-	add_child(sheet)
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override("separation", 8)
-	sheet.add_child(right)
+	if postcard:
+		# two pages of a postcard: no clipboard, the card is drawn behind us
+		add_theme_constant_override("separation", 0)
+		var split := Postcard.body_split()
+		_podium.size_flags_stretch_ratio = split
+		_podium.custom_minimum_size = Vector2(300, 300)
+		var lm := Control.new()   # the left page is the car photo, drawn by the Postcard behind us
+		lm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lm.size_flags_stretch_ratio = split
+		lm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(lm)
+		var rm := MarginContainer.new()
+		rm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rm.size_flags_stretch_ratio = 1.0 - split
+		rm.add_theme_constant_override("margin_left", 34)
+		rm.add_theme_constant_override("margin_right", 10)
+		rm.add_theme_constant_override("margin_top", 10)
+		rm.add_child(right)
+		add_child(rm)
+	else:
+		add_child(_podium)
+		var sheet := PaperSheet.new(14)
+		sheet.deco = PaperSheet.Deco.CLIP
+		sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sheet.size_flags_stretch_ratio = 1.05
+		add_child(sheet)
+		sheet.add_child(right)
 	right.add_child(_header())
 	right.add_child(_classification())
 	_confetti = _make_confetti()
@@ -89,17 +109,18 @@ func _header() -> Control:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 18)
 	_stamp_holder = Control.new()
-	_stamp_holder.custom_minimum_size = Vector2(176, 176)
+	_stamp_holder.custom_minimum_size = Vector2(116, 116) if postcard else Vector2(176, 176)
 	box.add_child(_stamp_holder)
 	_stamp = Stamp.new()
-	_stamp.size = Vector2(176, 176)
-	_stamp.pivot_offset = Vector2(88, 88)
+	_stamp.size = Vector2(116, 116) if postcard else Vector2(176, 176)
+	_stamp.pivot_offset = _stamp.size * 0.5
 	var shown_pos := pos
 	var word := "WINNER" if pos == 1 else ("PODIUM" if pos <= 3 else "CLASSIFIED")
 	if champ.get("final", false):
 		shown_pos = int(champ["final_pos"])
 		word = "CHAMPION" if shown_pos == 1 else "SEASON"
 	_stamp.ink = GOLD_INK if shown_pos == 1 else (PaperTheme.ACCENT if shown_pos <= 3 else PaperTheme.EDGE)
+	_stamp.postcard_wear = postcard
 	_stamp.label = "P%d" % shown_pos
 	_stamp.word = word
 	_stamp.modulate.a = 0.0
@@ -108,7 +129,7 @@ func _header() -> Control:
 	var facts := VBoxContainer.new()
 	facts.alignment = BoxContainer.ALIGNMENT_CENTER
 	facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	facts.add_theme_constant_override("separation", 4)
+	facts.add_theme_constant_override("separation", 1 if postcard else 4)
 	var slip := PanelContainer.new()
 	slip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slip.add_theme_stylebox_override("panel", PaperBox.make(PaperTheme.CREAM_HI, PaperCraft.SHEET_EDGE, {"radius": 2, "fold": 16, "amp": 1.8, "shadow": 0.7, "crumple": true}))
@@ -125,7 +146,7 @@ func _header() -> Control:
 	var my_time: float = float(rows[pos - 1]["time"])
 	_time_label.text = Game.fmt_time(0.0)
 	_time_label.add_theme_font_override("font", PaperCraft.font("cond", 800))
-	_time_label.add_theme_font_size_override("font_size", 56)
+	_time_label.add_theme_font_size_override("font_size", 42 if postcard else 56)
 	_time_label.add_theme_color_override("font_color", PaperTheme.INK)
 	_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	facts.add_child(_time_label)
@@ -160,7 +181,7 @@ func _header() -> Control:
 
 func _classification() -> Control:
 	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 5)
+	list.add_theme_constant_override("separation", 3 if postcard else 5)
 	var max_gap := 0.1
 	for r: Dictionary in rows:
 		max_gap = maxf(max_gap, float(r["time"]) - float(rows[0]["time"]))
@@ -182,14 +203,14 @@ func _strip(i: int, r: Dictionary, max_gap: float) -> Control:
 	var you: bool = r["player"]
 	var panel := PanelContainer.new()
 	var bg := Color("#f0cf6a") if you else PaperTheme.CREAM
-	panel.add_theme_stylebox_override("panel", PaperBox.make(bg, PaperTheme.ACCENT if you else Color("#b99a66"), {"radius": 3.0, "amp": 1.0, "step": 10.0, "shadow": 0.7, "light": 0.5, "edge_w": 3.0 if you else 1.5, "margins": Vector4(10, 3, 14, 3)}))
-	panel.custom_minimum_size.y = 40
+	panel.add_theme_stylebox_override("panel", PaperBox.make(bg, PaperTheme.ACCENT if you else Color("#b99a66"), {"radius": 3.0, "amp": 1.0, "step": 10.0, "shadow": 0.7, "light": 0.5, "edge_w": 3.0 if you else 1.5, "margins": Vector4(10, 0, 14, 0) if postcard else Vector4(10, 3, 14, 3)}))
+	panel.custom_minimum_size.y = 30 if postcard else 40
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	panel.add_child(h)
 	var medal := [GOLD, SILVER, BRONZE]
 	var pos_box := Panel.new()
-	pos_box.custom_minimum_size = Vector2(34, 30)
+	pos_box.custom_minimum_size = Vector2(32, 24) if postcard else Vector2(34, 30)
 	var pc: Color = medal[i] if i < 3 else Color("#e6d9bf")
 	pos_box.add_theme_stylebox_override("panel", PaperBox.make(pc, Color("#8a6a42"), {"radius": 3.0, "amp": 0.7, "step": 8.0, "shadow": 0.0, "light": 0.8, "edge_w": 1.5, "margins": Vector4(0, 0, 0, 0)}))
 	var pl := Label.new()
@@ -197,21 +218,22 @@ func _strip(i: int, r: Dictionary, max_gap: float) -> Control:
 	pl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	pl.add_theme_font_size_override("font_size", 20)
+	pl.add_theme_font_size_override("font_size", 18 if postcard else 20)
 	pos_box.add_child(pl)
 	h.add_child(pos_box)
 	var name_l := Label.new()
 	name_l.text = String(r["name"])
-	name_l.custom_minimum_size.x = 150
-	name_l.add_theme_font_size_override("font_size", 21)
+	name_l.custom_minimum_size.x = 120 if postcard else 150
+	name_l.add_theme_font_size_override("font_size", 18 if postcard else 21)
 	h.add_child(name_l)
 	var car_l := Label.new()
 	car_l.text = String(Catalog.cars()[maxi(int(r["car"]), 0)]["name"])
-	car_l.custom_minimum_size.x = 130
+	car_l.custom_minimum_size.x = 80 if postcard else 130
 	car_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	car_l.clip_text = true
 	car_l.add_theme_font_size_override("font_size", 15)
 	car_l.add_theme_color_override("font_color", Color(0.23, 0.16, 0.11, 0.7))
+	car_l.visible = not (postcard and champ.has("earned"))   # no room for the car name beside the points columns
 	h.add_child(car_l)
 	var gap := float(r["time"]) - float(rows[0]["time"])
 	var bar := GapBar.new()
@@ -225,7 +247,7 @@ func _strip(i: int, r: Dictionary, max_gap: float) -> Control:
 	tl.text = Game.fmt_time(float(r["time"])) if i == 0 else "+%.2f" % gap
 	tl.custom_minimum_size.x = 92
 	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	tl.add_theme_font_size_override("font_size", 20)
+	tl.add_theme_font_size_override("font_size", 18 if postcard else 20)
 	h.add_child(tl)
 	if champ.has("earned"):
 		var name: String = r["name"]
@@ -239,7 +261,7 @@ func _strip(i: int, r: Dictionary, max_gap: float) -> Control:
 		var tot := Label.new()
 		var mv: int = int(champ["move"].get(name, 0))
 		tot.text = "%d%s" % [int(champ["total"].get(name, 0)), "  ▲%d" % mv if mv > 0 else ("  ▼%d" % -mv if mv < 0 else "")]
-		tot.custom_minimum_size.x = 92
+		tot.custom_minimum_size.x = 80 if postcard else 92
 		tot.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		tot.add_theme_font_size_override("font_size", 20)
 		h.add_child(tot)
@@ -386,6 +408,7 @@ class Stamp:
 	var label := "P1"
 	var word := "WINNER"
 	var shock := 1.0
+	var postcard_wear := false
 	var _font: Font = PaperTheme.font()
 
 	func _draw() -> void:
@@ -411,6 +434,8 @@ class Stamp:
 			var ang := rng.randf() * TAU
 			var rad := rng.randf_range(20.0, 90.0)
 			draw_circle(c + Vector2(cos(ang), sin(ang)) * rad, rng.randf_range(0.8, 3.2), Color(PaperTheme.CREAM, rng.randf_range(0.35, 0.8)))
+		if postcard_wear:
+			Postcard.wear(self, Rect2(c - Vector2(84, 84), Vector2(168, 168)), 91, 0.5, Color(PaperTheme.CREAM, 0.9))
 		if shock > 0.0 and shock < 1.0:
 			draw_arc(c, 82.0 + shock * 60.0, 0.0, TAU, 64, Color(ink, (1.0 - shock) * 0.6), 5.0 * (1.0 - shock) + 1.0, true)
 

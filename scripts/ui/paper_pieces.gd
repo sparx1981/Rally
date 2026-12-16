@@ -144,6 +144,10 @@ class Medal:
 		var d: Color = dark[tier]
 		var cx := size.x * 0.5
 		var cy := size.y * 0.38
+		# a soft shadow under the whole rosette, so it sits on the page
+		for i in 3:
+			var so := Vector2(5, 9) * (1.0 + float(i) * 0.5)
+			draw_circle(Vector2(cx, cy) + so, 118.0, Color(0.12, 0.06, 0.02, 0.10))
 		# ribbon tails
 		for sgn in [-1.0, 1.0]:
 			var x0: float = cx + sgn * 34.0

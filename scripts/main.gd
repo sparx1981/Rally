@@ -3696,109 +3696,136 @@ func _results_back() -> void:
 		_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false)))
 
 
+## The souvenir-postcard page the result screens share. Returns the Postcard; fill pc.body, add buttons to pc.bar.
+func _postcard_page(title: String, subtitle: String, photo: Texture2D = null) -> Postcard:
+	_clear_menu()
+	var pc := Postcard.new()
+	pc.title = title
+	pc.subtitle = subtitle
+	pc.photo = photo
+	pc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(pc)
+	return pc
+
+
+func _ticket_bar(pc: Postcard, entries: Array) -> Button:
+	# entries: [text, callable, tint, min_width]; the first is the main action and gets focus
+	var tilts := [-0.035, 0.02, -0.02, 0.03]
+	var fills := [Color("#f6e2d2"), Color("#e4e4dc"), Color("#f1ead6"), Color("#f6e2d2")]
+	var first: Button
+	for i in entries.size():
+		var e: Array = entries[i]
+		var t := Postcard.ticket(str(e[0]), e[1], e[2], fills[i % 4], tilts[i % 4], float(e[3]))
+		pc.bar.add_child(t)
+		if i == 0:
+			first = t
+	return first
+
+
 func _tt_results(r: Dictionary) -> void:
 	var record := Game.submit_time(int(r["stage"]), float(r["player_time"]))
-	var pg := _page("Stage complete", Callable(), false, Catalog.stage_preview(Catalog.stages()[int(r.stage)]))
+	var stg: Dictionary = Catalog.stages()[int(r["stage"])]
+	var circuit := bool(stg.get("circuit", false))
+	var pc := _postcard_page("CIRCUIT COMPLETE" if circuit else "STAGE COMPLETE", "TIME TRIAL \u2022 " + str(stg.variant_name).to_upper(), Catalog.stage_preview(stg))
 	_back = _results_back
-	var content: VBoxContainer = pg["content"]
 	var mi := int(r["medal"])
 	var m: Array = r["medals"]
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 40)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	content.add_child(row)
-	# Left: the rosette for the medal earned.
-	var medal_box := VBoxContainer.new()
-	medal_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	medal_box.add_child(PaperPieces.Medal.new(mi))
-	var medal_name: String = ["GOLD MEDAL", "SILVER MEDAL", "BRONZE MEDAL", "NO MEDAL"][mi]
-	var mn := PaperTheme.strip(medal_name, 28)
-	mn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	medal_box.add_child(mn)
-	row.add_child(medal_box)
-	# Right: the clipboard with the result.
-	var sheet := PaperSheet.new(18)
-	sheet.deco = PaperSheet.Deco.CLIP
-	sheet.custom_minimum_size = Vector2(760, 0)
+	var medal := Postcard.Rosette.new(mi)
+	pc.medal = medal
+	pc.add_child(medal)
+	var split := Postcard.body_split()
+	var left := Control.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = split
+	pc.body.add_child(left)
+	var rm := MarginContainer.new()
+	rm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rm.size_flags_stretch_ratio = 1.0 - split
+	rm.add_theme_constant_override("margin_left", 34)
+	rm.add_theme_constant_override("margin_right", 10)
+	pc.body.add_child(rm)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 6)
-	sheet.add_child(col)
+	rm.add_child(col)
+	var head_row := HBoxContainer.new()
+	head_row.add_theme_constant_override("separation", 12)
+	head_row.add_child(Postcard.Stopwatch.new())
 	var head := Label.new()
 	head.text = Catalog.stage_title(int(r["stage"])).to_upper()
 	head.add_theme_font_override("font", PaperCraft.font("cond", 800))
-	head.add_theme_font_size_override("font_size", 40)
 	head.add_theme_color_override("font_color", PaperCraft.INK)
-	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(head)
+	head.clip_text = true
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head_font := PaperCraft.font("cond", 800)
+	var head_fs := 42
+	while head_fs > 24 and head_font.get_string_size(head.text, HORIZONTAL_ALIGNMENT_LEFT, -1, head_fs).x > 500.0:
+		head_fs -= 2
+	head.add_theme_font_size_override("font_size", head_fs)
+	head_row.add_child(head)
+	col.add_child(head_row)
+	var rule := ColorRect.new()
+	rule.color = Color(PaperCraft.INK, 0.55)
+	rule.custom_minimum_size = Vector2(0, 3)
+	col.add_child(rule)
 	var kick := Label.new()
-	kick.text = "BEST LAP" if bool(Catalog.stages()[int(r["stage"])].get("circuit", false)) else "STAGE TIME"
-	kick.add_theme_font_override("font", PaperCraft.font("cond", 700))
-	kick.add_theme_font_size_override("font_size", 24)
-	kick.add_theme_color_override("font_color", PaperCraft.RED)
+	kick.text = "BEST LAP" if circuit else "STAGE TIME"
+	kick.add_theme_font_override("font", PaperCraft.font("cond", 600))
+	kick.add_theme_font_size_override("font_size", 28)
+	kick.add_theme_color_override("font_color", PaperCraft.INK)
 	col.add_child(kick)
 	var trow := HBoxContainer.new()
-	trow.add_theme_constant_override("separation", 24)
+	trow.add_theme_constant_override("separation", 30)
+	var tbox := PanelContainer.new()
+	var tsb := StyleBoxFlat.new()
+	tsb.bg_color = Color(1, 1, 1, 0.25)
+	tsb.border_color = Color(PaperCraft.INK, 0.45)
+	tsb.set_border_width_all(2)
+	tsb.content_margin_left = 22
+	tsb.content_margin_right = 22
+	tsb.content_margin_top = 2
+	tsb.content_margin_bottom = 2
+	tbox.add_theme_stylebox_override("panel", tsb)
 	var tl := Label.new()
 	tl.text = Game.fmt_time(r["player_time"])
-	tl.add_theme_font_override("font", PaperCraft.font("cond", 800))
-	tl.add_theme_font_size_override("font_size", 84)
+	tl.add_theme_font_override("font", PaperCraft.font("cond", 800, true))
+	tl.add_theme_font_size_override("font_size", 66)
 	tl.add_theme_color_override("font_color", PaperCraft.INK)
-	trow.add_child(tl)
+	tbox.add_child(tl)
+	trow.add_child(tbox)
 	if record:
-		trow.add_child(PaperPieces.stamp("New record", 32))
+		trow.add_child(Postcard.InkStamp.new("NEW RECORD"))
 	col.add_child(trow)
-	var tiers: Array = ["Gold", "Silver", "Bronze"]
+	var tiers: Array = ["GOLD", "SILVER", "BRONZE"]
+	var tier_cols: Array = [Color("#e0b53f"), Color("#bcc3cc"), Color("#c98a55")]
 	var targets := HBoxContainer.new()
-	targets.add_theme_constant_override("separation", 10)
-	col.add_child(targets)
-	var tier_cols: Array = [Color("#e6bb45"), Color("#c3c9d1"), Color("#c98a55")]
+	targets.add_theme_constant_override("separation", 14)
+	targets.custom_minimum_size.y = 124
 	for i in 3:
-		var note := PanelContainer.new()
-		var nsb := PaperBox.make(Color("#efe0bd"), Color("#b99a66"), {"radius": 3.0, "amp": 1.1, "step": 10.0, "shadow": 0.8, "light": 0.6, "margins": Vector4(16, 6, 16, 6)})
-		note.add_theme_stylebox_override("panel", nsb)
-		var nr := VBoxContainer.new()
-		nr.add_theme_constant_override("separation", 4)
-		var dot := ColorRect.new()
-		dot.color = tier_cols[i]
-		dot.custom_minimum_size = Vector2(26, 26)
-		nr.add_child(dot)
-		var nl := Label.new()
-		nl.text = "%s\n%s" % [tiers[i].to_upper(), Game.fmt_time(m[i])]
-		nl.add_theme_font_override("font", PaperCraft.font("cond", 700))
-		nl.add_theme_font_size_override("font_size", 28)
-		nl.add_theme_color_override("font_color", PaperCraft.INK)
-		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nr.add_child(nl)
-		if mi <= i:
-			var ok := Label.new()
-			ok.text = "\u2713 ACHIEVED"
-			ok.add_theme_font_override("font", PaperCraft.font("cond", 800))
-			ok.add_theme_font_size_override("font_size", 24)
-			ok.add_theme_color_override("font_color", Color("#2e7d32"))
-			nr.add_child(ok)
-		note.add_child(nr)
-		note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		targets.add_child(note)
+		var tag := Postcard.Tag.new()
+		tag.tier_name = tiers[i]
+		tag.col = tier_cols[i]
+		tag.time_text = Game.fmt_time(m[i])
+		tag.achieved = mi <= i
+		targets.add_child(tag)
+	col.add_child(targets)
 	var pb := Label.new()
 	pb.text = "PERSONAL BEST: %s" % Game.fmt_time(Game.best_time(int(r["stage"])))
-	pb.add_theme_font_override("font", PaperCraft.font("cond", 700))
+	pb.add_theme_font_override("font", PaperCraft.font("cond", 600))
 	pb.add_theme_font_size_override("font_size", 28)
 	pb.add_theme_color_override("font_color", PaperCraft.INK)
 	col.add_child(pb)
-	row.add_child(sheet)
-	var bar: HBoxContainer = pg["bar"]
-	var retry := _button("Retry", _start_race, 180, true)
-	bar.add_child(retry)
-	bar.add_child(_button("Next stage", func():
-		Game.stage_index = (Game.stage_index + 1) % Catalog.stages().size()
-		_start_race(), 220))
-	bar.add_child(_button("Stages", func():
-		await _start_attract(Game.stage_index)
-		_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false))), 180))
-	bar.add_child(_button("Menu", func():
-		await _start_attract(Game.stage_index)
-		_title(), 160))
-	_focus_rows([_focus_controls(pg.bar)], retry)
+	var first := _ticket_bar(pc, [
+		["Retry", _start_race, Color("#c9483a"), 160],
+		["Next stage", func():
+			Game.stage_index = (Game.stage_index + 1) % Catalog.stages().size()
+			_start_race(), Color("#5b6b78"), 235],
+		["Stages", func():
+			await _start_attract(Game.stage_index)
+			_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false))), Color("#3f6a8a"), 185],
+		["Menu", func():
+			await _start_attract(Game.stage_index)
+			_title(), Color("#c9743a"), 150]])
+	_focus_rows([_focus_controls(pc.bar)], first)
 
 
 func _results_table(parent: Control, rows: Array, with_points: bool) -> void:
@@ -3826,40 +3853,67 @@ func _results_table(parent: Control, rows: Array, with_points: bool) -> void:
 			grid.add_child(_cell(str(Catalog.POINTS[i] if i < Catalog.POINTS.size() else 0), you))
 
 
+## Your finishing place on the race pages: a rosette on the car photo (a number in the middle).
+func _race_photo(pc: Postcard, r: Dictionary, place: int) -> void:
+	pc.photo = Catalog.stage_preview(Catalog.stages()[int(r.stage)])
+	var cid: String = str(Catalog.cars()[maxi(Game.car_index, 0)].id)
+	var path := "res://ui/car_profiles/%s.png" % cid
+	if ResourceLoader.exists(path):
+		pc.car = load(path)
+	var medal := Postcard.Rosette.new(place - 1 if place <= 3 else 3, str(place))
+	pc.medal = medal
+	pc.add_child(medal)
+
+
+func _race_place(r: Dictionary) -> int:
+	var rows: Array = r["rows"]
+	for i in rows.size():
+		if rows[i]["player"]:
+			return i + 1
+	return 1
+
+
 func _race_results(r: Dictionary) -> void:
-	var pg := _page("Race result", Callable(), false, Catalog.stage_preview(Catalog.stages()[int(r.stage)]))
+	var stg: Dictionary = Catalog.stages()[int(r.stage)]
+	var pc := _postcard_page("RACE RESULT", (str(stg.variant_name) + " \u2022 " + Game.mode_name()).to_upper())
 	_back = _results_back
-	var content: VBoxContainer = pg["content"]
-	content.add_child(RaceResults.new().setup(r))
-	var bar: HBoxContainer = pg["bar"]
-	var retry := _button("Race again", _start_race, 220, true)
-	bar.add_child(retry)
-	bar.add_child(_button("Stages", func():
-		await _start_attract(Game.stage_index)
-		_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false))), 180))
-	bar.add_child(_button("Menu", func():
-		await _start_attract(Game.stage_index)
-		_title(), 160))
-	_focus_rows([_focus_controls(pg.bar)], retry)
+	_race_photo(pc, r, _race_place(r))
+	var rr := RaceResults.new()
+	rr.postcard = true
+	rr.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pc.body.add_child(rr.setup(r))
+	var first := _ticket_bar(pc, [
+		["Race again", _start_race, Color("#c9483a"), 260],
+		["Stages", func():
+			await _start_attract(Game.stage_index)
+			_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false))), Color("#3f6a8a"), 185],
+		["Menu", func():
+			await _start_attract(Game.stage_index)
+			_title(), Color("#c9743a"), 150]])
+	_focus_rows([_focus_controls(pc.bar)], first)
 
 
 func _champ_results(r: Dictionary) -> void:
 	var se := Game.current_series()
-	var pg := _page("%s  -  Round %d of %d" % [se["name"], Game.champ_round, Game.champ_total_rounds()], Callable())
+	var done := Game.champ_finished()
+	var pc := _postcard_page("CHAMPIONSHIP COMPLETE" if done else "ROUND %d RESULT" % Game.champ_round, ("%s \u2022 ROUND %d OF %d" % [str(se["name"]), Game.champ_round, Game.champ_total_rounds()]).to_upper())
 	_back = _results_back
-	var content: VBoxContainer = pg["content"]
-	content.add_child(RaceResults.new().setup(r, RaceResults.champ_info(r)))
-	var bar: HBoxContainer = pg["bar"]
-	var b: Button
-	if Game.champ_finished():
-		b = _button("Menu", func():
+	var info := RaceResults.champ_info(r)
+	_race_photo(pc, r, int(info["final_pos"]) if done else _race_place(r))
+	var rr := RaceResults.new()
+	rr.postcard = true
+	rr.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pc.body.add_child(rr.setup(r, info))
+	var first: Button
+	if done:
+		first = _ticket_bar(pc, [["Menu", func():
 			await _start_attract(Game.stage_index)
-			_title(), 200)
+			_title(), Color("#c9743a"), 220]])
 	else:
-		b = _button("Next stage", func():
-			_champ_intro(), 220)
-	bar.add_child(b)
-	_focus_rows([_focus_controls(pg.bar)], b)
+		first = _ticket_bar(pc, [["Next stage", func(): _champ_intro(), Color("#c9483a"), 260]])
+	_focus_rows([_focus_controls(pc.bar)], first)
 
 
 # --- automated screenshots (development) -------------------------------------------------------------
@@ -4422,6 +4476,9 @@ func _run_shot() -> void:
 				Game.start_championship(1)
 				_champ_intro()
 			"raceresults", "champresults": _fake_results(view == "champresults")
+			"ttresults":
+				var ms := int(_arg_float("--medal=", 0.0))
+				_tt_results({"player_time": 35.3, "medal": ms, "medals": [42.38, 47.91, 54.54] if ms == 0 else [30.0, 40.0, 50.0], "stage": int(_shot.get("stage", 0)), "rows": []})
 	var t: float = _shot.get("time", 6.0)
 	var frames := 0
 	var t0 := Time.get_ticks_msec()
