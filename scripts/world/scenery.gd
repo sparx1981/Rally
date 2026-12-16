@@ -23,6 +23,8 @@ var flutter_material: Material   # cloth flags: a travelling ripple
 var big_material: Material       # houses and large props: darkened edge
 ## The lighter mid-distance forms are switched off: on the phone, with pop-up scenery each tree became three mesh nodes (full, mid, far)
 ## and the draw calls rose by about a third (2069 -> 2854 in Twilight Taiga) for a smaller triangle saving. List kinds here to re-enable.
+## Kinds whose shadow is cast by a simplified copy (no cut-edge bevels or flutes, about a third of the triangles) while the detailed mesh only draws on screen.
+const SHADOW_PROXY_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "cactus", "palm"]
 const MID_KINDS := []   # was ["pine", "pine_snow", "tree", "birch", "bush", "flowers"]
 const SWAY_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "tuft", "flowers", "fern", "heather", "bulrush"]
 const BIG_KINDS := ["tractor", "trailer_rig", "lorry", "van", "van_wreck", "house", "barn", "cabin", "mesa", "farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace",
@@ -116,6 +118,12 @@ func _build_library() -> void:
 				PaperKit.Builder.lite = false
 				if lite.has("mesh") and lite["mesh"] != null and (lite["mesh"] as Mesh).get_surface_count() > 0:
 					made["mid"] = lite["mesh"]
+			if k in SHADOW_PROXY_KINDS and not Pieces.VEHICLES.has(k) and not made.has("mid"):
+				PaperKit.Builder.lite = true
+				var proxy: Dictionary = Pieces.make(k, pal, seed_base * 31 + hash(k) % 1000 + i * 101, i, stage_def["loc_id"])
+				PaperKit.Builder.lite = false
+				if proxy.has("mesh") and proxy["mesh"] != null and (proxy["mesh"] as Mesh).get_surface_count() > 0:
+					made["shadow"] = proxy["mesh"]
 			vars.append(made)
 		lib[k] = vars
 	lib["gate_fence"] = [Pieces.gate_fence(pal)]
@@ -1021,6 +1029,16 @@ func _build_chunk(cid: int) -> void:
 				if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
 					mmi_mid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				pivot.add_child(mmi_mid)
+			if far_info.has("shadow") and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				# The detailed mesh draws only on screen; its shadow comes from the simplified copy.
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var smi := MeshInstance3D.new()
+				smi.mesh = far_info["shadow"]
+				smi.material_override = _mat_for(str(pl["kind"]))
+				smi.rotation.y = mi.rotation.y
+				smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				smi.visibility_range_end = mi.visibility_range_end
+				pivot.add_child(smi)
 			pivot.add_child(mi)
 			# The soft contact pool under each prop is drawn by one shared MultiMesh (_pool_step), not one node per piece.
 			_pool_rect[i] = _contact_rect(str(pl["kind"]), far_info)
