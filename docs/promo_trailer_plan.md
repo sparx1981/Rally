@@ -41,13 +41,9 @@ Formats: one 45 second widescreen trailer (Google Play and YouTube), plus three 
 2. **"Action":** jump, mud spray, slide, hit in slow motion.
 3. **"Surprises":** birds, tumbleweed, snowman, stadium screens.
 
-## What I need to build before capture
-1. Close camera that follows a point on the car (headlights, wheels, dashboard).
-2. A scripted event list: change time of day, trigger a jump moment, force a hit, set slow motion.
-3. A slow dolly "glide" move.
-4. Per-shot stage choice, so one run can cut between stages.
-5. Screen capture of the postcard result and one menu.
-6. Vertical framing option (or crop in the editor).
+## Camera features (built in tools/promo_capture.gd)
+Done: glide dolly, close lamp / wheel / tail cameras that travel with the car, the lights reveal (cockpit, the driver's hand, cut to outside), commands for lights, slow motion, a hit, a jump, time of day and loading another stage mid-list.
+Still to do: screen captures of the postcard result and one menu; vertical framing (crop in the editor for now); a close camera for the dashboard and mirror (the cockpit view covers it).
 
 ## Before release: checks
 - Music, effects and any voices must have a commercial licence for ads and store pages.
