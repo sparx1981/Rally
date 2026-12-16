@@ -1,0 +1,51 @@
+# Paper Rally: trailer script and shot list (draft for approval)
+
+Tone: starts calm and crafty, builds into fast action, ends on the postcard. No voice-over: music, sound effects and on-screen text only (so it works with sound off).
+Formats: one 45 second widescreen trailer (Google Play and YouTube), plus three 15 second vertical cut-downs.
+
+## Widescreen trailer, 45 seconds
+
+| Time | Shot | Stage and look | What it shows | Capture |
+|---|---|---|---|---|
+| 0:00-0:04 | Pop-up scenery unfolds as the camera glides along a quiet road | Meadow or Pinewood, dawn, dry | The paper craft look and the pop-up trees | New: slow dolly shot (tool move "glide") |
+| 0:04-0:07 | Close-up: headlights come on as the sun sets | Taiga, dusk | Lights and glow | New: wheel/lamp close camera and a time-of-day change |
+| 0:07-0:11 | Trackside pass, car drives by, snow spray | Twilight Taiga, dusk snow | Mood shot, snow and sunset | Existing: "pass" |
+| 0:11-0:14 | Cockpit view, dashboard and mirror, rain on the glass | Pinewood Deluge, rain | Cockpit, wipers, real mirror | Existing: "cockpit" |
+| 0:14-0:17 | Birds lift off as the car passes | Meadow, day | Little surprises | Existing: "pass" on a stage with birds |
+| 0:17-0:21 | Jump with the dolly-zoom | A stage with a ramp or crest | The air time effect | New: scripted jump moment, existing view |
+| 0:21-0:24 | Mud and water ford spray | Forest or rallycross ford | Surfaces | New: close wheel camera |
+| 0:24-0:28 | Rallycross start, cars side by side, joker lane split | Rallycross circuit, day | Racing with rivals | Existing: "front" and "orbit" |
+| 0:28-0:32 | Night stadium, floodlights, crowd, video screens | Champions Stadium, night | Stadium, screens | Existing: "pass2" and "rise" |
+| 0:32-0:35 | Hard hit on a barrier, panel flies off, slow motion | Any, dusk | Damage | New: scripted impact, slow motion |
+| 0:35-0:38 | Tumbleweed rolls across; a snowman cut-in | Sand and snow stages | Humour | New: two short captures |
+| 0:38-0:42 | Fast montage: four 1 second cuts of bonnet, low chase, far chase, slide | Mixed | Variety of views | Existing: views |
+| 0:42-0:45 | Postcard result screen stamps in, title card | Results screen | The souvenir postcard and the logo | Screen capture, plus title card |
+
+## On-screen text (one line per beat, 2 seconds each)
+- "A rally game made of paper."
+- "Every stage unfolds."
+- "Day. Dusk. Night." (over the headlight shot)
+- "Rain, snow and mud."
+- "Race the rivals." (rallycross)
+- "Every knock leaves a mark." (damage)
+- "Collect the postcards." (end card), then the title and "Coming to Google Play".
+
+## Music (needs a commercial licence)
+- 0:00-0:20 gentle, warm acoustic or lo-fi build.
+- 0:20-0:42 drums and bass come in with the action.
+- A short stop at 0:32 for the slow-motion hit, then it lands back in for the end card.
+- Sound effects: engine, wind, gravel, rain, splash, a paper "pop" on each unfold. Recorded in-game audio plus a few ElevenLabs effects.
+
+## Vertical cut-downs (15 seconds each, 9:16)
+1. **"Paper world":** pop-up scenery, headlights on, snow pass, postcard stamp.
+2. **"Action":** jump, mud spray, slide, hit in slow motion.
+3. **"Surprises":** birds, tumbleweed, snowman, stadium screens.
+
+## Camera features (built in tools/promo_capture.gd)
+Done: glide dolly, close lamp / wheel / tail cameras that travel with the car, the lights reveal (cockpit, the driver's hand, cut to outside), commands for lights, slow motion, a hit, a jump, time of day and loading another stage mid-list.
+Also: ramp (trackside, car seen leaving the ground), camera clearance checks against trees, signs and fences. Jumps on rally stages are short hops (about 0.8 s) because the AI slows for the ramp. Still to do: screen captures of the postcard result and one menu; vertical framing (crop in the editor for now); a close camera for the dashboard and mirror (the cockpit view covers it).
+
+## Before release: checks
+- Music, effects and any voices must have a commercial licence for ads and store pages.
+- Do not use the OmniVoice voice-pack weights (non-commercial).
+- Footage should be real gameplay, not AI-generated fake gameplay.
