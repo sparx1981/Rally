@@ -634,6 +634,41 @@ static func note_crash_if_any(st: Dictionary, prev_unclean: bool, prev_text: Str
 	return true
 
 
+## Phone temperature, so a slow result can be told from a hot phone. battery in degrees C (-1 unknown), thermal status 0 none .. 6 shutdown (-1 unknown).
+static func device_temp() -> Dictionary:
+	var out := {"batt": -1.0, "thermal": -1}
+	if not OS.has_feature("android"):
+		return out
+	for path: String in ["/sys/class/power_supply/battery/temp", "/sys/class/thermal/thermal_zone0/temp"]:
+		if FileAccess.file_exists(path):
+			var f := FileAccess.open(path, FileAccess.READ)
+			if f != null:
+				var raw := f.get_as_text().strip_edges()
+				if raw.is_valid_int():
+					var v := float(raw.to_int())
+					out["batt"] = v / 10.0 if v > 200.0 and v < 1000.0 else (v / 1000.0 if v >= 1000.0 else v)
+					break
+	if float(out["batt"]) < 0.0:
+		var rt: Object = Engine.get_singleton("AndroidRuntime") if Engine.has_singleton("AndroidRuntime") else null
+		if rt != null:
+			var ctx: Variant = rt.call("getApplicationContext")
+			var wrap: Variant = JavaClassWrapper.wrap("android.content.IntentFilter")
+			if ctx != null and wrap != null:
+				var filt: Variant = wrap.call("IntentFilter", "android.intent.action.BATTERY_CHANGED")
+				var intent: Variant = ctx.call("registerReceiver", null, filt)
+				if intent != null:
+					var tenths: Variant = intent.call("getIntExtra", "temperature", -1)
+					if int(tenths) > 0:
+						out["batt"] = float(int(tenths)) / 10.0
+	return out
+
+
+static func temp_text(a: Dictionary, b: Dictionary) -> String:
+	if float(a.get("batt", -1.0)) < 0.0:
+		return "temp n/a"
+	return "temp %.1f->%.1fC" % [float(a["batt"]), float(b.get("batt", -1.0))]
+
+
 static func percentile(sorted_ms: Array, p: float) -> float:
 	if sorted_ms.is_empty():
 		return 0.0
@@ -648,6 +683,7 @@ static func format_report(st: Dictionary) -> String:
 		"gpu": RenderingServer.get_video_adapter_name(), "api": RenderingServer.get_video_adapter_api_version(),
 		"window": str(DisplayServer.window_get_size()), "hz": DisplayServer.screen_get_refresh_rate(),
 		"vsync": DisplayServer.window_get_vsync_mode(), "debug": OS.is_debug_build(), "engine": Engine.get_version_info().get("string", "")}))
+	lines.append("TEMP at report: %s" % str(device_temp()))
 	lines.append("settings: preset=%s render_scale=%s fps_cap=%s" % [str(st.get("preset", "?")), str(st.get("render_scale", "?")), str(st.get("fps", "?"))])
 	var results: Array = st.get("results", [])
 	var list: Array = st.get("list", [])
@@ -676,7 +712,7 @@ static func format_report(st: Dictionary) -> String:
 				issues.append("%s: %s" % [str(r["label"]).strip_edges(), "; ".join(r.get("flags", []))])
 			lines.append("%-6s %-92s fps %3d  1%%low %3d  worst %4d ms  hitches %2d  mem %3d->%3d  vram %3d  draws %4d  s=%d  impacts=%d bumps=%d resets=%d stuck=%d" % [
 				str(r["result"]), str(r["label"]).left(92), int(r["fps"]), int(r["low1"]), int(r["worst"]), int(r["hitches"]), int(r["mem0"]), int(r["mem1"]), int(r["vram"]), int(r["draws"]), int(r["s"]),
-				int(counts.get("IMPACT", 0)), int(counts.get("BUMP", 0)), int(counts.get("RESET", 0)), int(r.get("stuck_events", 0))])
+				int(counts.get("IMPACT", 0)), int(counts.get("BUMP", 0)), int(counts.get("RESET", 0)), int(r.get("stuck_events", 0))] + "  " + temp_text(r.get("t0", {}), r.get("t1", {})))
 			for fl in r.get("flags", []):
 				lines.append("       ! " + str(fl))
 			var trend: Array = r.get("trend", [])

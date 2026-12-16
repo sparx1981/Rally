@@ -1512,6 +1512,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			"viewport": str(get_viewport().size), "power_start": GameLog.power_text()})
 	var frames: Array = []
 	var mem0 := Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
+	var temp0 := AutoTest.device_temp()
 	var t0 := Time.get_ticks_msec()
 	var t_end := t0 + int(sc["secs"]) * 1000
 	var worst := 0.0
@@ -1653,6 +1654,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	res["worst"] = worst
 	res["hitches"] = hitches
 	res["mem0"] = mem0
+	res["t0"] = temp0
+	res["t1"] = AutoTest.device_temp()
 	res["mem1"] = Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
 	res["vram"] = vram
 	res["draws"] = draws
