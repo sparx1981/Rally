@@ -12,6 +12,7 @@ extends "res://scripts/main.gd"
 ## Shots, views:   cockpit bonnet low close chase far
 ## Shots, moves:   pass     trackside camera outside the road; the car drives past it
 ##                 pass2    low trackside camera inside the road, long lens
+##                 ramp     low trackside camera beside the next jump, the car seen leaving the ground (use after !jump)
 ##                 orbit    slow circle round the car
 ##                 rise     from road level behind the car up into a high chase
 ##                 front    low camera ahead of the car looking back, backing away
@@ -22,7 +23,7 @@ extends "res://scripts/main.gd"
 ##                 reveal   the lights reveal: cockpit view, the driver's hand switches the lamps on, then the camera moves out and
 ##                          round to show the beams (start it with the lamps off: "!lights=off" first)
 ## Commands:       !lights=on|off|toggle   !slow=0.3 (game speed; 1 = normal)   !hit (knock the car sideways into damage)
-##                 !jump (move the cars to just before the next jump)   !tod=0..3 (change the time of day on the spot)
+##                 !jump[=speed m/s, default 34] (move the cars to just before the next jump: the ramp arrives under a second into the next shot)   !tod=0..3 (change the time of day on the spot)
 ##                 !stage=INDEX/TOD/WX/START (load another stage; TOD, WX and START optional)
 ## Example: --shots=cockpit:2,!lights=off,reveal:6,pass:4,!slow=0.3,!hit,pass2:3,!slow=1
 
@@ -102,10 +103,18 @@ func _command(c: String) -> void:
 			car.vel += race.stage.track.nrm[car.track_i] * side * 22.0
 			car.add_damage(car.pos + car.right_axis() * car.half_wid * side, 16.0)
 		"jump":
+			var found_jump := false
 			for f: Dictionary in race.stage.track.features:
 				if str(f["type"]) == "jump" and float(f["s0"]) > car.s + 30.0 and float(f["s0"]) < race.stage.track.length - 150.0:
-					race.skip_to_s(float(f["s0"]) - 75.0)
+					race.skip_to_s(float(f["s0"]) - 8.0)
+					found_jump = true
+					var jv := float(val) if val != "" else 34.0
+					for rc: Car in race.cars:
+						rc.vel = rc.fwd() * jv   # a launch needs speed
+					print("PROMO jump at s=%.0f" % float(f["s0"]))
 					break
+			if not found_jump:
+				print("PROMO no jump ahead on this stage")
 			race._hud_layer.visible = false
 		"tod":
 			Game.time_of_day = int(val)
@@ -116,6 +125,32 @@ func _command(c: String) -> void:
 	await get_tree().process_frame
 
 
+## Is a solid piece of scenery (tree, sign, post, fence) within `radius` of this point?
+func _blocked(p: Vector3, radius: float) -> bool:
+	var obs: Dictionary = race.stage.scenery.obstacles
+	var c := Vector2(p.x, p.z)
+	var cx := floori(c.x / 8.0)
+	var cz := floori(c.y / 8.0)
+	for dx in range(-2, 3):
+		for dz in range(-2, 3):
+			var arr: Array = obs.get(Vector2i(cx + dx, cz + dz), [])
+			for o: Array in arr:
+				var r := float(o[2])
+				if r >= 0.15 and Vector2(float(o[0]), float(o[1])).distance_to(c) < r + radius:
+					return true
+	return false
+
+
+## Is the line from a to b free of scenery (ignoring the last 3 m, where the car is)?
+func _sight_clear(a: Vector3, b: Vector3) -> bool:
+	var d := a.distance_to(b)
+	var steps := int(maxf(d - 3.0, 0.0) / 1.5)
+	for i in range(1, steps + 1):
+		if _blocked(a.lerp(b, float(i) * 1.5 / maxf(d, 0.01)), 0.7):
+			return false
+	return true
+
+
 func _shot_run(name: String, secs: float) -> void:
 	var frames := int(secs * _fps)
 	var cam: ChaseCamera = race.camera
@@ -123,7 +158,13 @@ func _shot_run(name: String, secs: float) -> void:
 		race.promo_cam = false
 		cam.force_view = int(VIEWS[name])
 		cam.snap()
-		for _f in frames:
+		var air := false
+		for vf in frames:
+			if OS.get_cmdline_user_args().has("--debugair") and vf % 5 == 0:
+				print("PROMO dbg s=%.0f v=%.1f y=%.2f vy=%.2f air=%s" % [race.player.s, race.player.speed(), race.player.y, race.player.vy, str(race.player.airborne)])
+			if race.player.airborne != air:
+				air = race.player.airborne
+				print("PROMO car %s at frame %d (s=%.0f)" % ["airborne" if air else "landed", vf, race.player.s])
 			await get_tree().process_frame
 		return
 	race.promo_cam = true
@@ -131,25 +172,53 @@ func _shot_run(name: String, secs: float) -> void:
 	var car: Car = race.player
 	var track: Track = race.stage.track
 	var anchor := Vector3.ZERO   # fixed camera spot for the passing shots, ahead of the car
-	if name == "pass" or name == "pass2":
+	if name == "pass" or name == "pass2" or name == "ramp":
 		var s_ahead := car.s + maxf(car.speed(), 12.0) * secs * 0.5
+		if name == "ramp":   # beside the lip of the next jump, so the car is seen leaving the ground
+			for f: Dictionary in track.features:
+				if str(f["type"]) == "jump" and float(f["s1"]) > car.s:
+					s_ahead = float(f["s1"]) + 4.0
+					break
 		var i := track.index_at(s_ahead)
-		var side := 1.0 if name == "pass" else -1.0
-		var off := 9.0 if name == "pass" else 7.0
-		var p: Vector2 = track.pts[i] + track.nrm[i] * side * off
-		anchor = Vector3(p.x, Stage.ROAD_Y + track.road_h_i(i) + (2.2 if name == "pass" else 0.7), p.y)
+		var side0 := 1.0 if name == "pass" else -1.0
+		var height := 2.2 if name == "pass" else (1.5 if name == "ramp" else 0.7)
+		var found := false
+		for off: float in [9.0, 12.0, 15.0, 7.0, 18.0]:
+			for side: float in [side0, -side0]:
+				var p: Vector2 = track.pts[i] + track.nrm[i] * side * off
+				var cand := Vector3(p.x, Stage.ROAD_Y + track.road_h_i(i) + height, p.y)
+				var ok := not _blocked(cand, 3.5)
+				for ds in [-14.0, -7.0, 0.0, 7.0]:   # the road the car will cross must be visible from here
+					var j := track.index_at(s_ahead + ds)
+					var rp := Vector3(track.pts[j].x, Stage.ROAD_Y + track.road_h_i(j) + 0.8, track.pts[j].y)
+					ok = ok and _sight_clear(cand, rp)
+				if ok:
+					anchor = cand
+					found = true
+					break
+			if found:
+				break
+		if not found:
+			print("PROMO warning: no clear spot for %s, using the default" % name)
+			var p2: Vector2 = track.pts[i] + track.nrm[i] * side0 * 9.0
+			anchor = Vector3(p2.x, Stage.ROAD_Y + track.road_h_i(i) + height, p2.y)
 	var lit := false
+	var glide_off := 6.5
+	var was_air := false
 	for f in frames:
 		var k := float(f) / float(maxi(frames - 1, 1))
 		var base := car.global_position
 		var fwd := Vector3(sin(car.h), 0.0, cos(car.h))
 		var right := Vector3(fwd.z, 0.0, -fwd.x)
 		var wheel: Vector3 = car.global_transform * car._wheel_base[0]
+		if car.airborne != was_air:
+			was_air = car.airborne
+			print("PROMO car %s at frame %d (s=%.0f)" % ["airborne" if was_air else "landed", f, car.s])
 		match name:
-			"pass", "pass2":
+			"pass", "pass2", "ramp":
 				cam.global_position = anchor
 				cam.look_at(base + Vector3(0, 0.8, 0) + fwd * 1.5, Vector3.UP)
-				cam.fov = 46.0 if name == "pass" else 28.0
+				cam.fov = 46.0 if name == "pass" else (30.0 if name == "pass2" else 36.0)
 			"orbit":
 				var ang := car.h + PI * 0.75 + k * 2.4
 				cam.global_position = base + Vector3(sin(ang) * 11.0, 4.2, cos(ang) * 11.0)
@@ -166,8 +235,16 @@ func _shot_run(name: String, secs: float) -> void:
 				cam.fov = 55.0
 			"glide":
 				# Beside the road, a little ahead of the car, moving along with it and looking up the road.
-				cam.global_position = base + fwd * 15.0 + right * 6.5 + Vector3(0, 1.7 + 0.5 * k, 0)
-				cam.look_at(base + fwd * 32.0 + Vector3(0, 1.4, 0), Vector3.UP)
+				var gp := base + fwd * 15.0 + right * glide_off + Vector3(0, 1.7 + 0.5 * k, 0)
+				if _blocked(gp, 1.6) or not _sight_clear(gp, base + Vector3(0, 0.8, 0)):
+					for off2: float in [6.5, 9.0, 12.0, -6.5, -9.0, -12.0]:
+						var gp2 := base + fwd * 15.0 + right * off2 + Vector3(0, 1.7 + 0.5 * k, 0)
+						if not _blocked(gp2, 1.6) and _sight_clear(gp2, base + Vector3(0, 0.8, 0)):
+							glide_off = off2
+							gp = gp2
+							break
+				cam.global_position = gp
+				cam.look_at(base + fwd * 12.0 + Vector3(0, 1.0, 0), Vector3.UP)
 				cam.fov = 52.0
 			"lamp":
 				var lamp := wheel + fwd * 0.9 + Vector3(0, 0.4, 0)
@@ -206,6 +283,17 @@ func _shot_run(name: String, secs: float) -> void:
 					cam.global_position = base + Vector3(sin(ang3) * lerpf(8.5, 6.0, e2), lerpf(1.2, 1.5, e2), cos(ang3) * lerpf(8.5, 6.0, e2))
 					cam.look_at(base + fwd * lerpf(3.0, 1.5, e2) + Vector3(0, 0.8, 0), Vector3.UP)
 					cam.fov = lerpf(50.0, 42.0, e2)
+		if name in ["orbit", "rise", "front", "reveal", "tail"] and race.promo_cam:
+			# A camera that ends up inside scenery is pulled in towards the car until it is clear.
+			var focus := base + Vector3(0, 0.9, 0)
+			for _t in 6:
+				if not _blocked(cam.global_position, 3.5) and _sight_clear(cam.global_position, focus):
+					break
+				cam.global_position = focus + (cam.global_position - focus) * 0.7
+				cam.look_at(focus, Vector3.UP)
+			if _blocked(cam.global_position, 3.5):   # still inside something: a high shot behind the car instead
+				cam.global_position = base - fwd * 12.0 + Vector3(0, 9.0, 0)
+				cam.look_at(focus, Vector3.UP)
 		await get_tree().process_frame
 
 

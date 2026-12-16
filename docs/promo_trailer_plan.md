@@ -43,7 +43,7 @@ Formats: one 45 second widescreen trailer (Google Play and YouTube), plus three 
 
 ## Camera features (built in tools/promo_capture.gd)
 Done: glide dolly, close lamp / wheel / tail cameras that travel with the car, the lights reveal (cockpit, the driver's hand, cut to outside), commands for lights, slow motion, a hit, a jump, time of day and loading another stage mid-list.
-Still to do: screen captures of the postcard result and one menu; vertical framing (crop in the editor for now); a close camera for the dashboard and mirror (the cockpit view covers it).
+Also: ramp (trackside, car seen leaving the ground), camera clearance checks against trees, signs and fences. Jumps on rally stages are short hops (about 0.8 s) because the AI slows for the ramp. Still to do: screen captures of the postcard result and one menu; vertical framing (crop in the editor for now); a close camera for the dashboard and mirror (the cockpit view covers it).
 
 ## Before release: checks
 - Music, effects and any voices must have a commercial licence for ads and store pages.
