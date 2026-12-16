@@ -49,3 +49,12 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 - Music, effects and any voices must have a commercial licence for ads and store pages.
 - Do not use the OmniVoice voice-pack weights (non-commercial).
 - Footage should be real gameplay, not AI-generated fake gameplay.
+
+## Cut v2 notes (feedback round)
+- Labels use the game's own cardboard title plates (`tools/promo_labels.gd`), tilted and dropped in at the corners, never on the subtitle strip.
+- No start-line footage except the concept shot. Races start mid-stage (`--start=500` and so on). Shots avoid crashes into solid scenery.
+- Slow motion: `!slow=0.1` etc. (the game's own step, because `Engine.time_scale` does nothing under `--write-movie`). Used for the jump and the wheel.
+- New capture commands: `!sweep=from/to/seconds` (time of day slides, 0 day, 1 dusk, 2 night), `!go` (release the cars when started with `--start=-1`), `!dmg=front|rear|left|right`, `!corner1[=metres]`, shots `handon` and `screen` (drone screen, High preset or above).
+- The wheel shot is square on to the sidewall so the tyre printing reads (`--wheelwide=1` for the old wide angle).
+- Assembly: `tools/promo_edit.py <recordings> <labels> <out.mp4>` cuts each clip by the frame marks in its log and joins them with wipes.
+- Not yet done: fence smash-through, mud and water spray, stadium night wide, tumbleweed and snowman cut-ins, postcard capture, music and sound.
