@@ -237,7 +237,7 @@ static func summary(list: Array) -> Dictionary:
 		wx[int(sc.get("wx", -1))] = true
 		tods[int(sc.get("tod", -1))] = true
 		cams[int(sc.get("cam", 0))] = true
-		secs += int(sc.get("secs", 30)) + 9   # a stage takes a few seconds to load
+		secs += int(sc.get("secs", 30)) + 9 + int(sc.get("cool", 0))   # a stage takes a few seconds to load
 		if int(sc.get("opp", 0)) > 0:
 			rivals += 1
 		if int(sc.get("bump", 0)) > 0:
@@ -472,12 +472,12 @@ static func staged(kind: String, which: String) -> Array:
 			for ci in (SWEEP_SHORT if every else range(SWEEP_CASES.size())):
 				var c: Array = SWEEP_CASES[ci]
 				out.append({"cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 30, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false, "car": 11,
-					"tier": "ultra", "stage": st, "set": c[1], "comparison": true, "label": "SWEEP %s | %s" % [nm.left(28), str(c[0])]})
+					"tier": "ultra", "stage": st, "set": c[1], "comparison": true, "cool": 45, "label": "SWEEP %s | %s" % [nm.left(28), str(c[0])]})
 		elif kind == "cockpit":
 			for ci in (COCKPIT_SHORT if every else range(COCKPIT_CASES.size())):
 				var c: Array = COCKPIT_CASES[ci]
 				out.append({"cam": int(c[2]), "tod": -1, "wx": -1, "moves": false, "secs": 30, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false, "car": 11,
-					"tier": "ultra", "stage": st, "set": c[1], "comparison": true, "label": "COCKPIT %s | %s" % [nm.left(28), str(c[0])]})
+					"tier": "ultra", "stage": st, "set": c[1], "comparison": true, "cool": 45, "label": "COCKPIT %s | %s" % [nm.left(28), str(c[0])]})
 	return out
 
 

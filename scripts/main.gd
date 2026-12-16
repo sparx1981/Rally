@@ -1693,6 +1693,14 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	await get_tree().process_frame
 	GameLog.note("ORPHANS", GameLog.orphan_summary())
 	GameLog.note("PROCESS", GameLog.power_text())
+	# A pause on the quiet menu between runs lets the phone cool, so heat does not skew the comparison with the next run.
+	var cool := int(sc.get("cool", 0))
+	if cool > 0:
+		GameLog.note("TEST", "cooling down for %d s" % cool)
+		for _c in cool:
+			if _at_cancel:
+				break
+			await get_tree().create_timer(1.0).timeout
 	return res
 
 
