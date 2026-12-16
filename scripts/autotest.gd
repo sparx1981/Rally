@@ -211,7 +211,7 @@ const CATALOG := [
 	{"key": "hunt3", "hidden": true, "group": "3 Crash hunts", "name": "Hunt: heavy scenes repeated", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated at normal settings, with reversed versions of the dusk rain, snow night and rallycross scenes."},
 	{"key": "hunt2", "hidden": true, "group": "3 Crash hunts", "name": "Hunt: black screens", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
 	{"key": "hunt", "hidden": true, "group": "3 Crash hunts", "name": "Hunt: marathon stages at night", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
-	{"key": "tiers", "group": "4 Performance", "name": "Compare Low, Medium, High, Ultra", "desc": "Six scenarios plus matched body damage off/on runs at every preset. Includes dry and wet runs on the same route, night snow and stadium racing. Send the exported log from each device."},
+	{"key": "tiers", "group": "4 Performance", "name": "Compare Low, Medium, High, Ultra", "desc": "Seven scenarios (including the dusk snow forest cockpit stage) plus matched body damage off/on runs at every preset. Includes dry and wet runs on the same route, night snow and stadium racing. Send the exported log from each device."},
 	{"key": "cost", "group": "4 Performance", "name": "Where does the time go? (rain scene)", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
 	{"key": "soak", "hidden": true, "group": "4 Performance", "name": "Endurance: 4 long runs", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
 ]
@@ -255,6 +255,7 @@ static func tiers() -> Array:
 		["rallycross lap with rivals", 51, {"cam": 0, "tod": 0, "wx": 0, "mode": 2, "opp": 3}],
 		["day chase, rain", 0, {"cam": 0, "tod": 0, "wx": 1}],
 		["wet stadium at night", 114, {"cam": 0, "tod": 2, "wx": 1, "mode": 2, "opp": 5}],
+		["dusk snow forest, cockpit", 102, {"cam": 4, "tod": 1, "wx": 2}],
 	]
 	var out: Array = []
 	var presets := ["low", "medium", "high", "ultra"]
