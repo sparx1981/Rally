@@ -2203,10 +2203,25 @@ func has_glass_weather() -> bool:
 	return _screen_weather != null
 
 
+var mirror_glass: MeshInstance3D   # interior mirror picture surface (cockpit view), see RearMirror
+
+
 func cockpit(show: bool) -> void:
 	if show and _cockpit.is_empty():
 		_cockpit = CarModel.build_cockpit(stats, _model, stage.cockpit_material() if stage != null else _mat)
 		_body.add_child(_cockpit["root"])
+		var mat: Vector3 = _cockpit.get("mirror_at", Vector3(INF, INF, INF))
+		if mat.is_finite():
+			# the interior mirror glass: a quad the Real rear-view setting paints the rear camera onto (hidden otherwise)
+			var qm := QuadMesh.new()
+			qm.size = Vector2(0.19, 0.042)
+			mirror_glass = MeshInstance3D.new()
+			mirror_glass.mesh = qm
+			mirror_glass.position = mat
+			mirror_glass.rotation.y = PI   # faces the driver
+			mirror_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mirror_glass.visible = false
+			(_cockpit["root"] as Node3D).add_child(mirror_glass)
 		if not (_cockpit["screen"] as Dictionary).is_empty():
 			_screen_cracks = WindscreenCracks.new()
 			_screen_cracks.setup(_cockpit["screen"])

@@ -21,7 +21,9 @@ var material: Material
 var sway_material: Material      # plants: wind sway
 var flutter_material: Material   # cloth flags: a travelling ripple
 var big_material: Material       # houses and large props: darkened edge
-const MID_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "flowers"]
+## The lighter mid-distance forms are switched off: on the phone, with pop-up scenery each tree became three mesh nodes (full, mid, far)
+## and the draw calls rose by about a third (2069 -> 2854 in Twilight Taiga) for a smaller triangle saving. List kinds here to re-enable.
+const MID_KINDS := []   # was ["pine", "pine_snow", "tree", "birch", "bush", "flowers"]
 const SWAY_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "tuft", "flowers", "fern", "heather", "bulrush"]
 const BIG_KINDS := ["tractor", "trailer_rig", "lorry", "van", "van_wreck", "house", "barn", "cabin", "mesa", "farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace",
 	"inn", "watchtower", "stone_barn", "dutch_barn", "water_tower", "lighthouse", "market_stall", "granary"]

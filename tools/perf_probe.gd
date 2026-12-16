@@ -1,0 +1,40 @@
+extends "res://scripts/main.gd"
+## Perf probe: --preset= --stage= --tod= --wx= --cam= ; stays at the start line, reports frame ms / draws / prims.
+func _run_shot() -> void:
+	var args := OS.get_cmdline_user_args()
+	var pre := "ultra"
+	for a in args:
+		if a.begins_with("--preset="):
+			pre = a.substr(9)
+	Settings.apply_preset(pre)
+	Engine.max_fps = 0
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Game.stage_index = int(_shot.get("stage", 102))
+	Game.time_of_day = int(_arg_float("--tod=", 1.0))
+	Game.weather_override = int(_arg_float("--wx=", 2.0))
+	print("PP loading")
+	await _start_race()
+	print("PP loaded")
+	if race.camera:
+		race.camera.force_view = int(_arg_float("--cam=", 4.0))
+	for frame in (25 if not OS.get_cmdline_user_args().has("--png") else 90):
+		await get_tree().process_frame
+	var t0 := Time.get_ticks_usec()
+	var n := 20
+	for frame in n:
+		await get_tree().process_frame
+	var ms := float(Time.get_ticks_usec() - t0) / 1000.0 / n
+	await RenderingServer.frame_post_draw
+	var vp := get_viewport().get_viewport_rid()
+	var draws := RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	var prims := RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+	var sdraws := RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	var sprims := RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+	var lights := 0
+	for l in get_tree().root.find_children("*", "Light3D", true, false):
+		if (l as Light3D).is_visible_in_tree():
+			lights += 1
+	print("PP preset=%s frame_ms=%.2f draws=%d prims=%d shadow_draws=%d shadow_prims=%d nodes=%d lights=%d" % [pre, ms, draws, prims, sdraws, sprims, Performance.get_monitor(Performance.OBJECT_NODE_COUNT), lights])
+	if _shot.has("path") and OS.get_cmdline_user_args().has("--png"):
+		get_viewport().get_texture().get_image().save_png(_shot["path"])
+	get_tree().quit()

@@ -4,7 +4,8 @@ extends Control
 ## mirror-shaped panel at the top of the screen (flipped, like a real mirror). It only renders while it is visible,
 ## so it costs nothing in the chase views or when the setting is Off.
 
-## Settings "mirror": 0 Off, 1 Low, 2 Medium, 3 High. Each entry: viewport width, update interval (s), draw distance (m).
+## Settings "mirror_view": 0 Off, 1 Virtual (this panel), 2 Real (the picture is drawn on the car's interior mirror glass).
+## Settings "mirror" (quality): 1 Low, 2 Medium, 3 High. Each entry: viewport width, update interval (s), draw distance (m).
 const QUALITY := [
 	{},
 	{"w": 224, "dt": 1.0 / 15.0, "far": 70.0},
@@ -12,7 +13,8 @@ const QUALITY := [
 	{"w": 448, "dt": 0.0, "far": 150.0},
 ]
 const ASPECT := 3.4
-const NAMES := ["Off", "Low", "Medium", "High"]
+const NAMES := ["Low", "Medium", "High"]   # quality; storage index is 1..3
+const VIEW_NAMES := ["Off", "Virtual", "Real"]   # setting "mirror_view"
 
 var car: Node3D
 var _vp: SubViewport
@@ -21,6 +23,8 @@ var _tex: TextureRect
 var _quality := -1
 var _clock := 0.0
 var _want := false
+var _real := false
+var _glass_mat: StandardMaterial3D
 
 
 func _ready() -> void:
@@ -35,17 +39,38 @@ func _ready() -> void:
 	resized.connect(_layout)
 
 
-## Called every frame by the race: shown only in a mounted view with the setting on.
-func set_active(on: bool) -> void:
-	var q := clampi(int(Settings.g("mirror")), 0, 3)
-	on = on and q > 0 and car != null and is_instance_valid(car)
-	if on != _want or (on and q != _quality):
+## Called every frame by the race: shown only in a mounted view with the setting on. `cockpit` is true in the cockpit view,
+## the only one with an interior mirror to draw on (Real falls back to the panel in the bonnet view).
+func set_active(on: bool, cockpit := false) -> void:
+	var q := clampi(int(Settings.g("mirror")), 1, 3)
+	var mode := clampi(int(Settings.g("mirror_view")), 0, 2)
+	on = on and mode > 0 and car != null and is_instance_valid(car)
+	var glass: MeshInstance3D = car.get("mirror_glass") if on else null
+	var real := on and mode == 2 and cockpit and glass != null
+	if on != _want or real != _real or (on and q != _quality):
+		var was_real := _real
 		_want = on
-		visible = on
+		_real = real
+		visible = on and not real
 		if on:
 			_build(q)
 		elif _vp:
 			_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		if real:
+			if _glass_mat == null:
+				_glass_mat = StandardMaterial3D.new()
+				_glass_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				_glass_mat.albedo_color = Color(0.94, 0.96, 1.0)
+				_glass_mat.uv1_scale = Vector3(-1.0, 0.756, 1.0)   # flipped like a mirror, cropped to the glass shape
+				_glass_mat.uv1_offset = Vector3(1.0, 0.122, 0.0)
+				_glass_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+			_glass_mat.albedo_texture = _vp.get_texture()
+			glass.material_override = _glass_mat
+			glass.visible = true
+		elif was_real and car != null and is_instance_valid(car):
+			var old: MeshInstance3D = car.get("mirror_glass")
+			if old:
+				old.visible = false
 
 
 func _build(q: int) -> void:

@@ -27,7 +27,7 @@ var data := {
 	"popups": true,            # pop-up / unfolding scenery animation (test toggle)
 	"fps": 60, "show_fps": false, "debug_hud": false, "speed_fx": true, "season": 0, "benchmarked": false, "joker_intro_seen": false, "light_halos": true, "drone_screen": true,
 	"ai_difficulty": 1, "opponents": 5, "same_class": true, "time_moves": false, "weather_turns": false, "glass_fx": true, "visual_damage": true, "snow_depth": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false, "dirt_depth": true, "backlit": true, "motes": true, "camera": 0, "units": 0,
-	"progressive_trigger": false, "controller_trigger_mode": 0, "cockpit_fov": 70.0, "mirror": 1,
+	"progressive_trigger": false, "controller_trigger_mode": 0, "cockpit_fov": 70.0, "mirror": 1, "mirror_view": 1,
 	"auto_brake": 0, "track_assist": false, "hud_minimap": true, "hud_progress": true,
 	"touch_mode": 0, "tilt_sens": 1.0, "tilt_invert": false, "touch_controls": 0,
 	"haptics": true, "haptic_strength": 1.0, "phone_vibration": true,
@@ -46,8 +46,8 @@ func _ready() -> void:
 	data["camera"] = clampi(int(data["camera"]), 0, 5)
 	data["sound_set"] = 1   # the original synthesised set has been retired
 	if not FileAccess.file_exists(PATH) and OS.has_feature("mobile"):
-		# Medium and above crash the Adreno 840 shader compiler on a test phone, so new Android installs start on Low.
-		apply_preset("low" if OS.has_feature("android") else "medium")
+		# New installs start on Medium (the Adreno 840 benchmark holds 60+ fps there in every scene).
+		apply_preset("medium")
 	apply()
 
 
@@ -101,7 +101,7 @@ func reset_keys(keys: Array, graphics := false) -> void:
 		if _defaults.has(k):
 			data[k] = _defaults[k]
 	if graphics:
-		apply_preset("low" if OS.has_feature("android") else "medium")
+		apply_preset("medium")
 	save_settings()
 	apply()
 	for k: String in keys:
@@ -293,6 +293,11 @@ func load_settings() -> void:
 			for k in PRESETS[saved_preset].keys():
 				data[k] = PRESETS[saved_preset][k]
 		data["preset_rev"] = 4
+	if not cf.has_section_key("settings", "mirror_view") and int(data["mirror"]) == 0:
+		data["mirror_view"] = 0   # the old single option had its own Off: it is now the Off of the new setting
+		data["mirror"] = 1
+	data["mirror"] = clampi(int(data["mirror"]), 1, 3)
+	data["mirror_view"] = clampi(int(data["mirror_view"]), 0, 2)
 	data["render_scale"] = 1.0   # saved lower values from older versions are put back to 100%
 	data["preset"] = _matching_preset()
 	if data["preset"] != "custom":

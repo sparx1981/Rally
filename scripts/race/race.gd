@@ -491,7 +491,7 @@ func _process(delta: float) -> void:
 	player.mounted_view = ChaseCamera.is_mounted(vi)
 	if _mirror:
 		_mirror.car = player
-		_mirror.set_active(ChaseCamera.is_mounted(vi) and _intro_t < 0.0 and state != State.DONE)
+		_mirror.set_active(ChaseCamera.is_mounted(vi) and _intro_t < 0.0 and state != State.DONE, vi == ChaseCamera.COCKPIT)
 	if _cracks:
 		_cracks.visible = ChaseCamera.is_mounted(vi) and _intro_t < 0.0 and player.damage_level() >= 3
 		_cracks.set_level(player.damage_level())
