@@ -1068,7 +1068,7 @@ func _build_chunk(cid: int) -> void:
 				if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
 					mmi_mid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				pivot.add_child(mmi_mid)
-			if far_info.has("shadow") and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			if far_info.has("shadow") and bool(Settings.g("dbg_shadow_proxy")) and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
 				# The detailed mesh draws only on screen; its shadow comes from the simplified copy.
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				var smi := MeshInstance3D.new()
@@ -1189,6 +1189,9 @@ func _pool_step(center: Vector2) -> void:
 		_pool_mmi.extra_cull_margin = 4000.0   # instances are scattered over the whole stage; never cull the batch as one box
 		_content.add_child(_pool_mmi)
 	var mm := _pool_mmi.multimesh
+	if not bool(Settings.g("dbg_pools")):
+		mm.visible_instance_count = 0
+		return
 	var n := 0
 	var r2 := POOL_RANGE * POOL_RANGE
 	for i: int in _up.keys():

@@ -430,10 +430,12 @@ const SWEEP_CASES := [
 	["no anti-aliasing", {"msaa": 0}],
 	["render scale 0.8", {"render_scale": 0.8}],
 	["no scenery lamps (street, cabin, floodlight lights)", {"scene_lights": false}],
+	["tree shadows from the full mesh (no shadow copies)", {"dbg_shadow_proxy": false}],
+	["no soft contact pools under props", {"dbg_pools": false}],
 	["BASELINE again", {}],
 ]
 ## The shorter list used when every stage is swept: index into SWEEP_CASES.
-const SWEEP_SHORT := [0, 1, 4, 5, 6, 7, 17, 23, 27, 28]
+const SWEEP_SHORT := [0, 1, 4, 5, 6, 7, 17, 23, 27, 28, 29, 30]
 
 const COCKPIT_CASES := [
 	["BASELINE cockpit", {}, 4],

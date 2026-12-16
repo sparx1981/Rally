@@ -25,6 +25,8 @@ var data := {
 	"render_scale": 1.0, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1,
 	"particles": 0.7, "paper_detail": true,
 	"car_real_lights": true, "car_shadows": true,   # test toggles: the car's own lights and shadow
+	"dbg_shadow_proxy": true,   # test toggle: trees and bushes cast shadows from a simplified copy
+	"dbg_pools": true,         # test toggle: soft contact pools under props
 	"scene_lights": true,      # test toggle: lamps, windows and floodlights in the scenery
 	"popups": true,            # pop-up / unfolding scenery animation (test toggle)
 	"fps": 60, "show_fps": false, "debug_hud": false, "speed_fx": true, "season": 0, "benchmarked": false, "joker_intro_seen": false, "light_halos": true, "drone_screen": true,
