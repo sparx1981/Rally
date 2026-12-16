@@ -454,9 +454,13 @@ const COCKPIT_CASES := [
 	["half the scenery", {"density": 0.5}, 4],
 	["no anti-aliasing", {"msaa": 0}, 4],
 	["no scenery lamps (street, cabin, floodlight lights)", {"scene_lights": false}, 4],
+	["car casts no shadow (interior and ground)", {"car_shadows": false}, 4],
+	["no real car lights (beams and glows still drawn)", {"car_real_lights": false}, 4],
+	["no real lights at all (car and scenery)", {"car_real_lights": false, "scene_lights": false}, 4],
+	["no car shadow and no real lights", {"car_shadows": false, "car_real_lights": false, "scene_lights": false}, 4],
 	["BASELINE cockpit again", {}, 4],
 ]
-const COCKPIT_SHORT := [0, 1, 2, 4, 5, 7, 17, 18]
+const COCKPIT_SHORT := [0, 1, 2, 4, 5, 7, 17, 18, 19, 20, 22]
 
 
 ## "sweep:17" runs one stage, "sweep:all" every forward stage with the shorter list.

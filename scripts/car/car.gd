@@ -1494,9 +1494,10 @@ func _apply_headlight_level(raw_level: float) -> void:
 		var light := node as Light3D
 		if not light.has_meta("full_energy"):
 			light.set_meta("full_energy", light.light_energy)
-		light.visible = level > 0.004 and not light.get_meta("broken", false)
+		light.visible = level > 0.004 and not light.get_meta("broken", false) and bool(Settings.g("car_real_lights"))
 		light.light_energy = float(light.get_meta("full_energy")) * level * (_lamp_power(light) if light is SpotLight3D else 1.)
 	_last_level = level
+	_apply_test_switches()
 	for cone in _beam_cones:
 		cone.visible = _lamp_power(cone)>.36
 	_update_beam_cones(level)
@@ -2206,7 +2207,22 @@ func has_glass_weather() -> bool:
 var mirror_glass: MeshInstance3D   # interior mirror picture surface (cockpit view), see RearMirror
 
 
+## Benchmark switches: the car's own real lights off (beams and glows still drawn), or the car casting no shadow at all.
+func _apply_test_switches() -> void:
+	var real := bool(Settings.g("car_real_lights"))
+	var shadow := bool(Settings.g("car_shadows"))
+	if real and shadow:
+		return
+	if not real:
+		for n in find_children("*", "Light3D", true, false):
+			(n as Light3D).light_cull_mask = 0
+	if not shadow:
+		for m in find_children("*", "MeshInstance3D", true, false):
+			(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func cockpit(show: bool) -> void:
+	_apply_test_switches.call_deferred()
 	if show and _cockpit.is_empty():
 		_cockpit = CarModel.build_cockpit(stats, _model, stage.cockpit_material() if stage != null else _mat)
 		_body.add_child(_cockpit["root"])

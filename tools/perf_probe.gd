@@ -7,6 +7,12 @@ func _run_shot() -> void:
 		if a.begins_with("--preset="):
 			pre = a.substr(9)
 	Settings.apply_preset(pre)
+	for a in args:   # --set=key=value (true/false/number) overrides a setting after the preset
+		if a.begins_with("--set="):
+			var kv := a.substr(6).split("=")
+			if kv.size() == 2:
+				var v: Variant = (kv[1] == "true") if kv[1] in ["true", "false"] else float(kv[1])
+				Settings.set_value(kv[0], v)
 	Engine.max_fps = 0
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Game.stage_index = int(_shot.get("stage", 102))
@@ -41,9 +47,14 @@ func _run_shot() -> void:
 	var sdraws := RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
 	var sprims := RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
 	var lights := 0
+	var groups := {}
 	for l in get_tree().root.find_children("*", "Light3D", true, false):
 		if (l as Light3D).is_visible_in_tree():
 			lights += 1
+			var gk := "%s <- %s%s" % [l.get_class(), str(l.get_parent().get_class()), "" if (l as Light3D).light_cull_mask != 0 else " (cull 0)"]
+			groups[gk] = int(groups.get(gk, 0)) + 1
+	if OS.get_cmdline_user_args().has("--lightgroups"):
+		print("PP lightgroups ", groups, " fixtures=", Stage._fixture_lights.size())
 	print("PP preset=%s frame_ms=%.2f draws=%d prims=%d shadow_draws=%d shadow_prims=%d nodes=%d lights=%d" % [pre, ms, draws, prims, sdraws, sprims, Performance.get_monitor(Performance.OBJECT_NODE_COUNT), lights])
 	if _shot.has("path") and OS.get_cmdline_user_args().has("--png"):
 		get_viewport().get_texture().get_image().save_png(_shot["path"])

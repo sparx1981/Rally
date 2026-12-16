@@ -1361,7 +1361,7 @@ func update_chimneys(center: Vector2, radius: float) -> void:
 			else:
 				var lamp := c[0] as OmniLight3D
 				# Lamps are always on while their chunk exists (the chunk edge is past the draw distance): no lights switching on as you approach.
-				lamp.visible = dd < draw_distance + 60.0 and lamp_level > 0.01
+				lamp.visible = dd < draw_distance + 60.0 and lamp_level > 0.01 and bool(Settings.g("scene_lights"))
 				var tt := float(Time.get_ticks_msec()) * 0.001
 				var hum := 1.0 + 0.03 * sin(tt * 4.0 + float(lamp.get_meta("phase", 0.0)))
 				if lamp.get_meta("faulty", false):
