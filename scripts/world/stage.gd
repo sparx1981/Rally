@@ -550,11 +550,18 @@ func _budget_fixture_lights(focus: Vector3) -> void:
 		var d := l.global_position.distance_squared_to(focus)
 		# Lamps already dark (dusk not yet fallen, switched off) must not use up the budget.
 		ranked.append([d if l.is_visible_in_tree() and l.light_energy > 0.01 else 1.0e12, l])
+	# Lamps already lit keep their slot unless another is clearly closer, so the lit set does not flip back and forth at the
+	# same spots on every lap (each change makes the renderer rebuild the light lists of the surfaces nearby).
+	for r: Array in ranked:
+		if (r[1] as Light3D).light_cull_mask != 0 and float(r[0]) < 1.0e11:
+			r[0] = float(r[0]) * 0.6
 	ranked.sort_custom(func(a, b): return a[0] < b[0])
 	for k in ranked.size():
 		var l: Light3D = ranked[k][1]
 		# A lamp outside the budget stays in the scene but lights no surface (an empty cull mask is not paired with any mesh).
-		l.light_cull_mask = ALL_LAYERS if k < FIXTURE_BUDGET else 0
+		var want: int = ALL_LAYERS if k < FIXTURE_BUDGET else 0
+		if l.light_cull_mask != want:
+			l.light_cull_mask = want
 
 
 ## Fixed local lights fade out beyond the racing camera. Only nearby lights

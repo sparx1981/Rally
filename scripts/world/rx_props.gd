@@ -1450,10 +1450,20 @@ func _bleachers(b: PaperKit.Builder, station: float) -> void:
 func _floodlights(b: PaperKit.Builder) -> void:
 	var stadium: bool = bool(def.get("rx", {}).get("stadium", false))
 	var n := 24 if stadium else (6 if def.has("rx") else 3)
+	var placed: Array[Vector2] = []
 	for k in n:
 		var s := track.length * (float(k) + 0.5) / n
 		var fside := 1.0 if k % 2 == 0 else -1.0
 		var pt := _at(s, fside, 14.0)
+		# Where the lap folds back on itself (hairpins, tight infields) neighbouring masts would stand almost together: one lights both stretches.
+		var too_close := false
+		for q: Vector2 in placed:
+			if q.distance_to(pt.p) < (58.0 if stadium else 40.0):
+				too_close = true
+				break
+		if too_close:
+			continue
+		placed.append(pt.p)
 		# Turn the tower so its lamp bank (-z face) looks at the road, not along it.
 		var toward: Vector2 = (track.pts[pt.i]-pt.p).normalized()
 		var xf := Transform3D(Basis.looking_at(Vector3(toward.x, 0.0, toward.y), Vector3.UP), _frame(pt).origin)
@@ -1547,7 +1557,15 @@ func _track_lights(b: PaperKit.Builder) -> void:
 		var ls := 20.0
 		while ls < track.length - 10.0:
 			if not track.tunnel_at(ls, 14.0) and track.bridge_at(ls, 18.0).is_empty() and not track.on_stacked_span(ls, 22.0):
-				stations.append(ls)
+				# Skip a lamp mast that would stand within 30 m of one already placed on another stretch of the lap.
+				var crowded := false
+				var here: Vector2 = _at(ls, 1.0, 1.4).p
+				for prev: float in stations:
+					if _at(prev, 1.0, 1.4).p.distance_to(here) < 30.0 and absf(prev - ls) > 60.0:
+						crowded = true
+						break
+				if not crowded:
+					stations.append(ls)
 			ls += 46.0
 	var pool_tex := _pool_texture()
 	for k in stations.size():

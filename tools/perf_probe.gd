@@ -10,6 +10,11 @@ func _run_shot() -> void:
 	Engine.max_fps = 0
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Game.stage_index = int(_shot.get("stage", 102))
+	for a in args:   # --rx=<circuit id> picks a rallycross circuit by id
+		if a.begins_with("--rx="):
+			for si in Catalog.stages().size():
+				if str(Catalog.stages()[si].get("id", "")) == a.substr(5):
+					Game.stage_index = si
 	Game.time_of_day = int(_arg_float("--tod=", 1.0))
 	Game.weather_override = int(_arg_float("--wx=", 2.0))
 	print("PP loading")
