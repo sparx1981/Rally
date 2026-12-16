@@ -8,9 +8,9 @@ extends Control
 ## Settings "mirror" (quality): 1 Low, 2 Medium, 3 High. Each entry: viewport width, update interval (s), draw distance (m).
 const QUALITY := [
 	{},
-	{"w": 224, "dt": 1.0 / 15.0, "far": 70.0},
-	{"w": 320, "dt": 1.0 / 24.0, "far": 110.0},
-	{"w": 448, "dt": 0.0, "far": 150.0},
+	{"w": 224, "dt": 1.0 / 12.0, "far": 40.0},
+	{"w": 320, "dt": 1.0 / 20.0, "far": 70.0},
+	{"w": 448, "dt": 0.0, "far": 120.0},
 ]
 const ASPECT := 3.4
 const NAMES := ["Low", "Medium", "High"]   # quality; storage index is 1..3

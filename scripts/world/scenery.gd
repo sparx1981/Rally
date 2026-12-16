@@ -941,7 +941,44 @@ func _stream(center: Vector2, all_now := false) -> void:
 
 ## Distance beyond which pieces with a far form switch to it (full-detail pieces are always used close to the camera).
 func lod_distance() -> float:
-	return clampf(draw_distance * 0.4, 32.0, 56.0)
+	return clampf(draw_distance * 0.4, 32.0, 56.0) * view_lod
+
+
+## Cockpit and bonnet cameras sit at ground level and look straight down the forest, so they see several times more scenery than
+## the high chase cameras at the same distance: the draw distance and the full-detail range shrink to compensate.
+var view_reach := 1.0
+var view_lod := 1.0
+
+
+func reach() -> float:
+	return draw_distance * view_reach
+
+
+func set_view_scale(reach_scale: float, lod_scale: float) -> void:
+	if is_equal_approx(reach_scale, view_reach) and is_equal_approx(lod_scale, view_lod):
+		return
+	view_reach = reach_scale
+	view_lod = lod_scale
+	if not popups:
+		return
+	for i in _pivots.size():
+		var pivot: Node3D = _pivots[i]
+		if pivot == null or not is_instance_valid(pivot):
+			continue
+		var kind := str(placements[i]["kind"])
+		var info: Dictionary = lib[kind][placements[i]["var"]]
+		var fd := far_distance(info, kind)
+		var has_far := info.has("far")
+		for child in pivot.get_children():
+			var mi := child as MeshInstance3D
+			if mi == null:
+				continue
+			match str(mi.get_meta("vr", "")):
+				"full", "shadow":
+					mi.visibility_range_end = fd if has_far else reach()
+				"far":
+					mi.visibility_range_begin = fd
+					mi.visibility_range_end = reach()
 
 
 ## Trees and bushes beyond this swap to their lighter mid form (full detail only right beside the camera).
@@ -952,7 +989,7 @@ func mid_distance() -> float:
 ## Buildings swap to their trimmed form much later than small props do, so the change is far too small to see.
 func far_distance(info: Dictionary, kind: String) -> float:
 	if kind in ["house", "barn", "cabin"] or kind in Pieces.BUILDINGS:
-		return clampf(draw_distance * 0.7, lod_distance(), 90.0)
+		return clampf(reach() * 0.7, lod_distance(), 90.0)
 	return lod_distance()
 
 
@@ -1001,7 +1038,8 @@ func _build_chunk(cid: int) -> void:
 			mi.mesh = _piece_mesh(pl)
 			mi.material_override = _mat_for(str(pl["kind"]))
 			mi.rotation.y = float(pl["yaw"]) - float(pl["out_yaw"])
-			mi.visibility_range_end = draw_distance
+			mi.visibility_range_end = reach()
+			mi.set_meta("vr", "full")
 			var far_info: Dictionary = lib[pl["kind"]][pl["var"]]
 			if float(far_info.get("h", 9.0)) < shadow_min_h:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1013,7 +1051,8 @@ func _build_chunk(cid: int) -> void:
 				fmi.material_override = _mat_for(str(pl["kind"]))
 				fmi.rotation.y = mi.rotation.y
 				fmi.visibility_range_begin = fd
-				fmi.visibility_range_end = draw_distance
+				fmi.visibility_range_end = reach()
+				fmi.set_meta("vr", "far")
 				fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				pivot.add_child(fmi)
 			if far_info.has("mid"):
@@ -1038,6 +1077,7 @@ func _build_chunk(cid: int) -> void:
 				smi.rotation.y = mi.rotation.y
 				smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 				smi.visibility_range_end = mi.visibility_range_end
+				smi.set_meta("vr", "shadow")
 				pivot.add_child(smi)
 			pivot.add_child(mi)
 			# The soft contact pool under each prop is drawn by one shared MultiMesh (_pool_step), not one node per piece.

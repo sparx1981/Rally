@@ -506,6 +506,9 @@ func _process(delta: float) -> void:
 	if vi != _last_view or want_cockpit != _cockpit_on:
 		_last_view = vi
 		_cockpit_on = want_cockpit
+		if stage.scenery:
+			var low_cam := ChaseCamera.is_ground_level(vi)
+			stage.scenery.set_view_scale(0.72 if low_cam else 1.0, 0.8 if low_cam else 1.0)
 		if hud:
 			hud.set_cockpit_layout(want_cockpit)
 		player.cockpit(want_cockpit)
