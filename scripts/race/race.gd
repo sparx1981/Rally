@@ -65,6 +65,7 @@ var _clock := 0.0
 var _entrants: Array = []
 var sim_dt := 0.0        # test mode: fixed simulated frame time
 var autopilot := false   # test/screenshot mode: the AI drives the player's car
+var promo_cam := false   # promo capture: something outside the race places the camera
 
 
 static func grid_station(tr: Track, slot: int, count: int) -> float:
@@ -477,7 +478,9 @@ func _process(delta: float) -> void:
 		if _crossing_audio:
 			_crossing_audio.feed(player.s, player.speed(), player.on_road and not player.airborne)
 	player.sync_now()
-	if _intro_t >= 0.0:
+	if promo_cam:
+		pass   # the promo capture tool places the camera itself (tools/promo_capture.gd)
+	elif _intro_t >= 0.0:
 		_intro_camera(dt)
 	elif state == State.DONE and not attract and not autopilot and DisplayServer.get_name() != "headless":
 		_finish_camera(dt)
