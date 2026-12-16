@@ -26,8 +26,13 @@ func _run_shot() -> void:
 		await get_tree().process_frame
 	var t0 := Time.get_ticks_usec()
 	var n := 20
+	var proc := 0.0
+	var phys := 0.0
 	for frame in n:
 		await get_tree().process_frame
+		proc += Performance.get_monitor(Performance.TIME_PROCESS)
+		phys += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
+	print("PP script_process_ms=%.2f script_physics_ms=%.2f" % [proc / n * 1000.0, phys / n * 1000.0])
 	var ms := float(Time.get_ticks_usec() - t0) / 1000.0 / n
 	await RenderingServer.frame_post_draw
 	var vp := get_viewport().get_viewport_rid()

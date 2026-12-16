@@ -24,6 +24,7 @@ var data := {
 	"android_shadows": 0, "android_casters": 0, "android_lean": 0, "android_nowind": 0, "patch_debug": 0,   # Android shadow test options (must be listed here or they are not loaded)
 	"render_scale": 1.0, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1,
 	"particles": 0.7, "paper_detail": true,
+	"scene_lights": true,      # test toggle: lamps, windows and floodlights in the scenery
 	"popups": true,            # pop-up / unfolding scenery animation (test toggle)
 	"fps": 60, "show_fps": false, "debug_hud": false, "speed_fx": true, "season": 0, "benchmarked": false, "joker_intro_seen": false, "light_halos": true, "drone_screen": true,
 	"ai_difficulty": 1, "opponents": 5, "same_class": true, "time_moves": false, "weather_turns": false, "glass_fx": true, "visual_damage": true, "snow_depth": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false, "dirt_depth": true, "backlit": true, "motes": true, "camera": 0, "units": 0,

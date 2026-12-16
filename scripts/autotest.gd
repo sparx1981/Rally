@@ -429,10 +429,11 @@ const SWEEP_CASES := [
 	["no pop-up scenery", {"popups": false}],
 	["no anti-aliasing", {"msaa": 0}],
 	["render scale 0.8", {"render_scale": 0.8}],
+	["no scenery lamps (street, cabin, floodlight lights)", {"scene_lights": false}],
 	["BASELINE again", {}],
 ]
 ## The shorter list used when every stage is swept: index into SWEEP_CASES.
-const SWEEP_SHORT := [0, 1, 4, 5, 6, 7, 17, 23, 27]
+const SWEEP_SHORT := [0, 1, 4, 5, 6, 7, 17, 23, 27, 28]
 
 const COCKPIT_CASES := [
 	["BASELINE cockpit", {}, 4],
@@ -452,9 +453,10 @@ const COCKPIT_CASES := [
 	["no pop-up scenery", {"popups": false}, 4],
 	["half the scenery", {"density": 0.5}, 4],
 	["no anti-aliasing", {"msaa": 0}, 4],
+	["no scenery lamps (street, cabin, floodlight lights)", {"scene_lights": false}, 4],
 	["BASELINE cockpit again", {}, 4],
 ]
-const COCKPIT_SHORT := [0, 1, 2, 4, 5, 7, 17]
+const COCKPIT_SHORT := [0, 1, 2, 4, 5, 7, 17, 18]
 
 
 ## "sweep:17" runs one stage, "sweep:all" every forward stage with the shorter list.
@@ -465,6 +467,10 @@ static func staged(kind: String, which: String) -> Array:
 	var stages: Array = forward_stages() if every else [clampi(int(which), 0, n - 1)]
 	for st: int in stages:
 		var nm := str((Catalog.stages()[st] as Dictionary)["name"])
+		if kind != "long" and st == stages[0]:
+			# The first run after an install compiles shaders and hitches badly: a throw-away run absorbs that.
+			out.append({"cam": 4 if kind == "cockpit" else 0, "tod": -1, "wx": -1, "moves": false, "secs": 25, "glass": true, "mode": 0, "opp": 0, "bump": 0,
+				"hazard": false, "car": 11, "tier": "ultra", "stage": st, "set": {}, "comparison": true, "cool": 15, "label": "WARM-UP %s | ignore this line" % nm.left(28)})
 		if kind == "long":
 			out.append({"cam": 0, "tod": -1, "wx": -1, "moves": true, "turn": true, "secs": 150 if every else 600, "glass": true, "mode": 0, "opp": 3, "bump": 0,
 				"hazard": false, "car": 11, "stage": st, "trend": 30.0, "label": "LONG %s" % nm})

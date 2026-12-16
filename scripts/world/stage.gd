@@ -543,6 +543,11 @@ func _budget_fixture_lights(focus: Vector3) -> void:
 		if is_instance_valid(l) and (l as Light3D).is_inside_tree():
 			live.append(l)
 	_fixture_lights = live
+	if not bool(Settings.g("scene_lights")):
+		for l: Light3D in live:   # test switch: no scenery lamps at all
+			l.visible = false
+			l.light_cull_mask = 0
+		return
 	if live.size() <= FIXTURE_BUDGET:
 		return
 	var ranked: Array = []
