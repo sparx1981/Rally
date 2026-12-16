@@ -1739,6 +1739,7 @@ func _autotest_probe(t: float) -> Array:
 
 var _at_set_undo := {}
 var _at_sel := "tiers"
+var _at_more := false   # the older checks (stability, crash hunts) stay hidden unless asked for
 
 
 ## The test planner: pick a suite from a drop-down, see what it covers and how long it takes, start it. Results sit beside it.
@@ -1790,6 +1791,8 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	var pick_btns := {}
 	var last_group := ""
 	for entry: Dictionary in AutoTest.CATALOG:
+		if bool(entry.get("hidden", false)) and not _at_more:
+			continue
 		if str(entry["group"]) != last_group:
 			last_group = str(entry["group"])
 			var gl := Label.new()
@@ -1807,6 +1810,13 @@ func _autotest_view(back: Callable, exported := "") -> void:
 		tb.add_theme_font_size_override("font_size", 22)
 		pick_list.add_child(tb)
 		pick_btns[str(entry["key"])] = tb
+	if not _at_more:
+		var more := _button("Show older tests", func():
+			_at_more = true
+			_autotest_view(back, exported), 0)
+		more.custom_minimum_size.y = 44
+		more.add_theme_font_size_override("font_size", 18)
+		pick_list.add_child(more)
 	var title := Label.new()
 	title.add_theme_font_size_override("font_size", 34)
 	title.visible = false   # the drop-down already shows the name

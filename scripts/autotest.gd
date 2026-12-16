@@ -202,18 +202,18 @@ static func hunt3() -> Array:
 
 
 const CATALOG := [
-	{"key": "quick", "group": "1 Quick checks", "name": "Quick check (4 runs)", "desc": "Four short runs: a chase-view dash, the rainy covered bridge, a rallycross circuit and a tyre chicane. A fast check after an update."},
-	{"key": "full", "group": "1 Quick checks", "name": "Full check (13 runs)", "desc": "Thirteen fixed scenarios across dry, rain, snow, night, cockpit and bonnet views, the gorge bridges and both tyre chicanes."},
-	{"key": "mixrev", "group": "2 Stability: run these", "name": "Stability: reverse stages (57)", "desc": "Every reversed stage and circuit once, each with a different car, weather, time of day and camera, with rivals and knocks. About 50 minutes."},
-	{"key": "mixfwd", "group": "2 Stability: run these", "name": "Stability: forward stages (57)", "desc": "The same kind of mix as the reverse one but with forward stages only. Run both and compare the direction line at the end of the report."},
-	{"key": "mix", "group": "2 Stability: run these", "name": "Stability: mixed 30", "desc": "Thirty runs that mix every stage, car, weather, time of day and camera, forward and reversed, with rivals, forced knocks against walls and hazard starts."},
-	{"key": "mixlong", "group": "2 Stability: run these", "name": "Stability: mixed 60 (long)", "desc": "Sixty runs of the same mix, half of them reversed stages. The best test for finding a rare crash. Leave it running."},
-	{"key": "hunt3", "group": "3 Crash hunts", "name": "Hunt: heavy scenes repeated", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated at normal settings, with reversed versions of the dusk rain, snow night and rallycross scenes."},
-	{"key": "hunt2", "group": "3 Crash hunts", "name": "Hunt: black screens", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
-	{"key": "hunt", "group": "3 Crash hunts", "name": "Hunt: marathon stages at night", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
+	{"key": "quick", "hidden": true, "group": "1 Quick checks", "name": "Quick check (4 runs)", "desc": "Four short runs: a chase-view dash, the rainy covered bridge, a rallycross circuit and a tyre chicane. A fast check after an update."},
+	{"key": "full", "hidden": true, "group": "1 Quick checks", "name": "Full check (13 runs)", "desc": "Thirteen fixed scenarios across dry, rain, snow, night, cockpit and bonnet views, the gorge bridges and both tyre chicanes."},
+	{"key": "mixrev", "hidden": true, "group": "2 Stability: run these", "name": "Stability: reverse stages (57)", "desc": "Every reversed stage and circuit once, each with a different car, weather, time of day and camera, with rivals and knocks. About 50 minutes."},
+	{"key": "mixfwd", "hidden": true, "group": "2 Stability: run these", "name": "Stability: forward stages (57)", "desc": "The same kind of mix as the reverse one but with forward stages only. Run both and compare the direction line at the end of the report."},
+	{"key": "mix", "hidden": true, "group": "2 Stability: run these", "name": "Stability: mixed 30", "desc": "Thirty runs that mix every stage, car, weather, time of day and camera, forward and reversed, with rivals, forced knocks against walls and hazard starts."},
+	{"key": "mixlong", "hidden": true, "group": "2 Stability: run these", "name": "Stability: mixed 60 (long)", "desc": "Sixty runs of the same mix, half of them reversed stages. The best test for finding a rare crash. Leave it running."},
+	{"key": "hunt3", "hidden": true, "group": "3 Crash hunts", "name": "Hunt: heavy scenes repeated", "desc": "The scenes that crashed before (dusk rain cockpit above all) and the other heaviest ones, repeated at normal settings, with reversed versions of the dusk rain, snow night and rallycross scenes."},
+	{"key": "hunt2", "hidden": true, "group": "3 Crash hunts", "name": "Hunt: black screens", "desc": "Snow night and rain dawn scenes with the snow track map and windscreen effect switched on and off. Watches the screen for black frames."},
+	{"key": "hunt", "hidden": true, "group": "3 Crash hunts", "name": "Hunt: marathon stages at night", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
 	{"key": "tiers", "group": "4 Performance", "name": "Compare Low, Medium, High, Ultra", "desc": "Six scenarios plus matched body damage off/on runs at every preset. Includes dry and wet runs on the same route, night snow and stadium racing. Send the exported log from each device."},
 	{"key": "cost", "group": "4 Performance", "name": "Where does the time go? (rain scene)", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
-	{"key": "soak", "group": "4 Performance", "name": "Endurance: 4 long runs", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
+	{"key": "soak", "hidden": true, "group": "4 Performance", "name": "Endurance: 4 long runs", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
 ]
 
 
