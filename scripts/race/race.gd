@@ -1673,9 +1673,11 @@ func _update_hud() -> void:
 	hud.strip.marks = marks
 	hud.strip.visible = bool(Settings.g("hud_progress")) and _laps == 0
 	hud.strip.queue_redraw()
-	var show_map := bool(Settings.g("hud_minimap")) and _laps > 0 and not attract
+	var map_mode := Settings.minimap_mode()
+	var show_map := map_mode > 0 and _laps > 0 and not attract
 	hud.minimap.visible = show_map
 	if show_map:
+		hud.minimap.close = map_mode == 2
 		if not _minimap_ready:
 			_minimap_ready = true
 			hud.minimap.setup(tr)

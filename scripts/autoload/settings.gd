@@ -108,6 +108,14 @@ func reset_keys(keys: Array, graphics := false) -> void:
 		changed.emit(k)
 
 
+## Mini map: 0 off, 1 full circuit, 2 close (zoomed on the player). Older saves stored on/off as a bool.
+func minimap_mode() -> int:
+	var v: Variant = data.get("hud_minimap", 1)
+	if v is bool:
+		return 1 if v else 0
+	return clampi(int(v), 0, 2)
+
+
 func g(key: String) -> Variant:
 	if key == "shadows" and ANDROID_SHADOWS_OFF and OS.has_feature("android") and android_shadow_level() == 0:
 		return 0

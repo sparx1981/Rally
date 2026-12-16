@@ -452,6 +452,8 @@ func _start_race() -> void:
 				sc.global_position = Vector3(pc.x, pc.y + 0.35, pc.z)
 				sc.radius = sr
 				sc._mat.set_shader_parameter("center", pc))
+	if _arg_float("--minimap=", -1.0) >= 0.0:
+		Settings.set_value("hud_minimap", int(_arg_float("--minimap=", 1.0)))   # dev preview
 	if OS.get_cmdline_user_args().has("--butterflies"):
 		var bf := Butterflies.new()
 		bf.setup(race, race.player)   # dev preview
@@ -867,8 +869,18 @@ func _quit_prompt() -> void:
 	var v := _center_box()
 	v.add_child(PaperTheme.tag("Quit Paper Rally?", 36))
 	v.add_child(_button("Keep playing", _title, 300))
-	v.add_child(_button("Quit", func(): get_tree().quit(), 300))
+	v.add_child(_button("Quit", _quit_game, 300))
 	_focus_first(v)
+
+
+## Really close the game. On Android, quit() only finishes the activity and the process can linger in the background
+## (it looks as if the app was minimised), so the process is ended too once settings are saved.
+func _quit_game() -> void:
+	Settings.save_settings()
+	get_tree().quit()
+	if OS.has_feature("android"):
+		await get_tree().create_timer(0.35).timeout
+		OS.kill(OS.get_process_id())
 
 
 func _choose_mode(m: int) -> void:
@@ -2305,10 +2317,26 @@ func _stage_details(location: int, reverse := false) -> void:
 
 	# Summary chips and the bottom bar.
 	var chips := VBoxContainer.new()   # on the yellow sticky note
-	place.call(chips, Rect2(142, 522, 186, 186))
 	chips.add_theme_constant_override("separation", 5)
 	chips.alignment = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(chips)
+	# The chips are tilted to lie flat on the sticky note's paper. The page is stretched to the screen, so the note's
+	# centre follows the page's own coordinates and the tilt is corrected for the stretch.
+	var fit_note := func():
+		var sx := root.size.x / 1360.0
+		var sy := root.size.y / 765.0
+		if sx <= 0.0 or sy <= 0.0:
+			return
+		chips.anchor_left = 0.0
+		chips.anchor_right = 0.0
+		chips.anchor_top = 0.0
+		chips.anchor_bottom = 0.0
+		chips.size = Vector2(LoadingDossier.NOTE_SIZE.x * sx, LoadingDossier.NOTE_SIZE.y * sy)
+		chips.pivot_offset = chips.size * 0.5
+		chips.position = Vector2(LoadingDossier.NOTE_CENTRE.x * sx, LoadingDossier.NOTE_CENTRE.y * sy) - chips.size * 0.5
+		chips.rotation = atan(tan(LoadingDossier.NOTE_TILT) * sy / sx)
+	root.resized.connect(fit_note)
+	fit_note.call_deferred()
 	var bar := Control.new()   # Back and Start, placed on the page
 	bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3384,8 +3412,27 @@ func _settings() -> void:
 			list.add_child(_note("Helpful brakes lightly when you are carrying far too much speed into a corner. You still need to brake early and pick your line. Full brakes for every corner for you."))
 			list.add_child(_choice("Track assist", ["Off", "On"], 1 if Settings.g("track_assist") else 0, func(i): Settings.set_value("track_assist", i == 1)))
 			list.add_child(_note("Posts and a strip on the road show how your speed suits each corner ahead: red means slow down more, yellow means about right, green means you will easily make it."))
+			list.add_child(_section("Co-driver"))
+			if ResourceLoader.exists(Race.CO_DRIVER_SCRIPT):
+				var voice_script := load(Race.CO_DRIVER_SCRIPT)
+				var voices: Array[String] = voice_script.available_voices()
+				var voice_names: Array = ["Off"]
+				var all_names: Dictionary = voice_script.all_voice_names()
+				voice_names.append_array(voices.map(func(id): return all_names[id]))
+				var voice_index := (voices.find(voice_script.selected_voice(voices)) + 1) if Settings.g("codriver_on") else 0
+				list.add_child(_choice("Co-driver voice", voice_names, voice_index,
+					func(i):
+						Settings.set_value("codriver_on", i > 0)
+						if i > 0:
+							Settings.set_value("codriver_voice", voices[i - 1])))
+				if voices.any(func(id): return id in voice_script.PACK_NAMES):
+					list.add_child(_choice("Co-driver call detail", voice_script.DETAIL_NAMES, int(Settings.g("codriver_detail")),
+						func(i): Settings.set_value("codriver_detail", i)))
+				list.add_child(_choice("Co-driver voice timing", ["Off", "Late", "Normal", "Early"], int(Settings.g("codriver_timing")),
+					func(i): Settings.set_value("codriver_timing", i)))
 			list.add_child(_section("HUD"))
-			list.add_child(_choice("Mini map (circuits only)", ["Off", "On"], 1 if Settings.g("hud_minimap") else 0, func(i): Settings.set_value("hud_minimap", i == 1)))
+			list.add_child(_choice("Mini map (circuits only)", ["Off", "Full", "Close"], Settings.minimap_mode(), func(i): Settings.set_value("hud_minimap", i)))
+			list.add_child(_note("Full shows the whole circuit. Close zooms in on the stretch of track around you."))
 			list.add_child(_choice("Stage progress (stages only)", ["Off", "On"], 1 if Settings.g("hud_progress") else 0, func(i): Settings.set_value("hud_progress", i == 1)))
 			list.add_child(_choice("Rear-view mirror (cockpit & bonnet)", RearMirror.NAMES, int(Settings.g("mirror")), func(i): Settings.set_value("mirror", i)))
 			list.add_child(_aligned_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings())))
@@ -3418,22 +3465,6 @@ func _settings() -> void:
 					Settings.set_value("pop_set", i)
 					Sfx.play("pop_es_0" if i == 1 else "pop_0", -4.5)))
 			if ResourceLoader.exists(Race.CO_DRIVER_SCRIPT):
-				var voice_script := load(Race.CO_DRIVER_SCRIPT)
-				var voices: Array[String] = voice_script.available_voices()
-				var voice_names: Array = ["Off"]
-				var all_names: Dictionary = voice_script.all_voice_names()
-				voice_names.append_array(voices.map(func(id): return all_names[id]))
-				var voice_index := (voices.find(voice_script.selected_voice(voices)) + 1) if Settings.g("codriver_on") else 0
-				list.add_child(_choice("Co-driver voice", voice_names, voice_index,
-					func(i):
-						Settings.set_value("codriver_on", i > 0)
-						if i > 0:
-							Settings.set_value("codriver_voice", voices[i - 1])))
-				if voices.any(func(id): return id in voice_script.PACK_NAMES):
-					list.add_child(_choice("Co-driver call detail", voice_script.DETAIL_NAMES, int(Settings.g("codriver_detail")),
-						func(i): Settings.set_value("codriver_detail", i)))
-				list.add_child(_choice("Co-driver voice timing", ["Off", "Late", "Normal", "Early"], int(Settings.g("codriver_timing")),
-					func(i): Settings.set_value("codriver_timing", i)))
 				list.add_child(_slider("Co-driver volume", 0.0, 1.0, 0.05, float(Settings.g("codriver_volume")), func(v): Settings.set_value("codriver_volume", v), "%d%%", 100.0))
 			if ResourceLoader.exists(Race.CROSSING_AUDIO_SCRIPT):
 				list.add_child(_choice("Crossing sounds", ["Off", "On"], int(Settings.g("crossing_audio")), func(i): Settings.set_value("crossing_audio", i == 1)))
@@ -4369,7 +4400,9 @@ func _run_shot() -> void:
 			"jokerintro": _joker_intro(func(): _event_type())
 			"series": _series_select()
 			"details": _stage_details(int(_shot.get("stage", 0)))
-			"settings": _settings()
+			"settings":
+				_settings_tab = int(_arg_float("--tab=", 0.0))
+				_settings()
 			"changelog": _changelog_view()
 			"autotest": _autotest_view(_title, "/storage/emulated/0/Download/PaperRally_log_example.txt")
 			"topo": _topo_view()

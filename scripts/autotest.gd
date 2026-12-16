@@ -533,16 +533,16 @@ static func percentile(sorted_ms: Array, p: float) -> float:
 
 static func format_report(st: Dictionary) -> String:
 	var lines: Array = []
-	lines.append("AUTOTEST  suite=%s  build=%s  %s %s  %s" % [st.get("suite", "?"), st.get("build", "?"), OS.get_model_name(), OS.get_name(), Time.get_datetime_string_from_system()])
+	lines.append("AUTOTEST  suite=%s  version=%s  build=%s  %s %s  %s" % [st.get("suite", "?"), ProjectSettings.get_setting("application/config/version", "?"), st.get("build", "?"), OS.get_model_name(), OS.get_name(), Time.get_datetime_string_from_system()])
+	lines.append("DEVICE " + JSON.stringify({"protocol": 2, "version": ProjectSettings.get_setting("application/config/version"), "model": OS.get_model_name(), "os": OS.get_version(),
+		"cpu": OS.get_processor_name(), "cores": OS.get_processor_count(), "ram_bytes": OS.get_memory_info().get("physical", 0),
+		"gpu": RenderingServer.get_video_adapter_name(), "api": RenderingServer.get_video_adapter_api_version(),
+		"window": str(DisplayServer.window_get_size()), "hz": DisplayServer.screen_get_refresh_rate(),
+		"vsync": DisplayServer.window_get_vsync_mode(), "debug": OS.is_debug_build(), "engine": Engine.get_version_info().get("string", "")}))
 	lines.append("settings: preset=%s render_scale=%s fps_cap=%s" % [str(st.get("preset", "?")), str(st.get("render_scale", "?")), str(st.get("fps", "?"))])
 	var results: Array = st.get("results", [])
 	var list: Array = st.get("list", [])
 	if list.size() and list[0].get("comparison", false):
-		lines.append("DEVICE " + JSON.stringify({"protocol": 2, "version": ProjectSettings.get_setting("application/config/version"), "model": OS.get_model_name(), "os": OS.get_version(),
-			"cpu": OS.get_processor_name(), "cores": OS.get_processor_count(), "ram_bytes": OS.get_memory_info().get("physical",0),
-			"gpu": RenderingServer.get_video_adapter_name(), "api": RenderingServer.get_video_adapter_api_version(),
-			"window": str(DisplayServer.window_get_size()), "hz": DisplayServer.screen_get_refresh_rate(),
-			"vsync": DisplayServer.window_get_vsync_mode(), "debug": OS.is_debug_build()}))
 		lines.append("BENCH uses wall-clock frame times after 5s warmup. 1% low = 1000 / p99. Display sync may limit FPS.")
 		for idx in results.size():
 			lines.append("BENCH " + JSON.stringify({"run": idx+1, "scenario": list[idx], "metrics": results[idx]}))

@@ -13,6 +13,11 @@ var _photo: Polygon2D
 var _photo_tex: Texture2D   # a stand-in picture (the live preview); otherwise the stage's still
 
 const PHOTO_SIZE := Vector2(581, 338)
+const TICKET_CENTRE := Vector2(1016, 416)   # the records ticket in the art: centre and clockwise tilt (radians)
+const TICKET_TILT := 0.022
+const NOTE_CENTRE := Vector2(240, 622)       # the yellow sticky note: centre, size and tilt (anticlockwise)
+const NOTE_SIZE := Vector2(160, 164)
+const NOTE_TILT := -0.12
 
 
 ## confirm = the same page as the level confirmation screen (no loading strip or pacenote). info may hold
@@ -96,17 +101,19 @@ func _build(stage_def: Dictionary, tip: String) -> void:
 	_text("%s • %s • %.2f KM" % ["RALLYCROSS" if circuit else "RALLY STAGE", surface.to_upper(), float(stage_def.length) / 1000], Rect2(388,174,585,46), 24)
 	_stage_photo(stage_def)
 	# The route card and the records ticket are tilted on the page, so their text sits in a matching rotated group.
-	var card := _group(Vector2(744, 338), -0.03)
-	_text("TRACK ROUTE", Rect2(650,267,184,30), 22, HORIZONTAL_ALIGNMENT_CENTER, card)
-	_text("%d LAPS%s" % [int(_info.get("laps", Game.circuit_laps)), " • JOKER LAP" if stage_def.get("rx", {}).has("joker") else ""] if circuit else str(stage_def.variant_name).to_upper(), Rect2(648,294,189,25), 16, HORIZONTAL_ALIGNMENT_CENTER, card)
-	if circuit:
-		var map := MenuCards.RouteMap.new(stage_def)
-		map.position = Vector2(653,322) - card.position
-		map.size = Vector2(182,76)
-		card.add_child(map)
-	else:
-		_text("%.2f KM" % (float(stage_def.length) / 1000), Rect2(652,325,182,65), 30, HORIZONTAL_ALIGNMENT_CENTER, card)
-	_ticket_group = _group(Vector2(1016, 410), 0.062)
+	var card: Control = null
+	if not _confirm:
+		card = _group(Vector2(744, 338), -0.03)
+		_text("TRACK ROUTE", Rect2(650,267,184,30), 22, HORIZONTAL_ALIGNMENT_CENTER, card)
+		_text("%d LAPS%s" % [int(_info.get("laps", Game.circuit_laps)), " • JOKER LAP" if stage_def.get("rx", {}).has("joker") else ""] if circuit else str(stage_def.variant_name).to_upper(), Rect2(648,294,189,25), 16, HORIZONTAL_ALIGNMENT_CENTER, card)
+		if circuit:
+			var map := MenuCards.RouteMap.new(stage_def)
+			map.position = Vector2(653,322) - card.position
+			map.size = Vector2(182,76)
+			card.add_child(map)
+		else:
+			_text("%.2f KM" % (float(stage_def.length) / 1000), Rect2(652,325,182,65), 30, HORIZONTAL_ALIGNMENT_CENTER, card)
+	_ticket_group = _group(TICKET_CENTRE, TICKET_TILT)
 	var model := Car.new()
 	var environment := Stage.new()
 	environment.wx = Catalog.weather(stage_def.weather)
@@ -117,24 +124,24 @@ func _build(stage_def: Dictionary, tip: String) -> void:
 	var ideal := track.ideal_time(Car.BASE_MU * float(model.stats.grip) * environment.grip() * 0.95, model.profile_braking() * 0.85, model.profile_acceleration() * 0.75, model.top_speed())
 	model.free()
 	environment.free()
-	_ticket("GOLD TARGET", Game.fmt_time(ideal * 1.06), 319)
+	_ticket("GOLD TARGET", Game.fmt_time(ideal * 1.06), 318.0, 72.0)
 	var best := Game.best_time(number)
-	_ticket("BEST TIME", Game.fmt_time(best) if best > 0 else "--:--.--", 393)
+	_ticket("BEST TIME", Game.fmt_time(best) if best > 0 else "--:--.--", 391.0, 70.0)
 	var breakdown := surface.to_upper()
 	if spans.size() == 1:
 		var percent := roundi((float(spans[0][1]) - float(spans[0][0])) * 100)
 		breakdown = "%d%% %s\n%d%% ASPHALT" % [percent, str(spans[0][2]).replace("_"," ").to_upper(), 100-percent]
 	if _info.has("conditions") and not circuit:
 		breakdown = str(_info.conditions).to_upper()
-	_ticket("SURFACE" if circuit else "CONDITIONS", breakdown, 465)
+	_ticket("SURFACE" if circuit else "CONDITIONS", breakdown, 462.0, 93.0)
 	if _confirm:
 		return
-	var note := _text("PACENOTE TIP\n" + tip + "\n— Co-driver", Rect2(144,543,176,150), 20)
-	note.size = Vector2(169,150)
-	note.rotation = -0.13
+	var note := _text("PACENOTE TIP\n" + tip + "\n— Co-driver", Rect2(NOTE_CENTRE - NOTE_SIZE * 0.5, NOTE_SIZE), 20)
+	note.pivot_offset = NOTE_SIZE * 0.5
+	note.rotation = NOTE_TILT
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_override("font", PaperCraft.font("hand", 700))
-	note.size = Vector2(169,150)
+	note.size = NOTE_SIZE
 	car.texture = load("res://ui/car_profiles/%s.png" % str(Catalog.cars()[Game.car_index].id))
 	car.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	car.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -167,7 +174,10 @@ func _stage_photo(def: Dictionary) -> void:
 		photo.free()
 		_photo = null
 		return
-	photo.polygon = PackedVector2Array([Vector2(284,281),Vector2(838,249),Vector2(838,262),Vector2(639,271),Vector2(649,416),Vector2(848,405),Vector2(839,263),Vector2(852,255),Vector2(865,557),Vector2(333,587),Vector2(325,519),Vector2(292,523)])
+	if _confirm:
+		photo.polygon = PackedVector2Array([Vector2(284,281),Vector2(852,255),Vector2(865,557),Vector2(333,587),Vector2(325,519),Vector2(292,523)])   # whole picture: no route card on the confirmation page
+	else:
+		photo.polygon = PackedVector2Array([Vector2(284,281),Vector2(838,249),Vector2(838,262),Vector2(639,271),Vector2(649,416),Vector2(848,405),Vector2(839,263),Vector2(852,255),Vector2(865,557),Vector2(333,587),Vector2(325,519),Vector2(292,523)])
 	photo.uv = _photo_uv(photo.texture.get_size())
 	page.add_child(photo)
 
@@ -181,9 +191,11 @@ func _group(center: Vector2, rot: float) -> Control:
 	return g
 
 
-func _ticket(caption: String, value: String, y: float) -> void:
-	_text(caption, Rect2(929,y,174,29), 20, HORIZONTAL_ALIGNMENT_LEFT, _ticket_group)
-	var entry := _text(value, Rect2(929,y+26,179,43), 24, HORIZONTAL_ALIGNMENT_LEFT, _ticket_group)
+## One slot of the records ticket. y and h are the slot's top and height between the ticket's printed rules, measured
+## on the straightened ticket art (the group is tilted to match the paper).
+func _ticket(caption: String, value: String, y: float, h: float) -> void:
+	_text(caption, Rect2(931.0, y + 3.0, 172.0, 26.0), 20, HORIZONTAL_ALIGNMENT_LEFT, _ticket_group)
+	var entry := _text(value, Rect2(931.0, y + 29.0, 172.0, h - 33.0), 24, HORIZONTAL_ALIGNMENT_LEFT, _ticket_group)
 	entry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
