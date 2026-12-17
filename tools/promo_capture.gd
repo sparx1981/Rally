@@ -728,7 +728,7 @@ func _shot_run(name: String, secs: float) -> void:
 					var xf: Transform3D = sus.shocks.get_instance_transform(0)
 					var spring_c: Vector3 = sus.global_transform * (xf.origin + xf.basis.y * 0.30)
 					var spo := _promo_arg("--spoff=", "0.05/0.15/1.0").split("/")
-					var e6 := 1.0 if _promo_arg("--spforce=", "0") == "1" else smoothstep(0.60, 0.80, k)
+					var e6 := 1.0 if _promo_arg("--spforce=", "0") == "1" else smoothstep(float(_promo_arg("--e6a=", "0.60")), float(_promo_arg("--e6b=", "0.80")), k)
 					var cam_local: Vector3 = car.global_transform.affine_inverse() * spring_c
 					var spring_cam: Vector3 = car.global_transform * (cam_local + Vector3(float(spo[0]) * signf(cam_local.x), float(spo[1]), float(spo[2])))
 					want5 = want5.lerp(spring_cam, e6)

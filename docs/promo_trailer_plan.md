@@ -102,3 +102,6 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 - "Working suspension" now ends on a close-up of the front-left spring (`suspspring` shot).
 - Stadium section gains a short all-buggy clip racing to the base of the Turbine corkscrew (`cork` shot, `--entrants` hack).
 - Known weak spot: the spring close-up is partly occluded by the nose panel/pod geometry.
+
+## Cut v11 notes
+- Suspension scene: the front-on spring close-up is gone. The side dolly is kept and now settles, smoothly, at a side-above view of the front-left spring (`--spoff=0.8/1.4/0.3 --spfov=40 --e6a=0.30 --e6b=0.62`), with the coil clear of the strut and pod.
