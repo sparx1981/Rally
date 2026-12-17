@@ -2,7 +2,7 @@ class_name PerfGovernor
 extends Node
 ## Keeps the frame rate steady without the player touching settings:
 ##  * Frame-pacing guard: a 90/120 fps cap that cannot be held drops to an even 60 fps for a while.
-##  * First-launch self-check: a short hidden benchmark behind the title screen picks Low, Medium or High.
+##  * First-launch self-check: a short hidden benchmark behind the title screen picks Low, Medium or High (Low or Medium on Android).
 ## There used to be automatic resolution here (resizing the 3D render while playing). The test logs showed the game dying
 ## 4 times in 4 heavy dusk-rain cockpit runs with it on and 0 times in 16 with it off, so it was removed for stability.
 
@@ -81,12 +81,13 @@ func _process(delta: float) -> void:
 func run_self_check() -> void:
 	if bool(Settings.g("benchmarked")) or DisplayServer.get_name() == "headless":
 		return
-	if OS.has_feature("android"):
-		return   # the first-launch test steps through High, which crashes the Adreno shader compiler on a test phone
 	_bench_running = true
 	var old_fps := Engine.max_fps
 	var chosen := "low"
-	for preset in ["high", "medium"]:
+	# Android never tries High here: it crashed the Adreno shader compiler on a test phone. A phone or tablet that
+	# cannot hold the target at Medium starts on Low.
+	var presets: Array = ["medium"] if OS.has_feature("android") else ["high", "medium"]
+	for preset: String in presets:
 		Settings.apply_preset(preset)
 		Engine.max_fps = 0
 		get_viewport().scaling_3d_scale = _user_scale()
