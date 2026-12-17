@@ -68,3 +68,8 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 ## Cut v4 notes (third feedback round)
 - Day-dusk-night shortened (sweep 2.4 s) and ends on a close-up of the lit headlamp straight after the driver's hand flicks the switch.
 - Brake glow: `!heat=1` holds the discs hot and fading slowly; used on the night wheel close-up. Suspension: shot `susp` dollies from a low side view over the driver's shoulder to the front suspension arms and spring.
+
+## Cut v5 notes
+- Lights stay off at nightfall (`!lights=off` forces all cars off); the driver's flick turns lamps and dash on.
+- Legible-tyre wheel clip restored early; brake-glow clip re-shot mid-race at night and placed late.
+- Suspension is one continuous dolly (`susp` shot, camera smoothed in car-relative space).

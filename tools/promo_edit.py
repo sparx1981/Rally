@@ -30,7 +30,7 @@ def marks(name):
 # (recording, first shot, last shot, label no., corner, tilt degrees, label start s, label end s)
 SEGMENTS = [
     ("a_concept", "cockpit", "lamp", 2, "tl", -4, 0.4, 4.6),
-    ("b_glow", "wheel", "wheel", None, "", 0, 0, 0),
+    ("b_wheel", "wheel", "wheel", None, "", 0, 0, 0),
     ("c_unfold", "rise", "rise", 3, "tl", -3, 0.3, 3.7),
     ("d_snow", "pass", "pass", 4, "bl", 3, 0.2, 2.3),
     ("r4_rain", "cockpit", "cockpit", None, "", 0, 0, 0),
@@ -38,7 +38,8 @@ SEGMENTS = [
     ("f_jump", "ramp", "ramp", None, "", 0, 0, 0),
     ("g2_damage", "frontclose", "frontclose", 6, "bl", -3, 0.3, 2.8),
     ([("h_classes", 0), ("h_classes", 2), ("h_classes", 3), ("h_classes", 4)], "", "", 5, "tr", 3, 0.3, 5.0),
-    ("i_susp", "side", "susp", 10, "bl", 3, 0.4, 2.6),
+    ("i_susp", "susp", "susp", 10, "bl", 3, 0.4, 3.0),
+    ("m_glow", "wheel", "wheel", None, "", 0, 0, 0),
     ("j_screen", "screen", "screen", None, "", 0, 0, 0),
 ]
 LABEL_W = {"tl": 0.44, "tr": 0.42, "bl": 0.42, "br": 0.42, "c": 0.6}

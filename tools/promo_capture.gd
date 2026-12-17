@@ -171,7 +171,11 @@ func _command(c: String) -> void:
 	match key:
 		"lights":
 			var want := val != "off"
-			if val == "toggle" or car.lights_on() != want:
+			if val == "off":   # lamps forced off on every car: they must not come on by themselves as night falls
+				for lc in race.cars:
+					lc._lights_override = 0
+					lc.set_headlight_level(0.0)
+			elif val == "toggle" or car.lights_on() != want:
 				car.toggle_headlights()
 		"slow":
 			race.sim_dt = clampf(float(val), 0.02, 4.0) / _fps   # the game's own step per recorded frame: 0.2 = five times slower (Engine.time_scale does nothing under --write-movie)
@@ -409,7 +413,7 @@ func _shot_run(name: String, secs: float) -> void:
 					_wsmooth_p = want_p
 					_wsmooth_t = wheel
 					_wsmooth_ok = true
-				var sm := 0.06 if not wide else 0.35   # heavy smoothing: the launch shakes the wheel, the camera should not
+				var sm := (float(_promo_arg("--wheelsm=", "0.06")) if not wide else 0.35)   # heavy smoothing: the launch shakes the wheel, the camera should not
 				_wsmooth_p = _wsmooth_p.lerp(want_p, sm)
 				_wsmooth_t = _wsmooth_t.lerp(wheel, sm)
 				cam.global_position = _wsmooth_p
@@ -433,24 +437,28 @@ func _shot_run(name: String, secs: float) -> void:
 				cam.global_position = _wsmooth_p
 				cam.look_at(_wsmooth_t + Vector3(0, 0.35, 0), Vector3.UP)
 				cam.fov = 42.0
-			"susp":   # dolly from a low side view, up and over the driver's shoulder, to a close view of the front suspension arms and wheel from the cockpit side
+			"susp":   # one continuous dolly: hold a low side view, then glide up over the driver's shoulder to the front suspension arms and spring
 				var wl: Vector3 = car.global_transform * car._wheel_base[0]
 				var outv := wl - base
 				outv.y = 0.0
 				outv = outv.normalized()
 				var side_pos := base + outv * 3.4 + Vector3(0, 0.6, 0) + fwd * 0.6
-				var near_pos := wl - outv * 0.75 + Vector3(0, 0.62, 0) - fwd * 0.55
-				var e3 := smoothstep(0.25, 0.9, k)
-				var want3 := side_pos.lerp(near_pos, e3) + Vector3(0, sin(e3 * PI) * 0.55, 0)
+				var near_pos := wl - outv * 0.8 + Vector3(0, 0.6, 0) - fwd * 0.5
+				var e3 := smoothstep(0.35, 0.95, k)
+				var arc := Vector3(0, 0.5 * sin(e3 * PI), 0)
+				var want3 := side_pos.lerp(near_pos, e3) + arc
 				var aim3 := base.lerp(wl, e3) + Vector3(0, 0.3, 0)
+				# Smooth the camera's offset from the car, not its world position: it glides but can never fall behind the moving car.
+				var off_p := want3 - base
+				var off_t := aim3 - base
 				if f == 0 or not _wsmooth_ok:
-					_wsmooth_p = want3
-					_wsmooth_t = aim3
+					_wsmooth_p = off_p
+					_wsmooth_t = off_t
 					_wsmooth_ok = true
-				_wsmooth_p = _wsmooth_p.lerp(want3, 0.25)
-				_wsmooth_t = _wsmooth_t.lerp(aim3, 0.25)
-				cam.global_position = _wsmooth_p
-				cam.look_at(_wsmooth_t, Vector3.UP)
+				_wsmooth_p = _wsmooth_p.lerp(off_p, 0.15)
+				_wsmooth_t = _wsmooth_t.lerp(off_t, 0.15)
+				cam.global_position = base + _wsmooth_p
+				cam.look_at(base + _wsmooth_t, Vector3.UP)
 				cam.fov = lerpf(42.0, 62.0, e3)
 			"screen":
 				cam.global_transform = screen_cam
