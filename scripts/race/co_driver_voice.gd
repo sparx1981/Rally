@@ -11,14 +11,7 @@ extends AudioStreamPlayer
 signal call_started(key: String, station: float, note: int)
 
 const CLIP_DIRECTORY := "res://audio/codriver/"
-const VOICE_NAMES := {
-	"blake": "Blake",
-	"darren": "Darren",
-	"james": "James",
-	"nick": "Nick",
-	"stephane": "Stephane",
-}
-## Designed voices with two levels of detail: audio/codriver/<id>/simple/ and audio/codriver/<id>/detailed/.
+## Co-driver voices, each with two levels of detail: audio/codriver/<id>/simple/ and audio/codriver/<id>/detailed/.
 ## Simple calls say "easy left", "hard right" and so on; Detailed calls say the number and extra detail.
 const PACK_NAMES := {
 	"ellis": "Ellis (British)",
@@ -27,6 +20,7 @@ const PACK_NAMES := {
 	"matilda": "Matilda (Australian)",
 	"hayden": "Hayden (Canadian)",
 }
+const DEFAULT_VOICE := "ellis"
 const DETAIL_NAMES := ["Simple", "Detailed"]
 const LEAD_SECONDS := [0.0, 1.25, 2.05, 2.85]
 const COMBINED_HAZARDS := ["jump", "crest", "splash", "chicane", "ice", "tunnel", "underpass", "bridge"]
@@ -64,18 +58,8 @@ static func clip_path(voice: String, call: String, detail := "") -> String:
 	return CLIP_DIRECTORY + folder + call + ".ogg"
 
 
-## Every voice id with a recording, the original voices first, then the designed packs.
-static func all_voice_names() -> Dictionary:
-	var names := VOICE_NAMES.duplicate()
-	names.merge(PACK_NAMES)
-	return names
-
-
 static func available_voices() -> Array[String]:
 	var voices: Array[String] = []
-	for voice: String in VOICE_NAMES:
-		if ResourceLoader.exists(clip_path(voice, "left1"), "AudioStream"):
-			voices.append(voice)
 	for voice: String in PACK_NAMES:
 		# a pack is listed once it has recordings; calls it lacks fall back to the original voice
 		if ResourceLoader.exists(clip_path(voice, "left3", "simple"), "AudioStream") or ResourceLoader.exists(clip_path(voice, "left3", "detailed"), "AudioStream"):
@@ -87,8 +71,8 @@ static func selected_voice(voices: Array[String]) -> String:
 	var saved := str(Settings.g("codriver_voice"))
 	if saved in voices:
 		return saved
-	if "nick" in voices:
-		return "nick"
+	if DEFAULT_VOICE in voices:
+		return DEFAULT_VOICE
 	return voices[0] if not voices.is_empty() else "george"
 
 
