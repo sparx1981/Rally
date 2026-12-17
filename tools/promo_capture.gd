@@ -30,12 +30,35 @@ extends "res://scripts/main.gd"
 const VIEWS := {"cockpit": 4, "bonnet": 3, "low": 1, "close": 5, "chase": 0, "far": 2}
 const DEFAULT_LIST := "glide:5,pass:5,low:5,orbit:6,pass2:5,close:5,front:5,rise:6,bonnet:5,chase:5"
 var _fps := 60.0
+var _held_driver = null   # the player's AI driver, taken off while the car sits on the grid so the wheel stays straight
+var _slowjump := 0.0      # >0: slow the game by this factor from the jump lip until the car has landed (!slowjump=0.2)
+var _jump_state := 0      # 0 waiting, 1 slowed, 2 done
+var _land_hold := 0
+var _wsmooth_p := Vector3.ZERO
+var _wsmooth_t := Vector3.ZERO
+var _wsmooth_ok := false
 var _sweep := {}   # time-of-day sweep in progress: {a, b, dur, t}
 
 
 ## Runs every frame: advances a time-of-day sweep (!sweep) by recorded time, so it does not depend on the game speed.
 func _promo_tick() -> void:
-	if _sweep.is_empty() or race == null:
+	if race == null:
+		return
+	if _held_driver != null:
+		race.player.steer = 0.0
+	if _slowjump > 0.0 and is_instance_valid(race.player):
+		var pc: Car = race.player
+		if _jump_state == 0 and pc.airborne:
+			_jump_state = 1
+			race.sim_dt = _slowjump / _fps
+		elif _jump_state == 1 and not pc.airborne:
+			_jump_state = 2
+			_land_hold = 12
+		if _land_hold > 0:
+			_land_hold -= 1
+			if _land_hold == 0:
+				race.sim_dt = 1.0 / _fps
+	if _sweep.is_empty():
 		return
 	_sweep["t"] = float(_sweep["t"]) + 1.0 / _fps
 	var k := clampf(float(_sweep["t"]) / float(_sweep["dur"]), 0.0, 1.0)
@@ -72,6 +95,11 @@ func _run_shot() -> void:
 	Settings.set_value("show_fps", false)
 	Settings.set_value("time_moves", false)
 	_fps = _arg_float("--fps=", 60.0)
+	var car_arg := _promo_arg("--car=", "")
+	if car_arg != "":   # --car=<car id>: the player's car
+		for ci in Catalog.cars().size():
+			if str(Catalog.cars()[ci].get("id", "")) == car_arg:
+				Game.car_index = ci
 	var stage_i := int(_shot.get("stage", 102))
 	var rx := _promo_arg("--rx=", "")
 	if rx != "":
@@ -111,8 +139,18 @@ func _load(stage_i: int, tod: int, wx: int, start: float) -> void:
 		race._intro_t = -1.0
 		race._count = 999.0
 		race.camera.snap()
+		if race.drivers.has(race.player):   # steering held straight on the grid; !go gives the driver back
+			_held_driver = race.drivers[race.player]
+			race.drivers.erase(race.player)
 	else:
 		race.skip_to_s(start)
+		var gap := _arg_float("--gap=", 0.0)
+		if gap > 0.0:   # more room between the cars than the default grid
+			for gi in race.cars.size():
+				var gc: Car = race.cars[gi]
+				gc.place_at(start - gap * float(gi) + (0.0 if gc == race.player else 3.0), (-2.5 if gi % 2 == 0 else 2.5) if race.cars.size() > 1 else 0.0)
+				gc.vel = gc.fwd() * 22.0
+			race.camera.snap()
 	race._hud_layer.visible = false   # no HUD, no touch controls
 	race.sim_dt = 1.0 / _fps
 	race.promo_cam = true
@@ -154,7 +192,34 @@ func _command(c: String) -> void:
 			var sp := val.split("/")
 			_sweep = {"a": float(sp[0]), "b": float(sp[1]), "dur": float(sp[2]), "t": 0.0}
 		"go":   # release the cars from the grid
+			if _held_driver != null:
+				race.drivers[race.player] = _held_driver
+				_held_driver = null
 			race._count = 0.02
+		"slowjump":   # slow motion from take-off to landing of the next jump
+			_slowjump = float(val)
+			_jump_state = 0
+		"fold":   # fold all the pop-up scenery flat at once, so it unfolds in waves as the camera arrives
+			var sc: Scenery = race.stage.scenery
+			sc._up.clear()
+			for fi in sc._springs.size():
+				var fs = sc._springs[fi]
+				if fs != null:
+					fs.set_target(0.0)
+					fs.step(10.0)
+					var fp: Node3D = sc._pivots[fi]
+					fp.rotation.x = PI * 0.5
+					fp.visible = false
+		"car":   # !car=<car id> : switch the player's car (reloads the stage where it is)
+			for ci in Catalog.cars().size():
+				if str(Catalog.cars()[ci].get("id", "")) == val:
+					Game.car_index = ci
+			await _load(Game.stage_index, Game.time_of_day, Game.weather_override, race.player.s)
+		"stageid":   # !stageid=<stage id>/TOD/WX/START
+			var sp2 := val.split("/")
+			for si in Catalog.stages().size():
+				if str(Catalog.stages()[si].get("id", "")) == sp2[0]:
+					await _load(si, int(sp2[1]) if sp2.size() > 1 else 0, int(sp2[2]) if sp2.size() > 2 else 0, float(sp2[3]) if sp2.size() > 3 else 300.0)
 		"dmg":   # !dmg=front|rear|left|right
 			_dmg_routine(val)
 		"corner1":   # jump to a little before the first corner (where the drone works and the screen shows its picture)
@@ -260,9 +325,14 @@ func _shot_run(name: String, secs: float) -> void:
 		if quad == null:
 			print("PROMO warning: no drone screen on this stage")
 		else:
+			var rp: RxProps = race.stage.rx_props   # a crisper drone picture on the screen than the game needs: full HD, anti-aliased
+			if rp._feed_vp != null:
+				rp._feed_vp.size = Vector2i(1920, 1080)
+				rp._feed_vp.msaa_3d = Viewport.MSAA_4X
+				rp._feed_cam.far = 400.0
 			var qp: Vector3 = quad.global_position
 			var qz: Vector3 = quad.global_basis.z.normalized()
-			screen_cam = Transform3D(Basis.IDENTITY, qp + qz * 17.0 + Vector3(0, -1.2, 0))
+			screen_cam = Transform3D(Basis.IDENTITY, qp + qz * 12.5 + Vector3(0, -0.8, 0))
 			screen_cam = screen_cam.looking_at(qp, Vector3.UP)
 	var lit := false
 	var glide_off := 6.5
@@ -295,6 +365,10 @@ func _shot_run(name: String, secs: float) -> void:
 				cam.global_position = base + fwd * lerpf(7.0, 13.0, k) + right * lerpf(1.5, 3.5, k) + Vector3(0, 1.0, 0)
 				cam.look_at(base + Vector3(0, 0.8, 0), Vector3.UP)
 				cam.fov = 55.0
+			"frontclose":   # close, a little to one side of the nose, backing away: damage to the bonnet, bumper and doors reads clearly
+				cam.global_position = base + fwd * lerpf(4.4, 5.6, k) + right * lerpf(2.0, 2.6, k) + Vector3(0, 1.0, 0)
+				cam.look_at(base + Vector3(0, 0.7, 0) + fwd * 0.6, Vector3.UP)
+				cam.fov = 58.0
 			"glide":
 				# Beside the road, a little ahead of the car, moving along with it and looking up the road.
 				var gp := base + fwd * 15.0 + right * glide_off + Vector3(0, 1.7 + 0.5 * k, 0)
@@ -323,19 +397,39 @@ func _shot_run(name: String, secs: float) -> void:
 				var wide := _promo_arg("--wheelwide=", "") != ""   # default: square on to the sidewall, close, so the tyre printing can be read
 				var ang2 := lerpf(-0.5, 0.7, k) if wide else lerpf(-0.10, 0.10, k)
 				var dir := (out * cos(ang2) + fwd * sin(ang2)).normalized()
-				cam.global_position = wheel + dir * (1.6 if wide else lerpf(1.35, 1.1, k)) + Vector3(0, 0.15 if wide else 0.0, 0)
-				cam.look_at(wheel + Vector3(0, 0.05, 0), Vector3.UP)
+				var want_p := wheel + dir * (1.6 if wide else lerpf(1.35, 1.1, k)) + Vector3(0, 0.15 if wide else 0.0, 0)
+				if f == 0 or not _wsmooth_ok:
+					_wsmooth_p = want_p
+					_wsmooth_t = wheel
+					_wsmooth_ok = true
+				var sm := 0.06 if not wide else 0.35   # heavy smoothing: the launch shakes the wheel, the camera should not
+				_wsmooth_p = _wsmooth_p.lerp(want_p, sm)
+				_wsmooth_t = _wsmooth_t.lerp(wheel, sm)
+				cam.global_position = _wsmooth_p
+				cam.look_at(_wsmooth_t + Vector3(0, 0.05, 0), Vector3.UP)
 				cam.fov = 42.0 if wide else 36.0
 			"handon":   # cockpit view, the driver's hand switches the lamps on 40% of the way through
 				race.promo_cam = false
 				cam.force_view = ChaseCamera.COCKPIT
-				if k >= 0.4 and not lit:
+				if k >= 0.1 and not lit:
 					lit = true
 					if not car.lights_on():
 						car.toggle_headlights()
+					_sweep = {"a": 1.2, "b": 2.0, "dur": 2.0, "t": -1.0}   # the world's lights come on only after the driver's hand has flicked the switch
+			"side":   # low, square-on side view that stays level with the car: shows the wheels working on the springs (best on an open-wheel car)
+				var sp3 := base + right * 3.6 + Vector3(0, 0.55, 0) + fwd * lerpf(-0.8, 0.8, k)
+				if f == 0 or not _wsmooth_ok:
+					_wsmooth_p = sp3
+					_wsmooth_t = base
+					_wsmooth_ok = true
+				_wsmooth_p = _wsmooth_p.lerp(sp3, 0.2)
+				_wsmooth_t = _wsmooth_t.lerp(base, 0.2)
+				cam.global_position = _wsmooth_p
+				cam.look_at(_wsmooth_t + Vector3(0, 0.35, 0), Vector3.UP)
+				cam.fov = 42.0
 			"screen":
 				cam.global_transform = screen_cam
-				cam.fov = 40.0
+				cam.fov = 34.0
 			"tail":
 				cam.global_position = base - fwd * lerpf(3.2, 4.6, k) + right * lerpf(-1.0, 1.0, k) + Vector3(0, 0.55, 0)
 				cam.look_at(base + Vector3(0, 0.6, 0) - fwd * 1.2, Vector3.UP)
@@ -358,7 +452,7 @@ func _shot_run(name: String, secs: float) -> void:
 					cam.global_position = base + Vector3(sin(ang3) * lerpf(8.5, 6.0, e2), lerpf(1.2, 1.5, e2), cos(ang3) * lerpf(8.5, 6.0, e2))
 					cam.look_at(base + fwd * lerpf(3.0, 1.5, e2) + Vector3(0, 0.8, 0), Vector3.UP)
 					cam.fov = lerpf(50.0, 42.0, e2)
-		if name in ["orbit", "rise", "front", "reveal", "tail"] and race.promo_cam:
+		if name in ["orbit", "rise", "front", "frontclose", "reveal", "tail", "side"] and race.promo_cam:
 			# A camera that ends up inside scenery is pulled in towards the car until it is clear.
 			var focus := base + Vector3(0, 0.9, 0)
 			for _t in 6:

@@ -58,3 +58,9 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 - The wheel shot is square on to the sidewall so the tyre printing reads (`--wheelwide=1` for the old wide angle).
 - Assembly: `tools/promo_edit.py <recordings> <labels> <out.mp4>` cuts each clip by the frame marks in its log and joins them with wipes.
 - Not yet done: fence smash-through, mud and water spray, stadium night wide, tumbleweed and snowman cut-ins, postcard capture, music and sound.
+
+## Cut v3 notes (second feedback round)
+- Opens on the game's own title art (logo and "A cut-and-fold rally game"), then the start-line cockpit. Ends on the same art with "Available on Google Play" (text plate until the official badge file is supplied) and "Polymorphic Studio".
+- New capture options and commands: `--gap=` (space between cars), `--car=<id>` and `!car=<id>` (choose the player's car), `!stageid=<id>/TOD/WX/START`, `!slowjump=0.2` (slow motion from take-off to landing), `!fold` (folds the pop-up scenery flat so the shot shows it unfolding), shots `rise`, `side` (level side-on view for suspension), `frontclose` (close damage view). The grid hold keeps the wheel straight until `!go`, and the world's lights follow the driver's flick.
+- The drone screen feed is raised to 1920x1080 with 4x anti-aliasing for the recording only.
+- Known weak spots: the lake and canyon surface shots are partly blocked by a sign and an arch; the official Google Play badge is not in yet; no music or sound.
