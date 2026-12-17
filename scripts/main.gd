@@ -14,6 +14,12 @@ var _back: Callable = Callable()
 var _paused := false
 const SETTINGS_TABS := ["Graphics", "Controls", "Assists", "Audio & Haptics", "Debug"]
 var _settings_tab := 0
+## The Debug tab and the pause menu's Debug log are hidden until the version label on the title screen is tapped
+## DEBUG_TAPS times (see docs/debug-menu.md). Unlocking lasts until the app closes.
+const DEBUG_TAPS := 7
+var _debug_unlocked := false
+var _ver_taps := 0
+var _ver_tap_ms := 0
 const OPP_CHOICES := [3, 5, 7, 9]
 const OPP_LABELS := ["3", "5", "7", "9"]
 
@@ -297,6 +303,8 @@ func _loading_stage(sdef: Dictionary, startup := false) -> void:
 	ver.offset_right = -32
 	ver.offset_bottom = -26
 	ver.rotation = deg_to_rad(-1.5)
+	ver.mouse_filter = Control.MOUSE_FILTER_STOP
+	ver.gui_input.connect(_on_version_tap.bind(ver))
 	sky.add_child(ver)
 	if startup:
 		var boot_wait := PaperTheme.strip("Folding the paper…", 22)
@@ -685,10 +693,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_resume()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_tab_next") and menu.has_meta("tabs"):
-		_settings_tab = wrapi(_settings_tab + 1, 0, SETTINGS_TABS.size())
+		_settings_tab = wrapi(_settings_tab + 1, 0, _tab_count())
 		_settings()
 	elif event.is_action_pressed("ui_tab_prev") and menu.has_meta("tabs"):
-		_settings_tab = wrapi(_settings_tab - 1, 0, SETTINGS_TABS.size())
+		_settings_tab = wrapi(_settings_tab - 1, 0, _tab_count())
 		_settings()
 
 
@@ -801,6 +809,30 @@ func _focus_first(root: Node) -> void:
 
 
 # --- title --------------------------------------------------------------------------------------
+
+## Settings tabs on show: the last one (Debug) only once unlocked.
+func _tab_count() -> int:
+	return SETTINGS_TABS.size() if _debug_unlocked else SETTINGS_TABS.size() - 1
+
+
+## Seven quick taps on the title screen's version label unlock the debug tools until the app closes.
+func _on_version_tap(event: InputEvent, ver: Control) -> void:
+	var tapped := (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT) \
+		or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
+	if not tapped or _debug_unlocked:
+		return
+	var now := Time.get_ticks_msec()
+	_ver_taps = (_ver_taps + 1) if now - _ver_tap_ms < 1500 else 1
+	_ver_tap_ms = now
+	ver.create_tween().tween_property(ver, "scale", Vector2.ONE, 0.12).from(Vector2(1.06, 1.06))
+	if _ver_taps >= DEBUG_TAPS:
+		_debug_unlocked = true
+		Haptics.impulse(0.6)
+		GameLog.note("DEBUG", "debug menu unlocked")
+		var lbl := ver.find_children("*", "Label", true, false)
+		if not lbl.is_empty():
+			(lbl[0] as Label).text = "DEBUG ON"
+
 
 func _title() -> void:
 	get_tree().paused = false
@@ -3246,7 +3278,8 @@ func _pause_menu() -> void:
 	v.add_child(_button("Photo mode", _photo_mode, 340))
 	if race and not race.attract:
 		v.add_child(_button("Stage map", func(): _topo_view(_pause_menu), 340))
-	v.add_child(_button("Debug log", func(): _log_view(_pause_menu), 340))
+	if _debug_unlocked:
+		v.add_child(_button("Debug log", func(): _log_view(_pause_menu), 340))
 	v.add_child(_button("Settings", func():
 		_settings_return = _pause_menu
 		_settings(), 340))
@@ -3393,7 +3426,8 @@ func _settings() -> void:
 	menu.set_meta("tabs", true)
 	var top: HBoxContainer = pg["top"]
 	var tab_btns: Array = []
-	for i in SETTINGS_TABS.size():
+	_settings_tab = mini(_settings_tab, _tab_count() - 1)
+	for i in _tab_count():
 		var idx := i
 		var b := _button(SETTINGS_TABS[i], func():
 			_settings_tab = idx
@@ -4026,6 +4060,7 @@ func _parse_args() -> void:
 			_shot["path"] = a.substr(7)
 		elif a.begins_with("--tab="):
 			_settings_tab = clampi(int(a.substr(6)), 0, SETTINGS_TABS.size() - 1)   # dev: which settings tab a --view=settings shot opens on
+			_debug_unlocked = true
 		elif a.begins_with("--stage="):
 			_shot["stage"] = int(a.substr(8))
 		elif a.begins_with("--time="):

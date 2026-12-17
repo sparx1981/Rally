@@ -69,6 +69,9 @@ Read only the part of a big file you need (search first, then read a line range)
 5. `tools/stamp_build.sh`, then `godot --headless --export-debug Android build/PaperRally-<version>-test.apk`.
 6. Tell the owner what to test on the phone and which benchmark to run.
 
+- The Debug tab and pause-menu Debug log are hidden from players: tap the title-screen version label **7 times** to
+  show them until the app closes (`docs/debug-menu.md`). Keep new test and debug tools behind this unlock.
+
 ## 7. Licences and data
 
 - OmniVoice voice-pack weights are CC-BY-NC: never use them in promo material or a commercial release.
