@@ -634,6 +634,9 @@ static func note_crash_if_any(st: Dictionary, prev_unclean: bool, prev_text: Str
 	return true
 
 
+const COOL_TARGET_C := 38.0   # between runs the benchmark waits for the battery to cool to this (when the phone reports it)
+const COOL_MAX_S := 240       # ...but never longer than this per run
+
 ## Phone temperature, so a slow result can be told from a hot phone. battery in degrees C (-1 unknown), thermal status 0 none .. 6 shutdown (-1 unknown).
 static func device_temp() -> Dictionary:
 	var out := {"batt": -1.0, "thermal": -1}
@@ -712,7 +715,7 @@ static func format_report(st: Dictionary) -> String:
 				issues.append("%s: %s" % [str(r["label"]).strip_edges(), "; ".join(r.get("flags", []))])
 			lines.append("%-6s %-92s fps %3d  1%%low %3d  worst %4d ms  hitches %2d  mem %3d->%3d  vram %3d  draws %4d  s=%d  impacts=%d bumps=%d resets=%d stuck=%d" % [
 				str(r["result"]), str(r["label"]).left(92), int(r["fps"]), int(r["low1"]), int(r["worst"]), int(r["hitches"]), int(r["mem0"]), int(r["mem1"]), int(r["vram"]), int(r["draws"]), int(r["s"]),
-				int(counts.get("IMPACT", 0)), int(counts.get("BUMP", 0)), int(counts.get("RESET", 0)), int(r.get("stuck_events", 0))] + "  " + temp_text(r.get("t0", {}), r.get("t1", {})))
+				int(counts.get("IMPACT", 0)), int(counts.get("BUMP", 0)), int(counts.get("RESET", 0)), int(r.get("stuck_events", 0))] + "  " + temp_text(r.get("t0", {}), r.get("t1", {})) + ("  cooled %ds" % int(r["cooled_s"]) if r.has("cooled_s") else ""))
 			for fl in r.get("flags", []):
 				lines.append("       ! " + str(fl))
 			var trend: Array = r.get("trend", [])
