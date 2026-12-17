@@ -1144,17 +1144,3 @@ static func puddle(rng: RandomNumberGenerator) -> ArrayMesh:
 	return b.mesh()
 
 
-## Paper bird: two wing cards on a body (wings flap about the body hinge).
-static func bird_body() -> ArrayMesh:
-	var b := PaperKit.Builder.new(3)
-	var lay := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3.ZERO)
-	b.card(PaperKit.rrect(0.22, 0.8, 0.1, 0, -0.4), lay, Color("#3a3430"), {"thick": 0.04, "edge": 0.02})
-	return b.mesh()
-
-
-static func bird_wing() -> ArrayMesh:
-	var b := PaperKit.Builder.new(5)
-	var lay := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3.ZERO)
-	var w := PackedVector2Array([Vector2(0, 0.2), Vector2(0.9, -0.05), Vector2(0.75, -0.2), Vector2(0, -0.2)])
-	b.card(w, lay, Color("#efe3c8"), {"thick": 0.02, "edge": 0.025})
-	return b.mesh()

@@ -413,6 +413,3 @@ static func wobble(p: PackedVector2Array, amt: float, seed_v: int) -> PackedVect
 	return out
 
 
-static func xf_at(pos: Vector3, yaw := 0.0, pitch := 0.0, roll := 0.0) -> Transform3D:
-	var b := Basis.from_euler(Vector3(pitch, yaw, roll))
-	return Transform3D(b, pos)

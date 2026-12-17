@@ -102,31 +102,6 @@ static func sticky(title: String, body: String, signature := "", fs := 30) -> Pa
 	return p
 
 
-## A tan card with a bold heading and `lines` of "LABEL: value" below: the records and conditions notes.
-static func note_card(heading: String, lines: Array) -> PanelContainer:
-	var p := PanelContainer.new()
-	var sb := PaperBox.make(Color("#ead9b2"), Color("#b99a66"), {"radius": 3.0, "amp": 1.3, "step": 12.0, "shadow": 1.0, "light": 0.7, "fold": 20.0, "crumple": true, "margins": Vector4(22, 10, 22, 12)})
-	p.add_theme_stylebox_override("panel", sb)
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 0)
-	p.add_child(v)
-	var h := Label.new()
-	h.text = heading.to_upper()
-	h.add_theme_font_override("font", PaperCraft.font("cond", 800))
-	h.add_theme_font_size_override("font_size", 26)
-	h.add_theme_color_override("font_color", PaperCraft.INK)
-	v.add_child(h)
-	for ln in lines:
-		var l := Label.new()
-		l.text = str(ln).to_upper()
-		l.add_theme_font_override("font", PaperCraft.font("cond", 600))
-		l.add_theme_font_size_override("font_size", 20)
-		l.add_theme_color_override("font_color", Color("#3d2c1c"))
-		v.add_child(l)
-	return p
-
-
 ## A cut-paper rosette with two ribbon tails: the medal on the stage-complete screen. `tier` 0 gold, 1 silver, 2 bronze, 3 none.
 class Medal:
 	extends Control

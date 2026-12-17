@@ -263,8 +263,3 @@ static func circuits() -> Array:
 	]
 
 
-static func by_id(id: String) -> Dictionary:
-	for c in circuits():
-		if c.id == id:
-			return c
-	return {}

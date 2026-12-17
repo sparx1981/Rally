@@ -4,8 +4,6 @@ extends Control
 
 var level := 0
 var _seed := 7
-var _drawn := -1
-var _stars: Array = []   # [origin, [[end points...], ...]]
 
 
 func _ready() -> void:

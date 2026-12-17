@@ -46,7 +46,6 @@ var helix := {}   # a corkscrew: {center, R, i0, i1, s0, s1} - the road winds up
 var chapters: Array = []
 
 
-
 ## Pre-generated layouts ship in res://data/tracks (same seed and settings = same road), so phones
 ## never pay for the self-avoiding search; anything else is generated and cached in user://.
 static func cache_key(seed_v: int, target_len: float, twist: float) -> String:
@@ -227,7 +226,6 @@ func _register_stacked_bridge() -> void:
 		"water_y": 0.0, "channel": 0.0, "dry": true, "stacked": true})
 	bridges.sort_custom(func(a, b): return a.s < b.s)
 	notes.append({"s0": lower - 7.0, "s1": lower + 7.0, "kind": "underpass", "dir": 0.0, "sev": 0, "hairpin": false})
-
 
 
 func on_stacked_span(station: float, margin := 0.0) -> bool:
@@ -758,17 +756,6 @@ func ideal_time(a_lat: float, a_brake: float, a_acc: float, v_top: float) -> flo
 	return t
 
 
-## Pace note for the next corner within `ahead` units of s, or {}.
-func next_corner(s: float, ahead: float) -> Dictionary:
-	for c in corners:
-		if c["s1"] < s:
-			continue
-		if c["s0"] - s > ahead:
-			return {}
-		return c
-	return {}
-
-
 # --- altitude -------------------------------------------------------------------------------------
 
 ## Road altitude: an overall climb (Monte-Carlo-style cols), rolling undulation at two wavelengths
@@ -1035,14 +1022,6 @@ func _bump(f: Dictionary, s: float) -> float:
 		var t := (s - s0) / (sc - s0)
 		return h * t * t * (3.0 - 2.0 * t)
 	return h * (1.0 - (s - sc) / (float(f["s1"]) - sc))
-
-
-func height_at(s: float, lat: float) -> float:
-	if absf(lat) > width * 0.5 + 0.1:
-		return 0.0
-	var f := _sample_at(s)
-	var i := int(f)
-	return lerpf(heights[i], heights[i + 1], f - i)
 
 
 func road_h_i(i: int) -> float:

@@ -18,7 +18,6 @@ const STEPS := [
 ]
 const END_T := 21.0
 const INK := Color("#2c2018")
-const KRAFT_EDGE := Color("#8c6d46")
 
 var _t := 0.0
 var _title: Label

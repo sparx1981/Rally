@@ -622,7 +622,6 @@ func start_hero() -> void:
 
 
 var _hero_side := 1.0
-var _hero_off := 4.2
 
 
 ## True when no solid prop (tree, rock, house) stands within r metres of p.
@@ -931,7 +930,6 @@ func _update_circuit(car: Car) -> void:
 
 var _lap_start := 0.0
 var _minimap_ready := false
-var _tt_sub_key := ""
 var _splits_best := [0.0, 0.0, 0.0, 0.0]
 var _splits_now := [0.0, 0.0, 0.0, 0.0]
 var _best_lap := INF

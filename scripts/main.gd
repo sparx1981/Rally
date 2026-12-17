@@ -1186,15 +1186,6 @@ func _weather_style(kind: String) -> StyleBoxFlat:
 	return PaperTheme.box(col)
 
 
-## Short surface line shown on a location's card.
-const STAGE_BADGES := {
-	"meadow": "GRAVEL • ROLLING LANES", "canyon": "GRAVEL • ROCKY CLIMBS", "gorge": "GRAVEL • STONE GORGE",
-	"autumn": "GRAVEL • FOREST RIDGE", "moor": "GRAVEL • OPEN MOORLAND", "pinewood": "GRAVEL • DENSE PINES",
-	"harbour": "COBBLES • COASTAL VILLAGE", "alpine": "SNOW • HAIRPIN CLIMB", "lakes": "ICE • FROZEN LAKES",
-	"taiga": "SNOW • TWILIGHT FOREST", "cliffs": "GRAVEL • CLIFFTOP ROAD", "arena": "SAND • CLOSED CIRCUIT",
-}
-
-
 func _navigation_tip(noun: String) -> String:
 	if MenuCards.controller_present():
 		return "Tip: Use your controller or arrow keys to navigate."

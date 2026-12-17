@@ -7,8 +7,6 @@ extends Node3D
 ## The toggle exists so the pop-up effect can be judged for distraction and performance.
 
 const CHUNK := 160.0
-const RISE_AHEAD := 70.0
-const FALL_BEHIND := 34.0
 const CHAPTER_BLEND := Vector4(0.30, 0.37, 0.63, 0.72)
 
 var track: Track
@@ -826,20 +824,6 @@ func _process(delta: float) -> void:
 				n.global_transform.basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI * 0.5)
 				t["rest"] = true
 		t["vel"] = v
-
-
-## Solid obstacles near p (for car collisions): Array of [x, z, r].
-func solids_near(p: Vector2) -> Array:
-	var out: Array = []
-	var c := Vector2i(floori(p.x / 8.0), floori(p.y / 8.0))
-	for dx in range(-1, 2):
-		for dy in range(-1, 2):
-			var key := Vector2i(c.x + dx, c.y + dy)
-			if obstacles.has(key):
-				for o in obstacles[key]:
-					if float(o[2]) > 0.0:
-						out.append(o)
-	return out
 
 
 var lights_on := false

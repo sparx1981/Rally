@@ -586,11 +586,6 @@ static func save_state(st: Dictionary) -> void:
 		f.close()
 
 
-static func clear_state() -> void:
-	if FileAccess.file_exists(STATE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(STATE_PATH))
-
-
 ## Called at start-up: if a test was running when the game last ended without a clean exit, that scenario is a crash.
 static func note_crash_if_any(st: Dictionary, prev_unclean: bool, prev_text: String) -> bool:
 	if st.is_empty() or not bool(st.get("active", false)) or not bool(st.get("in_scenario", false)):

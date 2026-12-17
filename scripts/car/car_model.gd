@@ -7,7 +7,6 @@ extends RefCounted
 const Concepts := preload("res://scripts/car/concept_coachwork.gd")
 const Coachwork := preload("res://scripts/car/coachwork.gd")
 
-const WHEEL_R := 0.4
 
 ## Shape table. Profiles are side views (z forward, y up) built from: L length, W width, low body
 ## height, nose (height at the front tip), bon (bonnet length), tail (height at the rear tip), deck
@@ -79,9 +78,6 @@ const DASHBOARDS := {
 	"celica": [-0.03, 2, "#d8e2dc", "#3c4a40"], "patrol": [-0.12, 3, "#d8d6c0", "#4a4a44"]
 
 }
-
-
-
 
 
 # Speedometer offset, tachometer offset, vertical stagger and shoulder cut of the binnacle.
@@ -1204,7 +1200,6 @@ static func _fold_overhang(b: PaperKit.Builder, L: float, taper: Vector2) -> voi
 			b.v[i] = point
 
 
-
 ## Printed graphics share the same coordinates on procedural and baked exteriors.
 static func livery_mesh(car: Dictionary, number: int) -> ArrayMesh:
 	var style := str(car["style"])
@@ -1443,7 +1438,6 @@ static func _buggy(b: PaperKit.Builder, P: Dictionary, body_c: Color, acc: Color
 	b.card(PackedVector2Array([Vector2(0, 0), Vector2(0.27, 0.08), Vector2(0, 0.15)]), Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(W * 0.3, top + 0.49, -0.6)), Color("#e8b04a"), {"thick": 0.01, "edge": 0.0, "lip": 0.0})
 
 
-
 ## Trophy truck: an open bed with sides behind the cab and a spare wheel.
 static func _truck_bed(b: PaperKit.Builder, P: Dictionary, body_c: Color, acc: Color) -> void:
 	var L: float = P["L"]
@@ -1643,7 +1637,6 @@ static func _wheel_mesh(hub: Color, r: float, width: float, style: String) -> Ar
 				var xf := Transform3D(Basis(Vector3.RIGHT,a),Vector3(side_x*width*.24,cos(a)*r,sin(a)*r))
 				b.box(Vector3.ZERO,Vector3(width*.47,.065,.11),xf,Color("#252729"))
 	return b.mesh(true)
-
 
 
 # One shared, opaque mesh per body style. Local origin is the helmet centre.

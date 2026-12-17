@@ -37,10 +37,6 @@ var _air_time := 0.0
 var dev_air := -1.0      # dev: force the effect for a render
 
 
-func gear_kick() -> void:
-	_gear_kick = 1.0
-
-
 func punch(amount: float) -> void:
 	_punch = maxf(_punch, clampf(amount, 0.0, 1.0))
 var _init_done := false

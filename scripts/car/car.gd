@@ -19,7 +19,6 @@ const BRAKE := 28.0
 const DISPLAY_KPH := 4.6
 const DISPLAY_MPH := 2.9
 const HANDBRAKE_DRAG := 3.6   # was 14: stopped the car faster than the pedal and killed powerslides
-const RADIUS := 1.55
 const GEAR_TORQUE := [1.0, 1.0, 0.88, 0.77, 0.69, 0.62]
 const GEARS := [0.0, 8.0, 14.0, 20.0, 26.0, 31.0]
 const GRAVITY := 22.0
@@ -109,7 +108,6 @@ var _has_prev_gh := false
 var _body: Node3D
 var _wheels: Array = []
 var _spin := 0.0
-var _last_puddle := false
 var _contact: MeshInstance3D
 var _rival_engine: RecordedEngine
 
@@ -1790,7 +1788,6 @@ func _loosen_trim(zone: String, x: float) -> void:
 	_body.add_child(mount.node)
 	flap.reparent(mount.node,false)
 	_mounts["wing"] = mount
-
 
 
 const DamageJob := preload("res://scripts/car/damage_job.gd")
