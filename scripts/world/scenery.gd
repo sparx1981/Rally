@@ -1022,6 +1022,17 @@ func _contact_resources() -> void:
 		_contact_mesh.size = Vector2(1, 1)
 
 
+const SMALL_H := 1.6   # props lower than this (bushes, flowers, small signs) are left out of the rear mirror
+
+
+## Puts a prop (and its labels, far and shadow forms) on the layer the rear mirror does not draw.
+func _mark_small(n: Node) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).layers = RearMirror.SMALL_LAYER
+	for c in n.find_children("*", "GeometryInstance3D", true, false):
+		(c as GeometryInstance3D).layers = RearMirror.SMALL_LAYER
+
+
 func _build_chunk(cid: int) -> void:
 	var node := Node3D.new()
 	_content.add_child(node)
@@ -1083,6 +1094,8 @@ func _build_chunk(cid: int) -> void:
 			# The soft contact pool under each prop is drawn by one shared MultiMesh (_pool_step), not one node per piece.
 			_pool_rect[i] = _contact_rect(str(pl["kind"]), far_info)
 			_make_labels(mi, lib[pl["kind"]][pl["var"]], pl.get("text", ""))
+			if float(far_info.get("h", 9.0)) < SMALL_H:
+				_mark_small(pivot)
 			pivot.rotation.x = PI * 0.5
 			pivot.visible = false
 			node.add_child(pivot)
@@ -1150,7 +1163,11 @@ func _build_chunk(cid: int) -> void:
 				fmi2.visibility_range_begin = gfd
 				fmi2.visibility_range_end = draw_distance + CHUNK * 0.5
 				fmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if float(group_info.get("h", 9.0)) < SMALL_H:
+					fmi2.layers = RearMirror.SMALL_LAYER
 				node.add_child(fmi2)
+			if float(group_info.get("h", 9.0)) < SMALL_H:
+				_mark_small(mmi)
 			node.add_child(mmi)
 			var grect := _contact_rect(str(placements[arr[0]]["kind"]), group_info)
 			if grect.z > 0.0:
@@ -1169,6 +1186,7 @@ func _build_chunk(cid: int) -> void:
 				cmi.position = center
 				cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				cmi.visibility_range_end = 90.0
+				cmi.layers = RearMirror.SMALL_LAYER
 				node.add_child(cmi)
 	_chunk_fx[cid] = _make_fx(members, node)
 
@@ -1186,6 +1204,7 @@ func _pool_step(center: Vector2) -> void:
 		_pool_mmi.multimesh = mm
 		_pool_mmi.material_override = _contact_mat
 		_pool_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_pool_mmi.layers = RearMirror.SMALL_LAYER
 		_pool_mmi.extra_cull_margin = 4000.0   # instances are scattered over the whole stage; never cull the batch as one box
 		_content.add_child(_pool_mmi)
 	var mm := _pool_mmi.multimesh

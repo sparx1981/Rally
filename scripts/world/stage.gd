@@ -514,6 +514,7 @@ func _make_lights() -> void:
 	key_light.shadow_normal_bias = 1.2
 	key_light.directional_shadow_max_distance = 70.0
 	key_light.directional_shadow_fade_start = 0.85
+	key_light.layers = RearMirror.SUN_LAYER   # the rear mirror leaves this light out and uses its own shadowless copy
 	add_child(key_light)
 	fill_light = DirectionalLight3D.new()
 	fill_light.shadow_enabled = false
@@ -3634,6 +3635,7 @@ func _make_ambient() -> void:
 	p.scale_amount_max = 1.0 if snowy_loc else 0.8
 	p.position = Vector3(0, 2.0, 0)
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.layers = RearMirror.SMALL_LAYER
 	weather_fx.add_child(p)
 	p.emitting = true
 
@@ -3688,6 +3690,7 @@ func _make_leaves() -> void:
 	g.colors = PackedColorArray([Color("#c8553d"), Color("#e8a040"), Color("#d0682e"), Color("#a8452e"), Color("#e8c05a")])
 	lp.color_initial_ramp = g
 	lp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lp.layers = RearMirror.SMALL_LAYER
 	weather_fx.add_child(lp)
 	_wind_leaves = lp
 
@@ -3761,6 +3764,7 @@ func _make_weather(rebuild := false) -> void:
 	_particles.amount = int(_particles.get_meta("base_amount"))
 	_particles.preprocess = _particles.lifetime
 	_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_particles.layers = RearMirror.SMALL_LAYER
 	weather_fx.add_child(_particles)
 
 

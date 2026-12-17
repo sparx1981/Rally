@@ -9,10 +9,16 @@ extends Control
 const QUALITY := [
 	{},
 	{"w": 224, "dt": 1.0 / 12.0, "far": 40.0},
-	{"w": 320, "dt": 1.0 / 20.0, "far": 70.0},
+	{"w": 320, "dt": 1.0 / 20.0, "far": 50.0},
 	{"w": 448, "dt": 0.0, "far": 120.0},
 ]
 const ASPECT := 3.4
+## Render layers: the mirror camera leaves out the shadowed sun (it uses its own shadowless copy, so no shadow pass is
+## drawn for it) and the small props and weather particles. Bits above 20 are outside every other camera's default mask.
+const SMALL_LAYER := 1 << 17
+const SUN_LAYER := 1 << 18
+const MIRROR_SUN_LAYER := 1 << 22
+const MIRROR_MASK := (0xFFFFF & ~(SMALL_LAYER | SUN_LAYER)) | MIRROR_SUN_LAYER
 const NAMES := ["Low", "Medium", "High"]   # quality; storage index is 1..3
 const VIEW_NAMES := ["Off", "Virtual", "Real"]   # setting "mirror_view"
 
@@ -25,6 +31,7 @@ var _clock := 0.0
 var _want := false
 var _real := false
 var _glass_mat: StandardMaterial3D
+var _sun: DirectionalLight3D
 
 
 func _ready() -> void:
@@ -85,7 +92,12 @@ func _build(q: int) -> void:
 		_cam = Camera3D.new()
 		_cam.fov = 62.0
 		_cam.near = 0.5
+		_cam.cull_mask = MIRROR_MASK
 		_vp.add_child(_cam)
+		_sun = DirectionalLight3D.new()
+		_sun.shadow_enabled = false
+		_sun.layers = MIRROR_SUN_LAYER
+		_vp.add_child(_sun)
 		_cam.current = true
 		_tex.texture = _vp.get_texture()
 	var w := int(spec["w"])
@@ -114,12 +126,29 @@ func _process(dt: float) -> void:
 	# Mounted on the rear of the roof line, looking straight back along the car's own pitch and roll.
 	var xf := car.global_transform
 	_cam.global_transform = Transform3D(xf.basis, xf.origin + xf.basis * Vector3(0.0, 1.2, -2.3))
+	_follow_sun()
 	var spec: Dictionary = QUALITY[_quality]
 	if float(spec["dt"]) > 0.0:
 		_clock += dt
 		if _clock >= float(spec["dt"]):
 			_clock = 0.0
 			_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+## The mirror's own sun matches the stage's key light (direction, colour, strength) but casts no shadows.
+func _follow_sun() -> void:
+	var st: Variant = car.get("stage")
+	if _sun == null or st == null or not is_instance_valid(st):
+		return
+	var key: DirectionalLight3D = (st as Object).get("key_light")
+	if key == null:
+		_sun.visible = false
+		return
+	_sun.visible = key.visible
+	_sun.global_basis = key.global_basis
+	_sun.light_color = key.light_color
+	_sun.light_energy = key.light_energy
+	_sun.light_indirect_energy = key.light_indirect_energy
 
 
 func _draw() -> void:

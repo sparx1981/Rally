@@ -56,6 +56,19 @@ func _run_shot() -> void:
 	if OS.get_cmdline_user_args().has("--lightgroups"):
 		print("PP lightgroups ", groups, " fixtures=", Stage._fixture_lights.size())
 	print("PP preset=%s frame_ms=%.2f draws=%d prims=%d shadow_draws=%d shadow_prims=%d nodes=%d lights=%d" % [pre, ms, draws, prims, sdraws, sprims, Performance.get_monitor(Performance.OBJECT_NODE_COUNT), lights])
+	for vp_node: Node in get_tree().root.find_children("*", "SubViewport", true, false):
+		var sv := vp_node as SubViewport
+		var rid := sv.get_viewport_rid()
+		print("PP subviewport %s size=%s update=%d draws=%d shadow_prims=%d" % [str(sv.get_path()).right(60), str(sv.size), sv.render_target_update_mode,
+			RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+			RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)])
+	var mrid := get_viewport().get_viewport_rid()
+	print("PP main viewport draws=%d shadow_prims=%d" % [RenderingServer.viewport_get_render_info(mrid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		RenderingServer.viewport_get_render_info(mrid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)])
+	for l: Node in get_tree().root.find_children("*", "Light3D", true, false):
+		var lt := l as Light3D
+		if lt.shadow_enabled and lt.is_visible_in_tree():
+			print("PP shadowed light %s %s layers=%d" % [lt.get_class(), str(lt.get_path()).right(50), lt.layers])
 	if _shot.has("path") and OS.get_cmdline_user_args().has("--png"):
 		get_viewport().get_texture().get_image().save_png(_shot["path"])
 	get_tree().quit()

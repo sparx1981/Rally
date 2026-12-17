@@ -1197,11 +1197,28 @@ func enable_lights(shadows: bool, night := false) -> void:
 		# shadow pass cost roughly three times the first in testing.
 		sl.shadow_enabled = beam_shadow and main_lens and not shadow_given
 		shadow_given = shadow_given or sl.shadow_enabled
+		if sl.shadow_enabled:
+			# The shadowed lamp only reaches the near road: its shadow map then holds the few props within about 26 m
+			# instead of every tree down a 72 m cone. The other lamp carries the long throw (boosted below).
+			sl.spot_range = SHADOW_LAMP_RANGE
+			sl.light_energy *= 0.75
+			sl.set_meta("near_lamp", true)
 		sl.shadow_bias = 0.08
 		sl.position = mount
 		sl.rotation = Vector3(-0.085, PI + signf(mount.x)*0.035, 0.0)
 		_body.add_child(sl)
 		_lights.append(sl)
+	var pods := night and Settings.fx_level() >= 2 and str(stats.get("style", "")) in POD_STYLES
+	for node in _lights:
+		var beam := node as SpotLight3D
+		if beam == null or beam.has_meta("near_lamp") or beam.position.z < half_len - 0.10:
+			continue
+		if shadow_given:
+			beam.light_energy *= 1.45   # the long-throw lamp makes up for the shadowed lamp's shorter reach
+		if pods:
+			# Roof/bumper spot pods add reach to the main beam instead of being two more 105 m lights of their own.
+			beam.spot_range = POD_BEAM_RANGE
+			beam.light_energy *= 1.3
 	if Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--nodust") and stage.kind() == "dry":
 		_make_headlight_dust(lamp, night)
 	if LightHalo.enabled():
@@ -1229,7 +1246,7 @@ func enable_lights(shadows: bool, night := false) -> void:
 	if LightHalo.enabled():
 		_make_beam_cones(mounts)
 		_update_beam_cones(1.0 if night else 0.0)
-	if night and Settings.fx_level() >= 2 and str(stats.get("style", "")) in POD_STYLES:
+	if pods:
 		_make_pod_lamps(lamp)
 	if night and Settings.fx_level() >= 1:
 		var under := OmniLight3D.new()
@@ -1248,6 +1265,8 @@ func enable_lights(shadows: bool, night := false) -> void:
 	_lights.append(tail)
 
 
+const SHADOW_LAMP_RANGE := 26.0   # m: how far the one shadow-casting headlamp reaches
+const POD_BEAM_RANGE := 100.0     # m: main beam reach on cars with spot pods (the pods themselves are glow only)
 const POD_STYLES := ["quattro", "stratos", "groupb_rwd", "t16", "integrale", "evo", "impreza", "wrc", "rally1", "rally2", "groups", "escort", "cossie", "e36", "gtv6", "m1", "capri"]
 var _beam_cones: Array = []
 var _beam_cone_mat: ShaderMaterial
@@ -1338,17 +1357,7 @@ func _make_pod_lamps(lamp: Vector3) -> void:
 		lens.position = at + Vector3(0, 0, 0.065)
 		lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_body.add_child(lens)
-		var sl := SpotLight3D.new()
-		sl.light_color = Color("#fff0d4")
-		sl.light_energy = 9.0
-		sl.spot_range = 105.0
-		sl.spot_angle = 9.0
-		sl.spot_angle_attenuation = 1.6
-		sl.shadow_enabled = false
-		sl.position = at + Vector3(0, 0, 0.08)
-		sl.rotation = Vector3(-0.05, PI - sx * 0.01, 0.0)
-		_body.add_child(sl)
-		_lights.append(sl)
+		# No real light here: the main beam takes the pods' extra reach (see enable_lights); the lens and glow remain.
 		if LightHalo.enabled():
 			var hl := LightHalo.make(Color("#fff4dc"), 1.2, 0.8)
 			hl.position = at + Vector3(0, 0, 0.1)
