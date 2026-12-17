@@ -105,3 +105,7 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 
 ## Cut v11 notes
 - Suspension scene: the front-on spring close-up is gone. The side dolly is kept and now settles, smoothly, at a side-above view of the front-left spring (`--spoff=0.8/1.4/0.3 --spfov=40 --e6a=0.30 --e6b=0.62`), with the coil clear of the strut and pod.
+
+## Cut v12 notes
+- Suspension scene now runs over a real rough section of Pinewood (mud patches then a crest, `--start=3300`). The spring view is held in a steady frame that follows only the car's position and heading (`--level=1`, `--spoff=1.0/1.7/0.6 --spfov=48`), so body roll, spring travel and steering visibly move inside the picture instead of riding rigidly with the body. Last 12 frames trimmed.
+- `!probe` now also lists a stage's features and loose-surface patches.

@@ -53,6 +53,9 @@ var _dr_hold := Vector3.ZERO
 var _heat_hold := 0.0   # >0: every car's brake discs are kept at this heat, fading slowly (!heat=1)
 var _wsmooth_p := Vector3.ZERO
 var _wsmooth_t := Vector3.ZERO
+var _spr_local := Vector3.ZERO
+var _spr_h := 0.0
+var _lvl_y := 0.0
 var _wsmooth_ok := false
 var _fun_h := 0.0   # funnel shot: the camera's smoothed heading
 var _fun_ok := false
@@ -306,6 +309,10 @@ func _command(c: String) -> void:
 			for n in ptr.notes:
 				if str(n.get("kind", "")) == "underpass":
 					print("PROMO probe underpass s0=%.0f s1=%.0f" % [float(n["s0"]), float(n["s1"])])
+			for pf: Dictionary in ptr.features:
+				print("PROMO probe feature ", str(pf["type"]), " s0=", pf.get("s0"), " s1=", pf.get("s1"), " h=", pf.get("h"))
+			for pp: Dictionary in ptr.patches:
+				print("PROMO probe patch ", pp["kind"], " s0=%.0f s1=%.0f" % [float(pp["s0"]), float(pp["s1"])])
 			for pc in ptr.corners:
 				print("PROMO probe corner s0=%.0f s1=%.0f dir=%s sev=%s" % [float(pc["s0"]), float(pc["s1"]), str(pc["dir"]), str(pc["sev"])])
 			for si in range(0, int(ptr.length), 40):
@@ -723,6 +730,7 @@ func _shot_run(name: String, secs: float) -> void:
 				var want5 := side2.lerp(near2, e5) + Vector3(0, 0.5 * sin(e5 * PI), 0)
 				var aim5 := base.lerp(wl2, e5) + Vector3(0, 0.3, 0)
 				var fov5 := lerpf(42.0, 62.0, e5)
+				var e6_amt := smoothstep(float(_promo_arg("--e6a=", "0.60")), float(_promo_arg("--e6b=", "0.80")), k)
 				var sus = car._model.get("suspension")
 				if sus != null:
 					var xf: Transform3D = sus.shocks.get_instance_transform(0)
@@ -731,6 +739,17 @@ func _shot_run(name: String, secs: float) -> void:
 					var e6 := 1.0 if _promo_arg("--spforce=", "0") == "1" else smoothstep(float(_promo_arg("--e6a=", "0.60")), float(_promo_arg("--e6b=", "0.80")), k)
 					var cam_local: Vector3 = car.global_transform.affine_inverse() * spring_c
 					var spring_cam: Vector3 = car.global_transform * (cam_local + Vector3(float(spo[0]) * signf(cam_local.x), float(spo[1]), float(spo[2])))
+					if f == 0 or _spr_local == Vector3.ZERO:
+						_spr_local = cam_local
+						_spr_h = car.h
+						_lvl_y = base.y
+					if _promo_arg("--level=", "1") == "1":
+						# A steady frame that follows the car's position and heading only: the body, spring and wheel then visibly bounce and steer inside the picture.
+						_spr_h = lerp_angle(_spr_h, car.h, 0.25)
+						_lvl_y = lerpf(_lvl_y, base.y, 0.05)
+						var lvl := Transform3D(Basis(Vector3.UP, _spr_h), Vector3(base.x, _lvl_y, base.z))
+						spring_cam = lvl * (_spr_local + Vector3(float(spo[0]) * signf(_spr_local.x), float(spo[1]), float(spo[2])))
+						spring_c = lvl * _spr_local
 					want5 = want5.lerp(spring_cam, e6)
 					aim5 = aim5.lerp(spring_c, e6)
 					fov5 = lerpf(fov5, float(_promo_arg("--spfov=", "18")), e6)
@@ -741,7 +760,7 @@ func _shot_run(name: String, secs: float) -> void:
 					_wsmooth_t = offt5
 					_wsmooth_ok = true
 				cam.near = 0.05
-				var sm5 := 0.15 if k < 0.6 else 0.5   # on the spring the camera rides rigidly with the car, so the spring's travel shows
+				var sm5 := lerpf(0.15, 1.0, e6_amt * e6_amt)   # on the spring the camera rides rigidly with the car, so the spring's travel shows
 				_wsmooth_p = _wsmooth_p.lerp(off5, sm5)
 				_wsmooth_t = _wsmooth_t.lerp(offt5, sm5)
 				cam.global_position = base + _wsmooth_p
