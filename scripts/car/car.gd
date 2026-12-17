@@ -2272,6 +2272,13 @@ func cockpit(show: bool) -> void:
 	_light_prev = -1
 	if not _cockpit.is_empty():
 		_cockpit["root"].visible = show
+		if show and bool(Settings.g("interior_simple")):
+			# Only the big shell and fascia shade the cabin; the wheel, arms and small fittings cast no sun shadow.
+			for g: Node in (_cockpit["root"] as Node).find_children("*", "GeometryInstance3D", true, false):
+				var gi := g as GeometryInstance3D
+				var sz := gi.get_aabb().size
+				if maxf(sz.x, maxf(sz.y, sz.z)) < 1.2:
+					gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if stage != null:
 		stage.set_cockpit_view(show)
 	_exterior_cabin.visible = not show
@@ -2946,8 +2953,10 @@ func _sync_visual(delta: float) -> void:
 		if stage != null and stage.tod == 2:
 			dark_k = maxf(dark_k, 0.9)
 		var dg: MultiMesh = _cockpit["dial_glow"]
+		var gcols: Array = _cockpit.get("glow_cols", [])
 		for di in int(_cockpit["dial_n"]):
-			dg.set_instance_color(di, Color(1.0, 0.72, 0.38, 1.0) * (0.55 * dark_k))
+			var gc: Color = gcols[di] if di < gcols.size() else Color(1.0, 0.72, 0.38)
+			dg.set_instance_color(di, Color(gc.r, gc.g, gc.b, 1.0) * (0.55 * dark_k))
 		(_cockpit["map_glow"] as StandardMaterial3D).albedo_color = Color(1.0, 0.82, 0.5, 1.0) * (0.45 * dark_k)
 		var lit := clampi(1 + floori((acoustic_rpm - 4200.0) / 525.0), 0, 5) if gear > 0 else 0
 		leds.visible_instance_count = lit

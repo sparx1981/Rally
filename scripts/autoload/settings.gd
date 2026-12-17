@@ -27,6 +27,9 @@ var data := {
 	"car_real_lights": true, "car_shadows": true,   # test toggles: the car's own lights and shadow
 	"dbg_shadow_proxy": true,   # test toggle: trees and bushes cast shadows from a simplified copy
 	"dbg_pools": true,         # test toggle: soft contact pools under props
+	"lamps_road_only": false,   # preview switch: street and stadium lamps light only the road and ground
+	"eye_shadow_short": false,  # preview switch: sun shadows reach 35 m in cockpit, bonnet and low views
+	"interior_simple": false,   # preview switch: small interior parts cast no sun shadows
 	"scene_lights": true,      # test toggle: lamps, windows and floodlights in the scenery
 	"popups": true,            # pop-up / unfolding scenery animation (test toggle)
 	"fps": 60, "show_fps": false, "debug_hud": false, "speed_fx": true, "season": 0, "benchmarked": false, "joker_intro_seen": false, "light_halos": true, "drone_screen": true,

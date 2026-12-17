@@ -40,6 +40,7 @@ static var _no_recv := {}
 ## Android: roads, ground and surface patches never cast shadows (their shadow pass crashes the Adreno shader compiler; they are
 ## flat, so nothing visible is lost).
 static func terrain_cast(mi: GeometryInstance3D) -> void:
+	mi.layers |= GROUND_LAYER
 	if OS.has_feature("android"):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -466,9 +467,15 @@ func set_cockpit_view(on: bool) -> void:
 	_apply_cockpit_shadow_focus()
 
 
+var _shadow_far_base := 70.0
+const EYE_SHADOW_FAR := 35.0   # m: sun shadow reach in cockpit, bonnet and low views with "eye_shadow_short"
+
+
 func _apply_cockpit_shadow_focus() -> void:
 	if key_light == null:
 		return
+	var eye := cockpit_view or _bonnet
+	key_light.directional_shadow_max_distance = minf(_shadow_far_base, EYE_SHADOW_FAR) if eye and bool(Settings.g("eye_shadow_short")) else _shadow_far_base
 	if key_light.directional_shadow_mode == DirectionalLight3D.SHADOW_ORTHOGONAL:
 		if cockpit_view:
 			key_light.directional_shadow_max_distance = 9.0
@@ -536,6 +543,7 @@ static func fade_far_light(lamp: Light3D, begin := 70.0, length := 18.0) -> void
 static var _fixture_lights: Array = []
 const FIXTURE_BUDGET := 4   # fixed lamps that may light the world at once; the car's lamps use the rest of the 12 per surface
 const ALL_LAYERS := 0xFFFFF
+const GROUND_LAYER := 1 << 16   # road and terrain: with "lamps_road_only" the fixed lamps light only these (one extra pass each, not one per prop)
 
 
 func _budget_fixture_lights(focus: Vector3) -> void:
@@ -549,7 +557,11 @@ func _budget_fixture_lights(focus: Vector3) -> void:
 			l.visible = false
 			l.light_cull_mask = 0
 		return
+	var lit_mask: int = GROUND_LAYER if bool(Settings.g("lamps_road_only")) else ALL_LAYERS
 	if live.size() <= FIXTURE_BUDGET:
+		for l: Light3D in live:
+			if l.light_cull_mask != lit_mask:
+				l.light_cull_mask = lit_mask
 		return
 	var ranked: Array = []
 	for l: Light3D in live:
@@ -565,7 +577,7 @@ func _budget_fixture_lights(focus: Vector3) -> void:
 	for k in ranked.size():
 		var l: Light3D = ranked[k][1]
 		# A lamp outside the budget stays in the scene but lights no surface (an empty cull mask is not paired with any mesh).
-		var want: int = ALL_LAYERS if k < FIXTURE_BUDGET else 0
+		var want: int = lit_mask if k < FIXTURE_BUDGET else 0
 		if l.light_cull_mask != want:
 			l.light_cull_mask = want
 
@@ -578,7 +590,7 @@ static func configure_local_light(lamp: Light3D) -> void:
 	lamp.distance_fade_begin = 70.
 	lamp.distance_fade_length = 18.
 	lamp.distance_fade_shadow = 22.
-	lamp.shadow_enabled = int(Settings.g("shadows")) >= 2 and not OS.has_feature("android") and not Settings.no_shadow_lights()
+	lamp.shadow_enabled = int(Settings.g("shadows")) >= 2 and not OS.has_feature("android") and not OS.get_cmdline_user_args().has("--phonelike") and not Settings.no_shadow_lights()
 	lamp.shadow_opacity = .68
 
 
@@ -963,7 +975,8 @@ func _apply_lighting(phase: float) -> void:
 	var low_sun := 1.0 - smoothstep(10.0, 40.0, altitude)
 	key_light.shadow_blur = lerpf(1.6, 3.4, low_sun) if Settings.fx_level() >= 1 else 1.6
 	var shade_far := 48.0 if int(Settings.g("shadows")) <= 1 else 75.0
-	key_light.directional_shadow_max_distance = lerpf(shade_far, shade_far * 1.6, low_sun) if Settings.fx_level() >= 1 else shade_far
+	_shadow_far_base = lerpf(shade_far, shade_far * 1.6, low_sun) if Settings.fx_level() >= 1 else shade_far
+	key_light.directional_shadow_max_distance = _shadow_far_base
 	_apply_cockpit_shadow_focus()
 	fill_light.light_color = wx.fill
 	fill_light.light_energy = float(wx.fill_e) * 1.7
@@ -1014,6 +1027,8 @@ func _make_ground() -> void:
 	holder.name = "Terrain"
 	add_child(holder)
 	track.terrain.build_meshes(holder, ground_mat, 28, track)
+	for g: Node in holder.find_children("*", "GeometryInstance3D", true, false):
+		(g as GeometryInstance3D).layers |= GROUND_LAYER
 	# A wide base sheet far below, so high views never see past the landscape edge.
 	var b = track.bounds().grow(900.0)
 	var pm := PlaneMesh.new()
@@ -4469,6 +4484,7 @@ func set_bonnet(on: bool) -> void:
 	if on == _bonnet:
 		return
 	_bonnet = on
+	_apply_cockpit_shadow_focus()
 	if _sky_mat:
 		_sky_mat.set_shader_parameter("haze_gain", 0.04 if on else 1.0)   # no blinding sun from the cockpit, bonnet or low view
 	env.fog_enabled = on

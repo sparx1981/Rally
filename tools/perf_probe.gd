@@ -62,6 +62,29 @@ func _run_shot() -> void:
 		print("PP subviewport %s size=%s update=%d draws=%d shadow_prims=%d" % [str(sv.get_path()).right(60), str(sv.size), sv.render_target_update_mode,
 			RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
 			RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)])
+	if race and race.player and not race.player._cockpit.is_empty():
+		var croot: Node = race.player._cockpit["root"]
+		var n_inst := 0
+		var n_surf := 0
+		var n_shadow := 0
+		for g: Node in croot.find_children("*", "GeometryInstance3D", true, false):
+			var gi := g as GeometryInstance3D
+			if not gi.is_visible_in_tree():
+				continue
+			n_inst += 1
+			if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				n_shadow += 1
+				print("PP caster %s %s aabb=%s" % [gi.get_class(), gi.name, str(gi.get_aabb().size)])
+			if gi is MeshInstance3D and (gi as MeshInstance3D).mesh:
+				n_surf += (gi as MeshInstance3D).mesh.get_surface_count()
+			elif gi is MultiMeshInstance3D:
+				n_surf += 1
+		print("PP cockpit instances=%d surfaces=%d shadow_casters=%d lights=%d" % [n_inst, n_surf, n_shadow, croot.find_children("*", "Light3D", true, false).size()])
+		var car_inst := 0
+		for g: Node in race.player.find_children("*", "GeometryInstance3D", true, false):
+			if (g as GeometryInstance3D).is_visible_in_tree():
+				car_inst += 1
+		print("PP whole car visible instances=%d" % car_inst)
 	var mrid := get_viewport().get_viewport_rid()
 	print("PP main viewport draws=%d shadow_prims=%d" % [RenderingServer.viewport_get_render_info(mrid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
 		RenderingServer.viewport_get_render_info(mrid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)])

@@ -1954,6 +1954,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var layout: Vector4 = PACK_LAYOUT.get(style, PACK_LAYOUT.evo)
 	var speed_at := Vector3(cluster_x + layout.x*dial_scale, dial_y + layout.z*dial_scale, dash_z - .035)
 	var tach_at := Vector3(cluster_x + layout.y*dial_scale, dial_y, dash_z - .035)
+	var digital_screen := Vector3.INF   # the small digital gear screen, when the car has one (it glows onto the fascia at night)
 	var separate_cups := style in ["classic","mini","stratos","capri","beetle","berlinette","gtv6"]
 	var speed_pivot: Node3D
 	var speed_mesh: MeshInstance3D
@@ -2142,6 +2143,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 
 		if digital:
 			var screen := Vector3(dx - 0.255 * dial_scale, dial_y + 0.040 * dial_scale, dash_z - 0.062)
+			digital_screen = screen
 			b.box(screen, Vector3(0.080, 0.055, 0.014) * dial_scale, I, dark if style == "groups" else face_color)
 			gear_readout = Label3D.new()
 			gear_readout.position = screen + Vector3.FORWARD * 0.011
@@ -2357,22 +2359,40 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		warns.set_instance_color(i, (warn_cols[i] as Color) * 0.10)
 		warn_halos.set_instance_transform(i, Transform3D(Basis(), wat + Vector3(0, 0, -0.008)))
 		warn_halos.set_instance_color(i, Color(0, 0, 0, 0))
-	# Backlit dials: a warm glow behind each dial face that comes up as the light fades, like real instrument lighting.
+	# Instrument lighting: every lit element (big dials, small dials, trip computer, digital screens) throws a soft glow of its own
+	# colour onto the fascia around it, coming up as the light fades. Each spot: [centre, size, colour].
+	var amber := Color(1.0, 0.72, 0.38)
+	var spots: Array = []
+	if not concept:
+		spots.append([speed_at + Vector3.FORWARD * 0.03, 0.42 * dial_scale, amber])
+		spots.append([dial_pos + Vector3.FORWARD * 0.03, 0.42 * dial_scale, amber])
+	for k in int(dash[1]):
+		spots.append([Vector3(cluster_x - (0.21 + k * 0.065) * dial_scale, dial_y - 0.02 * dial_scale, dash_z - 0.055), 0.26 * dial_scale, amber])
+	if trip_display != null and not separate_cups:
+		spots.append([trip_display.position + Vector3.FORWARD * 0.012, 0.32, Color(0.80, 1.0, 0.55)])
+	if speed_readout != null and not concept:
+		spots.append([speed_readout.position + Vector3.FORWARD * 0.008, 0.30 * dial_scale, Color(0.80, 1.0, 0.60)])
+	if digital_screen.is_finite():
+		spots.append([digital_screen + Vector3.FORWARD * 0.02, 0.24 * dial_scale, Color(0.80, 1.0, 0.60) if style != "groups" else amber])
+	if concept:
+		spots.append([Vector3(head.x, dial_y - .001, dash_z - .09), 0.62, Color(0.55, 0.85, 1.0)])
 	var dial_glow := MultiMesh.new()
 	dial_glow.transform_format = MultiMesh.TRANSFORM_3D
 	dial_glow.use_colors = true
 	var dial_quad := QuadMesh.new()
-	dial_quad.size = Vector2(0.26, 0.26) * dial_scale
-	dial_quad.material = halo_mat
+	dial_quad.size = Vector2.ONE
+	var spot_mat := halo_mat.duplicate() as StandardMaterial3D
+	spot_mat.billboard_keep_scale = true   # each glow keeps its own size (a billboard drops the instance scale otherwise)
+	dial_quad.material = spot_mat
 	dial_glow.mesh = dial_quad
-	var dial_n := 2 + int(dash[1])
+	var dial_n := spots.size()
 	dial_glow.instance_count = dial_n
-	dial_glow.set_instance_transform(0, Transform3D(Basis(), speed_at + Vector3.FORWARD*.025))
-	dial_glow.set_instance_transform(1, Transform3D(Basis(), dial_pos + Vector3(0, 0, -0.030)))
-	for k in int(dash[1]):
-		dial_glow.set_instance_transform(2 + k, Transform3D(Basis().scaled(Vector3.ONE * 0.45), Vector3(cluster_x - (0.21 + k * 0.065) * dial_scale, dial_y - 0.02 * dial_scale, dash_z - 0.055)))
+	var glow_cols: Array[Color] = []
 	for i in dial_n:
+		var spot: Array = spots[i]
+		dial_glow.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * float(spot[1])), spot[0]))
 		dial_glow.set_instance_color(i, Color(0, 0, 0, 0))
+		glow_cols.append(spot[2])
 	var dial_glow_node := MultiMeshInstance3D.new()
 	dial_glow_node.multimesh = dial_glow
 	dial_glow_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2580,4 +2600,4 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var st: Vector2 = _cabin_outline(P, top_y)[2]
 		var hxs: float = (W * 0.84) * 0.5 - 0.015
 		screen = {"sides": side_panes, "canopy": concept, "o": Vector3(-hxs, sb.y, sb.x), "ex": Vector3(2.0 * hxs, 0, 0), "ey": Vector3(0, st.y - sb.y, st.x - sb.x), "head": head}
-	return {"displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "flick": flick_pivot, "flick_at": Vector3(-0.15, top_y + 0.02, dash_z - 0.155), "light_at": Vector3(0.06, top_y + 0.03, dash_z - 0.155), "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout, "mirror_at": mirror_at}
+	return {"displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "glow_cols": glow_cols, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "flick": flick_pivot, "flick_at": Vector3(-0.15, top_y + 0.02, dash_z - 0.155), "light_at": Vector3(0.06, top_y + 0.03, dash_z - 0.155), "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout, "mirror_at": mirror_at}
