@@ -12,11 +12,11 @@ var _defaults := {}
 const GRAPHICS_KEYS := ["render_scale", "shadows", "tilt_shift", "density", "draw_distance", "msaa", "particles", "paper_detail", "relief", "glow", "depth_fx", "car_gloss", "film_look", "ink_lines", "edge_sheen"]
 
 const PRESETS := {
-	"low": {"render_scale": 1.0, "shadows": 0, "tilt_shift": 0, "density": 0.45, "draw_distance": 80.0, "msaa": 0, "particles": 0.4, "paper_detail": false, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false},
-	"medium": {"render_scale": 1.0, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1, "particles": 0.7, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false},
-	"high": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": true, "ink_lines": false, "edge_sheen": false},
+	"low": {"shadows": 0, "tilt_shift": 0, "density": 0.45, "draw_distance": 80.0, "msaa": 0, "particles": 0.4, "paper_detail": false, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false},
+	"medium": {"shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1, "particles": 0.7, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false},
+	"high": {"shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": true, "ink_lines": false, "edge_sheen": false},
 	# Ultra: everything High has plus the depth effects (contact shading and haze), surface relief (roof tiles, brick, gravel, ploughed fields, rock beds, car tread and weave) and glow around bright lights.
-	"ultra": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": true, "glow": true, "depth_fx": 2, "car_gloss": 1.0, "film_look": true, "ink_lines": true, "edge_sheen": true},
+	"ultra": {"shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": true, "glow": true, "depth_fx": 2, "car_gloss": 1.0, "film_look": true, "ink_lines": true, "edge_sheen": true},
 }
 
 var data := {
@@ -180,7 +180,10 @@ func _matching_preset() -> String:
 func apply() -> void:
 	var vp := get_viewport()
 	if vp:
-		vp.scaling_3d_scale = scale_override if scale_override < 1.0 else supersample_factor()   # render resolution is locked at 100%: any lower value made the game crash or go black on the test phone
+		# A test's own scale wins, then the player's Resolution scale, then PC supersampling. If a run below 100%
+		# ends in a crash, GameLog puts the player's scale back to 100% on the next launch.
+		var rs := clampf(float(data["render_scale"]), MIN_RENDER_SCALE, 1.0)
+		vp.scaling_3d_scale = scale_override if scale_override < 1.0 else (rs if rs < 1.0 else supersample_factor())
 		var m: int = int(data["msaa"])
 		# Use a single depth sample for the mobile depth effects to avoid
 		# the reported stale silhouettes during multisampled depth resolves.
@@ -249,6 +252,7 @@ func _setup_buses() -> void:
 var hold_saves := false
 ## Only the automatic resolution test sets this below 1.0; everything else renders at 100%.
 var scale_override := 1.0
+const MIN_RENDER_SCALE := 0.5
 
 
 ## True on a PC-class graphics card (a PC, or an Android emulator running on one). Phone GPUs are left alone: changing the render size
@@ -305,7 +309,7 @@ func load_settings() -> void:
 		data["mirror"] = 1
 	data["mirror"] = clampi(int(data["mirror"]), 1, 3)
 	data["mirror_view"] = clampi(int(data["mirror_view"]), 0, 2)
-	data["render_scale"] = 1.0   # saved lower values from older versions are put back to 100%
+	data["render_scale"] = clampf(float(data["render_scale"]), MIN_RENDER_SCALE, 1.0)
 	data["preset"] = _matching_preset()
 	if data["preset"] != "custom":
 		data["base_preset"] = data["preset"]

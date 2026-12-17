@@ -47,6 +47,11 @@ func _ready() -> void:
 			cf.close()
 	if FileAccess.file_exists("user://crash_log.txt"):
 		crash_text = FileAccess.get_file_as_string("user://crash_log.txt")
+	# Lower render resolution once crashed or blacked out a test phone: if the last run died below 100%, start at 100%.
+	if prev_unclean and float(Settings.g("render_scale")) < 1.0:
+		var was := float(Settings.g("render_scale"))
+		Settings.set_value("render_scale", 1.0)
+		note("SCALE", "last run ended unexpectedly at %d%% resolution scale: put back to 100%%" % roundi(was * 100.0))
 
 
 func _set_clean(clean: bool) -> void:

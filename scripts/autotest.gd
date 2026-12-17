@@ -213,9 +213,10 @@ const CATALOG := [
 	{"key": "hunt", "hidden": true, "group": "3 Crash hunts", "name": "Hunt: marathon stages at night", "desc": "The two 15 km marathon stages at night in cockpit view, repeated and then varied one setting at a time."},
 	{"key": "tiers", "group": "4 Performance", "name": "Compare Low, Medium, High, Ultra", "desc": "Seven scenarios (including the dusk snow forest cockpit stage) plus matched body damage off/on runs at every preset. Includes dry and wet runs on the same route, night snow and stadium racing. Send the exported log from each device."},
 	{"key": "cost", "group": "4 Performance", "name": "Where does the time go? (rain scene)", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
-	{"key": "sweep", "staged": true, "group": "4 Performance", "name": "Feature sweep (pick a stage or all)", "desc": "The same 30 seconds at the start of the stage, repeated at Ultra with one feature changed each time (shadows, draw distance, glows, bloom, depth effects, particles, scenery and more). The fps change on each line shows where the big wins are. Choosing all stages runs a shorter list on every forward stage."},
+	{"key": "resscale", "preset_pick": true, "group": "4 Performance", "name": "Resolution scale test", "desc": "Day chase (dry) and dusk cockpit (rain), each at 100, 90, 80, 70, 60 and 50% resolution scale on the chosen preset. Shows how much speed each step buys on this device. If the game crashes at a low scale, reopen it: the line is marked CRASH and the test carries on."},
+	{"key": "sweep", "staged": true, "preset_pick": true, "group": "4 Performance", "name": "Feature sweep (pick a stage or all)", "desc": "The same 30 seconds at the start of the stage, repeated at the chosen preset with one feature changed each time (shadows, draw distance, glows, bloom, depth effects, particles, scenery and more). The fps change on each line shows where the big wins are. Choosing all stages runs a shorter list on every forward stage."},
 	{"key": "long", "staged": true, "group": "4 Performance", "name": "Long run (pick a stage or all)", "desc": "One long drive with the time of day and weather changing, logging fps, memory, graphics memory and node counts every 30 seconds. Shows memory that is not released and slowdowns that build up. A single stage runs 10 minutes (or until the stage ends); all stages runs 2.5 minutes on each forward stage."},
-	{"key": "cockpit", "staged": true, "group": "4 Performance", "name": "Cockpit view cost (pick a stage or all)", "desc": "The cockpit camera with one cockpit feature switched off at a time (rear view mirror, windscreen effects, shadows, depth effects and more), plus the same scene in chase view. Shows what makes cockpit view slower."},
+	{"key": "cockpit", "staged": true, "preset_pick": true, "group": "4 Performance", "name": "Cockpit view cost (pick a stage or all)", "desc": "The cockpit camera with one cockpit feature switched off at a time (rear view mirror, windscreen effects, shadows, depth effects and more), plus the same scene in chase view. Shows what makes cockpit view slower."},
 	{"key": "soak", "group": "4 Performance", "name": "Endurance: 4 long runs", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
 ]
 
@@ -402,7 +403,7 @@ static func forward_stages() -> Array[int]:
 
 
 const SWEEP_CASES := [
-	["BASELINE (Ultra)", {}],
+	["BASELINE", {}],
 	["no shadows", {"shadows": 0}],
 	["shadows Medium (one cascade)", {"shadows": 1}],
 	["draw distance 110", {"draw_distance": 110.0}],
@@ -429,13 +430,15 @@ const SWEEP_CASES := [
 	["no pop-up scenery", {"popups": false}],
 	["no anti-aliasing", {"msaa": 0}],
 	["render scale 0.8", {"render_scale": 0.8}],
+	["render scale 0.7", {"render_scale": 0.7}],
+	["render scale 0.6", {"render_scale": 0.6}],
 	["no scenery lamps (street, cabin, floodlight lights)", {"scene_lights": false}],
 	["tree shadows from the full mesh (no shadow copies)", {"dbg_shadow_proxy": false}],
 	["no soft contact pools under props", {"dbg_pools": false}],
 	["BASELINE again", {}],
 ]
 ## The shorter list used when every stage is swept: index into SWEEP_CASES.
-const SWEEP_SHORT := [0, 1, 4, 5, 6, 7, 17, 23, 27, 28, 29, 30]
+const SWEEP_SHORT := [0, 1, 4, 5, 6, 7, 17, 23, 27, 28, 29, 30, 31, 32]
 
 const COCKPIT_CASES := [
 	["BASELINE cockpit", {}, 4],
@@ -465,8 +468,51 @@ const COCKPIT_CASES := [
 const COCKPIT_SHORT := [0, 1, 2, 4, 5, 7, 17, 18, 19, 20, 22]
 
 
-## "sweep:17" runs one stage, "sweep:all" every forward stage with the shorter list.
-static func staged(kind: String, which: String) -> Array:
+## Presets a test can be run at (the planner's preset chooser).
+const TEST_PRESETS := ["low", "medium", "high", "ultra"]
+
+
+## True when a case would change nothing at this preset (for example "no shadows" on Low, which has none).
+static func _no_change(tier: String, change: Dictionary) -> bool:
+	var preset: Dictionary = Settings.PRESETS.get(tier, {})
+	if change.is_empty():
+		return false
+	for k: String in change:
+		if not preset.has(k) or not is_equal_approx(float(preset[k]), float(change[k])):
+			return false
+	return true
+
+
+## The resolution test: two scenes (an easy one and the heaviest), each at six render scales.
+static func resscale(tier: String) -> Array:
+	var n := Catalog.stages().size()
+	var scenes := [
+		["day chase, dry", 0, {"cam": 0, "tod": 0, "wx": 0}],
+		["dusk cockpit, rain", 17, {"cam": 4, "tod": 1, "wx": 1}],
+	]
+	var out: Array = []
+	for sc_def: Array in scenes:
+		var first := true
+		for pct: int in [100, 90, 80, 70, 60, 50]:
+			var sc := {"cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 30, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false,
+				"car": 11, "tier": tier, "comparison": true, "cool": 45, "stage": mini(int(sc_def[1]), n - 1), "set": {"render_scale": float(pct) / 100.0}}
+			for k: String in (sc_def[2] as Dictionary):
+				sc[k] = (sc_def[2] as Dictionary)[k]
+			if first:
+				# The first run of a scene compiles its shaders and hitches: a throw-away run absorbs that.
+				var warm := sc.duplicate(true)
+				warm["secs"] = 20
+				warm["cool"] = 15
+				warm["label"] = "WARM-UP %s | ignore this line" % sc_def[0]
+				out.append(warm)
+				first = false
+			sc["label"] = "RES %-6s %3d%% | %s" % [tier.to_upper(), pct, sc_def[0]]
+			out.append(sc)
+	return out
+
+
+## "sweep:17" runs one stage, "sweep:all" every forward stage with the shorter list; ":low" etc. picks the preset.
+static func staged(kind: String, which: String, tier := "ultra") -> Array:
 	var n := Catalog.stages().size()
 	var out: Array = []
 	var every := which == "all"
@@ -476,27 +522,38 @@ static func staged(kind: String, which: String) -> Array:
 		if kind != "long" and st == stages[0]:
 			# The first run after an install compiles shaders and hitches badly: a throw-away run absorbs that.
 			out.append({"cam": 4 if kind == "cockpit" else 0, "tod": -1, "wx": -1, "moves": false, "secs": 25, "glass": true, "mode": 0, "opp": 0, "bump": 0,
-				"hazard": false, "car": 11, "tier": "ultra", "stage": st, "set": {}, "comparison": true, "cool": 15, "label": "WARM-UP %s | ignore this line" % nm.left(28)})
+				"hazard": false, "car": 11, "tier": tier, "stage": st, "set": {}, "comparison": true, "cool": 15, "label": "WARM-UP %s | ignore this line" % nm.left(28)})
 		if kind == "long":
 			out.append({"cam": 0, "tod": -1, "wx": -1, "moves": true, "turn": true, "secs": 150 if every else 600, "glass": true, "mode": 0, "opp": 3, "bump": 0,
 				"hazard": false, "car": 11, "stage": st, "trend": 30.0, "label": "LONG %s" % nm})
 		elif kind == "sweep":
 			for ci in (SWEEP_SHORT if every else range(SWEEP_CASES.size())):
 				var c: Array = SWEEP_CASES[ci]
+				if _no_change(tier, c[1]):
+					continue
 				out.append({"cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 30, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false, "car": 11,
-					"tier": "ultra", "stage": st, "set": c[1], "comparison": true, "cool": 45, "label": "SWEEP %s | %s" % [nm.left(28), str(c[0])]})
+					"tier": tier, "stage": st, "set": c[1], "comparison": true, "cool": 45, "label": "SWEEP %s %s | %s" % [tier.to_upper(), nm.left(24), str(c[0])]})
 		elif kind == "cockpit":
 			for ci in (COCKPIT_SHORT if every else range(COCKPIT_CASES.size())):
 				var c: Array = COCKPIT_CASES[ci]
+				if _no_change(tier, c[1]):
+					continue
 				out.append({"cam": int(c[2]), "tod": -1, "wx": -1, "moves": false, "secs": 30, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false, "car": 11,
-					"tier": "ultra", "stage": st, "set": c[1], "comparison": true, "cool": 45, "label": "COCKPIT %s | %s" % [nm.left(28), str(c[0])]})
+					"tier": tier, "stage": st, "set": c[1], "comparison": true, "cool": 45, "label": "COCKPIT %s %s | %s" % [tier.to_upper(), nm.left(24), str(c[0])]})
 	return out
 
 
 static func suite(name: String) -> Array:
+	var parts := name.split(":")
+	var tier := "ultra"
+	if parts.size() > 1 and str(parts[parts.size() - 1]) in TEST_PRESETS:
+		tier = str(parts[parts.size() - 1])
+		parts.remove_at(parts.size() - 1)
+	if parts[0] == "resscale":
+		return resscale(tier)
 	for kind in ["sweep", "long", "cockpit"]:
-		if name == kind or name.begins_with(kind + ":"):
-			return staged(kind, name.substr(kind.length() + 1) if ":" in name else "17")
+		if parts[0] == kind:
+			return staged(kind, str(parts[1]) if parts.size() > 1 else "17", tier)
 	if name.begins_with("survey"):
 		return survey(name)
 	if name == "patchdiag":

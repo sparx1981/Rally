@@ -1463,7 +1463,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	if sc.has("tier"):
 		var tr := str(sc["tier"])
 		if sc.get("comparison", false):
-			Settings.data.merge({"fps": 0, "supersample": 1.0, "season": 0, "show_fps": false, "debug_hud": false, "snow_depth": true}, true)
+			Settings.data.merge({"fps": 0, "supersample": 1.0, "render_scale": 1.0, "season": 0, "show_fps": false, "debug_hud": false, "snow_depth": true}, true)
 		Settings.apply_preset(tr)
 		Settings.set_value("dirt_depth", tr != "low")
 	_at_set_undo = {}
@@ -1775,13 +1775,19 @@ func _autotest_probe(t: float) -> Array:
 var _at_set_undo := {}
 var _at_sel := "tiers"
 var _at_stage := 17   # stage for the long tests; -1 = every forward stage
+var _at_preset := "ultra"   # preset for the tests that offer a choice (feature sweep, cockpit cost, resolution scale)
 
 
-## The suite name to run: the long tests carry the chosen stage ("sweep:17", "long:all").
+## The suite name to run: the long tests carry the chosen stage and preset ("sweep:17:low", "long:all", "resscale:low").
 func _at_suite_name(key: String) -> String:
 	for e: Dictionary in AutoTest.CATALOG:
-		if str(e["key"]) == key and bool(e.get("staged", false)):
-			return "%s:%s" % [key, "all" if _at_stage < 0 else str(_at_stage)]
+		if str(e["key"]) == key:
+			var out := key
+			if bool(e.get("staged", false)):
+				out += ":%s" % ("all" if _at_stage < 0 else str(_at_stage))
+			if bool(e.get("preset_pick", false)):
+				out += ":" + _at_preset
+			return out
 	return key
 var _at_more := false   # the older checks (stability, crash hunts) stay hidden unless asked for
 
@@ -1896,6 +1902,24 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	stage_row.add_child(prev_b)
 	stage_row.add_child(stage_lbl)
 	stage_row.add_child(next_b)
+	# Preset chooser for the tests that can run at any preset.
+	var preset_row := HBoxContainer.new()
+	preset_row.add_theme_constant_override("separation", 8)
+	pv.add_child(preset_row)
+	var preset_lbl := Label.new()
+	preset_lbl.add_theme_font_size_override("font_size", 20)
+	preset_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var step_preset := func(dir: int) -> void:
+		var tp: Array = AutoTest.TEST_PRESETS
+		_at_preset = str(tp[posmod(tp.find(_at_preset) + dir, tp.size())])
+		(refresh_ref[0] as Callable).call()
+	var pprev_b := _button("<", func(): step_preset.call(-1), 0)
+	var pnext_b := _button(">", func(): step_preset.call(1), 0)
+	for pb2: Button in [pprev_b, pnext_b]:
+		pb2.custom_minimum_size = Vector2(64, 50)
+	preset_row.add_child(pprev_b)
+	preset_row.add_child(preset_lbl)
+	preset_row.add_child(pnext_b)
 	var start := _button("Start this test", func(): pass, 0)
 	start.custom_minimum_size = Vector2(0, 84)
 	start.add_theme_font_size_override("font_size", 34)
@@ -1921,6 +1945,8 @@ func _autotest_view(back: Callable, exported := "") -> void:
 				entry = e
 		var staged_entry := bool(entry.get("staged", false))
 		stage_row.visible = staged_entry
+		preset_row.visible = bool(entry.get("preset_pick", false))
+		preset_lbl.text = "Preset: %s" % _at_preset.capitalize()
 		if staged_entry:
 			stage_lbl.text = "Stage: ALL forward stages" if _at_stage < 0 else "Stage: %s" % str((Catalog.stages()[_at_stage] as Dictionary)["name"])
 		var sm := AutoTest.summary(AutoTest.suite(_at_suite_name(key)))
@@ -3435,6 +3461,8 @@ func _settings() -> void:
 			if Settings.desktop_class_gpu():
 				list.add_child(_choice("Supersampling (PC graphics card)", ["Off", "1.25x", "1.5x", "2x"], [1.0, 1.25, 1.5, 2.0].find(float(Settings.g("supersample"))) if [1.0, 1.25, 1.5, 2.0].has(float(Settings.g("supersample"))) else 0,
 					func(i): Settings.set_value("supersample", [1.0, 1.25, 1.5, 2.0][i])))
+			list.add_child(_slider("Resolution scale", Settings.MIN_RENDER_SCALE, 1.0, 0.05, float(Settings.g("render_scale")), func(v): Settings.set_value("render_scale", v), "%d%%", 100.0))
+			list.add_child(_note("Lower draws the 3D scene at fewer pixels: faster on slow phones and tablets, slightly softer. Menus and text stay sharp."))
 			list.add_child(_choice("Shadows", ["Off", "Low", "High"], int(Settings.g("shadows")), func(i): Settings.set_value("shadows", i)))
 			list.add_child(_choice("Tilt-shift lens blur", ["Off", "Low", "High"], int(Settings.g("tilt_shift")), func(i): Settings.set_value("tilt_shift", i)))
 			list.add_child(_choice("Anti-aliasing (MSAA)", ["Off", "2x", "4x"], int(Settings.g("msaa")), func(i): Settings.set_value("msaa", i)))
