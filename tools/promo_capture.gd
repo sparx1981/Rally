@@ -35,6 +35,16 @@ var _slowjump := 0.0      # >0: slow the game by this factor from the jump lip u
 var _jump_state := 0      # 0 waiting, 1 slowed, 2 done
 var _land_hold := 0
 var _brake_on := false
+var _spin_hold := 0.0   # seconds the wheel stays still before it starts to turn
+var _spin_ramp := 1.0   # seconds it takes to reach full speed
+var _spin_f := 0
+var _spin_cur := 0.0
+var _gravel: CPUParticles3D = null
+var _feed_ctl := false   # the shot drives the stadium screen picture itself (a chase view of the player's car, every frame)
+var _feed_p := Vector3.ZERO
+var _slow_cur := 1.0     # the current slow-motion factor, eased so the jump never lurches
+var _lip_s := -1.0
+var _jump_run := 0.0     # extra run-up before the lip, so the approach is in shot
 var _spin_rate := 0.0   # >0: the wheels are turned by hand at this many rad/s of recorded time (the car stays on the spot)
 var _top_h := 0.0
 var _top_ok := false
@@ -51,9 +61,26 @@ var _sweep := {}   # time-of-day sweep in progress: {a, b, dur, t}
 func _promo_tick() -> void:
 	if race == null:
 		return
+	if race.stage != null and race.stage.rx_props != null and is_instance_valid(race.player):
+		var rp: RxProps = race.stage.rx_props
+		if _promo_arg("--tvtarget=", "0") == "1":
+			rp.tv_target = race.player   # the stadium screens follow the player's car even with the game camera switched off
+		if _feed_ctl and rp._feed_vp != null:
+			var fc: Car = race.player
+			var ffwd := Vector3(sin(fc.h), 0.0, cos(fc.h))
+			var fright := Vector3(ffwd.z, 0.0, -ffwd.x)
+			var fwant := fc.global_position - ffwd * 9.0 + fright * 3.2 + Vector3(0, 4.2, 0)
+			_feed_p = fwant if _feed_p == Vector3.ZERO else _feed_p.lerp(fwant, 0.18)
+			rp._feed_t = 1.0e9   # the game's own screen update stands down
+			rp._feed_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			rp._feed_cam.global_transform = Transform3D(Basis.looking_at((fc.global_position + ffwd * 3.0 + Vector3(0, 0.7, 0)) - _feed_p, Vector3.UP), _feed_p)
 	if _spin_rate > 0.0:
+		_spin_f += 1
+		var tt := float(_spin_f) / _fps - _spin_hold
+		_spin_cur = _spin_rate * smoothstep(0.0, maxf(_spin_ramp, 0.01), tt)
 		for wi in 4:
-			race.player._wheel_spin[wi] += _spin_rate / _fps
+			race.player._wheel_spin[wi] += _spin_cur / _fps
+		_update_gravel()
 	if _held_driver != null:
 		race.player.steer = 0.0
 	if _heat_hold > 0.0:
@@ -62,16 +89,17 @@ func _promo_tick() -> void:
 		_heat_hold = maxf(_heat_hold - 0.1 / _fps, 0.0)
 	if _slowjump > 0.0 and is_instance_valid(race.player):
 		var pc: Car = race.player
-		if _jump_state == 0 and pc.airborne:
+		if pc.airborne:
 			_jump_state = 1
-			race.sim_dt = _slowjump / _fps
-		elif _jump_state == 1 and not pc.airborne:
+		elif _jump_state == 1:
 			_jump_state = 2
-			_land_hold = 12
+			_land_hold = 24
 		if _land_hold > 0:
 			_land_hold -= 1
-			if _land_hold == 0:
-				race.sim_dt = 1.0 / _fps
+		var near_lip := _lip_s > 0.0 and pc.s > _lip_s - 7.0 and _jump_state == 0
+		var want_slow := _slowjump if (near_lip or _jump_state == 1 or _land_hold > 0) else 1.0
+		_slow_cur = lerpf(_slow_cur, want_slow, 0.07)   # eased in and out: no sudden change of speed
+		race.sim_dt = _slow_cur / _fps
 	if _sweep.is_empty():
 		return
 	_sweep["t"] = float(_sweep["t"]) + 1.0 / _fps
@@ -79,6 +107,42 @@ func _promo_tick() -> void:
 	race.stage._apply_lighting(lerpf(float(_sweep["a"]), float(_sweep["b"]), k))
 	if k >= 1.0:
 		_sweep = {}
+
+
+## Gravel thrown out behind the spinning wheel (backwards, away from the camera side of the car).
+func _update_gravel() -> void:
+	var car: Car = race.player
+	if _gravel == null:
+		_gravel = CPUParticles3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.06, 0.04, 0.05)
+		var gm := StandardMaterial3D.new()
+		gm.albedo_color = Color(0.74, 0.60, 0.40)
+		gm.roughness = 1.0
+		bm.material = gm
+		_gravel.mesh = bm
+		_gravel.amount = 230
+		_gravel.lifetime = 1.3
+		_gravel.local_coords = false
+		_gravel.spread = 24.0
+		_gravel.gravity = Vector3(0, -9.8, 0)
+		_gravel.scale_amount_min = 0.5
+		_gravel.scale_amount_max = 1.6
+		_gravel.angular_velocity_min = -300.0
+		_gravel.angular_velocity_max = 300.0
+		_gravel.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		_gravel.emission_sphere_radius = 0.1
+		_gravel.speed_scale = 0.8
+		_gravel.emitting = false
+		race.add_child(_gravel)
+	var fwd := Vector3(sin(car.h), 0.0, cos(car.h))
+	var wp: Vector3 = car.global_transform * car._wheel_base[0]
+	_gravel.global_position = Vector3(wp.x, wp.y - 0.3, wp.z) - fwd * 0.25
+	_gravel.direction = (-fwd + Vector3(0, 0.55, 0)).normalized()
+	var k := clampf(_spin_cur / maxf(_spin_rate, 0.01), 0.0, 1.0)
+	_gravel.initial_velocity_min = 2.0 * k
+	_gravel.initial_velocity_max = 5.2 * k
+	_gravel.emitting = k > 0.08
 
 
 ## Knock the car about on purpose: five spaced hits on one body zone, so doors spring, bumpers and mirrors come off.
@@ -194,9 +258,11 @@ func _command(c: String) -> void:
 			car.add_damage(car.pos + car.right_axis() * car.half_wid * side, 16.0)
 		"jump":
 			var found_jump := false
+			_jump_run = float(_promo_arg("--jumprun=", "0"))
 			for f: Dictionary in race.stage.track.features:
 				if str(f["type"]) == "jump" and float(f["s0"]) > car.s + 30.0 and float(f["s0"]) < race.stage.track.length - 150.0:
-					race.skip_to_s(float(f["s0"]) - 8.0)
+					race.skip_to_s(float(f["s0"]) - 8.0 - _jump_run)
+					_lip_s = float(f["s0"])
 					found_jump = true
 					var jv := float(val) if val != "" else 34.0
 					for rc: Car in race.cars:
@@ -209,6 +275,19 @@ func _command(c: String) -> void:
 		"sweep":   # !sweep=from/to/seconds : slide the light from one phase to another (0 day, 1 dusk, 2 night) over recorded seconds
 			var sp := val.split("/")
 			_sweep = {"a": float(sp[0]), "b": float(sp[1]), "dur": float(sp[2]), "t": 0.0}
+		"feeddump":
+			var rpd: RxProps = race.stage.rx_props
+			print("PROMO feed cam pos=", rpd._feed_cam.global_position, " car=", race.player.global_position, " mode=", rpd._feed_vp.render_target_update_mode, " size=", rpd._feed_vp.size, " cull=", rpd._feed_cam.cull_mask, " own_world=", rpd._feed_vp.own_world_3d, " ctl=", _feed_ctl)
+			rpd._feed_vp.get_texture().get_image().save_png(_promo_arg("--dump=", "/tmp/claude-0/s/237359301567/scratchpad/v8/feed_dump.png"))
+		"dbgwheel":
+			var w0: Node3D = race.player._wheels[0]
+			for ch in w0.get_children():
+				var info := ch.get_class() + " " + str(ch.name)
+				if ch is MeshInstance3D and ch.mesh != null:
+					info += " aabb=" + str(ch.mesh.get_aabb()) + " surfs=" + str(ch.mesh.get_surface_count())
+				for gc in ch.get_children():
+					info += " | " + gc.get_class() + (" aabb=" + str(gc.mesh.get_aabb()) if gc is MeshInstance3D and gc.mesh != null else "")
+				print("PROMO wheel0 child ", info)
 		"heat":   # !heat=1 : the brake discs of every car start glowing hot (as after hard braking); they cool on their own over ~3 s
 			_heat_hold = clampf(float(val) if val != "" else 1.0, 0.0, 1.0)
 		"go":   # release the cars from the grid
@@ -246,8 +325,12 @@ func _command(c: String) -> void:
 			var tr: Track = race.stage.track
 			if not tr.corners.is_empty():
 				race.skip_to_s(maxf(float(tr.dist[int(tr.corners[0].apex)]) - (float(val) if val != "" else 110.0), 0.0))
-		"spin":   # !spin=rad/s : turn the wheels on the spot (use with --start=-1, the car sits on the grid)
-			_spin_rate = float(val)
+		"spin":   # !spin=rad/s/hold_s/ramp_s : the wheels sit still, then spin up on the spot (use with --start=-1, the car sits on the grid)
+			var spp := val.split("/")
+			_spin_rate = float(spp[0])
+			_spin_hold = float(spp[1]) if spp.size() > 1 else 0.0
+			_spin_ramp = float(spp[2]) if spp.size() > 2 else 1.0
+			_spin_f = 0
 		"hairpin":   # !hairpin=metres_before : jump to before the tightest bend that also has a climb or drop (measured from the road itself)
 			var tr2: Track = race.stage.track
 			var total: float = float(tr2.dist[tr2.dist.size() - 1])
@@ -364,20 +447,27 @@ func _shot_run(name: String, secs: float) -> void:
 	if name == "screen" or name == "drone":   # in front of the nearest drone screen, looking at it
 		var quad: MeshInstance3D = null
 		var qd := 1e9
+		var qref := car.global_position   # the drone chase ends at the screen nearest to where the cars will be 190 m on
+		if name == "drone":
+			var qi := track.index_at(car.s + float(_promo_arg("--dronelead=", "190")))
+			qref = Vector3(track.pts[qi].x, Stage.ROAD_Y + track.road_h_i(qi), track.pts[qi].y)
 		for n in race.stage.rx_props.get_children():
 			if n is MeshInstance3D and n.mesh is QuadMesh and n.layers == (1 << 19):
-				var dd: float = n.global_position.distance_to(car.global_position)
+				var dd: float = n.global_position.distance_to(qref)
 				if dd < qd:
 					qd = dd
 					quad = n
 		if quad == null:
 			print("PROMO warning: no drone screen on this stage")
 		else:
+			_feed_ctl = _promo_arg("--feedctl=", "0") == "1"
 			var rp: RxProps = race.stage.rx_props   # a crisper drone picture on the screen than the game needs: full HD, anti-aliased
-			if rp._feed_vp != null:
-				rp._feed_vp.size = Vector2i(1920, 1080)
-				rp._feed_vp.msaa_3d = Viewport.MSAA_4X
-				rp._feed_cam.far = 400.0
+			var hd := int(_promo_arg("--feedhd=", "2"))   # 0 = the game's own picture, 1 = bigger picture only, 2 = bigger and anti-aliased
+			if rp._feed_vp != null and hd >= 1:
+				rp._feed_vp.size = Vector2i(1280, 720) if hd == 1 else Vector2i(1920, 1080)
+				if hd >= 2:
+					rp._feed_vp.msaa_3d = Viewport.MSAA_4X
+					rp._feed_cam.far = 400.0
 			var qp: Vector3 = quad.global_position
 			_scr_pos = qp
 			var qz: Vector3 = quad.global_basis.z.normalized()
@@ -461,14 +551,16 @@ func _shot_run(name: String, secs: float) -> void:
 				var wide := _promo_arg("--wheelwide=", "") != ""   # default: square on to the sidewall, close, so the tyre printing can be read
 				var ang2 := lerpf(-0.5, 0.7, k) if wide else lerpf(-0.10, 0.10, k)
 				var dir := (out * cos(ang2) + fwd * sin(ang2)).normalized()
-				var want_p := wheel + dir * (1.6 if wide else lerpf(1.35, 1.1, k)) + Vector3(0, 0.15 if wide else 0.0, 0)
+				var wd := float(_promo_arg("--wheeld=", "0"))
+				var want_p := wheel + dir * (wd if wd > 0.0 else (1.6 if wide else lerpf(1.35, 1.1, k))) + Vector3(0, 0.15 if wide else 0.0, 0)
+				var aim_off := (-fwd * 0.45 + Vector3(0, -0.22, 0)) if wd > 0.0 else Vector3.ZERO   # a wider view: the wheel sits left of centre, with room on the right for the gravel
 				if f == 0 or not _wsmooth_ok:
 					_wsmooth_p = want_p
 					_wsmooth_t = wheel
 					_wsmooth_ok = true
 				var sm := (float(_promo_arg("--wheelsm=", "0.06")) if not wide else 0.35)   # heavy smoothing: the launch shakes the wheel, the camera should not
 				_wsmooth_p = _wsmooth_p.lerp(want_p, sm)
-				_wsmooth_t = _wsmooth_t.lerp(wheel, sm)
+				_wsmooth_t = _wsmooth_t.lerp(wheel + aim_off, sm)
 				cam.global_position = _wsmooth_p
 				cam.look_at(_wsmooth_t + Vector3(0, 0.05, 0), Vector3.UP)
 				cam.fov = 42.0 if wide else 36.0
@@ -528,28 +620,25 @@ func _shot_run(name: String, secs: float) -> void:
 				cam.global_position = base + _wsmooth_p
 				cam.look_at(base + tf * 7.0, Vector3.UP)
 				cam.fov = 55.0
-			"drone":   # a drone chases the car round the stadium, then pans up and glides to the big screen
-				if k < 0.4:
-					var want_d := -fwd * 13.0 + right * 2.5 + Vector3(0, 7.5, 0)
-					if not _wsmooth_ok:
-						_wsmooth_p = want_d
-						_wsmooth_ok = true
-					_wsmooth_p = _wsmooth_p.lerp(want_d, 0.1)
-					cam.global_position = base + _wsmooth_p
-					_wsmooth_t = _wsmooth_t.lerp(base + fwd * 3.0, 0.2) if f > 0 else base + fwd * 3.0
-					cam.look_at(_wsmooth_t, Vector3.UP)
-					cam.fov = 58.0
-					_dr_hold = cam.global_position
-				else:   # first the camera stays where it is and tilts up to the screen, then it glides in to face it
-					var pan := smoothstep(0.42, 0.97, k)
-					var hold_p := _dr_hold + Vector3(0, 4.0 * pan, 0)
-					var d0 := (_wsmooth_t - hold_p).normalized()
-					var d1 := (_scr_pos - hold_p).normalized()
-					var yaw := lerp_angle(atan2(-d0.x, -d0.z), atan2(-d1.x, -d1.z), pan)
-					var pit := lerpf(asin(d0.y), asin(d1.y), pan)   # pitch and heading eased separately: the view sweeps up, never down through the ground
-					cam.global_position = hold_p
-					cam.global_basis = Basis.from_euler(Vector3(pit, yaw, 0.0), EULER_ORDER_YXZ)
-					cam.fov = lerpf(58.0, 46.0, pan)
+			"drone":   # a drone chases the car, then drifts off its tail, tilts up and glides to the big screen in one move
+				var want_d := -fwd * 13.0 + right * 2.5 + Vector3(0, 7.5, 0)
+				if not _wsmooth_ok:
+					_wsmooth_p = want_d
+					_wsmooth_t = base + fwd * 3.0
+					_wsmooth_ok = true
+				_wsmooth_p = _wsmooth_p.lerp(want_d, 0.1)
+				_wsmooth_t = _wsmooth_t.lerp(base + fwd * 3.0, 0.2)
+				var kd := clampf(float(f) / float(maxi(frames - 1 - int(_promo_arg("--dronehold=", "0").to_float() * float(_fps)), 1)), 0.0, 1.0)   # the move finishes early when a hold on the screen is asked for
+				var e_pos := smoothstep(0.34, 0.80, kd)
+				var e_look := smoothstep(0.38, 0.80, kd)
+				var p_now := (base + _wsmooth_p).lerp(screen_cam.origin, e_pos)
+				var d0 := (_wsmooth_t - p_now).normalized()
+				var d1 := (_scr_pos - p_now).normalized()
+				var yaw := lerp_angle(atan2(-d0.x, -d0.z), atan2(-d1.x, -d1.z), e_look)
+				var pit := lerpf(asin(d0.y), asin(d1.y), e_look)   # heading and tilt eased separately: the view sweeps up, never down through the ground
+				cam.global_position = p_now
+				cam.global_basis = Basis.from_euler(Vector3(pit, yaw, 0.0), EULER_ORDER_YXZ)
+				cam.fov = lerpf(58.0, 34.0, e_pos)
 			"screen":
 				cam.global_transform = screen_cam
 				cam.fov = 34.0

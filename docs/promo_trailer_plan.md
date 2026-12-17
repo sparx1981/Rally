@@ -83,3 +83,10 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 - New overhead shot `top` (canyon_long, `!hairpin=75,top:5.5`): `!hairpin` measures the road itself for the tightest bend with a climb/drop.
 - New `drone` shot (champions_stadium, `!corner1=110,drone:5`): a drone chases the cars, then pans up to the big screens; cuts to the `screen` close-up (the picture only shows cars near the first corner).
 - End card takes the official Google Play badge as a 6th argument to `promo_edit.py` (kept out of the repo). Music is the 5th argument.
+
+## Cut v8 notes
+- Wheel shot: the brake calliper no longer turns with the wheel (`docs/promo_wheel_caliper.patch`, applied only in the capture worktree; it splits the red calliper triangles out of the wheel mesh and parents them to the steer node). The wheel now starts static, eases into a spin, and kicks gravel out to the right (`!spin`, CPUParticles in `_update_gravel`).
+- Jump: slow-motion is eased in and out (no stutter), starts only just before the lip, and the cars are clearly different (small light-blue open car in front, larger yellow estate behind).
+- Brake shot: clip cropped (`TAIL`) so it ends as the car comes to a stop, before reversing.
+- Drone: chase path kept, then a slow peel-off and a single blended move onto the video board. The screen feed only renders correctly with certain start/skip patterns (see `--start=200` + `!corner1=100`).
+- Drone/screen: the stadium screen feed renders as a flat cream picture whenever the drone is the main camera (not caused by feed resolution, texture dumps or hold time; cause not found). The cut therefore dissolves from the drone's arrival at the board into the earlier `j_screen` clip, whose board shows the proper night picture from the same camera pose (`promo_edit.py` supports `(rec, shot, head, tail, dissolve)` pieces). New capture flags: `--feedhd=0|1|2`, `--dronehold=<s>`.

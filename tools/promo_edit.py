@@ -43,8 +43,7 @@ SEGMENTS = [
     ([("h_classes", 0), ("h_classes", 2), ("h_classes", 3), ("h_classes", 4)], "", "", 5, "tr", 3, 0.3, 5.0),
     ("i_susp", "susp", "susp", 10, "bl", 3, 0.4, 3.0),
     ("n_brake4", "brake", "brake", None, "", 0, 0, 0),
-    ("p_drone", "drone", "drone", None, "", 0, 0, 0),
-    ("j_screen", "screen", "screen", None, "", 0, 0, 0),
+    ([("p_drone", 0, 0, 22, False), ("j_screen", 0, 70, 0, True)], "", "", None, "", 0, 0, 0),   # the drone glides onto the board, which dissolves to its live picture
 ]
 LABEL_W = {"tl": 0.44, "tr": 0.42, "bl": 0.42, "br": 0.42, "c": 0.6}
 
@@ -67,8 +66,8 @@ def dark_cut(avi, s, e, thresh=22.0, run=4):
     return e
 
 
-TAIL = {"o_top": 30, "p_drone": 15}   # frames dropped from the end of a recording (a quieter ending, or a cut-down)
-HEAD = {"j_screen": 30}   # frames dropped from the start of a recording's first shot (the screen feed is still warming up)
+TAIL = {"o_top": 30, "n_brake4": 54, "f_jump": 30}   # frames dropped from the end of a recording (a quieter ending, or a cut-down)
+HEAD = {"j_screen": 30, "b_wheel": 4, "f_jump": 36}   # frames dropped from the start of a recording's first shot (the screen feed is still warming up)
 
 
 def make_segment(idx, rec, first, last, lab, corner, tilt, t0, t1):
@@ -83,19 +82,29 @@ def make_segment(idx, rec, first, last, lab, corner, tilt, t0, t1):
         i0 = names.index(first)
         i1 = len(names) - 1 - names[::-1].index(last)
         for j, (nm, s, e) in enumerate(ms[i0:i1 + 1]):
-            sources.append((f"{REC}/{rec}.avi", s + (HEAD.get(rec, 0) if j == 0 else 0), e - TAIL.get(rec, 0)))
+            sources.append((f"{REC}/{rec}.avi", s + (HEAD.get(rec, 0) if j == 0 else 0), e - TAIL.get(rec, 0), False))
     else:
-        for r, n in rec:
+        for r, n, *extra in rec:
             nm, s, e = marks(r)[n]
-            sources.append((f"{REC}/{r}.avi", s, e))
+            hd, tl = (extra[0], extra[1]) if len(extra) >= 2 else (0, 0)
+            sources.append((f"{REC}/{r}.avi", s + hd, e - tl, bool(extra[2]) if len(extra) >= 3 else False))
     out = f"{OUT}.seg{idx:02d}.mp4"
     chain = ""
     inputs = []
-    for j, (avi, s, e) in enumerate(sources):
+    lens = []
+    for j, (avi, s, e, fd) in enumerate(sources):
         e = dark_cut(avi, s, e)
+        lens.append((e - s) / FPS)
         inputs += ["-i", avi]
         chain += f"[{j}:v]trim=start_frame={s}:end_frame={e},setpts=PTS-STARTPTS,fps={FPS},scale={W}:{H},format=yuv420p[p{j}];"
-    chain += "".join(f"[p{j}]" for j in range(len(sources))) + f"concat=n={len(sources)}:v=1:a=0[v]"
+    if any(sc[3] for sc in sources):   # a dissolve between the pieces instead of a hard cut
+        cur, tot = "p0", lens[0]
+        for j in range(1, len(sources)):
+            chain += f"[{cur}][p{j}]xfade=transition=fade:duration=0.6:offset={tot - 0.6:.3f}[x{j}];"
+            cur, tot = f"x{j}", tot + lens[j] - 0.6
+        chain += f"[{cur}]null[v]"
+    else:
+        chain += "".join(f"[p{j}]" for j in range(len(sources))) + f"concat=n={len(sources)}:v=1:a=0[v]"
     nsrc = len(sources)
     vout = "[v]"
     if lab:
