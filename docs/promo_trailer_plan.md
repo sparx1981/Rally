@@ -90,3 +90,9 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 - Brake shot: clip cropped (`TAIL`) so it ends as the car comes to a stop, before reversing.
 - Drone: chase path kept, then a slow peel-off and a single blended move onto the video board. The screen feed only renders correctly with certain start/skip patterns (see `--start=200` + `!corner1=100`).
 - Drone/screen: the stadium screen feed renders as a flat cream picture whenever the drone is the main camera (not caused by feed resolution, texture dumps or hold time; cause not found). The cut therefore dissolves from the drone's arrival at the board into the earlier `j_screen` clip, whose board shows the proper night picture from the same camera pose (`promo_edit.py` supports `(rec, shot, head, tail, dissolve)` pieces). New capture flags: `--feedhd=0|1|2`, `--dronehold=<s>`.
+
+## Cut v9 notes
+- Jump stutter: the car's world position only updates at the 60 Hz physics rate (only the body pose is interpolated), so scaling the sim step for slow motion made it move in jerks. The jump (and the new circuit gap jump) is now recorded in real time at 60 fps (`rec` with `--fps=60 --fixed-fps 60`, no `!slowjump`) and slowed 3x in `promo_edit.py` (`SLOW`, motion-interpolated).
+- Landing: wheels no longer pass through the bodywork. `docs/promo_landing_sink.patch` limits the body's visual sink to 5 cm (`car.gd` `_sync_visual`); applied in the capture copy only, not pushed to the game.
+- `docs/promo_wheel_caliper.patch` was applied to `wip/shadow-proxy`.
+- New section after the drone: "Plus racing circuits" (Timberline Crest pack start in rain, Apex Ridge gap jump) and "And stadium events" (Turbine Hall duel: start, then orbit through the banked corner and arch). Labels 11 and 12 (`tools/promo_labels.gd`).

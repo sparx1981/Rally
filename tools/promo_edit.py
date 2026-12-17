@@ -44,6 +44,8 @@ SEGMENTS = [
     ("i_susp", "susp", "susp", 10, "bl", 3, 0.4, 3.0),
     ("n_brake4", "brake", "brake", None, "", 0, 0, 0),
     ([("p_drone", 0, 0, 22, False), ("j_screen", 0, 70, 0, True)], "", "", None, "", 0, 0, 0),   # the drone glides onto the board, which dissolves to its live picture
+    ([("q_timber", 0, 0, 85), ("q_apex", 0, 68, 54)], "", "", 11, "tl", -3, 0.3, 3.4),   # closed circuits: a rainy pack start, then a gap jump
+    ([("q_turb2", 0, 0, 45), ("q_turb3", 0, 0, 70)], "", "", 12, "bl", 3, 0.3, 3.4),   # stadium events: a duel at the turbine hall
 ]
 LABEL_W = {"tl": 0.44, "tr": 0.42, "bl": 0.42, "br": 0.42, "c": 0.6}
 
@@ -66,8 +68,9 @@ def dark_cut(avi, s, e, thresh=22.0, run=4):
     return e
 
 
-TAIL = {"o_top": 30, "n_brake4": 54, "f_jump": 30}   # frames dropped from the end of a recording (a quieter ending, or a cut-down)
-HEAD = {"j_screen": 30, "b_wheel": 4, "f_jump": 36}   # frames dropped from the start of a recording's first shot (the screen feed is still warming up)
+TAIL = {"o_top": 30, "n_brake4": 54, "f_jump": 102}   # frames dropped from the end of a recording (a quieter ending, or a cut-down)
+SLOW = {"f_jump": 3.0, "q_apex": 3.0}   # recordings made in real time at 60 fps, slowed this many times
+HEAD = {"j_screen": 30, "b_wheel": 4, "f_jump": 55}   # frames dropped from the start of a recording's first shot (the screen feed is still warming up)
 
 
 def make_segment(idx, rec, first, last, lab, corner, tilt, t0, t1):
@@ -94,9 +97,16 @@ def make_segment(idx, rec, first, last, lab, corner, tilt, t0, t1):
     lens = []
     for j, (avi, s, e, fd) in enumerate(sources):
         e = dark_cut(avi, s, e)
-        lens.append((e - s) / FPS)
+        lens.append((e - s) / (60.0 if os.path.splitext(os.path.basename(avi))[0] in SLOW else FPS))
         inputs += ["-i", avi]
-        chain += f"[{j}:v]trim=start_frame={s}:end_frame={e},setpts=PTS-STARTPTS,fps={FPS},scale={W}:{H},format=yuv420p[p{j}];"
+        stem = os.path.splitext(os.path.basename(avi))[0]
+        sl = SLOW.get(stem, 1.0)   # slow motion made here from a real-time 60 fps recording, so every frame is a true moment (no stepping)
+        if sl > 1.0:
+            lens[-1] = lens[-1] * sl
+            mi = f"minterpolate=fps={int(FPS * sl)}:mi_mode=mci:mc_mode=aobmc:vsbmc=1," if FPS * sl > 60 else ""
+            chain += f"[{j}:v]trim=start_frame={s}:end_frame={e},setpts=PTS-STARTPTS,{mi}setpts={sl}*PTS,fps={FPS},scale={W}:{H},format=yuv420p[p{j}];"
+        else:
+            chain += f"[{j}:v]trim=start_frame={s}:end_frame={e},setpts=PTS-STARTPTS,fps={FPS},scale={W}:{H},format=yuv420p[p{j}];"
     if any(sc[3] for sc in sources):   # a dissolve between the pieces instead of a hard cut
         cur, tot = "p0", lens[0]
         for j in range(1, len(sources)):
