@@ -544,11 +544,13 @@ func _shot_run(name: String, secs: float) -> void:
 					if race.drivers.has(car):
 						_held_driver = race.drivers[car]
 						race.drivers.erase(car)
+				if _promo_arg("--slog=", "0") == "1" and f % 6 == 0:
+					print("PROMO slip f=%d spd=%.1f slipdeg=%.1f steer=%.2f hb=%.2f" % [f, car.speed(), rad_to_deg(absf(angle_difference(car.h, atan2(car.vel.x, car.vel.y)))), car.steer, car.handbrake])
 				if _brake_on:
 					car.throttle = 0.0
 					car.brake = 1.0
-					car.handbrake = 0.5
-					car.steer = 0.35 if dist > 14.0 else 0.0
+					car.handbrake = float(_promo_arg("--bhand=", "0"))   # no handbrake and no steering: a straight, hard stop reads as real braking
+					car.steer = float(_promo_arg("--bsteer=", "0")) if dist > 14.0 else 0.0
 			"pass", "pass2", "ramp":
 				cam.global_position = anchor
 				cam.look_at(base + Vector3(0, 0.8, 0) + fwd * 1.5, Vector3.UP)

@@ -113,3 +113,6 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 ## Cut v13 notes
 - Measured: in the real game the front spring only changes length by about 10 cm (0.60-0.70 m), too subtle on screen. For the video only, wheel/spring travel is multiplied by 4 (`PROMO_GAIN=4.0`, a capture-copy-only edit to `car.gd`: `wnode.position.y = ... + travel * pgain`). The game itself is unchanged. Camera is slightly tighter (`--spoff=0.9/1.4/0.4 --spfov=38`).
 - `--springlog=1` prints the spring length per frame.
+
+## Cut v14 notes
+- Brake-disc glow shot: the car no longer slides. The old shot applied handbrake 0.5 and steering 0.35, which measured 20-75 degrees of sideways slip. It is now straight hard braking (`--bhand=0 --bsteer=0` defaults), slip under 1 degree. `--slog=1` prints slip angle. Clip trimmed to end as the car stops (TAIL 62).

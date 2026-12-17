@@ -68,7 +68,7 @@ def dark_cut(avi, s, e, thresh=22.0, run=4):
     return e
 
 
-TAIL = {"i_susp": 12, "o_top": 30, "n_brake4": 54, "f_jump": 102}   # frames dropped from the end of a recording (a quieter ending, or a cut-down)
+TAIL = {"i_susp": 12, "o_top": 30, "n_brake4": 62, "f_jump": 102}   # frames dropped from the end of a recording (a quieter ending, or a cut-down)
 SLOW = {"f_jump": 3.0, "q_apex": 3.0}   # recordings made in real time at 60 fps, slowed this many times
 HEAD = {"j_screen": 30, "b_wheel": 4, "f_jump": 55}   # frames dropped from the start of a recording's first shot (the screen feed is still warming up)
 
