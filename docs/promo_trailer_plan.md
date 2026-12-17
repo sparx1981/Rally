@@ -96,3 +96,9 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 - Landing: wheels no longer pass through the bodywork. `docs/promo_landing_sink.patch` limits the body's visual sink to 5 cm (`car.gd` `_sync_visual`); applied in the capture copy only, not pushed to the game.
 - `docs/promo_wheel_caliper.patch` was applied to `wip/shadow-proxy`.
 - New section after the drone: "Plus racing circuits" (Timberline Crest pack start in rain, Apex Ridge gap jump) and "And stadium events" (Turbine Hall duel: start, then orbit through the banked corner and arch). Labels 11 and 12 (`tools/promo_labels.gd`).
+
+## Cut v10 notes
+- Circuits section gains a Funnel Ring clip: bumper cam (car body hidden so only the road shows) under the bridge, then a smooth pull-back to a high chase cam through the corner and an overhead view across the bridge (`funnel` shot in `tools/promo_capture.gd`).
+- "Working suspension" now ends on a close-up of the front-left spring (`suspspring` shot).
+- Stadium section gains a short all-buggy clip racing to the base of the Turbine corkscrew (`cork` shot, `--entrants` hack).
+- Known weak spot: the spring close-up is partly occluded by the nose panel/pod geometry.

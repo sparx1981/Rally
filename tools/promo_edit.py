@@ -41,11 +41,11 @@ SEGMENTS = [
     ("o_top", "top", "top", None, "", 0, 0, 0),
     ("g2_damage", "frontclose", "frontclose", 6, "bl", -3, 0.3, 2.8),
     ([("h_classes", 0), ("h_classes", 2), ("h_classes", 3), ("h_classes", 4)], "", "", 5, "tr", 3, 0.3, 5.0),
-    ("i_susp", "susp", "susp", 10, "bl", 3, 0.4, 3.0),
+    ("i_susp", "suspspring", "suspspring", 10, "bl", 3, 0.4, 3.0),
     ("n_brake4", "brake", "brake", None, "", 0, 0, 0),
     ([("p_drone", 0, 0, 22, False), ("j_screen", 0, 70, 0, True)], "", "", None, "", 0, 0, 0),   # the drone glides onto the board, which dissolves to its live picture
-    ([("q_timber", 0, 0, 85), ("q_apex", 0, 68, 54)], "", "", 11, "tl", -3, 0.3, 3.4),   # closed circuits: a rainy pack start, then a gap jump
-    ([("q_turb2", 0, 0, 45), ("q_turb3", 0, 0, 70)], "", "", 12, "bl", 3, 0.3, 3.4),   # stadium events: a duel at the turbine hall
+    ([("q_timber", 0, 0, 85), ("q_apex", 0, 68, 54), ("s_funnel", 0, 0, 0)], "", "", 11, "tl", -3, 0.3, 3.4),   # closed circuits: a rainy pack start, then a gap jump
+    ([("q_turb2", 0, 0, 45), ("q_turb3", 0, 0, 70), ("s_cork2", 0, 36, 0)], "", "", 12, "bl", 3, 0.3, 3.4),   # stadium events: a duel at the turbine hall
 ]
 LABEL_W = {"tl": 0.44, "tr": 0.42, "bl": 0.42, "br": 0.42, "c": 0.6}
 

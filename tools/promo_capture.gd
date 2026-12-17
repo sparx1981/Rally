@@ -54,6 +54,8 @@ var _heat_hold := 0.0   # >0: every car's brake discs are kept at this heat, fad
 var _wsmooth_p := Vector3.ZERO
 var _wsmooth_t := Vector3.ZERO
 var _wsmooth_ok := false
+var _fun_h := 0.0   # funnel shot: the camera's smoothed heading
+var _fun_ok := false
 var _sweep := {}   # time-of-day sweep in progress: {a, b, dur, t}
 
 
@@ -171,6 +173,8 @@ func _run_shot() -> void:
 	Settings.apply_preset(_promo_arg("--preset=", "ultra"))
 	Settings.set_value("opponents", int(_arg_float("--opp=", 3.0)))
 	Settings.set_value("show_fps", false)
+	if _promo_arg("--sameclass=", "0") == "1":   # every rival drives a car of the player's class
+		Settings.set_value("same_class", true)
 	Settings.set_value("time_moves", false)
 	_fps = _arg_float("--fps=", 60.0)
 	var car_arg := _promo_arg("--car=", "")
@@ -207,6 +211,21 @@ func _load(stage_i: int, tod: int, wx: int, start: float) -> void:
 		_clear_race()
 		await get_tree().process_frame
 	Game.mode = Game.Mode.RACE
+	var ent := _promo_arg("--entrants=", "")
+	if ent != "":   # --entrants=id[:livery]/id...: the rivals' cars, chosen by name (the field is handed over as a championship grid)
+		var grid: Array = [{"name": "You", "car": Game.car_index, "skill": 1.0, "player": true}]
+		var ni := 0
+		for part in ent.split("/", false):
+			var bits := part.split(":")
+			for ci in Catalog.cars().size():
+				if str(Catalog.cars()[ci].get("id", "")) == bits[0]:
+					var ge := {"name": str(Catalog.AI_NAMES[ni % Catalog.AI_NAMES.size()]), "car": ci, "skill": 0.97, "player": false}
+					if bits.size() > 1:
+						ge["livery"] = int(bits[1])
+					grid.append(ge)
+					ni += 1
+		Game.champ_entrants = grid
+		Game.mode = Game.Mode.CHAMPIONSHIP
 	Game.stage_index = stage_i
 	Game.time_of_day = tod
 	Game.weather_override = wx
@@ -279,6 +298,19 @@ func _command(c: String) -> void:
 			var rpd: RxProps = race.stage.rx_props
 			print("PROMO feed cam pos=", rpd._feed_cam.global_position, " car=", race.player.global_position, " mode=", rpd._feed_vp.render_target_update_mode, " size=", rpd._feed_vp.size, " cull=", rpd._feed_cam.cull_mask, " own_world=", rpd._feed_vp.own_world_3d, " ctl=", _feed_ctl)
 			rpd._feed_vp.get_texture().get_image().save_png(_promo_arg("--dump=", "/tmp/claude-0/s/237359301567/scratchpad/v8/feed_dump.png"))
+		"probe":   # print the track's bridges, underpasses, corners and the elevation profile (planning shots)
+			var ptr: Track = race.stage.track
+			print("PROMO probe length=%.0f" % ptr.length)
+			for b in ptr.bridges:
+				print("PROMO probe bridge ", b)
+			for n in ptr.notes:
+				if str(n.get("kind", "")) == "underpass":
+					print("PROMO probe underpass s0=%.0f s1=%.0f" % [float(n["s0"]), float(n["s1"])])
+			for pc in ptr.corners:
+				print("PROMO probe corner s0=%.0f s1=%.0f dir=%s sev=%s" % [float(pc["s0"]), float(pc["s1"]), str(pc["dir"]), str(pc["sev"])])
+			for si in range(0, int(ptr.length), 40):
+				var pi := ptr.index_at(float(si))
+				print("PROMO probe s=%d p=(%.0f,%.0f) elev=%.1f" % [si, ptr.pts[pi].x, ptr.pts[pi].y, ptr.road_h_i(pi)])
 		"dbgwheel":
 			var w0: Node3D = race.player._wheels[0]
 			for ch in w0.get_children():
@@ -443,6 +475,15 @@ func _shot_run(name: String, secs: float) -> void:
 			print("PROMO warning: no clear spot for %s, using the default" % name)
 			var p2: Vector2 = track.pts[i] + track.nrm[i] * side0 * 9.0
 			anchor = Vector3(p2.x, Stage.ROAD_Y + track.road_h_i(i) + height, p2.y)
+	if name == "cork":   # beside the road at the foot of the corkscrew, on the outer side, looking back at the cars coming in
+		var sa := float(_promo_arg("--corks=", "1262"))
+		var ci := track.index_at(sa)
+		var cc := Vector2(-150.0, -62.0)
+		var sd := 1.0
+		if (track.pts[ci] + track.nrm[ci] * 9.0).distance_to(cc) < (track.pts[ci] - track.nrm[ci] * 9.0).distance_to(cc):
+			sd = -1.0
+		var cp2: Vector2 = track.pts[ci] + track.nrm[ci] * sd * float(_promo_arg("--corkoff=", "9"))
+		anchor = Vector3(cp2.x, Stage.ROAD_Y + track.road_h_i(ci) + float(_promo_arg("--corkh=", "1.6")), cp2.y)
 	var screen_cam := Transform3D()
 	if name == "screen" or name == "drone":   # in front of the nearest drone screen, looking at it
 		var quad: MeshInstance3D = null
@@ -639,6 +680,73 @@ func _shot_run(name: String, secs: float) -> void:
 				cam.global_position = p_now
 				cam.global_basis = Basis.from_euler(Vector3(pit, yaw, 0.0), EULER_ORDER_YXZ)
 				cam.fov = lerpf(58.0, 34.0, e_pos)
+			"cork":
+				cam.global_position = anchor
+				cam.look_at(base + Vector3(0, 0.7, 0) + fwd * 2.0, Vector3.UP)
+				cam.fov = 44.0
+			"funnel":   # bumper view under the bridge, pulling back into a high chase view round the corner, then straight overhead as the car crosses the bridge
+				cam.near = 0.05
+				var fs := [float(_promo_arg("--fa=", "505")), float(_promo_arg("--fb=", "548")), float(_promo_arg("--fc=", "588")), float(_promo_arg("--fd=", "628"))]
+				var e1 := smoothstep(fs[0], fs[1], car.s)
+				var e2 := smoothstep(fs[2], fs[3], car.s)
+				if not _fun_ok or f == 0:
+					_fun_h = car.h
+					_fun_ok = true
+					_wsmooth_ok = false
+				_fun_h = lerp_angle(_fun_h, car.h, lerpf(1.0, 0.08, e1))
+				var hf := Vector3(sin(_fun_h), 0.0, cos(_fun_h))
+				var half_len: float = float(car._model.get("length", 4.0)) * 0.5
+				var show_car := e1 > 0.3   # the bumper view shows the road only: no bodywork in the picture until the camera has left the nose
+				car._body.visible = show_car
+				for fw in car._wheels:
+					(fw as Node3D).visible = show_car
+				var p_bump: Vector3 = car.global_transform * Vector3(0, 0.5, half_len + float(_promo_arg("--bumpz=", "0.45")))
+				var p_chase := base - hf * 8.0 + Vector3(0, 3.6, 0)
+				var p_over := base - hf * 1.0 + Vector3(0, 34.0, 0)
+				var want_f := p_bump.lerp(p_chase, e1).lerp(p_over, e2) + Vector3(0, 2.6 * sin(PI * e1), 0)   # climbs over the roof on the way back, never through the body
+				if not _wsmooth_ok or f == 0:
+					_wsmooth_p = want_f - base
+					_wsmooth_ok = true
+				_wsmooth_p = _wsmooth_p.lerp(want_f - base, lerpf(1.0, 0.22, e1))   # glides, and can never fall behind the moving car
+				cam.global_position = base + _wsmooth_p
+				var pit_f := lerpf(lerpf(-0.03, -0.26, e1), -1.48, e2)
+				cam.global_basis = Basis.from_euler(Vector3(pit_f, _fun_h + PI, 0.0), EULER_ORDER_YXZ)
+				cam.fov = lerpf(lerpf(74.0, 58.0, e1), 52.0, e2)
+			"suspspring":   # the suspension dolly, then in to the front spring itself: it compresses and extends over the bumps and turns with the steering
+				var wl2: Vector3 = car.global_transform * car._wheel_base[0]
+				var outv2 := wl2 - base
+				outv2.y = 0.0
+				outv2 = outv2.normalized()
+				var side2 := base + outv2 * 3.4 + Vector3(0, 0.6, 0) + fwd * 0.6
+				var near2 := wl2 - outv2 * 0.8 + Vector3(0, 0.6, 0) - fwd * 0.5
+				var e5 := smoothstep(0.21, 0.57, k)
+				var want5 := side2.lerp(near2, e5) + Vector3(0, 0.5 * sin(e5 * PI), 0)
+				var aim5 := base.lerp(wl2, e5) + Vector3(0, 0.3, 0)
+				var fov5 := lerpf(42.0, 62.0, e5)
+				var sus = car._model.get("suspension")
+				if sus != null:
+					var xf: Transform3D = sus.shocks.get_instance_transform(0)
+					var spring_c: Vector3 = sus.global_transform * (xf.origin + xf.basis.y * 0.30)
+					var spo := _promo_arg("--spoff=", "0.05/0.15/1.0").split("/")
+					var e6 := 1.0 if _promo_arg("--spforce=", "0") == "1" else smoothstep(0.60, 0.80, k)
+					var cam_local: Vector3 = car.global_transform.affine_inverse() * spring_c
+					var spring_cam: Vector3 = car.global_transform * (cam_local + Vector3(float(spo[0]) * signf(cam_local.x), float(spo[1]), float(spo[2])))
+					want5 = want5.lerp(spring_cam, e6)
+					aim5 = aim5.lerp(spring_c, e6)
+					fov5 = lerpf(fov5, float(_promo_arg("--spfov=", "18")), e6)
+				var off5 := want5 - base
+				var offt5 := aim5 - base
+				if not _wsmooth_ok or f == 0:
+					_wsmooth_p = off5
+					_wsmooth_t = offt5
+					_wsmooth_ok = true
+				cam.near = 0.05
+				var sm5 := 0.15 if k < 0.6 else 0.5   # on the spring the camera rides rigidly with the car, so the spring's travel shows
+				_wsmooth_p = _wsmooth_p.lerp(off5, sm5)
+				_wsmooth_t = _wsmooth_t.lerp(offt5, sm5)
+				cam.global_position = base + _wsmooth_p
+				cam.look_at(base + _wsmooth_t, Vector3.UP)
+				cam.fov = fov5
 			"screen":
 				cam.global_transform = screen_cam
 				cam.fov = 34.0
