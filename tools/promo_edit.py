@@ -9,6 +9,7 @@ Labels are label_NN.png from tools/promo_labels.gd, dropped in at a tilt with a 
 import re, subprocess, sys, os
 
 REC, LAB, ART, OUT = sys.argv[1:5]
+MUSIC = sys.argv[5] if len(sys.argv) > 5 else ""   # optional: a music file laid under the whole cut (fade in, fade out)
 FPS = 30
 TRANS = 0.35
 W, H = 1280, 720
@@ -39,7 +40,7 @@ SEGMENTS = [
     ("g2_damage", "frontclose", "frontclose", 6, "bl", -3, 0.3, 2.8),
     ([("h_classes", 0), ("h_classes", 2), ("h_classes", 3), ("h_classes", 4)], "", "", 5, "tr", 3, 0.3, 5.0),
     ("i_susp", "susp", "susp", 10, "bl", 3, 0.4, 3.0),
-    ("m_glow", "wheel", "wheel", None, "", 0, 0, 0),
+    ("n_brake4", "brake", "brake", None, "", 0, 0, 0),
     ("j_screen", "screen", "screen", None, "", 0, 0, 0),
 ]
 LABEL_W = {"tl": 0.44, "tr": 0.42, "bl": 0.42, "br": 0.42, "c": 0.6}
@@ -154,7 +155,13 @@ for i in range(1, len(segs)):
     cur = nxt
     acc = off + durs[i]
 fc = fc.rstrip(";")
-subprocess.run(["ffmpeg", "-loglevel", "error", "-y"] + inp + ["-filter_complex", fc, "-map", cur, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", OUT], check=True)
+if MUSIC:
+    fc += f";[{len(segs)}:a]atrim=0:{acc:.2f},asetpts=PTS-STARTPTS,volume=0.85,afade=t=in:d=1.0,afade=t=out:st={acc-3.0:.2f}:d=3.0[a]"
+    inp += ["-i", MUSIC]
+    amap = ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+else:
+    amap = []
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y"] + inp + ["-filter_complex", fc, "-map", cur] + amap + ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", OUT], check=True)
 print("wrote", OUT, "%.1f s" % acc)
 for s in segs:
     os.remove(s)

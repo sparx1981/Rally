@@ -73,3 +73,7 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 - Lights stay off at nightfall (`!lights=off` forces all cars off); the driver's flick turns lamps and dash on.
 - Legible-tyre wheel clip restored early; brake-glow clip re-shot mid-race at night and placed late.
 - Suspension is one continuous dolly (`susp` shot, camera smoothed in car-relative space).
+
+## Cut v6 notes
+- Music: the game's own menu track (audio/music/menu_music.ogg) laid under the whole cut (`promo_edit.py ... <music file>`), 1 s fade in, 3 s fade out. Check the track's rights cover ads and store pages before publishing.
+- Brake-glow shot replaced by `brake` shot: a yellow Mule Trophy brakes hard towards a low roadside camera at night on Meadow Run (`--opp=0 --car=mule --tod=2 --shots='!heat=1,!slow=0.6,brake:5'`).

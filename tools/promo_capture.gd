@@ -34,6 +34,7 @@ var _held_driver = null   # the player's AI driver, taken off while the car sits
 var _slowjump := 0.0      # >0: slow the game by this factor from the jump lip until the car has landed (!slowjump=0.2)
 var _jump_state := 0      # 0 waiting, 1 slowed, 2 done
 var _land_hold := 0
+var _brake_on := false
 var _heat_hold := 0.0   # >0: every car's brake discs are kept at this heat, fading slowly (!heat=1)
 var _wsmooth_p := Vector3.ZERO
 var _wsmooth_t := Vector3.ZERO
@@ -293,8 +294,10 @@ func _shot_run(name: String, secs: float) -> void:
 	var car: Car = race.player
 	var track: Track = race.stage.track
 	var anchor := Vector3.ZERO   # fixed camera spot for the passing shots, ahead of the car
-	if name == "pass" or name == "pass2" or name == "ramp":
+	if name == "pass" or name == "pass2" or name == "ramp" or name == "brake":
 		var s_ahead := car.s + maxf(car.speed(), 12.0) * secs * 0.5
+		if name == "brake":   # the car runs up to here and stops hard beside the camera
+			s_ahead = car.s + 30.0
 		if name == "ramp":   # beside the lip of the next jump, so the car is seen leaving the ground
 			for f: Dictionary in track.features:
 				if str(f["type"]) == "jump" and float(f["s1"]) > car.s:
@@ -302,9 +305,9 @@ func _shot_run(name: String, secs: float) -> void:
 					break
 		var i := track.index_at(s_ahead)
 		var side0 := 1.0 if name == "pass" else -1.0
-		var height := 2.2 if name == "pass" else (1.5 if name == "ramp" else 0.7)
+		var height := 2.2 if name == "pass" else (1.5 if name == "ramp" else (0.55 if name == "brake" else 0.7))
 		var found := false
-		for off: float in [9.0, 12.0, 15.0, 7.0, 18.0]:
+		for off: float in ([5.5, 7.0, 9.0, 4.5] if name == "brake" else [9.0, 12.0, 15.0, 7.0, 18.0]):
 			for side: float in [side0, -side0]:
 				var p: Vector2 = track.pts[i] + track.nrm[i] * side * off
 				var cand := Vector3(p.x, Stage.ROAD_Y + track.road_h_i(i) + height, p.y)
@@ -358,6 +361,21 @@ func _shot_run(name: String, secs: float) -> void:
 			was_air = car.airborne
 			print("PROMO car %s at frame %d (s=%.0f)" % ["airborne" if was_air else "landed", f, car.s])
 		match name:
+			"brake":   # fixed low camera at the verge; the car brakes hard towards it, tail sliding out
+				cam.global_position = anchor
+				cam.look_at(base + Vector3(0, 0.45, 0), Vector3.UP)
+				cam.fov = 40.0
+				var dist := base.distance_to(anchor)
+				if not _brake_on and f >= 6:
+					_brake_on = true
+					if race.drivers.has(car):
+						_held_driver = race.drivers[car]
+						race.drivers.erase(car)
+				if _brake_on:
+					car.throttle = 0.0
+					car.brake = 1.0
+					car.handbrake = 0.5
+					car.steer = 0.35 if dist > 14.0 else 0.0
 			"pass", "pass2", "ramp":
 				cam.global_position = anchor
 				cam.look_at(base + Vector3(0, 0.8, 0) + fwd * 1.5, Vector3.UP)
