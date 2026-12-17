@@ -109,3 +109,7 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 ## Cut v12 notes
 - Suspension scene now runs over a real rough section of Pinewood (mud patches then a crest, `--start=3300`). The spring view is held in a steady frame that follows only the car's position and heading (`--level=1`, `--spoff=1.0/1.7/0.6 --spfov=48`), so body roll, spring travel and steering visibly move inside the picture instead of riding rigidly with the body. Last 12 frames trimmed.
 - `!probe` now also lists a stage's features and loose-surface patches.
+
+## Cut v13 notes
+- Measured: in the real game the front spring only changes length by about 10 cm (0.60-0.70 m), too subtle on screen. For the video only, wheel/spring travel is multiplied by 4 (`PROMO_GAIN=4.0`, a capture-copy-only edit to `car.gd`: `wnode.position.y = ... + travel * pgain`). The game itself is unchanged. Camera is slightly tighter (`--spoff=0.9/1.4/0.4 --spfov=38`).
+- `--springlog=1` prints the spring length per frame.
