@@ -64,3 +64,7 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 - New capture options and commands: `--gap=` (space between cars), `--car=<id>` and `!car=<id>` (choose the player's car), `!stageid=<id>/TOD/WX/START`, `!slowjump=0.2` (slow motion from take-off to landing), `!fold` (folds the pop-up scenery flat so the shot shows it unfolding), shots `rise`, `side` (level side-on view for suspension), `frontclose` (close damage view). The grid hold keeps the wheel straight until `!go`, and the world's lights follow the driver's flick.
 - The drone screen feed is raised to 1920x1080 with 4x anti-aliasing for the recording only.
 - Known weak spots: the lake and canyon surface shots are partly blocked by a sign and an arch; the official Google Play badge is not in yet; no music or sound.
+
+## Cut v4 notes (third feedback round)
+- Day-dusk-night shortened (sweep 2.4 s) and ends on a close-up of the lit headlamp straight after the driver's hand flicks the switch.
+- Brake glow: `!heat=1` holds the discs hot and fading slowly; used on the night wheel close-up. Suspension: shot `susp` dollies from a low side view over the driver's shoulder to the front suspension arms and spring.

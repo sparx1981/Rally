@@ -34,6 +34,7 @@ var _held_driver = null   # the player's AI driver, taken off while the car sits
 var _slowjump := 0.0      # >0: slow the game by this factor from the jump lip until the car has landed (!slowjump=0.2)
 var _jump_state := 0      # 0 waiting, 1 slowed, 2 done
 var _land_hold := 0
+var _heat_hold := 0.0   # >0: every car's brake discs are kept at this heat, fading slowly (!heat=1)
 var _wsmooth_p := Vector3.ZERO
 var _wsmooth_t := Vector3.ZERO
 var _wsmooth_ok := false
@@ -46,6 +47,10 @@ func _promo_tick() -> void:
 		return
 	if _held_driver != null:
 		race.player.steer = 0.0
+	if _heat_hold > 0.0:
+		for hc in race.cars:
+			hc._disc_heat = _heat_hold
+		_heat_hold = maxf(_heat_hold - 0.1 / _fps, 0.0)
 	if _slowjump > 0.0 and is_instance_valid(race.player):
 		var pc: Car = race.player
 		if _jump_state == 0 and pc.airborne:
@@ -191,6 +196,8 @@ func _command(c: String) -> void:
 		"sweep":   # !sweep=from/to/seconds : slide the light from one phase to another (0 day, 1 dusk, 2 night) over recorded seconds
 			var sp := val.split("/")
 			_sweep = {"a": float(sp[0]), "b": float(sp[1]), "dur": float(sp[2]), "t": 0.0}
+		"heat":   # !heat=1 : the brake discs of every car start glowing hot (as after hard braking); they cool on their own over ~3 s
+			_heat_hold = clampf(float(val) if val != "" else 1.0, 0.0, 1.0)
 		"go":   # release the cars from the grid
 			if _held_driver != null:
 				race.drivers[race.player] = _held_driver
@@ -411,11 +418,10 @@ func _shot_run(name: String, secs: float) -> void:
 			"handon":   # cockpit view, the driver's hand switches the lamps on 40% of the way through
 				race.promo_cam = false
 				cam.force_view = ChaseCamera.COCKPIT
-				if k >= 0.1 and not lit:
+				if k >= 0.25 and not lit:   # the world is already at night: the beams come on as the hand lands on the switch
 					lit = true
 					if not car.lights_on():
 						car.toggle_headlights()
-					_sweep = {"a": 1.2, "b": 2.0, "dur": 2.0, "t": -1.0}   # the world's lights come on only after the driver's hand has flicked the switch
 			"side":   # low, square-on side view that stays level with the car: shows the wheels working on the springs (best on an open-wheel car)
 				var sp3 := base + right * 3.6 + Vector3(0, 0.55, 0) + fwd * lerpf(-0.8, 0.8, k)
 				if f == 0 or not _wsmooth_ok:
@@ -427,6 +433,25 @@ func _shot_run(name: String, secs: float) -> void:
 				cam.global_position = _wsmooth_p
 				cam.look_at(_wsmooth_t + Vector3(0, 0.35, 0), Vector3.UP)
 				cam.fov = 42.0
+			"susp":   # dolly from a low side view, up and over the driver's shoulder, to a close view of the front suspension arms and wheel from the cockpit side
+				var wl: Vector3 = car.global_transform * car._wheel_base[0]
+				var outv := wl - base
+				outv.y = 0.0
+				outv = outv.normalized()
+				var side_pos := base + outv * 3.4 + Vector3(0, 0.6, 0) + fwd * 0.6
+				var near_pos := wl - outv * 0.75 + Vector3(0, 0.62, 0) - fwd * 0.55
+				var e3 := smoothstep(0.25, 0.9, k)
+				var want3 := side_pos.lerp(near_pos, e3) + Vector3(0, sin(e3 * PI) * 0.55, 0)
+				var aim3 := base.lerp(wl, e3) + Vector3(0, 0.3, 0)
+				if f == 0 or not _wsmooth_ok:
+					_wsmooth_p = want3
+					_wsmooth_t = aim3
+					_wsmooth_ok = true
+				_wsmooth_p = _wsmooth_p.lerp(want3, 0.25)
+				_wsmooth_t = _wsmooth_t.lerp(aim3, 0.25)
+				cam.global_position = _wsmooth_p
+				cam.look_at(_wsmooth_t, Vector3.UP)
+				cam.fov = lerpf(42.0, 62.0, e3)
 			"screen":
 				cam.global_transform = screen_cam
 				cam.fov = 34.0
