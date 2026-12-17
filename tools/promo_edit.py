@@ -9,6 +9,7 @@ Labels are label_NN.png from tools/promo_labels.gd, dropped in at a tilt with a 
 import re, subprocess, sys, os
 
 REC, LAB, ART, OUT = sys.argv[1:5]
+BADGE = sys.argv[6] if len(sys.argv) > 6 else ""   # optional: the official Google Play badge image, used on the end card instead of the text plate
 MUSIC = sys.argv[5] if len(sys.argv) > 5 else ""   # optional: a music file laid under the whole cut (fade in, fade out)
 FPS = 30
 TRANS = 0.35
@@ -37,10 +38,12 @@ SEGMENTS = [
     ("r4_rain", "cockpit", "cockpit", None, "", 0, 0, 0),
     ([("e_surfaces", 0), ("l_lakes", 0), ("k_canyon", 0)], "", "", None, "", 0, 0, 0),
     ("f_jump", "ramp", "ramp", None, "", 0, 0, 0),
+    ("o_top", "top", "top", None, "", 0, 0, 0),
     ("g2_damage", "frontclose", "frontclose", 6, "bl", -3, 0.3, 2.8),
     ([("h_classes", 0), ("h_classes", 2), ("h_classes", 3), ("h_classes", 4)], "", "", 5, "tr", 3, 0.3, 5.0),
     ("i_susp", "susp", "susp", 10, "bl", 3, 0.4, 3.0),
     ("n_brake4", "brake", "brake", None, "", 0, 0, 0),
+    ("p_drone", "drone", "drone", None, "", 0, 0, 0),
     ("j_screen", "screen", "screen", None, "", 0, 0, 0),
 ]
 LABEL_W = {"tl": 0.44, "tr": 0.42, "bl": 0.42, "br": 0.42, "c": 0.6}
@@ -64,6 +67,7 @@ def dark_cut(avi, s, e, thresh=22.0, run=4):
     return e
 
 
+TAIL = {"o_top": 30, "p_drone": 15}   # frames dropped from the end of a recording (a quieter ending, or a cut-down)
 HEAD = {"j_screen": 30}   # frames dropped from the start of a recording's first shot (the screen feed is still warming up)
 
 
@@ -79,7 +83,7 @@ def make_segment(idx, rec, first, last, lab, corner, tilt, t0, t1):
         i0 = names.index(first)
         i1 = len(names) - 1 - names[::-1].index(last)
         for j, (nm, s, e) in enumerate(ms[i0:i1 + 1]):
-            sources.append((f"{REC}/{rec}.avi", s + (HEAD.get(rec, 0) if j == 0 else 0), e))
+            sources.append((f"{REC}/{rec}.avi", s + (HEAD.get(rec, 0) if j == 0 else 0), e - TAIL.get(rec, 0)))
     else:
         for r, n in rec:
             nm, s, e = marks(r)[n]
@@ -123,9 +127,9 @@ def intro_card(idx):
 
 def end_card(idx):
     out = f"{OUT}.seg{idx:02d}.mp4"
-    inputs = ["-framerate", "30", "-loop", "1", "-t", "4.2", "-i", ART, "-loop", "1", "-t", "4.2", "-i", f"{LAB}/label_07.png", "-loop", "1", "-t", "4.2", "-i", f"{LAB}/label_09.png"]
+    inputs = ["-framerate", "30", "-loop", "1", "-t", "4.2", "-i", ART, "-loop", "1", "-t", "4.2", "-i", (BADGE or f"{LAB}/label_07.png"), "-loop", "1", "-t", "4.2", "-i", f"{LAB}/label_09.png"]
     chain = (f"[0:v]{ART_CROP},scale={W}:{H},fps={FPS},format=yuv420p[bg];"
-             f"[1:v]format=rgba,scale={int(W*0.40)}:-1,rotate=-0.03:ow=rotw(-0.03):oh=roth(-0.03):c=none[gp];"
+             f"[1:v]format=rgba,scale={int(W*(0.27 if BADGE else 0.40))}:-1" + ("" if BADGE else ",rotate=-0.03:ow=rotw(-0.03):oh=roth(-0.03):c=none") + "[gp];"
              f"[2:v]format=rgba,scale={int(W*0.34)}:-1,rotate=0.03:ow=rotw(0.03):oh=roth(0.03):c=none[ps];"
              f"[bg][gp]overlay=x=main_w*0.05:y='main_h-overlay_h-main_h*0.07+500*pow(max(0,1-(t-0.4)/0.4),2)':enable='gte(t,0.4)'[a];"
              f"[a][ps]overlay=x=main_w-overlay_w-main_w*0.05:y='main_h-overlay_h-main_h*0.07+500*pow(max(0,1-(t-0.8)/0.4),2)':enable='gte(t,0.8)',format=yuv420p[v]")

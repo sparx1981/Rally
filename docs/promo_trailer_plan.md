@@ -77,3 +77,9 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 ## Cut v6 notes
 - Music: the game's own menu track (audio/music/menu_music.ogg) laid under the whole cut (`promo_edit.py ... <music file>`), 1 s fade in, 3 s fade out. Check the track's rights cover ads and store pages before publishing.
 - Brake-glow shot replaced by `brake` shot: a yellow Mule Trophy brakes hard towards a low roadside camera at night on Meadow Run (`--opp=0 --car=mule --tod=2 --shots='!heat=1,!slow=0.6,brake:5'`).
+
+## Cut v7 notes
+- Wheel shot: car held on the grid, wheels turned by hand (`!spin=6`), brighter late-dusk light (`!sweep=1.3/1.3/0.05`), so the body stays still.
+- New overhead shot `top` (canyon_long, `!hairpin=75,top:5.5`): `!hairpin` measures the road itself for the tightest bend with a climb/drop.
+- New `drone` shot (champions_stadium, `!corner1=110,drone:5`): a drone chases the cars, then pans up to the big screens; cuts to the `screen` close-up (the picture only shows cars near the first corner).
+- End card takes the official Google Play badge as a 6th argument to `promo_edit.py` (kept out of the repo). Music is the 5th argument.

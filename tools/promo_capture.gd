@@ -35,6 +35,11 @@ var _slowjump := 0.0      # >0: slow the game by this factor from the jump lip u
 var _jump_state := 0      # 0 waiting, 1 slowed, 2 done
 var _land_hold := 0
 var _brake_on := false
+var _spin_rate := 0.0   # >0: the wheels are turned by hand at this many rad/s of recorded time (the car stays on the spot)
+var _top_h := 0.0
+var _top_ok := false
+var _scr_pos := Vector3.ZERO
+var _dr_hold := Vector3.ZERO
 var _heat_hold := 0.0   # >0: every car's brake discs are kept at this heat, fading slowly (!heat=1)
 var _wsmooth_p := Vector3.ZERO
 var _wsmooth_t := Vector3.ZERO
@@ -46,6 +51,9 @@ var _sweep := {}   # time-of-day sweep in progress: {a, b, dur, t}
 func _promo_tick() -> void:
 	if race == null:
 		return
+	if _spin_rate > 0.0:
+		for wi in 4:
+			race.player._wheel_spin[wi] += _spin_rate / _fps
 	if _held_driver != null:
 		race.player.steer = 0.0
 	if _heat_hold > 0.0:
@@ -238,6 +246,32 @@ func _command(c: String) -> void:
 			var tr: Track = race.stage.track
 			if not tr.corners.is_empty():
 				race.skip_to_s(maxf(float(tr.dist[int(tr.corners[0].apex)]) - (float(val) if val != "" else 110.0), 0.0))
+		"spin":   # !spin=rad/s : turn the wheels on the spot (use with --start=-1, the car sits on the grid)
+			_spin_rate = float(val)
+		"hairpin":   # !hairpin=metres_before : jump to before the tightest bend that also has a climb or drop (measured from the road itself)
+			var tr2: Track = race.stage.track
+			var total: float = float(tr2.dist[tr2.dist.size() - 1])
+			var best_s := -1.0
+			var best_sc := -1.0
+			var best_info := ""
+			var sx := 150.0
+			while sx < total - 200.0:
+				var i0 := tr2.index_at(sx - 18.0)
+				var i1 := tr2.index_at(sx + 18.0)
+				var im := tr2.index_at(sx)
+				var t0: Vector2 = (tr2.pts[im] - tr2.pts[i0]).normalized()
+				var t1: Vector2 = (tr2.pts[i1] - tr2.pts[im]).normalized()
+				var turn := rad_to_deg(absf(t0.angle_to(t1)))
+				var dh := absf(tr2.road_h_i(tr2.index_at(sx + 45.0)) - tr2.road_h_i(tr2.index_at(sx - 45.0)))
+				var sc := turn + dh * 6.0
+				if sc > best_sc:
+					best_sc = sc
+					best_s = sx
+					best_info = "turn=%.0f deg over 36 m, dh=%.1f m" % [turn, dh]
+				sx += 6.0
+			print("PROMO hairpin best s=%.0f %s score=%.0f" % [best_s, best_info, best_sc])
+			if best_s > 0.0:
+				race.skip_to_s(maxf(best_s - (float(val) if val != "" else 90.0), 0.0))
 		"tod":
 			Game.time_of_day = int(val)
 			await _load(Game.stage_index, int(val), Game.weather_override, race.player.s)
@@ -327,7 +361,7 @@ func _shot_run(name: String, secs: float) -> void:
 			var p2: Vector2 = track.pts[i] + track.nrm[i] * side0 * 9.0
 			anchor = Vector3(p2.x, Stage.ROAD_Y + track.road_h_i(i) + height, p2.y)
 	var screen_cam := Transform3D()
-	if name == "screen":   # in front of the nearest drone screen, looking at it
+	if name == "screen" or name == "drone":   # in front of the nearest drone screen, looking at it
 		var quad: MeshInstance3D = null
 		var qd := 1e9
 		for n in race.stage.rx_props.get_children():
@@ -345,6 +379,7 @@ func _shot_run(name: String, secs: float) -> void:
 				rp._feed_vp.msaa_3d = Viewport.MSAA_4X
 				rp._feed_cam.far = 400.0
 			var qp: Vector3 = quad.global_position
+			_scr_pos = qp
 			var qz: Vector3 = quad.global_basis.z.normalized()
 			screen_cam = Transform3D(Basis.IDENTITY, qp + qz * 12.5 + Vector3(0, -0.8, 0))
 			screen_cam = screen_cam.looking_at(qp, Vector3.UP)
@@ -478,6 +513,43 @@ func _shot_run(name: String, secs: float) -> void:
 				cam.global_position = base + _wsmooth_p
 				cam.look_at(base + _wsmooth_t, Vector3.UP)
 				cam.fov = lerpf(42.0, 62.0, e3)
+			"top":   # high above and a little behind, looking down at the car: the climb and the tight corner read from here
+				if f == 0 or not _top_ok:
+					_top_h = car.h
+					_top_ok = true
+					_wsmooth_ok = false
+				_top_h = lerp_angle(_top_h, car.h, 0.03)
+				var tf := Vector3(sin(_top_h), 0.0, cos(_top_h))
+				var want_t := base - tf * 17.0 + Vector3(0, 21.0, 0)
+				if not _wsmooth_ok:
+					_wsmooth_p = want_t - base
+					_wsmooth_ok = true
+				_wsmooth_p = _wsmooth_p.lerp(want_t - base, 0.12)
+				cam.global_position = base + _wsmooth_p
+				cam.look_at(base + tf * 7.0, Vector3.UP)
+				cam.fov = 55.0
+			"drone":   # a drone chases the car round the stadium, then pans up and glides to the big screen
+				if k < 0.4:
+					var want_d := -fwd * 13.0 + right * 2.5 + Vector3(0, 7.5, 0)
+					if not _wsmooth_ok:
+						_wsmooth_p = want_d
+						_wsmooth_ok = true
+					_wsmooth_p = _wsmooth_p.lerp(want_d, 0.1)
+					cam.global_position = base + _wsmooth_p
+					_wsmooth_t = _wsmooth_t.lerp(base + fwd * 3.0, 0.2) if f > 0 else base + fwd * 3.0
+					cam.look_at(_wsmooth_t, Vector3.UP)
+					cam.fov = 58.0
+					_dr_hold = cam.global_position
+				else:   # first the camera stays where it is and tilts up to the screen, then it glides in to face it
+					var pan := smoothstep(0.42, 0.97, k)
+					var hold_p := _dr_hold + Vector3(0, 4.0 * pan, 0)
+					var d0 := (_wsmooth_t - hold_p).normalized()
+					var d1 := (_scr_pos - hold_p).normalized()
+					var yaw := lerp_angle(atan2(-d0.x, -d0.z), atan2(-d1.x, -d1.z), pan)
+					var pit := lerpf(asin(d0.y), asin(d1.y), pan)   # pitch and heading eased separately: the view sweeps up, never down through the ground
+					cam.global_position = hold_p
+					cam.global_basis = Basis.from_euler(Vector3(pit, yaw, 0.0), EULER_ORDER_YXZ)
+					cam.fov = lerpf(58.0, 46.0, pan)
 			"screen":
 				cam.global_transform = screen_cam
 				cam.fov = 34.0
