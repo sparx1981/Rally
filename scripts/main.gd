@@ -71,6 +71,7 @@ func _ready() -> void:
 		if not _at_running and not _at_cli and not AutoTest.load_state().get("active", false):
 			governor.run_self_check()
 	else:
+		Unlock.force_full = true   # dev screenshots can show any car or stage
 		_run_shot()
 
 
@@ -339,6 +340,10 @@ func _loading_stage(sdef: Dictionary, startup := false) -> void:
 
 
 func _start_race() -> void:
+	# Last guard: whatever screen got here, a locked car, stage or mode never starts in the free game.
+	if not (Unlock.stage_open(Game.stage_index) and Unlock.car_open(Game.car_index) and Unlock.mode_open(Game.mode)):
+		_unlock_card(_title, "That part of the game is in the full version.")
+		return
 	get_tree().paused = false
 	_paused = false
 	_clear_race()
@@ -864,7 +869,7 @@ func _title() -> void:
 	var tv := VBoxContainer.new()
 	tv.add_theme_constant_override("separation", 6)
 	tray.add_child(tv)
-	var items: Array = [["Time Trial", func(): _choose_mode(Game.Mode.TIME_TRIAL)], ["Championship", func(): _choose_mode(Game.Mode.CHAMPIONSHIP)],
+	var items: Array = [["Time Trial", func(): _choose_mode(Game.Mode.TIME_TRIAL)], ["Championship" + ("" if Unlock.mode_open(Game.Mode.CHAMPIONSHIP) else "  ·  FULL GAME"), func(): _choose_mode(Game.Mode.CHAMPIONSHIP)],
 		["Race vs AI", func(): _choose_mode(Game.Mode.RACE)], ["Settings", func():
 			_settings_return = _title
 			_settings()]]
@@ -916,8 +921,36 @@ func _quit_game() -> void:
 
 
 func _choose_mode(m: int) -> void:
+	if not Unlock.mode_open(m):
+		_unlock_card(_title, "Championship is part of the full game.")
+		return
 	Game.mode = m
 	_car_select()
+
+
+## The "Unlock the full game" card. `back` returns to the screen the player came from; `reason` says what they ran into.
+## What is free and what is locked is listed in scripts/autoload/unlock.gd.
+func _unlock_card(back: Callable, reason := "") -> void:
+	_clear_menu()
+	_back = back
+	var v := _center_box()
+	v.add_child(PaperTheme.tag("Unlock the full game", 40))
+	if reason != "":
+		v.add_child(_note(reason))
+	v.add_child(_note("All 38 cars  ·  every location in all four lengths, forward and reverse\nRallycross circuits  ·  Championship\nOne purchase. No ads, no subscription."))
+	var msg := _note("")
+	msg.visible = false
+	var buy := _button("Unlock full game", func():
+		var m := Unlock.purchase(_debug_unlocked)
+		if m == "":
+			back.call()
+		else:
+			msg.text = m
+			msg.visible = true, 420)
+	v.add_child(buy)
+	v.add_child(msg)
+	v.add_child(_button("Not now", back, 420))
+	_focus_first(v)
 
 
 # --- car select ----------------------------------------------------------------------------------
@@ -968,9 +1001,12 @@ func _car_select() -> void:
 		pb.custom_minimum_size = Vector2(380, 12)
 		iv.add_child(pb)
 		bars[stat[1]] = pb
+	var go_ref: Array = [null]
 	var refresh := func():
 		var c: Dictionary = Catalog.livery(Catalog.cars()[Game.car_index], Game.livery)
-		name_l.text = String(c["name"]).to_upper()
+		name_l.text = String(c["name"]).to_upper() + ("" if Unlock.car_open(Game.car_index) else "  ·  FULL GAME")
+		if go_ref[0] != null:
+			(go_ref[0] as Button).text = "Select" if Unlock.car_open(Game.car_index) else "Unlock"
 		desc.text = "%s  ·  %s class  -  %s drive\n%s" % [c["class"], Catalog.class_name_of_id(String(c["id"])), {"rwd": "Rear", "fwd": "Front", "awd": "Four-wheel"}[c["drive"]], c["desc"]]
 		for k in bars.keys():
 			bars[k].value = clampf((float(c[k]) - 0.8) / 0.38, 0.05, 1.0)
@@ -1031,12 +1067,16 @@ func _car_select() -> void:
 		refresh.call())
 	iv.add_child(liv)
 	var go := _button("Select", func():
+		if not Unlock.car_open(Game.car_index):
+			_unlock_card(_car_select, "This car is part of the full game.")
+			return
 		Game.save()
 		if Game.mode == Game.Mode.CHAMPIONSHIP:
 			_series_select()
 		else:
 			_event_type(), 200)
 	nav.add_child(go)
+	go_ref[0] = go
 	refresh.call()
 	_focus_rows([chip_btns, [prev, nxt, go], [liv], _focus_controls(pg.bar)], go)
 
@@ -1263,7 +1303,9 @@ func _event_type() -> void:
 		var circuits: bool = d.circuits
 		card.pressed.connect(func():
 			Sfx.click()
-			if circuits and not bool(Settings.g("joker_intro_seen")):
+			if circuits and not Unlock.is_full():
+				_unlock_card(_event_type, "Rallycross circuits are part of the full game.")
+			elif circuits and not bool(Settings.g("joker_intro_seen")):
 				_joker_intro(func(): _stage_carousel(true))
 			else:
 				_stage_carousel(circuits))
@@ -1351,6 +1393,7 @@ func _autotest_run(st: Dictionary) -> void:
 	if _at_running:
 		return
 	_at_running = true
+	Unlock.force_full = true   # tests use every car and stage
 	Settings.hold_saves = true
 	_at_cancel = false
 	GameLog.note("TEST", "suite %s started at scenario %d of %d" % [str(st.get("suite", "?")), int(st["idx"]) + 1, (st["list"] as Array).size()])
@@ -1386,6 +1429,7 @@ func _autotest_run(st: Dictionary) -> void:
 	if comparing:
 		governor.set_process(true)
 	_at_running = false
+	Unlock.force_full = false
 	_autotest_finish(st, _at_cancel)
 
 
@@ -2221,6 +2265,8 @@ func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> voi
 		var stickers: Array[String] = []
 		if bool(e.reverse) and not circuits:
 			stickers.append("Reverse")
+		if not Unlock.location_open(str(e.loc_id)) or (bool(e.reverse) and not Unlock.is_full()):
+			stickers.append("Full game")
 		var item := {"title": str(sd.name), "title_size": 25, "size": Vector2(260, 280), "badge": " · ".join(stickers),
 			"image": Catalog.stage_preview(e.preview)}
 		if circuits:
@@ -2260,7 +2306,11 @@ func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> voi
 	nxt.get_child(0).pressed.connect(func(): carousel.select(carousel.selected + 1))
 	carousel.chosen.connect(func(i: int):
 		Sfx.click()
-		_stage_details(int(entries[i].param), bool(entries[i].reverse)))
+		var picked: Dictionary = entries[i]
+		if not Unlock.location_open(str(picked.loc_id)) or (bool(picked.reverse) and not Unlock.is_full()):
+			_unlock_card(func(): _stage_carousel(circuits, int(picked.param), bool(picked.reverse)), "This stage is part of the full game.")
+			return
+		_stage_details(int(picked.param), bool(picked.reverse)))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pg.bar.add_child(spacer)
@@ -2601,7 +2651,10 @@ func _stage_details(location: int, reverse := false) -> void:
 			grid.add_theme_constant_override("v_separation", 8)
 			var group := ButtonGroup.new()
 			for i in distance_names.size():
-				var db := _button(distance_names[i], func():
+				var db := _button(distance_names[i] + ("" if Unlock.variant_open(i) else " · FULL GAME"), func():
+					if not Unlock.variant_open(i):
+						_unlock_card(func(): _stage_details(location, reverse), "Longer stages are part of the full game.")
+						return
 					selection.variant = i + (routes if int(selection.variant) >= routes else 0)
 					refresh_bg.call()
 					refresh_chips.call()
@@ -2781,6 +2834,9 @@ func _stage_details(location: int, reverse := false) -> void:
 	place.call(back, Rect2(16, 14, 150, 56))
 	bar.add_child(back)
 	var start := _button("Start run" if Game.mode == Game.Mode.TIME_TRIAL else "Start race", func():
+		if not Unlock.stage_open(stage_index.call()):
+			_unlock_card(func(): _stage_details(location, reverse), "This stage is part of the full game.")
+			return
 		Game.stage_index = stage_index.call()
 		if circuit:
 			Game.circuit_laps = int(selection.laps)
@@ -3618,6 +3674,8 @@ func _settings() -> void:
 				_settings()))
 		4:
 			list.add_child(_note("Tools for finding and reporting problems."))
+			list.add_child(_choice("Version for testing", ["Free game", "Full game"], 1 if Unlock.is_full() else 0, func(i): Unlock.set_full(i == 1)))
+			list.add_child(_note("Switches the locks on or off without a purchase, to test the free game."))
 			list.add_child(_button("Automatic test (benchmark, crash hunt and more)", func(): _autotest_view(func(): _settings()), 520))
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
 			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
@@ -3824,6 +3882,11 @@ func _on_race_finished(result: Dictionary) -> void:
 
 
 func _results_back() -> void:
+	# One gentle offer, after the first finished race of the free game.
+	if not Unlock.is_full() and not bool(Settings.g("unlock_prompt_seen")):
+		Settings.set_value("unlock_prompt_seen", true)
+		_unlock_card(_results_back, "Enjoying Paper Rally? The full game adds every car and stage.")
+		return
 	await _start_attract(Game.stage_index)
 	if Game.mode == Game.Mode.CHAMPIONSHIP:
 		_title()

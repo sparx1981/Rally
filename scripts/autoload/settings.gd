@@ -30,6 +30,7 @@ var data := {
 	"lamps_road_only": false,   # preview switch: street and stadium lamps light only the road and ground
 	"eye_shadow_short": true,  # preview switch: sun shadows reach 35 m in cockpit, bonnet and low views
 	"interior_simple": true,   # preview switch: small interior parts cast no sun shadows
+	"unlock_prompt_seen": false,   # the one-time "unlock the full game" offer has been shown
 	"scene_lights": true,      # test toggle: lamps, windows and floodlights in the scenery
 	"popups": true,            # pop-up / unfolding scenery animation (test toggle)
 	"fps": 60, "show_fps": false, "debug_hud": false, "speed_fx": true, "season": 0, "benchmarked": false, "joker_intro_seen": false, "light_halos": true, "drone_screen": true,

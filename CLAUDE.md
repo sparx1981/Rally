@@ -72,6 +72,9 @@ Read only the part of a big file you need (search first, then read a line range)
 - The Debug tab and pause-menu Debug log are hidden from players: tap the title-screen version label **7 times** to
   show them until the app closes (`docs/debug-menu.md`). Keep new test and debug tools behind this unlock.
 
+- The game is free with one "Full game" purchase. What is free or locked lives in `scripts/autoload/unlock.gd`
+  (see `docs/monetisation.md`). Anything new that should be paid goes through `Unlock`, never a separate check.
+
 ## 7. Licences and data
 
 - OmniVoice voice-pack weights are CC-BY-NC: never use them in promo material or a commercial release.
