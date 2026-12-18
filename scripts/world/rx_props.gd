@@ -1474,7 +1474,9 @@ func _bleachers(b: PaperKit.Builder, station: float) -> void:
 		if _on_joker_lane(pt.p, 14.0):
 			return
 	var xf := _frame(pt)
-	if PropLib.place(self, "grandstand", xf, material) != null:
+	var stand := PropLib.place(self, "grandstand", xf, material)
+	if stand != null:
+		_add_far(stand, 0.01, FAR_PROP_DISTANCE)
 		for x in [-6.0, -3.0, 0.0, 3.0, 6.0]:
 			var w := xf * Vector3(x, 0.0, 2.5)
 			solids.append([Vector2(w.x, w.z), 2.8])
@@ -1485,6 +1487,27 @@ func _bleachers(b: PaperKit.Builder, station: float) -> void:
 		for seat in 9:
 			if (tier + seat) % 3 != 0:
 				b.box(Vector3(-4.0 + seat, 0.95 + tier * 0.55, tier * 1.0), Vector3(0.45, 0.5, 0.4), xf, [Color("#c8553d"), Color("#3f6fa8"), Color("#e8b04a"), Color("#2f8a8a")][(tier + seat) % 4])
+
+
+## Beyond this distance a placed model draws as a copy without its small triangles (seat and spectator detail, ladder rungs): a grandstand
+## drops from about 17,800 triangles to 7,200 and a floodlight mast from 1,440 to 720, with the same shape and colours.
+const FAR_PROP_DISTANCE := 85.0
+
+
+func _add_far(near: MeshInstance3D, min_area: float, dist: float) -> void:
+	if near.mesh == null or near.mesh.get_surface_count() != 1:
+		return
+	var lite := Pieces.area_lod(near.mesh, min_area)
+	if lite == near.mesh:
+		return
+	near.visibility_range_end = dist
+	var far := MeshInstance3D.new()
+	far.mesh = lite
+	far.material_override = near.material_override
+	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	far.visibility_range_begin = dist
+	near.get_parent().add_child(far)
+	far.transform = near.transform
 
 
 func _floodlights(b: PaperKit.Builder) -> void:
@@ -1508,8 +1531,11 @@ func _floodlights(b: PaperKit.Builder) -> void:
 		var toward: Vector2 = (track.pts[pt.i]-pt.p).normalized()
 		var xf := Transform3D(Basis.looking_at(Vector3(toward.x, 0.0, toward.y), Vector3.UP), _frame(pt).origin)
 		_solid_line(xf, 1.0, 0.9)
-		if PropLib.place(self, "floodlight", xf, material) == null:
+		var mast := PropLib.place(self, "floodlight", xf, material)
+		if mast == null:
 			_floodlight_paper(b, xf)
+		else:
+			_add_far(mast, 0.02, FAR_PROP_DISTANCE)
 		if night and LightHalo.enabled():
 			var fh := LightHalo.make(Color("#fff0c8"), 11.0, 0.42)
 			add_child(fh)
