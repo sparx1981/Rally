@@ -224,10 +224,34 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 						for side in [1.0, -1.0]:
 							b.card(cap, xf * Transform3D(Basis(), Vector3(0, 0, 0.14 * side)), Color("#f3f4f7"), {"thick": 0.03, "edge": 0.0, "lip": 0.0})
 			"tree", "birch":
-				b.card(PaperKit.rect(r * 0.16, h * 0.55), xf, pal["trunk"], {"thick": 0.06, "edge": 0.0, "lip": 0.0})
-				b.card(PaperKit.circle(r * 0.95, 0.0, h * 0.72, 9), xf, pal["f_mid"], {"thick": 0.06, "edge": 0.0, "lip": 0.0})
+				# Same crown size, height and layering as the full tree (r above is only its collision radius): a smaller
+				# ball on a thin stick made trees visibly grow when they swapped to the full mesh.
+				var cr: float = float(info.get("crown_r", r))
+				var cy: float = float(info.get("crown_y", h * 0.7))
+				var bir := kind == "birch"
+				var sq := 1.35 if bir else 1.0
+				var c_base: Color = pal["f_mid"] if bir else (Color(pal["blossom"]).lightened(0.05) if pal.has("blossom") else pal["f_dark"])
+				var c_lit: Color = pal["f_light"] if bir else (pal["blossom"] if pal.has("blossom") else pal["f_mid"])
+				b.card(PaperKit.rect(cr * (0.3 if bir else 0.28), cy + cr * (0.4 if bir else 0.2)), xf, pal["trunk"], {"thick": 0.06, "edge": 0.0, "lip": 0.0})
+				b.card(PaperKit.blob(cr, 0.0, cy, 6 if bir else 7, 0.11, 5 + k, 14, sq), xf, c_base, {"thick": 0.06, "edge": 0.0, "lip": 0.0})
+				var lit := PaperKit.blob(cr * 0.6, -cr * 0.18, cy + cr * (0.3 if bir else 0.2), 5, 0.12, 9 + k, 10, 1.3 if bir else 1.0)
+				for side in [1.0, -1.0]:
+					b.card(lit, xf * Transform3D(Basis(), Vector3(0, 0, 0.105 * side)), c_lit, {"thick": 0.03, "edge": 0.0, "lip": 0.0})
+				if k == 0:
+					# The flat crown seen from above, as in the full tree.
+					var lay := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0, cy + cr * (0.2 if bir else 0.15), 0))
+					var top_c: Color = pal["f_mid"] if bir else pal["f_dark"]
+					b.card(PaperKit.blob(cr * (0.75 if bir else 0.8), 0, 0, 6, 0.12, 21, 12), lay, top_c, {"thick": 0.05, "edge": 0.0, "lip": 0.0})
+					b.card(PaperKit.blob(cr * 0.5, -cr * 0.1, cr * 0.1, 5, 0.14, 22, 10), lay * Transform3D(Basis(), Vector3(0, 0, 0.05)), pal["f_light"] if bir else pal["f_mid"], {"thick": 0.02, "edge": 0.0, "lip": 0.0})
 			"bush":
-				b.card(PaperKit.circle(r * 0.9, 0.0, r * 0.55, 8), xf, pal["f_dark"], {"thick": 0.05, "edge": 0.0, "lip": 0.0})
+				var br: float = float(info.get("crown_r", r))
+				var base := PaperKit.blob(br, 0.0, br * 0.55, 5, 0.14, 5 + k, 12, 0.75)
+				for i in base.size():
+					base[i].y = maxf(base[i].y, 0.0)
+				b.card(base, xf, pal["f_dark"], {"thick": 0.05, "edge": 0.0, "lip": 0.0})
+				var blit := PaperKit.blob(br * 0.6, -br * 0.15, br * 0.7, 4, 0.14, 9 + k, 10, 0.75)
+				for side in [1.0, -1.0]:
+					b.card(blit, xf * Transform3D(Basis(), Vector3(0, 0, 0.09 * side)), pal["f_mid"], {"thick": 0.03, "edge": 0.0, "lip": 0.0})
 			"rock":
 				if k == 0:
 					b.box(Vector3(0, h * 0.5, 0), Vector3(r * 1.7, h, r * 1.5), Transform3D(Basis(Vector3.UP, 0.4), Vector3.ZERO), pal.get("stone", Color("#8c867c")))
@@ -370,6 +394,8 @@ static func tree(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 				b.card(dot, lx * Transform3D(Basis(), Vector3(0, 0, 0.05 * side)), dot_c, {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 	_crown(b, r * 0.8, cy + r * 0.15, pal["f_dark"], pal["f_mid"], rng.randi())
 	var piece := _out(b, r * 0.25 + 0.3, true, h, 0.5)
+	piece["crown_r"] = r
+	piece["crown_y"] = cy
 	if not blossom:
 		piece.fruit = dot_c
 	return piece
@@ -395,7 +421,10 @@ static func birch(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 		for side in [1.0, -1.0]:
 			b.card(lay, xf * Transform3D(Basis(), Vector3(0, 0, 0.105 * side)), pal["f_light"], {"thick": 0.03})
 	_crown(b, r * 0.75, cy + r * 0.2, pal["f_mid"], pal["f_light"], rng.randi())
-	return _out(b, 0.45, true, h, 0.5)
+	var piece := _out(b, 0.45, true, h, 0.5)
+	piece["crown_r"] = r
+	piece["crown_y"] = cy
+	return piece
 
 
 static func bush(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
@@ -416,7 +445,9 @@ static func bush(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 				var dot := PaperKit.circle(r * 0.09, rng.randf_range(-r * 0.6, r * 0.6), rng.randf_range(r * 0.3, r * 0.9), 8)
 				b.card(dot, xf * Transform3D(Basis(), Vector3(0, 0, 0.12 * side)), pal["flower"], {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 	_crown(b, r * 0.7, r * 0.75, pal["f_dark"], pal["f_mid"], rng.randi())
-	return _out(b, r * 0.6, false, r * 1.1, 0.3)
+	var piece := _out(b, r * 0.6, false, r * 1.1, 0.3)
+	piece["crown_r"] = r
+	return piece
 
 
 static func fern(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
