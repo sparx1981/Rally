@@ -2876,6 +2876,8 @@ func _sync_visual(delta: float) -> void:
 	rotation = Vector3(_slope, h, _roll)
 	# Body on its springs: small roll and pitch about the axle line, plus compression on landings.
 	var pose := _previous_pose.lerp(_suspension_pose, render_fraction)
+	# On a hard landing the body must not sink so far that the wheels pass up through the bodywork: the arches only have so much room.
+	pose.x = maxf(pose.x, -0.05)
 	pose.z *= 0.5 if mounted_view else 1.0   # a soft chassis leans a lot: keep the cockpit and bonnet views steadier than the outside ones
 	# The cockpit and bonnet cameras ride on the body, so the full roll tips the whole view: keep it to a hint there.
 	_lean_vis = lerpf(_lean_vis, lean * _lean_dir * (0.08 if mounted_view else 0.34), clampf(delta * 12.0, 0.0, 1.0))
