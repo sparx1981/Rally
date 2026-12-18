@@ -297,6 +297,12 @@ func _loading_stage(sdef: Dictionary, startup := false) -> void:
 		sky.texture = atlas
 	if not startup and sky.texture == null:
 		sky.texture = preload("res://ui/loading_hero.png")
+	if startup:
+		var boot_dust := TitleDust.new()   # the start-up painting gets the same wheel dust as the title screen
+		boot_dust.boot = true
+		sky.add_child(boot_dust)
+		sky.resized.connect(func(): TitleDust.fit_cover(boot_dust, sky.size, sky.texture.get_size()))
+		TitleDust.fit_cover(boot_dust, sky.size, sky.texture.get_size())
 	var ver := PaperTheme.strip("v%s" % str(ProjectSettings.get_setting("application/config/version", "?")), 20)
 	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN

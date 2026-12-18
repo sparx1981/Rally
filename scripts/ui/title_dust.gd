@@ -11,22 +11,33 @@ const SAND_SHADE := Color(0.88, 0.72, 0.53)   # dust in the wheel tracks, a litt
 const FRONT_WHEEL := Vector2(852.0, 586.0)
 const REAR_WHEEL := Vector2(1040.0, 530.0)
 const TRAIL := Vector2(1105.0, 522.0)
+## The start-up "TAP TO START" picture (ui/boot.png) is a different painting, laid out here in 1280 x 720.
+const BOOT_ART := Vector2(1280.0, 720.0)
+const BOOT_FRONT := Vector2(905.0, 572.0)
+const BOOT_REAR := Vector2(1075.0, 520.0)
+const BOOT_TRAIL := Vector2(1165.0, 470.0)
+
+## True for the start-up picture, false for the title screen picture.
+var boot := false
 
 var _soft: Texture2D
 var _grain: Texture2D
 
 
 func _ready() -> void:
-	size = ART
+	size = BOOT_ART if boot else ART
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pivot_offset = Vector2.ZERO
 	_soft = _disc(64, 0.0)
 	_grain = _disc(16, 0.55)
 	var n := 1.0 if Settings.fx_level() >= 1 else 0.5   # Low graphics: half the puffs, same animation
-	_puff(FRONT_WHEEL, Vector2(1.0, -0.3), 0.7, SAND_SHADE, int(30 * n), 3.0, 2.0)
-	_puff(REAR_WHEEL, Vector2(1.0, -0.35), 0.7, SAND_LIGHT, int(34 * n), 3.4, 2.1)
-	_puff(TRAIL, Vector2(1.0, -0.22), 0.5, SAND_LIGHT, int(18 * n), 4.2, 2.8)
-	_grains(REAR_WHEEL + Vector2(6.0, -6.0), int(10 * n))
+	var front := BOOT_FRONT if boot else FRONT_WHEEL
+	var rear := BOOT_REAR if boot else REAR_WHEEL
+	var trail := BOOT_TRAIL if boot else TRAIL
+	_puff(front, Vector2(1.0, -0.3), 0.7, SAND_SHADE, int(30 * n), 3.0, 2.0)
+	_puff(rear, Vector2(1.0, -0.35), 0.7, SAND_LIGHT, int(34 * n), 3.4, 2.1)
+	_puff(trail, Vector2(1.0, -0.22), 0.5, SAND_LIGHT, int(18 * n), 4.2, 2.8)
+	_grains(rear + Vector2(6.0, -6.0), int(10 * n))
 
 
 ## A round brush: solid to `hard` of the radius, then fading to nothing at the edge.
@@ -106,3 +117,10 @@ func _grains(at: Vector2, amount: int) -> void:
 static func fit(layer: Control, over: Vector2) -> void:
 	layer.scale = Vector2(over.x / ART.x, over.y / ART.y)
 	layer.position = Vector2.ZERO
+
+
+## Same for a picture shown "cover" style (scaled to fill the screen, centred, the overflow cropped), like the start-up art.
+static func fit_cover(layer: Control, over: Vector2, tex_size: Vector2) -> void:
+	var s := maxf(over.x / tex_size.x, over.y / tex_size.y)
+	layer.scale = Vector2.ONE * s * (tex_size.x / BOOT_ART.x)
+	layer.position = (over - tex_size * s) * 0.5
