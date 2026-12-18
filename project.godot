@@ -4,7 +4,7 @@ config_version=5
 [application]
 
 config/name="Paper Rally"
-config/version="1.0.178"
+config/version="1.0.179"
 config/description="A papercraft rally racing game."
 config/quit_on_go_back=false
 run/main_scene="res://scenes/main.tscn"
@@ -23,6 +23,10 @@ PadNav="*res://scripts/autoload/pad_nav.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
 GameLog="*res://scripts/autoload/game_log.gd"
 Unlock="*res://scripts/autoload/unlock.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/GodotGooglePlayBilling/plugin.cfg")
 
 [display]
 

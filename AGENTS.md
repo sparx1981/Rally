@@ -66,11 +66,13 @@ Read only the part of a big file you need (search first, then read a line range)
 2. Bump `config/version` in `project.godot` (one step per build sent to the owner).
 3. Commit with a plain description of what changed and why.
 4. Push the working branch (`wip/shadow-proxy` at present). Push to `main` **only when the owner says so**.
-5. `tools/stamp_build.sh`, then `godot --headless --export-debug Android build/PaperRally-<version>-test.apk`.
+5. `tools/setup_android_build.sh` (once per checkout: installs the Gradle build template Google Play Billing needs), then
+   `tools/stamp_build.sh`, then `godot --headless --export-debug Android build/PaperRally-<version>-test.apk`.
+   Maven Central sometimes answers 429 (too many requests) in the cloud container: just run the export again.
 6. Tell the owner what to test on the phone and which benchmark to run.
 
-- The Debug tab and pause-menu Debug log are hidden from players: tap the title-screen version label **7 times** to
-  show them until the app closes (`docs/debug-menu.md`). Keep new test and debug tools behind this unlock.
+- The Debug tab and pause-menu Debug log are hidden from players: tap the Paper Rally logo on the title screen (not the
+  "tap to start" page) **7 times** to show them until the app closes (`docs/debug-menu.md`). Keep new test and debug tools behind this unlock.
 
 - The game is free with one "Full game" purchase. What is free or locked lives in `scripts/autoload/unlock.gd`
   (see `docs/monetisation.md`). Anything new that should be paid goes through `Unlock`, never a separate check.

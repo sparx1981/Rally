@@ -19,11 +19,33 @@ All other cars, all other locations, Classic / Long / Marathon lengths, reverse 
 - Automatic tests and dev screenshots set `Unlock.force_full`, so they always have every car and stage.
 - Debug menu (see `docs/debug-menu.md`) > "Version for testing" switches between Free game and Full game.
 
+## Google Play Billing (connected in 1.0.179)
+- Plugin: `addons/GodotGooglePlayBilling/` (Godot's official plugin v3.3.0, Play Billing Library 9.1.0). The Play Billing AARs
+  were built from source (github.com/godotengine/godot-google-play-billing, built against Godot 4.4.1) because release downloads
+  were not reachable; rebuild the same way if the plugin is ever updated.
+- The export uses the Gradle build (`gradle_build/use_gradle_build=true`). `tools/setup_android_build.sh` installs the template
+  (not kept in git, about 200 MB) and patches it: Android Gradle Plugin 8.13.2, Gradle 8.14.3, Kotlin 2.2.21, compileSdk 36,
+  target API 35, JDK 21 allowed. min SDK is 24, target 35 (Play requires a recent target).
+- `Unlock` (autoload) owns the purchase: product id `paper_rally_full_game`, local price from Play, restore on every start
+  (Play reports owned products), acknowledges the purchase (otherwise Play refunds after 3 days), pending payments grant nothing,
+  and a refund removes a bought unlock the next time the game starts online. The debug-menu "Test unlock" is kept separate
+  (`source = debug`) and is never removed by Play.
+- Purchases only work in a build installed from Google Play (internal testing counts). A sideloaded test APK shows
+  "Purchases are only available in the version installed from Google Play".
+
+## Play Console steps (you do these, I cannot)
+1. Create a Google Play developer account (one-off 25 USD) and finish identity verification.
+2. Create the app "Paper Rally", package name **com.paperrally.game** (must match the export), free app.
+3. Set up Play App Signing and an upload key (release keystore). The export currently signs with the debug key, which Play rejects.
+4. Monetise > Products > In-app products > Create: product ID **paper_rally_full_game** (cannot be changed later), name
+   "Full game", description, price (GBP 1.49 or similar; other countries can be set automatically), Activate.
+5. Release > Testing > Internal testing: upload an app bundle, add yourself as a tester, and add your Google account under
+   Setup > License testing so test purchases are free.
+6. Install from the internal-testing link and test: Unlock, cancel, restore after reinstall, refund.
+
 ## Still to do before release
-1. Add Google Play Billing: the export currently has `gradle_build/use_gradle_build=false`; billing needs a Gradle build and
-   the Godot Google Play Billing plugin. `Unlock.purchase()` is a stub: it only grants the game from the hidden debug menu.
-2. Create the in-app product in Play Console (a one-time "managed product", e.g. `full_game`), then test with a licensed
-   tester account on an internal-testing track.
-3. Read the real price from Play (never hard-code it), add "Restore purchase" (Play re-reports owned products at start),
-   and call `Unlock.set_full(true)` only after the purchase is verified and acknowledged.
-4. Store listing: say clearly what the free game contains and that one purchase unlocks the rest.
+1. Release signing: create the upload keystore and export a **release AAB** (`gradle_build/export_format=1`). The debug APK is
+   about 400 MB; Play's limit for the base bundle is 200 MB, so assets will probably need Play Asset Delivery or smaller audio/
+   textures. Check the real AAB size first.
+2. Store listing: say clearly what the free game contains and that one purchase unlocks the rest. Content rating, data safety
+   (no personal data collected), privacy policy.

@@ -14,7 +14,7 @@ var _back: Callable = Callable()
 var _paused := false
 const SETTINGS_TABS := ["Graphics", "Controls", "Assists", "Audio & Haptics", "Debug"]
 var _settings_tab := 0
-## The Debug tab and the pause menu's Debug log are hidden until the version label on the title screen is tapped
+## The Debug tab and the pause menu's Debug log are hidden until the Paper Rally logo on the title screen is tapped
 ## DEBUG_TAPS times (see docs/debug-menu.md). Unlocking lasts until the app closes.
 const DEBUG_TAPS := 7
 var _debug_unlocked := false
@@ -304,8 +304,6 @@ func _loading_stage(sdef: Dictionary, startup := false) -> void:
 	ver.offset_right = -32
 	ver.offset_bottom = -26
 	ver.rotation = deg_to_rad(-1.5)
-	ver.mouse_filter = Control.MOUSE_FILTER_STOP
-	ver.gui_input.connect(_on_version_tap.bind(ver))
 	sky.add_child(ver)
 	if startup:
 		var boot_wait := PaperTheme.strip("Folding the paper…", 22)
@@ -820,8 +818,8 @@ func _tab_count() -> int:
 	return SETTINGS_TABS.size() if _debug_unlocked else SETTINGS_TABS.size() - 1
 
 
-## Seven quick taps on the title screen's version label unlock the debug tools until the app closes.
-func _on_version_tap(event: InputEvent, ver: Control) -> void:
+## Seven quick taps on the Paper Rally logo on the title screen unlock the debug tools until the app closes.
+func _on_logo_tap(event: InputEvent) -> void:
 	var tapped := (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT) \
 		or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
 	if not tapped or _debug_unlocked:
@@ -829,14 +827,17 @@ func _on_version_tap(event: InputEvent, ver: Control) -> void:
 	var now := Time.get_ticks_msec()
 	_ver_taps = (_ver_taps + 1) if now - _ver_tap_ms < 1500 else 1
 	_ver_tap_ms = now
-	ver.create_tween().tween_property(ver, "scale", Vector2.ONE, 0.12).from(Vector2(1.06, 1.06))
 	if _ver_taps >= DEBUG_TAPS:
 		_debug_unlocked = true
 		Haptics.impulse(0.6)
 		GameLog.note("DEBUG", "debug menu unlocked")
-		var lbl := ver.find_children("*", "Label", true, false)
-		if not lbl.is_empty():
-			(lbl[0] as Label).text = "DEBUG ON"
+		var note := PaperTheme.tag("Debug menu on", 24)
+		note.position = Vector2(48, 24)
+		menu.add_child(note)
+		var tw := note.create_tween()
+		tw.tween_interval(1.6)
+		tw.tween_property(note, "modulate:a", 0.0, 0.5)
+		tw.tween_callback(note.queue_free)
 
 
 func _title() -> void:
@@ -857,6 +858,13 @@ func _title() -> void:
 	mc.add_theme_constant_override("margin_top", roundi(menu.size.y * 0.455))
 	mc.add_theme_constant_override("margin_bottom", 36)
 	menu.add_child(mc)
+	# Invisible hotspot over the logo: seven quick taps show the debug menu (docs/debug-menu.md).
+	var logo_tap := Control.new()
+	logo_tap.anchor_right = 0.42
+	logo_tap.anchor_bottom = 0.43
+	logo_tap.mouse_filter = Control.MOUSE_FILTER_STOP
+	logo_tap.gui_input.connect(_on_logo_tap)
+	menu.add_child(logo_tap)   # added after the margin container so it sits on top of it
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
 	v.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -929,7 +937,7 @@ func _choose_mode(m: int) -> void:
 
 
 ## The "Unlock the full game" card. `back` returns to the screen the player came from; `reason` says what they ran into.
-## What is free and what is locked is listed in scripts/autoload/unlock.gd.
+## What is free and what is locked is listed in scripts/autoload/unlock.gd. The price and the purchase come from Google Play.
 func _unlock_card(back: Callable, reason := "") -> void:
 	_clear_menu()
 	_back = back
@@ -940,16 +948,28 @@ func _unlock_card(back: Callable, reason := "") -> void:
 	v.add_child(_note("All 38 cars  ·  every location in all four lengths, forward and reverse\nRallycross circuits  ·  Championship\nOne purchase. No ads, no subscription."))
 	var msg := _note("")
 	msg.visible = false
-	var buy := _button("Unlock full game", func():
-		var m := Unlock.purchase(_debug_unlocked)
-		if m == "":
-			back.call()
-		else:
-			msg.text = m
-			msg.visible = true, 420)
+	var say := func(t: String):
+		msg.text = t
+		msg.visible = t != ""
+	var buy := _button("Unlock full game", func(): say.call(Unlock.purchase()), 420)
 	v.add_child(buy)
 	v.add_child(msg)
+	v.add_child(_button("Restore purchase", func(): say.call(Unlock.restore()), 420))
+	if _debug_unlocked:
+		v.add_child(_button("Test unlock (debug menu only)", func(): Unlock.set_full(true, "debug"), 420))
 	v.add_child(_button("Not now", back, 420))
+	var paint := func():
+		buy.text = ("Unlock full game" + ("  ·  " + Unlock.price_text if Unlock.price_text != "" else "")).to_upper()
+		say.call(Unlock.status_text)
+	paint.call()
+	# Google Play answers later: repaint the price, and leave this card as soon as the game is unlocked.
+	var on_store := func():
+		if Unlock.is_full():
+			back.call()
+		else:
+			paint.call()
+	Unlock.store_changed.connect(on_store)
+	v.tree_exiting.connect(func(): Unlock.store_changed.disconnect(on_store))
 	_focus_first(v)
 
 
@@ -3674,7 +3694,7 @@ func _settings() -> void:
 				_settings()))
 		4:
 			list.add_child(_note("Tools for finding and reporting problems."))
-			list.add_child(_choice("Version for testing", ["Free game", "Full game"], 1 if Unlock.is_full() else 0, func(i): Unlock.set_full(i == 1)))
+			list.add_child(_choice("Version for testing", ["Free game", "Full game"], 1 if Unlock.is_full() else 0, func(i): Unlock.set_full(i == 1, "debug")))
 			list.add_child(_note("Switches the locks on or off without a purchase, to test the free game."))
 			list.add_child(_button("Automatic test (benchmark, crash hunt and more)", func(): _autotest_view(func(): _settings()), 520))
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
