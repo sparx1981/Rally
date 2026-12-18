@@ -1,30 +1,24 @@
 class_name Puffs
 extends RefCounted
-## Volumetric paper puff emitters: faceted 3D balls that swell and shrink and fade (semi-transparent,
-## no sprites), lit like the paper world. Used for dust, tyre smoke, exhaust smoke, water spray,
-## splash bursts and chimney smoke.
-
-static var _mesh: SphereMesh
+## Soft atlas sprites lit by the active scene lights.
+static var _mesh: QuadMesh
 static var _mats := {}
-
-
-static func mesh() -> SphereMesh:
+static func mesh() -> QuadMesh:
 	if _mesh == null:
-		_mesh = SphereMesh.new()
-		_mesh.radius = 0.5
-		_mesh.height = 0.85
-		_mesh.radial_segments = 7
-		_mesh.rings = 4
+		_mesh = QuadMesh.new()
+		_mesh.size = Vector2(1.5, 1.5)
 	return _mesh
 
 
-static func material(leak: Color, tint: Color) -> ShaderMaterial:
-	var key := leak.to_html()+tint.to_html()
+## Row 0 of the baked atlas is dust / smoke, row 1 is water mist.
+static func material(tint: Color, row := 0) -> ShaderMaterial:
+	var key := tint.to_html() + str(row)
 	if not _mats.has(key):
 		var m := ShaderMaterial.new()
-		m.shader = preload("res://shaders/puff.gdshader")
-		m.set_shader_parameter("leak", leak)
+		m.shader = preload("res://shaders/puff_soft.gdshader")
+		m.set_shader_parameter("atlas", preload("res://assets/textures/fx_puffs.png"))
 		m.set_shader_parameter("tint", tint)
+		m.set_shader_parameter("row", float(row))
 		_mats[key] = m
 	return _mats[key]
 
@@ -37,10 +31,12 @@ static func _curve(points: Array) -> Curve:
 
 
 ## kind: dust | smoke | exhaust | spray | splash | chimney | snow
-static func make(kind: String, color: Color, leak: Color) -> CPUParticles3D:
+static func make(kind: String, color: Color) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.mesh = mesh()
-	p.material_override = material(leak,color)
+	p.material_override = material(color, 1 if kind in ["spray", "splash"] else 0)
+	p.anim_offset_min = 0.0
+	p.anim_offset_max = 0.99
 	p.local_coords = kind == "chimney"
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.angle_min = 0.0
@@ -110,7 +106,7 @@ static func make(kind: String, color: Color, leak: Color) -> CPUParticles3D:
 			p.scale_amount_max = 0.9
 			p.scale_amount_curve = _curve([Vector2(0, 0.3), Vector2(0.5, 1.0), Vector2(1, 0.35)])
 	# Semi-transparent: each puff fades in quickly, stays see-through, and thins out as it dies.
-	var peak: float = float({"dust": 0.5, "snow": 0.7, "smoke": 0.55, "exhaust": 0.55, "spray": 0.55, "splash": 0.6, "chimney": 0.55}.get(kind, 0.55))
+	var peak: float = float({"dust": 0.36, "snow": 0.42, "smoke": 0.32, "exhaust": 0.24, "spray": 0.37, "splash": 0.40, "chimney": 0.55}.get(kind, 0.55))
 	var ramp := Gradient.new()
 	ramp.offsets = PackedFloat32Array([0.0, 0.12, 0.55, 1.0])
 	ramp.colors = PackedColorArray([Color(1, 1, 1, 0.0), Color(1, 1, 1, peak), Color(1, 1, 1, peak * 0.7), Color(1, 1, 1, 0.0)])

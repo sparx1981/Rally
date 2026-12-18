@@ -39,11 +39,36 @@ func setup(screen: Dictionary, rain_amount: float, dust_amount: float, dust_colo
 	var n := nrm * 0.0035
 	var verts := PackedVector3Array([o + n, o + ex + n, o + ex + ey + n, o + ey + n])
 	var uvs := PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])
+	# UV is the frame mask. UV2 stores signed side and physical coordinates
+	# so droplets stay round across a raked window. Zero marks the front.
+	var local_uv := PackedVector2Array()
+	local_uv.resize(4)
+	var indices := PackedInt32Array([0, 1, 2, 0, 2, 3])
+	for pane: PackedVector3Array in screen.get("sides", []):
+		var side := signf(pane[0].x)
+		var steps := 6 if screen.canopy else 3
+		for row in steps + 1:
+			var v := float(row) / steps
+			var rear := pane[0].lerp(pane[3], v)
+			var front := pane[1].lerp(pane[2], v)
+			for column in steps + 1:
+				var u := float(column) / steps
+				var pt := rear.lerp(front, u)
+				var bow := .035 * sin(PI * u) * sin(PI * v) if screen.canopy else 0.0
+				pt.x -= side * (.0035 + bow)
+				var idx := verts.size()
+				verts.append(pt)
+				uvs.append(Vector2(u, v))
+				local_uv.append(Vector2(side * (2.0 + pt.z - pane[0].z), pt.y - pane[0].y))
+				if row and column:
+					var prev := idx - steps - 1
+					indices.append_array(PackedInt32Array([prev-1, prev, idx, prev-1, idx, idx-1]))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+	arrays[Mesh.ARRAY_TEX_UV2] = local_uv
+	arrays[Mesh.ARRAY_INDEX] = indices
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh = am

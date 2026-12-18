@@ -7,8 +7,6 @@ extends Node3D
 ## The toggle exists so the pop-up effect can be judged for distraction and performance.
 
 const CHUNK := 160.0
-const RISE_AHEAD := 70.0
-const FALL_BEHIND := 34.0
 const CHAPTER_BLEND := Vector4(0.30, 0.37, 0.63, 0.72)
 
 var track: Track
@@ -21,8 +19,14 @@ var material: Material
 var sway_material: Material      # plants: wind sway
 var flutter_material: Material   # cloth flags: a travelling ripple
 var big_material: Material       # houses and large props: darkened edge
+## The lighter mid-distance forms are switched off: on the phone, with pop-up scenery each tree became three mesh nodes (full, mid, far)
+## and the draw calls rose by about a third (2069 -> 2854 in Twilight Taiga) for a smaller triangle saving. List kinds here to re-enable.
+## Kinds whose shadow is cast by a simplified copy (no cut-edge bevels or flutes, about a third of the triangles) while the detailed mesh only draws on screen.
+const SHADOW_PROXY_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "cactus", "palm"]
+const MID_KINDS := []   # was ["pine", "pine_snow", "tree", "birch", "bush", "flowers"]
 const SWAY_KINDS := ["pine", "pine_snow", "tree", "birch", "bush", "tuft", "flowers", "fern", "heather", "bulrush"]
-const BIG_KINDS := ["house", "barn", "cabin", "mesa"]
+const BIG_KINDS := ["tractor", "trailer_rig", "lorry", "van", "van_wreck", "house", "barn", "cabin", "mesa", "farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace",
+	"inn", "watchtower", "stone_barn", "dutch_barn", "water_tower", "lighthouse", "market_stall", "granary"]
 
 
 func _mat_for(kind: String) -> Material:
@@ -53,6 +57,11 @@ var _ppos := PackedVector2Array()
 var _jitter := PackedFloat32Array()
 var _pgrid := {}            # Vector2i (16-unit cells) -> PackedInt32Array of piece indices
 var _up := {}               # pieces currently standing or rising
+var _pool_rect := {}        # piece index -> contact pool rect (x, z, size x, size z) for pieces of built chunks
+var _pool_mmi: MultiMeshInstance3D
+var _pool_t := 0.0
+const POOL_SLOTS := 360
+const POOL_RANGE := 62.0
 var _active := {}           # pieces whose spring is moving
 const PCELL := 16.0
 var _content: Node3D
@@ -87,16 +96,32 @@ func _build_library() -> void:
 			all_kinds.append(extra)
 	for k in all_kinds:
 		var vars: Array = []
-		var nv := 2 if k in ["house", "barn", "cabin", "mesa", "spectators"] else 3
+		var nv := 2 if k in ["house", "barn", "cabin", "mesa", "spectators"] or k in Pieces.BUILDINGS else 3
 		if k in ["house", "barn", "cabin"]:
 			nv = 4 if k == "house" else 3
 		if k in ["banner", "board", "flag"]:
 			nv = 6
+		nv = Pieces.variant_count(k, str(stage_def["loc_id"]), nv)
+		if Pieces.VEHICLES.has(k):
+			nv = (Pieces.VEHICLES[k] as Array).size()
 		for i in nv:
 			var made: Dictionary = Pieces.make(k, pal, seed_base * 31 + hash(k) % 1000 + i * 101, i, stage_def["loc_id"])
 			var far_m: Mesh = Pieces.far_mesh(k, pal, made)
 			if far_m != null:
 				made["far"] = far_m
+			if k in MID_KINDS and not Pieces.VEHICLES.has(k):
+				# Mid-distance form: the same shape without the cut-edge bevels and corrugated flutes (about a third of the triangles).
+				PaperKit.Builder.lite = true
+				var lite: Dictionary = Pieces.make(k, pal, seed_base * 31 + hash(k) % 1000 + i * 101, i, stage_def["loc_id"])
+				PaperKit.Builder.lite = false
+				if lite.has("mesh") and lite["mesh"] != null and (lite["mesh"] as Mesh).get_surface_count() > 0:
+					made["mid"] = lite["mesh"]
+			if k in SHADOW_PROXY_KINDS and not Pieces.VEHICLES.has(k) and not made.has("mid"):
+				PaperKit.Builder.lite = true
+				var proxy: Dictionary = Pieces.make(k, pal, seed_base * 31 + hash(k) % 1000 + i * 101, i, stage_def["loc_id"])
+				PaperKit.Builder.lite = false
+				if proxy.has("mesh") and proxy["mesh"] != null and (proxy["mesh"] as Mesh).get_surface_count() > 0:
+					made["shadow"] = proxy["mesh"]
 			vars.append(made)
 		lib[k] = vars
 	lib["gate_fence"] = [Pieces.gate_fence(pal)]
@@ -116,7 +141,7 @@ func _weighted_kinds(weights := {}) -> Array:
 	var out: Array = []
 	var kinds: Dictionary = stage_def["kinds"]
 	for k in kinds.keys():
-		var copies := int(kinds[k]) if weights.is_empty() else roundi(float(kinds[k]) * float(weights.get(k, 1.0)) * 4.0)
+		var copies := int(kinds[k]) if weights.is_empty() else roundi(float(kinds[k]) * float(weights.get(k, 0.3 if k in Pieces.BUILDINGS else 1.0)) * 4.0)
 		for i in copies:
 			out.append(k)
 	return out
@@ -135,13 +160,15 @@ func _place(density: float) -> void:
 	furniture_rng.seed = int(stage_def["seed"]) + 805
 	_place_gates(furniture_rng)
 	_place_signage(furniture_rng)
+	if stage_def.get("rx", {}).get("stadium", false):
+		return  # The enclosed arena has purpose-placed furniture and spectators.
 	var pool := _weighted_kinds()
 	var chapter_pools: Array[Array] = []
 	if not track.chapters.is_empty() and track.chapters[0].has("weights"):
 		for chapter: Dictionary in track.chapters:
 			chapter_pools.append(_weighted_kinds(chapter.weights))
 	var w := track.width
-	var big := ["house", "barn", "cabin", "mesa", "tent", "net_shed", "wood_store", "vine_row"]
+	var big := ["house", "barn", "cabin", "mesa", "tent", "net_shed", "wood_store", "vine_row"] + Pieces.BUILDINGS
 	var spacing := 5.5 / clampf(density, 0.2, 1.0)
 	var s := 4.0
 	while s < track.length - 4.0:
@@ -350,6 +377,10 @@ func _try_add(kind: String, p: Vector2, rng: RandomNumberGenerator, s: float, bi
 		return   # keep the parc fermé lot clear
 	if track.terrain.is_sea(p) or track.terrain.height(p) < track.terrain.sea_y + 1.0:
 		return
+	if kind in LANDMARKS and _landmark_crowded(kind, p):
+		return
+	if Pieces.VEHICLES.has(kind) and _vehicle_crowded(kind, p):
+		return
 	var vars: Array = lib[kind]
 	var vi := rng.randi() % vars.size()
 	var r: float = vars[vi]["r"]
@@ -363,6 +394,31 @@ func _try_add(kind: String, p: Vector2, rng: RandomNumberGenerator, s: float, bi
 	if _overlaps(p, r * 0.8):
 		return
 	_add(kind, vi, p, rng.randf() * TAU, s, rng, bool(vars[vi]["solid"]))
+
+
+## Landmark buildings are rare in real life: no two of one kind within 70 m, and at most two within 300 m.
+const LANDMARKS := ["windmill", "church", "silo", "lighthouse", "water_tower", "watchtower"]
+
+
+func _landmark_crowded(kind: String, p: Vector2) -> bool:
+	var near := 0
+	for pl: Dictionary in placements:
+		if pl["kind"] != kind:
+			continue
+		var d := (pl["pos"] as Vector2).distance_to(p)
+		if d < 70.0:
+			return true
+		if d < 220.0:
+			near += 1
+	return near >= 2
+
+
+## Parked vehicles are rare: no other vehicle of any kind within 300 m.
+func _vehicle_crowded(_kind: String, p: Vector2) -> bool:
+	for pl: Dictionary in placements:
+		if Pieces.VEHICLES.has(pl["kind"]) and (pl["pos"] as Vector2).distance_to(p) < 300.0:
+			return true
+	return false
 
 
 func _overlaps(p: Vector2, r: float) -> bool:
@@ -380,7 +436,7 @@ func _overlaps(p: Vector2, r: float) -> bool:
 func _add(kind: String, vi: int, p: Vector2, yaw: float, s: float, rng: RandomNumberGenerator, solid: bool, text := "", force := false) -> void:
 	if _in_joker(p, s) and not force:
 		return
-	if track.rx and not force and track.near_road(p, float(lib[kind][vi]["r"]) + (2.5 if kind in ["house", "cabin", "barn", "tent", "mesa", "lamp"] else 0.0)):
+	if track.rx and not force and track.near_road(p, float(lib[kind][vi]["r"]) + (2.5 if kind in ["house", "cabin", "barn", "tent", "mesa", "lamp"] or kind in Pieces.BUILDINGS else 0.0)):
 		return   # nothing stands on a road or Joker lane; buildings keep an extra gap
 	if not track.terrain.supports_prop(p,lib[kind][vi]["shore_radius"]):
 		return
@@ -406,6 +462,9 @@ func _add(kind: String, vi: int, p: Vector2, yaw: float, s: float, rng: RandomNu
 	var out_yaw := atan2(away.x, away.y)
 	if kind == "spectators":
 		yaw = _sign_yaw(p, s - 4.0)
+	elif Pieces.VEHICLES.has(kind):
+		# Parked roughly along the road, nose either way.
+		yaw = atan2(tg.x, tg.y) + (PI if int(absf(p.x * 7.0 + p.y * 3.0)) % 2 == 0 else 0.0) + sin(p.x * 1.7 + p.y) * 0.3
 	placements.append({"kind": kind, "var": vi, "pos": p, "yaw": yaw, "out_yaw": out_yaw, "s": s,
 		"delay": rng.randf_range(0.0, 14.0), "text": text})
 	# Every piece registers for overlap tests; solid ones collide, small ones break.
@@ -586,12 +645,59 @@ func scare(p: Vector2) -> void:
 ## Trees that a fast car brushes past drop leaves (or a clump of snow). One pooled burst per tree, with a cooldown.
 var _shaken := {}
 var _shake_pool: Array = []
-var _shake_clock := 0.0
+var _tree_hits := {}
+var _rocking := {}
+
+
+func struck_tree(idx: int, snowy: bool, direction: Vector2) -> Dictionary:
+	if idx < 0 or idx >= placements.size():
+		return {}
+	var pl: Dictionary = placements[idx]
+	if pl.kind not in ["tree","pine","pine_snow","birch"]:
+		return {}
+	var now := Time.get_ticks_msec()
+	if now - int(_tree_hits.get(idx, -10000)) < 6000:
+		return {}
+	_tree_hits[idx] = now
+	if popups and idx < _pivots.size() and _pivots[idx] != null:
+		var pivot: Node3D = _pivots[idx]
+		var crown := pivot.get_child(0) as Node3D
+		var axis := pivot.basis.inverse() * Vector3(direction.y,0,-direction.x)
+		_rocking[idx] = [crown,-1,crown.transform,axis,0.]
+	elif _mm_map.has(idx):
+		var batch: MultiMesh = _mm_map[idx][0]
+		var slot: int = _mm_map[idx][1]
+		_rocking[idx] = [batch,slot,batch.get_instance_transform(slot),Vector3(direction.y,0,-direction.x),0.]
+	var piece: Dictionary = lib[pl.kind][pl["var"]]
+	var snow: bool = snowy or pl.kind == "pine_snow"
+	var olive: bool = piece.get("species","") == "tree_olive"
+	if not snow and not olive and not piece.has("fruit"):
+		return {}
+	return {"snow": snow, "color": Color("#edf6ff") if snow else piece.get("fruit",Color("#697332")),
+		"height": _ground(pl.pos) + float(piece.h)*.67}
+
+
+func _shake_step(dt: float) -> void:
+	if _rocking.is_empty():
+		return
+	for idx in _rocking.keys():
+		var motion: Array = _rocking[idx]
+		motion[4] += dt
+		var t: float = motion[4]
+		var xf: Transform3D = motion[2]
+		if t < .85:
+			xf.basis = Basis(motion[3], .07*sin(t*19.)*exp(-5.*t))*xf.basis
+		else:
+			_rocking.erase(idx)
+		if motion[1] >= 0:
+			motion[0].set_instance_transform(motion[1],xf)
+		elif is_instance_valid(motion[0]):
+			motion[0].transform = xf
+
 
 func shake(p: Vector2, speed: float, y: float, snowy: bool, leaf: Color) -> void:
 	if speed < 12.0 or Settings.fx_level() < 1:
 		return
-	_shake_clock += 0.0
 	var now := Time.get_ticks_msec() / 1000.0
 	for o in props_near(p):
 		var idx: int = o[3]
@@ -720,20 +826,6 @@ func _process(delta: float) -> void:
 		t["vel"] = v
 
 
-## Solid obstacles near p (for car collisions): Array of [x, z, r].
-func solids_near(p: Vector2) -> Array:
-	var out: Array = []
-	var c := Vector2i(floori(p.x / 8.0), floori(p.y / 8.0))
-	for dx in range(-1, 2):
-		for dy in range(-1, 2):
-			var key := Vector2i(c.x + dx, c.y + dy)
-			if obstacles.has(key):
-				for o in obstacles[key]:
-					if float(o[2]) > 0.0:
-						out.append(o)
-	return out
-
-
 var lights_on := false
 var lamp_level := 1.0
 var _lamp_points := PackedVector2Array()
@@ -798,8 +890,11 @@ func rebuild_visuals(use_popups: bool) -> void:
 	_content = Node3D.new()
 	_content.name = "Content"
 	add_child(_content)
+	_pool_mmi = null
+	_pool_rect.clear()
 	_live.clear()
 	_chunk_fx.clear()
+	_rocking.clear()
 	_mm_map.clear()
 	_active.clear()
 	_up.clear()
@@ -830,7 +925,96 @@ func _stream(center: Vector2, all_now := false) -> void:
 
 ## Distance beyond which pieces with a far form switch to it (full-detail pieces are always used close to the camera).
 func lod_distance() -> float:
-	return clampf(draw_distance * 0.3, 24.0, 42.0)
+	return clampf(draw_distance * 0.4, 32.0, 56.0) * view_lod
+
+
+## Cockpit and bonnet cameras sit at ground level and look straight down the forest, so they see several times more scenery than
+## the high chase cameras at the same distance: the draw distance and the full-detail range shrink to compensate.
+var view_reach := 1.0
+var view_lod := 1.0
+
+
+func reach() -> float:
+	return draw_distance * view_reach
+
+
+func set_view_scale(reach_scale: float, lod_scale: float) -> void:
+	if is_equal_approx(reach_scale, view_reach) and is_equal_approx(lod_scale, view_lod):
+		return
+	view_reach = reach_scale
+	view_lod = lod_scale
+	if not popups:
+		return
+	for i in _pivots.size():
+		var pivot: Node3D = _pivots[i]
+		if pivot == null or not is_instance_valid(pivot):
+			continue
+		var kind := str(placements[i]["kind"])
+		var info: Dictionary = lib[kind][placements[i]["var"]]
+		var fd := far_distance(info, kind)
+		var has_far := info.has("far")
+		for child in pivot.get_children():
+			var mi := child as MeshInstance3D
+			if mi == null:
+				continue
+			match str(mi.get_meta("vr", "")):
+				"full", "shadow":
+					mi.visibility_range_end = fd if has_far else reach()
+				"far":
+					mi.visibility_range_begin = fd
+					mi.visibility_range_end = reach()
+
+
+## Trees and bushes beyond this swap to their lighter mid form (full detail only right beside the camera).
+func mid_distance() -> float:
+	return clampf(lod_distance() * 0.45, 12.0, 24.0)
+
+
+## Buildings swap to their trimmed form much later than small props do, so the change is far too small to see.
+func far_distance(info: Dictionary, kind: String) -> float:
+	if kind in ["house", "barn", "cabin"] or kind in Pieces.BUILDINGS:
+		return clampf(reach() * 0.7, lod_distance(), 90.0)
+	return lod_distance()
+
+
+## Contact shadows: a soft dark pool under each tall prop so it sits on the ground instead of floating on it.
+var _contact_mat: ShaderMaterial
+var _contact_mesh: PlaneMesh
+const NO_CONTACT := ["tape", "post", "tuft", "flowers", "moss", "heather", "fern", "bulrush", "snowbank", "puddle", "bale", "crates", "tent", "_chev_l", "_chev_r", "sign", "marker"]
+
+
+## Where and how big the pool is, in the piece's own frame: (centre x, centre z, size x, size z), or zero when it gets none.
+func _contact_rect(kind: String, info: Dictionary) -> Vector4:
+	if info.has("contact"):
+		return info["contact"]
+	var rect := Vector4.ZERO
+	if Settings.fx_level() >= 1 and not kind in NO_CONTACT and float(info.get("h", 0.0)) >= 1.2 and info.has("mesh"):
+		var bb: AABB = (info["mesh"] as Mesh).get_aabb()
+		var sx := clampf(bb.size.x * 1.6 + 0.6, 0.9, 18.0)
+		var sz := clampf(bb.size.z * 1.6 + 0.6, 0.9, 18.0)
+		rect = Vector4(bb.position.x + bb.size.x * 0.5, bb.position.z + bb.size.z * 0.5, sx, sz)
+	info["contact"] = rect
+	return rect
+
+
+func _contact_resources() -> void:
+	if _contact_mat == null:
+		_contact_mat = ShaderMaterial.new()
+		_contact_mat.shader = preload("res://shaders/contact_shadow.gdshader")
+		_contact_mat.render_priority = -1
+		_contact_mesh = PlaneMesh.new()
+		_contact_mesh.size = Vector2(1, 1)
+
+
+const SMALL_H := 1.6   # props lower than this (bushes, flowers, small signs) are left out of the rear mirror
+
+
+## Puts a prop (and its labels, far and shadow forms) on the layer the rear mirror does not draw.
+func _mark_small(n: Node) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).layers = RearMirror.SMALL_LAYER
+	for c in n.find_children("*", "GeometryInstance3D", true, false):
+		(c as GeometryInstance3D).layers = RearMirror.SMALL_LAYER
 
 
 func _build_chunk(cid: int) -> void:
@@ -849,22 +1033,53 @@ func _build_chunk(cid: int) -> void:
 			mi.mesh = _piece_mesh(pl)
 			mi.material_override = _mat_for(str(pl["kind"]))
 			mi.rotation.y = float(pl["yaw"]) - float(pl["out_yaw"])
-			mi.visibility_range_end = draw_distance
+			mi.visibility_range_end = reach()
+			mi.set_meta("vr", "full")
 			var far_info: Dictionary = lib[pl["kind"]][pl["var"]]
 			if float(far_info.get("h", 9.0)) < shadow_min_h:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if far_info.has("far"):
-				mi.visibility_range_end = lod_distance()
+				var fd := far_distance(far_info, str(pl["kind"]))
+				mi.visibility_range_end = fd
 				var fmi := MeshInstance3D.new()
 				fmi.mesh = far_info["far"]
 				fmi.material_override = _mat_for(str(pl["kind"]))
 				fmi.rotation.y = mi.rotation.y
-				fmi.visibility_range_begin = lod_distance()
-				fmi.visibility_range_end = draw_distance
+				fmi.visibility_range_begin = fd
+				fmi.visibility_range_end = reach()
+				fmi.set_meta("vr", "far")
 				fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				pivot.add_child(fmi)
+			if far_info.has("mid"):
+				var md := mid_distance()
+				var far_end: float = float(mi.visibility_range_end)
+				mi.visibility_range_end = md
+				var mmi_mid := MeshInstance3D.new()
+				mmi_mid.mesh = far_info["mid"]
+				mmi_mid.material_override = _mat_for(str(pl["kind"]))
+				mmi_mid.rotation.y = mi.rotation.y
+				mmi_mid.visibility_range_begin = md
+				mmi_mid.visibility_range_end = far_end
+				if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					mmi_mid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				pivot.add_child(mmi_mid)
+			if far_info.has("shadow") and bool(Settings.g("dbg_shadow_proxy")) and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				# The detailed mesh draws only on screen; its shadow comes from the simplified copy.
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var smi := MeshInstance3D.new()
+				smi.mesh = far_info["shadow"]
+				smi.material_override = _mat_for(str(pl["kind"]))
+				smi.rotation.y = mi.rotation.y
+				smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				smi.visibility_range_end = mi.visibility_range_end
+				smi.set_meta("vr", "shadow")
+				pivot.add_child(smi)
 			pivot.add_child(mi)
+			# The soft contact pool under each prop is drawn by one shared MultiMesh (_pool_step), not one node per piece.
+			_pool_rect[i] = _contact_rect(str(pl["kind"]), far_info)
 			_make_labels(mi, lib[pl["kind"]][pl["var"]], pl.get("text", ""))
+			if float(far_info.get("h", 9.0)) < SMALL_H:
+				_mark_small(pivot)
 			pivot.rotation.x = PI * 0.5
 			pivot.visible = false
 			node.add_child(pivot)
@@ -912,8 +1127,9 @@ func _build_chunk(cid: int) -> void:
 			var group_info: Dictionary = lib[placements[arr[0]]["kind"]][placements[arr[0]]["var"]]
 			if float(group_info.get("h", 9.0)) < shadow_min_h:
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var gfd := far_distance(group_info, str(placements[arr[0]]["kind"]))
 			if group_info.has("far"):
-				mmi.visibility_range_end = lod_distance()
+				mmi.visibility_range_end = gfd
 				var fmm := MultiMesh.new()
 				fmm.transform_format = MultiMesh.TRANSFORM_3D
 				fmm.mesh = group_info["far"]
@@ -928,20 +1144,90 @@ func _build_chunk(cid: int) -> void:
 				fmi2.multimesh = fmm
 				fmi2.material_override = _mat_for(str(placements[arr[0]]["kind"]))
 				fmi2.position = center
-				fmi2.visibility_range_begin = lod_distance()
+				fmi2.visibility_range_begin = gfd
 				fmi2.visibility_range_end = draw_distance + CHUNK * 0.5
 				fmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if float(group_info.get("h", 9.0)) < SMALL_H:
+					fmi2.layers = RearMirror.SMALL_LAYER
 				node.add_child(fmi2)
+			if float(group_info.get("h", 9.0)) < SMALL_H:
+				_mark_small(mmi)
 			node.add_child(mmi)
+			var grect := _contact_rect(str(placements[arr[0]]["kind"]), group_info)
+			if grect.z > 0.0:
+				_contact_resources()
+				var cmm := MultiMesh.new()
+				cmm.transform_format = MultiMesh.TRANSFORM_3D
+				cmm.mesh = _contact_mesh
+				cmm.instance_count = arr.size()
+				for ck in arr.size():
+					var tb := mm.get_instance_transform(ck)
+					var cb := tb.basis * Basis.from_scale(Vector3(grect.z, 1.0, grect.w))
+					cmm.set_instance_transform(ck, Transform3D(cb, tb.origin + tb.basis * Vector3(grect.x, -0.008, grect.y)))
+				var cmi := MultiMeshInstance3D.new()
+				cmi.multimesh = cmm
+				cmi.material_override = _contact_mat
+				cmi.position = center
+				cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				cmi.visibility_range_end = 90.0
+				cmi.layers = RearMirror.SMALL_LAYER
+				node.add_child(cmi)
 	_chunk_fx[cid] = _make_fx(members, node)
+
+
+## One draw call for every contact pool in view: the pools follow the standing pieces near the player.
+func _pool_step(center: Vector2) -> void:
+	_contact_resources()
+	if _pool_mmi == null:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _contact_mesh
+		mm.instance_count = POOL_SLOTS
+		mm.visible_instance_count = 0
+		_pool_mmi = MultiMeshInstance3D.new()
+		_pool_mmi.multimesh = mm
+		_pool_mmi.material_override = _contact_mat
+		_pool_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_pool_mmi.layers = RearMirror.SMALL_LAYER
+		_pool_mmi.extra_cull_margin = 4000.0   # instances are scattered over the whole stage; never cull the batch as one box
+		_content.add_child(_pool_mmi)
+	var mm := _pool_mmi.multimesh
+	if not bool(Settings.g("dbg_pools")):
+		mm.visible_instance_count = 0
+		return
+	var n := 0
+	var r2 := POOL_RANGE * POOL_RANGE
+	for i: int in _up.keys():
+		if n >= POOL_SLOTS:
+			break
+		if not _pool_rect.has(i) or broken.has(i) or _springs[i] == null:
+			continue
+		var cr: Vector4 = _pool_rect[i]
+		if cr.z <= 0.0:
+			continue
+		var p: Vector2 = _ppos[i]
+		if p.distance_squared_to(center) > r2:
+			continue
+		var grow := clampf((_springs[i] as FlapSpring).p, 0.0, 1.0)
+		if grow < 0.4:
+			continue
+		var yaw := float(placements[i]["yaw"])
+		var bs := Basis(Vector3.UP, yaw)
+		var pv: Node3D = _pivots[i]
+		var origin := Vector3(p.x, pv.position.y, p.y) + bs * Vector3(cr.x, 0.012, cr.y)
+		mm.set_instance_transform(n, Transform3D(bs * Basis.from_scale(Vector3(cr.z * grow, 1.0, cr.w * grow)), origin))
+		n += 1
+	mm.visible_instance_count = n
 
 
 func _free_chunk(cid: int) -> void:
 	for i in _chunk_members[cid]:
 		_pivots[i] = null
 		_springs[i] = null
+		_pool_rect.erase(i)
 		_up.erase(i)
 		_active.erase(i)
+		_rocking.erase(i)
 		_mm_map.erase(i)
 	(_live[cid] as Node3D).queue_free()
 	_live.erase(cid)
@@ -951,7 +1237,6 @@ func _free_chunk(cid: int) -> void:
 ## Chimney smoke for houses and working lamps (at dusk and night) in a chunk.
 func _make_fx(members: Array, node: Node3D) -> Array:
 	var out: Array = []
-	var leak: Color = Catalog.weather(stage_def["weather"])["leak"]
 	for i in members:
 		var pl: Dictionary = placements[i]
 		var info: Dictionary = lib[pl["kind"]][pl["var"]]
@@ -962,8 +1247,9 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 			ol.light_color = Color("#ffa850") if sodium else Color("#ffd9a8")
 			ol.set_meta("faulty", int(lp.x * 7.0 + lp.y * 3.0) % 9 == 0)
 			ol.set_meta("phase", fmod(lp.x * 0.37 + lp.y * 0.21, 6.28))
-			ol.light_energy = 2.2
-			ol.omni_range = 11.0
+			ol.light_energy = 1.2
+			Stage.configure_local_light(ol)
+			ol.omni_range = 12.0
 			ol.omni_attenuation = 1.2
 			ol.position = Vector3(lp.x, _ground(lp) + 3.6, lp.y)
 			ol.visible = false
@@ -985,17 +1271,62 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 				var roll := wrng.randf()
 				var halo := LightHalo.make_window(wrng.randf_range(1.3, 1.9), 0 if roll < 0.55 else (1 if roll < 0.72 else (2 if roll < 0.9 else 3)))
 				var wlocal: Vector3 = wl[wi]
+				var wkind := 0 if roll < 0.55 else (1 if roll < 0.72 else (2 if roll < 0.9 else 3))
+				# The same light falls on the ground outside: a pool a couple of metres out from the wall.
+				var out_dir := Vector2(wlocal.x, wlocal.z)
+				out_dir = out_dir.normalized() if out_dir.length() > 0.6 else Vector2(0, 1)
+				var spill := LightHalo.window_spill(3.4, wkind)
+				var spill_local := Vector3(wlocal.x + out_dir.x * 2.3, 0.1, wlocal.z + out_dir.y * 2.3)
 				if popups and _pivots[i] != null:
 					(_pivots[i] as Node3D).get_child(0).add_child(halo)
 					halo.position = wlocal
+					(_pivots[i] as Node3D).get_child(0).add_child(spill)
+					spill.position = spill_local
 				else:
 					node.add_child(halo)
 					halo.position = wxf * wlocal
+					node.add_child(spill)
+					spill.position = wxf * spill_local
+		if lights_on and info.has("beacon") and Settings.fx_level() >= 1:
+			# A lighthouse lamp: glowing core and two beams sweeping round, as on the headland lighthouses.
+			var bp: Vector2 = pl["pos"]
+			var blocal: Vector3 = info["beacon"]
+			var bworld := Transform3D(Basis(Vector3.UP, float(pl["yaw"])), Vector3(bp.x, _ground(bp), bp.y)) * blocal
+			var bc := LightHalo.beacon()
+			bc.set_meta("phase", fmod(bp.x * 0.37 + bp.y * 0.21, 6.28))
+			if popups and _pivots[i] != null:
+				(_pivots[i] as Node3D).get_child(0).add_child(bc)
+				bc.position = blocal
+				out.append([bc, bworld, i])
+			else:
+				node.add_child(bc)
+				bc.position = bworld
+				out.append([bc, bworld, -1])
+		if info.has("sails"):
+			var sp: Vector2 = pl["pos"]
+			var smi := MeshInstance3D.new()
+			smi.mesh = info["sails"]
+			smi.material_override = material
+			smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			smi.visibility_range_end = draw_distance + CHUNK * 0.5
+			smi.set_meta("yaw", float(pl["yaw"]))
+			smi.set_meta("phase", fmod(sp.x * 0.37 + sp.y * 0.21, 6.28))
+			var slocal: Vector3 = info["sails_pos"]
+			var sworld := Transform3D(Basis(Vector3.UP, float(pl["yaw"])), Vector3(sp.x, _ground(sp), sp.y)) * slocal
+			if popups and _pivots[i] != null:
+				(_pivots[i] as Node3D).get_child(0).add_child(smi)
+				smi.position = slocal
+				smi.set_meta("local", true)
+				out.append([smi, sworld, i])
+			else:
+				node.add_child(smi)
+				smi.position = sworld
+				out.append([smi, sworld, -1])
 		if not info.has("chimney"):
 			continue
 		var p: Vector2 = pl["pos"]
 		var local: Vector3 = info["chimney"]
-		var em := Puffs.make("chimney", Color("#d8d6d2"), leak)
+		var em := Puffs.make("chimney", Color("#d8d6d2"))
 		em.emitting = false
 		var world := Transform3D(Basis(Vector3.UP, float(pl["yaw"])), Vector3(p.x, _ground(p), p.y)) * local
 		if popups and _pivots[i] != null:
@@ -1017,19 +1348,33 @@ func update_chimneys(center: Vector2, radius: float) -> void:
 				continue
 			var wp: Vector3 = c[1]
 			var dd := Vector2(wp.x, wp.z).distance_to(center)
-			if c[0] is CPUParticles3D:
+			if (c[0] as Node).has_meta("sweep"):
+				# Lighthouse lamp: the beams turn, and the whole lamp shows only while it is dark enough and the tower is in range.
+				var bn := c[0] as Node3D
+				bn.visible = dd < draw_distance + 260.0 and lamp_level > 0.01
+				(bn.get_meta("sweep") as Node3D).rotation.y = float(Time.get_ticks_msec()) * 0.001 * 0.7 + float(bn.get_meta("phase", 0.0))
+				continue
+			if c[0] is MeshInstance3D:
+				# Windmill sails turn slowly while the mill is near enough to see.
+				var sm := c[0] as MeshInstance3D
+				if dd < draw_distance + 40.0:
+					var ang := float(Time.get_ticks_msec()) * 0.001 * 0.7 + float(sm.get_meta("phase", 0.0))
+					var spin := Basis(Vector3.BACK, ang)
+					sm.basis = spin if sm.get_meta("local", false) else Basis(Vector3.UP, float(sm.get_meta("yaw", 0.0))) * spin
+			elif c[0] is CPUParticles3D:
 				var up: bool = c[2] < 0 or (_springs[c[2]] != null and (_springs[c[2]] as FlapSpring).p > 0.9)
 				(c[0] as CPUParticles3D).emitting = dd < radius + 50.0 and up
 			else:
 				var lamp := c[0] as OmniLight3D
-				lamp.visible = dd < radius + 30.0 and lamp_level > 0.01
+				# Lamps are always on while their chunk exists (the chunk edge is past the draw distance): no lights switching on as you approach.
+				lamp.visible = dd < draw_distance + 60.0 and lamp_level > 0.01 and bool(Settings.g("scene_lights"))
 				var tt := float(Time.get_ticks_msec()) * 0.001
-				var hum := 1.0 + 0.03 * sin(tt * 100.0 + float(lamp.get_meta("phase", 0.0)))
+				var hum := 1.0 + 0.03 * sin(tt * 4.0 + float(lamp.get_meta("phase", 0.0)))
 				if lamp.get_meta("faulty", false):
 					# a tired lamp: stutters out for a moment every few seconds
 					var cyc := fmod(tt * 0.35 + float(lamp.get_meta("phase", 0.0)), 1.0)
 					hum *= 0.25 if (cyc > 0.86 and int(tt * 18.0) % 3 != 0) else 1.0
-				lamp.light_energy = 2.2 * lamp_level * hum
+				lamp.light_energy = 1.2 * lamp_level * hum
 				for ch in lamp.get_children():
 					if ch is Node3D:
 						(ch as Node3D).visible = hum > 0.5
@@ -1048,6 +1393,7 @@ func _piece_mesh(pl: Dictionary) -> Mesh:
 ## (staggered by a per-piece jitter so they rise in waves as they come into view) and folds
 ## back down once it is well out of view.
 func update(center: Vector2, radius: float, dt: float) -> void:
+	_shake_step(dt)
 	_stream_t -= dt
 	if _stream_t <= 0.0:
 		_stream_t = 0.25
@@ -1090,5 +1436,9 @@ func update(center: Vector2, radius: float, dt: float) -> void:
 		pv.visible = p > 0.01 and not broken.has(i)
 		if sp.at_rest:
 			_active.erase(i)
+	_pool_t -= dt
+	if _pool_t <= 0.0:
+		_pool_t = 0.1
+		_pool_step(center)
 	if rose > 0:
 		Sfx.flap(-20.0 + minf(rose, 6.0))

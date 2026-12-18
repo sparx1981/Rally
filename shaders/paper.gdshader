@@ -2,7 +2,13 @@
 // diffuse only, wrap-lit soft terminator, shadows that leak the world's colour instead of going
 // grey, a quiet two-scale fibre fixed to the surface. Vertex alpha 0 marks a lit (glowing) pane.
 shader_type spatial;
-render_mode diffuse_lambert, specular_disabled, cull_back;
+render_mode diffuse_lambert, cull_back;
+//DEFINES
+#ifdef HOPPER
+uniform sampler2D hopper_color : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D hopper_detail : filter_linear_mipmap, repeat_disable;
+uniform float hopper_relief = 0.0;
+#endif
 
 uniform vec3 leak : source_color = vec3(0.627, 0.376, 0.172);
 uniform float wrap = 0.3;
@@ -10,6 +16,8 @@ uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enabl
 uniform float fibre_amount = 0.09;
 uniform float fibre_scale = 0.55;
 uniform float glow = 0.0;
+uniform vec3 wear_tint = vec3(1.0);   // per-stage tint of weathering (rust, moss, grime: vertex alpha 0.42 from tools/blender/make_props.py)
+uniform float ao_amount = 1.0;   // strength of the ambient occlusion baked into vertex alpha by tools/blender/make_props.py (alpha = 1 - 0.45 * occlusion)
 uniform float winter = 0.0;
 uniform float car_relief = 0.0;      // cars only: upholstery weave and grain inside, tread blocks and sidewall ridges on the tyres
 uniform float building = 0.0;        // 1 on the material that houses, barns and cabins use: brick, roof tiles and plank relief apply to nothing else
@@ -31,6 +39,22 @@ uniform float sway = 0.0;         // wind sway for plants (0 = rigid)
 uniform float edge_dark = 0.0;    // darkened silhouette edge for cars and big props
 uniform float cockpit_flat = 0.0;   // the cockpit interior only: soften the sun's shadow edges, which crawl and flicker on thin dial rings
 uniform float rim = 0.0;   // 1 on the car material only
+uniform float night_lift = 0.0;   // car material only: a faint self-light at night so the car reads from overhead views, where the headlights do not reach it
+uniform float car_grime = 0.5;   // cars only: a gradient of road dust and mud up from the sills and around the wheel arches, 0 = clean
+uniform float pbr_amount = 1.0;   // cars baked from assets/cars/*.glb only: strength of the per-material look (UV2.y = class 0.1 paint, .2 trim, .3 metal, .4 lamp, .5 rubber)
+uniform sampler2D car_detail_tex : hint_default_black, filter_linear_mipmap;   // cars baked with a detail_cell: R corner wear, G mud and splash, B crease dust, A scratches (SubCraft, tools/subcraft); 8x4 cells
+uniform sampler2D rub_map : filter_linear, repeat_disable;
+uniform vec4 rub_extent = vec4(0.0);
+uniform float car_detail = 0.0;        // 0 = off (Low)
+uniform sampler2D fleet_finish_maps : hint_default_white, filter_linear_mipmap;
+uniform sampler2D marten_finish_maps : hint_default_white, filter_linear_mipmap;
+uniform float car_finish = 0.0;
+uniform sampler2D craft_finish : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float craft_finish_strength = 0.0;
+uniform float craft_finish_scale = 1.0;
+uniform bool craft_finish_world = false;
+uniform bool craft_finish_tone = false;   // the finish tile is a colour ratio (RGB, 0.5 = unchanged) plus height (A), baked in SubCraft by tools/subcraft/bake_worn.py: rust, soot, brick
+uniform float car_detail_bias = 0.0;   // mip bias: 1 on Medium
 uniform vec3 glow_color : source_color = vec3(1.0, 0.77, 0.35);
 // Car glass (recognised by its printed colour) mirrors the sky, with a faint glint of the lights at night.
 uniform vec3 glass_horizon : source_color = vec3(0.86, 0.75, 0.6);
@@ -43,8 +67,16 @@ const vec3 WOOD_A = vec3(0.4342, 0.1329, 0.0497);
 const vec3 WOOD_B = vec3(0.2423, 0.0802, 0.0395);
 const vec3 WOOD_C = vec3(0.2623, 0.1384, 0.0666);
 
-global uniform vec4 car_push;   // x, z of the player's car, z = how hard it pushes the plants (0 = not at all), w = reach in metres, set from Race
+#ifdef SHADOW_LEAN
+// Android: reading the global uniform in the vertex stage crashes the Adreno compiler when shadows are on, so the same data
+// arrives as an ordinary per-material uniform (Stage.set_push).
+uniform vec4 car_push = vec4(0.0, 0.0, 0.0, 4.2);
+#else
+global uniform vec4 car_push;
+#endif
+//   // x, z of the player's car, z = how hard it pushes the plants (0 = not at all), w = reach in metres, set from Race
 
+varying float coat;
 varying vec3 obj_pos;
 varying vec3 obj_n;
 varying vec3 wp3;
@@ -53,15 +85,31 @@ void vertex() {
 	obj_pos = VERTEX;
 	obj_n = NORMAL;
 	wp3 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+#ifdef SHADOW_LEAN
+	// Android: the shadow/depth passes skip the wind animation (the Adreno compiler crashed on that variant).
+#ifndef MODE_RENDER_DEPTH
+#ifndef L5
+#ifndef NOWIND
+#define ANIMATE
+#endif
+#endif
+#endif
+#else
+#define ANIMATE
+#endif
+#ifdef ANIMATE
+#ifndef NOFLUTTER
 	if (flutter > 0.0) {
 		vec3 fo = MODEL_MATRIX[3].xyz;
 		float fph = fo.x * 0.9 + fo.z * 0.7;
 		float away = smoothstep(0.08, 0.75, abs(VERTEX.x));
 		float gust = 0.7 + 0.3 * sin(TIME * 0.8 + fph);
 		float wave = sin(VERTEX.y * 4.2 - TIME * (6.0 + 3.0 * gust) + fph) * 0.10 + sin(VERTEX.y * 9.0 - TIME * 11.0 + fph * 2.0) * 0.035;
-		VERTEX.z += wave * away * flutter * gust;
-		VERTEX.x += (sin(TIME * 3.0 + fph) * 0.04 - 0.05) * away * flutter * (VERTEX.y / 3.0);   // the free edge streams back and bobs
+		VERTEX.z += wave * away * flutter * gust * 0.3;
+		VERTEX.x += (sin(TIME * 3.0 + fph) * 0.04 - 0.05) * away * flutter * 0.3 * (VERTEX.y / 3.0);   // the free edge streams back and bobs
 	}
+#endif
+#ifndef NOSWAY
 	if (sway > 0.0) {
 		// Bend grows with the square of height, phase comes from where the plant stands.
 		vec3 origin = MODEL_MATRIX[3].xyz;
@@ -72,27 +120,96 @@ void vertex() {
 		float roll = smoothstep(0.2, 1.0, sin(dot(origin.xz, vec2(0.8, 0.6)) * 0.07 - TIME * 1.3));
 		gust += roll * 1.6;
 		// The car shoulders plants aside as it passes: they lean away from it, more the higher up the plant, and spring back.
+#ifndef NOPUSH
 		vec2 pd = origin.xz - car_push.xy;   // (x, z); strength is in .z, reach in .w
 		float pl = length(pd);
 		float pk = car_push.z * (1.0 - smoothstep(0.6, max(car_push.w, 1.0), pl)) * smoothstep(0.0, 0.5, pl);
 		if (pk > 0.0) {
 			vec3 wd = vec3(pd.x, 0.0, pd.y) / max(pl, 0.01) * pk * smoothstep(0.05, 1.0, h) * min(h, 1.0) * 0.6;
+#ifdef SHADOW_LEAN
+			// Android: a matrix inverse in the vertex stage crashes the Adreno compiler when shadows are on. Instances are uniformly
+			// scaled, so the inverse is the transpose divided by the squared scale.
+			mat3 mm = mat3(MODEL_MATRIX);
+			VERTEX += (transpose(mm) * wd) / max(dot(mm[0], mm[0]), 0.0001);
+#else
 			VERTEX += inverse(mat3(MODEL_MATRIX)) * wd;
+#endif
 		}
-		VERTEX.x += gust * 0.011 * h * h * sway;
-		VERTEX.z += sin(TIME * 1.2 + ph * 1.3) * 0.006 * h * h * sway;
+#endif
+		VERTEX.x += gust * 0.004 * h * h * sway;
+		VERTEX.z += sin(TIME * 1.2 + ph * 1.3) * 0.002 * h * h * sway;
 	}
+#endif
+#endif
 }
 
 void fragment() {
 	vec3 c = COLOR.rgb;
+#ifdef HOPPER
+	vec4 finish_color = texture(hopper_color, UV);
+#ifdef HOPPER_EXTERIOR
+	// Compatibility samples source_color in sRGB. The car pass expects linear
+	// vertex colours and applies its own display lift later in fragment().
+	if (OUTPUT_IS_SRGB) {
+		finish_color.rgb = pow((finish_color.rgb + 0.055) / 1.055, vec3(2.4));
+	}
+	// Painted guards use the selected livery, modulated by the baked orange reference.
+	float part = floor(UV2.y * 10.0 + 0.5);
+	if (part == 1.0) {
+		c *= clamp(finish_color.r / 0.847, 0.55, 1.18);
+	} else {
+		c = mix(c, finish_color.rgb, 0.72);
+	}
+	float mud_mask = part == 5.0 ? 0.36 : 0.19;
+#else
+	// Keep the steering index stripe sharp when tiny islands reach the last mips.
+	c = mix(c, finish_color.rgb, 0.78);
+#endif
+	float metal_mask = 0.0;
+	if (hopper_relief > 0.0) {
+		vec4 detail = texture(hopper_detail, UV);
+		NORMAL_MAP = vec3(detail.rg, 1.0);
+		NORMAL_MAP_DEPTH = hopper_relief;
+#ifdef HOPPER_EXTERIOR
+		mud_mask = detail.b;
+#else
+		metal_mask = detail.b;
+#endif
+		c *= mix(0.91, 1.0, detail.a);
+	} else {
+		NORMAL_MAP = vec3(0.5, 0.5, 1.0);
+	}
+#ifdef HOPPER_EXTERIOR
+	float soil = part == 4.0 ? 0.0 : clamp(mud_mask * (0.45 * car_grime + dirt), 0.0, 0.80);
+	c = mix(c, dirt_col * 0.73, soil);
+	metal_mask = part == 3.0 ? 1.0 - soil : 0.0;
+	finish_color.a = mix(finish_color.a, 0.94, soil);
+#endif
+#else
+#ifndef L4
+	if (craft_finish_strength > 0.0 && COLOR.a > 0.5) {
+		vec3 n = abs(obj_n);
+		vec3 p = craft_finish_world ? wp3 : obj_pos;
+		vec2 uv = n.y > max(n.x, n.z) ? p.xz : vec2(n.x > n.z ? p.z : p.x, p.y);
+		vec4 finish = texture(craft_finish, uv * craft_finish_scale);
+		if (craft_finish_tone) {
+			c *= max(vec3(0.0), vec3(1.0) + (finish.rgb - vec3(0.5)) * 2.0 * craft_finish_strength) * (1.0 + (finish.a - 0.5) * 0.28 * craft_finish_strength);
+		} else {
+			c *= 1.0 + ((finish.b - 0.5) * 1.5 + (finish.a - 0.5) * 0.28) * craft_finish_strength;
+		}
+	}
+#endif
+#endif
+#ifndef L4
 	if (fibre_amount > 0.0) {
 		vec3 an = abs(obj_n);
 		vec2 uv = (an.z > an.x && an.z > an.y) ? obj_pos.xy : ((an.x > an.y) ? obj_pos.zy : obj_pos.xz);
 		float f = texture(fibre, uv * fibre_scale).r * 0.6 + texture(fibre, uv * fibre_scale * 3.73 + vec2(0.37, 0.11)).r * 0.4;
 		c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;
 	}
+#endif
 	float wood = max(max(1.0 - smoothstep(0.03, 0.09, distance(COLOR.rgb, WOOD_A)), 1.0 - smoothstep(0.03, 0.09, distance(COLOR.rgb, WOOD_B))), 1.0 - smoothstep(0.03, 0.09, distance(COLOR.rgb, WOOD_C))) * step(0.5, COLOR.a);
+#ifndef L2
 	if (wood > 0.0) {
 		vec3 an2 = abs(obj_n);
 		float across = (an2.y > 0.7) ? (obj_pos.x * 0.8 + obj_pos.z * 0.6) : obj_pos.y;
@@ -107,6 +224,8 @@ void fragment() {
 		float pores = step(0.9, g2) * 0.12;
 		c *= 1.0 + wood * (grain + tone * 0.14 - pores - seam * 0.16);
 	}
+#endif
+#ifndef L2
 	if (dirt > 0.0 && rim > 0.5) {
 		// Mud splashed up from the wheels: heavy low down and towards the back, thinning to flecks higher up.
 		float low = 1.0 - smoothstep(0.15, 0.95, obj_pos.y);
@@ -116,9 +235,11 @@ void fragment() {
 		float cover = smoothstep(0.80 - 0.80 * dirt * k, 0.92 - 0.70 * dirt * k, spl) * min(1.0, dirt * 1.5);
 		c = mix(c, dirt_col * (0.8 + 0.4 * spl), clamp(cover * (0.55 + 0.45 * low), 0.0, 0.95));
 	}
+#endif
 	float stone_k = 0.0;
 	float stone_id = 0.0;
 	float stone_j = 0.0;
+#ifndef L1
 	if ((wet_stone > 0.0 || stone_relief > 0.0) && COLOR.a > 0.5) {
 		// Dry-stone wall and bridge stones (printed in these greys) and nothing else.
 		vec3 sc[8] = vec3[8](vec3(0.3663, 0.3278, 0.2623), vec3(0.4735, 0.4233, 0.3325), vec3(0.2747, 0.2462, 0.1981), vec3(0.5457, 0.4969, 0.3916),
@@ -152,6 +273,8 @@ void fragment() {
 			stone_j = joint * wet_stone;
 		}
 	}
+#endif
+#ifndef L1
 	if (relief > 0.0 && building < 0.5 && COLOR.a > 0.5 && rim < 0.5) {
 		// Armco: the W-beam's corrugation. Three humps up each beam catch the light, with a darker valley between them and a
 		// little rust streaking the lower edge. Matches only the two printed rail greys.
@@ -169,6 +292,8 @@ void fragment() {
 			c = mix(c, c * vec3(0.78, 0.55, 0.38), rust * ak * nf * 0.5);
 		}
 	}
+#endif
+#ifndef L2
 	if (car_relief > 0.0 && rim > 0.5 && COLOR.a > 0.5) {
 		float cnf = 1.0 - smoothstep(14.0, 40.0, length(wp3 - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz));
 		float dt = distance(COLOR.rgb, vec3(0.0296, 0.0262, 0.0242));
@@ -193,6 +318,8 @@ void fragment() {
 			c *= (0.84 + 0.22 * weave) * (0.92 + 0.12 * peb) * (1.0 + 0.0 * cnf);
 		}
 	}
+#endif
+#ifndef L1
 	if (relief > 0.0 && building > 0.5 && COLOR.a > 0.5 && rim < 0.5) {
 		vec3 wnr = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		vec3 tilt = vec3(0.0);
@@ -243,38 +370,159 @@ void fragment() {
 		wnr = normalize(wnr + tilt * relief);
 		NORMAL = normalize((VIEW_MATRIX * vec4(wnr, 0.0)).xyz);
 	}
+#endif
+#ifndef L2
 	if (edge_dark > 0.0) {
 		float fe = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 		c *= 1.0 - fe * edge_dark;
 	}
+#endif
+#ifndef L3
 	if (winter > 0.0 && rim < 0.5 && COLOR.a > 0.5) {
 		vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		float lum = dot(c, vec3(0.3, 0.55, 0.15));
 		c = mix(c, vec3(lum) * vec3(0.92, 0.97, 1.05), winter * 0.30);   // foliage loses its green
 		c = mix(c, vec3(0.84, 0.88, 0.96), winter * smoothstep(0.35, 0.85, wn.y) * 0.92);
 	}
+#endif
 	// The compatibility renderer lights in display space. Recover the printed paint
 	// colour from linear mesh ink so dark body creases and tyre shoulders remain legible.
 	if (OUTPUT_IS_SRGB && UV2.x > 0.5) {
 		c = mix(c, sqrt(max(c, vec3(0.0))), 0.83);
 	}
+	if (cockpit_flat > 0.5 && rim > 0.5 && COLOR.a > 0.5) {
+		// Cabin: daylight enters from the glass above and ahead, so the footwell and the lower seat backs sit in shade, with a fine
+		// moulded-vinyl grain on the dark trim of the dash, door cards and console.
+		float cab_light = mix(0.8, 1.0, smoothstep(0.15, 0.75, obj_pos.y));
+		float lum_c = dot(c, vec3(0.3, 0.55, 0.15));
+		float trim_k = 1.0 - smoothstep(0.12, 0.3, lum_c);
+		float grain = fract(sin(dot(floor(obj_pos * 140.0), vec3(12.9, 78.2, 37.7))) * 43758.5);
+		c *= cab_light * (1.0 + trim_k * (grain - 0.5) * 0.22);
+	}
+	float cut_grain = 0.0;
+#ifdef PBR_CARS
+	// Baked cars tag every vertex with its material class in UV2.y; 0 (the generator's cars, props, terrain) changes nothing.
+	float mk = (UV2.x > 0.5 && rim > 0.5) ? floor(UV2.y * 10.0 + 0.5) : 0.0;
+	float finish_k = (UV2.x > 1.5 && rim > 0.5 && mk != 4.0 && COLOR.a > 0.5) ? car_finish : 0.0;
+	float finish_roughness = 0.28;
+	float finish_cavity = 0.0;
+	float road_film = 0.0;
+	if (finish_k > 0.0) {
+		float cell_id = floor(UV2.x - 1.5);
+		vec2 offset = vec2(mod(cell_id, 8.0), floor(cell_id / 8.0));
+		vec2 mapped = (offset + clamp(UV, vec2(0.003), vec2(0.997))) / vec2(8.0, 8.0);
+		vec3 baked = abs(cell_id - 11.0) < 0.25 ? texture(marten_finish_maps, UV).rgb : texture(fleet_finish_maps, mapped, car_detail_bias).rgb;
+		float cavity = 1.0 - baked.r;
+		float edge = smoothstep(0.57, 0.83, baked.g);
+		float low = 1.0 - smoothstep(0.17, 0.58, baked.b);
+		float spray = smoothstep(0.38, 0.64, texture(fibre, obj_pos.xz * 0.8 + vec2(obj_pos.y, 0.0)).r);
+		float wake = texture(fibre, vec2(obj_pos.z * 0.7 + obj_pos.y * 1.8, obj_pos.y * 3.0 + cell_id * 0.23)).r;
+		road_film = low * clamp(car_grime * 0.55 + dirt * 0.85, 0.0, 1.0) * (0.14 + 0.32 * spray + 0.28 * wake) * (0.45 + 0.55 * smoothstep(-0.8, 1.1, -obj_pos.z));
+		finish_cavity = cavity;
+		finish_roughness = clamp(0.24 + road_film * 0.67 + cavity * 0.18 - edge * 0.05, 0.18, 0.70);
+		float painted = mk < 1.5 ? 1.0 : 0.4;
+		c *= 1.0 - cavity * (0.32 + 0.14 * painted);
+		c = mix(c, mix(vec3(0.30, 0.245, 0.185), dirt_col, 0.65), road_film * 0.38 * painted);
+		c *= 1.0 + edge * 0.095 * painted;
+	}
+	float metal_rust = 0.0;   // 0..1 rust bloom on bare metal (from the baked wear and scratch masks); dulls the mirror below
+	if (mk > 2.5 && mk < 3.5) {
+		c *= mix(1.0, 0.72, pbr_amount);   // bare metal has almost no diffuse colour; the reflection below carries it
+	} else if (mk > 4.5) {
+		c *= mix(1.0, 0.85, pbr_amount);   // rubber stays dead matte
+	}
+	bool has_detail = car_detail > 0.0 && UV2.x > 1.5 && rim > 0.5;
+	if (has_detail && COLOR.a > 0.5 && mk != 4.0) {
+		// Baked masks (SubCraft) in place of the procedural spray below: mud and splash heaviest at the back, where the chase camera looks.
+		float cell_i = floor(UV2.x - 1.5);
+		vec2 cell = vec2(mod(cell_i, 8.0), floor(cell_i / 8.0));   // atlas: 8 x 8 cells (GRID_X, GRID_Y in tools/subcraft/build_car_detail.py)
+		vec4 dm = texture(car_detail_tex, (cell + clamp(UV, vec2(0.004), vec2(0.996))) * vec2(0.125, 0.125), car_detail_bias);
+		cut_grain = max(dm.r,dm.a);
+		float lum_d = dot(c, vec3(0.3, 0.55, 0.15));
+		float rear_d = 0.55 + 0.45 * smoothstep(-1.0, 1.0, -obj_pos.z * 0.5);
+		float tyre_k = mk > 4.5 ? 1.0 : 0.0;   // tyres take mud and dust like the body (mud caked in the tread)
+		float body_k = max(smoothstep(0.05, 0.2, lum_d), tyre_k * 0.75);   // other dark trim stays clean
+		float mud_d = dm.g * rear_d * (car_grime * 0.65 + dirt * 0.85) * 1.3 * body_k;
+		float dust_d = dm.b * (car_grime * 0.34 + dirt * 0.28) * body_k;
+		// The fleet's SubCraft dust and splash masks change how the paint reflects as well as its colour.
+		if (car_finish > 0.0) {
+			finish_k = car_finish;
+			finish_roughness = clamp(finish_roughness + mud_d * 0.62 + dust_d * 0.28, 0.18, 0.76);
+			finish_cavity = max(finish_cavity, dm.b * 0.32);
+		}
+		if (mk > 2.5 && mk < 3.5) {
+			// Bare metal: rust blooms where the corners are worn and the surface is scratched, strongest low and at the back.
+			metal_rust = smoothstep(0.3, 0.85, dm.r * 0.65 + dm.a * 0.7 + dm.g * 0.35) * car_grime * (0.6 + 0.4 * rear_d);
+			c = mix(c, vec3(0.34, 0.17, 0.08), metal_rust * 0.75);
+		}
+		float paint_k = (mk > 0.5 && mk < 1.5) ? 1.0 : 0.0;   // wear and scratches only on painted panels
+		c = mix(c, vec3(0.93, 0.9, 0.82), clamp(dm.r * 0.4 + dm.a * 0.16, 0.0, 0.5) * paint_k);   // primer showing through at the corners, pale scratches
+		c = mix(c, mix(dirt_col, vec3(0.8, 0.72, 0.6), 0.55), clamp(dust_d, 0.0, 0.35));
+		c = mix(c, dirt_col * vec3(0.9, 0.85, 0.8), clamp(mud_d, 0.0, 0.6));
+	}
+	if (!has_detail && car_grime > 0.0 && rim > 0.5 && UV2.x > 0.5 && COLOR.a > 0.5 && mk < 4.5 && mk != 4.0) {
+		// Spray from the tyres: densest low on the body, broken up by a slow noise so it looks splashed on, not painted.
+		float low_k = 1.0 - smoothstep(0.10, 0.62, obj_pos.y);
+		float splash = 0.55 + 0.45 * sin(obj_pos.x * 7.0 + obj_pos.z * 5.0 + sin(obj_pos.z * 11.0) * 1.7);
+		float rear_k = 0.7 + 0.3 * smoothstep(-1.0, 1.0, -obj_pos.z * 0.5);
+		float gr = low_k * splash * rear_k * car_grime * 0.5 * smoothstep(0.05, 0.2, dot(c, vec3(0.3, 0.55, 0.15)));   // dark tyres and trim stay clean
+		c = mix(c, dirt_col * vec3(0.9, 0.85, 0.8), clamp(gr, 0.0, 0.5));
+	}
+#endif
+	float ao_k = clamp((1.0 - COLOR.a) / 0.45, 0.0, 1.0) * step(0.5, COLOR.a);
+	c *= 1.0 - 0.52 * ao_k * ao_amount;   // baked creases, eaves and wall bases
+	c *= mix(vec3(1.0), wear_tint, step(0.3, COLOR.a) * step(COLOR.a, 0.5));   // weathering takes the stage's tint
+	// Project in undeformed body coordinates so marks follow hinged meshes.
+	// Each face uses its own strip. Keep glass, lamps, tyres and the cabin clean.
+	float abrasion = 0.0;
+	if (rub_extent.x > 0.0 && COLOR.a > .5 && UV2.y < .35 && obj_pos.y < 1.29) {
+		vec2 relative = obj_pos.xz / rub_extent.xy;
+		bool flank = abs(obj_n.x) > abs(obj_n.z);
+		float edge_pos = flank ? relative.x : relative.y;
+		float facing = flank ? obj_n.x : obj_n.z;
+		if (abs(edge_pos) > (flank ? rub_extent.w : .68) && abs(facing) > .52) {
+			float strip = (flank ? 0.0 : 2.0) + step(0.0,edge_pos);
+			vec2 coord = vec2(.5+(flank ? relative.y : relative.x)/2.3,(strip+clamp((obj_pos.y-rub_extent.z)*1.875+.5,.01,.99))*.25);
+			vec4 mark = textureLod(rub_map,coord,0.0);
+			float depth = mark.a*(1.0+.45*cut_grain);
+			abrasion = smoothstep(.035,.29,depth);
+			vec3 transfer = mix(c*.5,mark.rgb/max(mark.a,.01),.82);
+			vec3 primer = mix(vec3(.26,.25,.22),vec3(.66,.62,.52),smoothstep(.32,.49,depth));
+			c = mix(c,mix(transfer,primer,smoothstep(.27,.42,depth)),abrasion);
+			c = mix(c,vec3(.86,.73,.51),smoothstep(.70,.95,depth));
+		}
+	}
 	ALBEDO = c;
+#ifdef HOPPER
+	ROUGHNESS = finish_color.a;
+	// The paper shader is diffuse. A soft grazing highlight separates brushed
+	// hardware from matte fabric without replacing the game's wrap lighting.
+	float edge = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.0);
+	ALBEDO += vec3(0.86, 0.91, 1.0) * (1.0 - ROUGHNESS) * (0.025 + 0.19 * metal_mask) * edge;
+#else
 	ROUGHNESS = 1.0;
+#endif
+	coat = (1.0-abrasion*.9) * step(0.55,rim) * mix(0.08,0.36,car_paint) * smoothstep(0.025,0.16,dot(ALBEDO,vec3(0.3,0.55,0.15)));
 	SPECULAR = 0.0;
-	float g = 1.0 - COLOR.a;
+	float g = COLOR.a < 0.3 ? 1.0 - COLOR.a / 0.3 : 0.0;   // vertex alpha under 0.3 = a lit pane (alpha 0.55 to 1 carries baked occlusion)
 	EMISSION = c * glow_color * g * (0.35 + glow);
+#ifndef L2
 	if (backlit > 0.0 && rim < 0.5 && COLOR.a > 0.5) {
 		vec3 wnb = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		float facing_away = clamp(-dot(wnb, normalize(sun_to)), 0.0, 1.0);
 		float thin = 0.55 + 0.45 * (1.0 - length(c) * 0.5);   // lighter, thinner paper lets more through
 		EMISSION += c * sun_tint * backlit * pow(facing_away, 0.8) * thin * 0.9;
 	}
+#endif
+#ifndef L1
 	if (stone_k > 0.0) {
 		vec3 wv = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float fw = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
 		float streak = 0.5 + 0.5 * sin(obj_pos.x * 9.0 + obj_pos.z * 7.0 + obj_pos.y * 3.0);
 		EMISSION += mix(glass_horizon, glass_zenith, clamp(wv.y * 1.4, 0.0, 1.0)) * (stone_k * (0.05 + 0.40 * fw) * (0.7 + 0.3 * streak) + stone_j * 0.30 * (0.3 + fw));
 	}
+#endif
+#ifndef L2
 	if (edge_sheen > 0.0 && rim < 0.5) {
 		// The cut edge of a card catches the light: strongest on faces turned away from the camera (the bevels and thickness strips),
 		// only on those that face the sun, and faded out with distance so thin edges never shimmer.
@@ -284,24 +532,67 @@ void fragment() {
 		float fade_e = 1.0 - smoothstep(16.0, 55.0, length(VERTEX));
 		EMISSION += mix(vec3(1.0), sun_tint, 0.5) * fr_e * lit_e * fade_e * edge_sheen * 0.75;
 	}
+#endif
+#ifndef L3
 	if (car_paint > 0.0 && UV2.x > 0.5 && rim > 0.5 && COLOR.a > 0.5) {   // rim > 0.5 = the exterior car material (the cockpit copy has 0.3)
 		// Clear-coated paint: the sky shows at grazing angles and a small bright glint rides the curve facing the sun. Dark
 		// parts (tyres, trim, grilles) and mud-covered paint shine less, glass has its own pass below.
 		vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
-		vec3 nw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		float fr_p = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 		float lum_p = dot(COLOR.rgb, vec3(0.3, 0.55, 0.15));
 		float glassy = 1.0 - smoothstep(0.012, 0.035, distance(COLOR.rgb, GLASS_KEY));
 		float paint = smoothstep(0.03, 0.14, lum_p) * (1.0 - glassy) * (1.0 - 0.6 * dirt);
 		vec3 sky_p = mix(glass_horizon, glass_zenith, clamp(rw.y * 1.5, 0.0, 1.0));
 		sky_p = mix(vec3(0.04, 0.04, 0.05), sky_p, smoothstep(-0.3, 0.12, rw.y));   // below the horizon it mirrors dark ground
-		float sunk = pow(max(dot(rw, normalize(sun_to)), 0.0), 36.0) * smoothstep(0.0, 0.25, dot(nw, normalize(sun_to)));
 		// A stylised environment mirror: a soft sky above the horizon line and darker ground below it, with a bright thin band at
 		// the horizon itself that slides along the bodywork as the camera or the car turns.
-		float band = exp(-pow(rw.y / 0.11, 2.0)) * 0.55;
+		float band = exp(-pow(abs(rw.y) / 0.11, 2.0)) * 0.55;
 		float env_k = 0.13 + 0.55 * fr_p;
-		EMISSION += paint * car_paint * (sky_p * env_k + glass_horizon * band * 0.5 + sun_tint * sunk * 0.85 * (1.0 - glass_night));
+#ifdef PBR_CARS
+		if (finish_k > 0.0) {
+			paint *= (mk < 1.5 ? 1.0 : 0.14) * (1.0 - finish_cavity * 0.55);
+			float spread = mix(0.085, 0.24, finish_roughness);
+			band = exp(-pow((rw.y - 0.027) / spread, 2.0)) * (0.84 - finish_roughness * 0.55);
+			env_k = 0.22 + 0.62 * fr_p;
+		}
+#endif
+		EMISSION += paint * car_paint * (sky_p * env_k + glass_horizon * band * 0.5);
 	}
+#endif
+#ifdef PBR_CARS
+	if (mk > 0.5 && COLOR.a > 0.5 && pbr_amount > 0.0) {
+		// Indirect sky reflection. Direct highlights use the same light and shadow as the body.
+		vec3 rwm = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+		float frm = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+		vec3 sky_m = mix(glass_horizon, glass_zenith, clamp(rwm.y * 1.5, 0.0, 1.0));
+		sky_m = mix(vec3(0.04, 0.04, 0.05), sky_m, smoothstep(-0.3, 0.12, rwm.y));
+		vec3 refl = vec3(0.0);
+		if (mk < 1.5) {
+			refl = sky_m * (0.05 + 0.25 * frm);
+			if (finish_k > 0.0) {
+				refl = sky_m * (0.10 + 0.25 * frm) * (1.0 - 0.66 * finish_roughness);
+				coat *= 1.0 - 0.66 * finish_roughness;
+			}
+		} else if (mk < 2.5) {
+			refl = sky_m * 0.10 * frm;
+			coat *= 0.18;
+		} else if (mk < 3.5) {
+			vec3 tint = mix(vec3(0.85), clamp(COLOR.rgb * 3.0, 0.0, 1.0), 0.55);
+			float polish = smoothstep(0.35, 0.6, dot(COLOR.rgb, vec3(0.3, 0.55, 0.15)));
+			float streak = 0.72 + 0.28 * sin(dot(obj_pos, vec3(310.0, 170.0, 230.0)) + sin(dot(obj_pos, vec3(40.0, 70.0, 55.0))) * 2.0);
+			float mir = mix(0.65 * streak, 1.0, polish);
+			float band_m = exp(-pow(abs(rwm.y) / 0.11, 2.0));
+			refl = tint * (sky_m * (0.38 + 0.70 * frm) * mir + glass_horizon * band_m * 0.7 * mix(0.5, 1.0, polish));
+			refl *= 1.0 - 0.8 * metal_rust;
+			coat = mir * (1.0 - 0.8 * metal_rust) * pbr_amount;
+		} else if (mk < 4.5) {
+			refl = sky_m * (0.12 + 0.5 * frm) + c * glow_color * 0.30;
+			coat = 0.48;
+		}
+		EMISSION += refl * pbr_amount;
+	}
+#endif
+#ifndef L3
 	if (rim > 0.0) {
 		float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 		// The brass dial bezels are thin rings that turn edge-on to the camera as the car shakes, and the edge light made
@@ -309,27 +600,45 @@ void fragment() {
 		float brass = 1.0 - smoothstep(0.05, 0.13, min(distance(COLOR.rgb, vec3(0.479, 0.287, 0.0685)), distance(COLOR.rgb, vec3(0.144, 0.078, 0.0212))));
 		float k = mix(1.0, 0.16, brass * step(0.5, COLOR.a));
 		EMISSION += rim_color * mix(fr, smoothstep(0.1, 0.9, fr), brass) * rim * 0.5 * k;
+		EMISSION += ALBEDO * night_lift;
 	}
+#endif
 	float pane = (1.0 - smoothstep(0.012, 0.035, distance(COLOR.rgb, GLASS_KEY))) * step(0.5, COLOR.a);
+#ifndef L3
 	if (pane > 0.0) {
 		vec3 refl = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
 		vec3 sky = mix(glass_horizon, glass_zenith, clamp(refl.y * 1.6, 0.0, 1.0));
 		sky = mix(vec3(0.05, 0.05, 0.06), sky, smoothstep(-0.35, 0.1, refl.y));
-		float glint = smoothstep(0.80, 0.97, sin((obj_pos.x + obj_pos.y * 1.4 + obj_pos.z * 0.6) * 7.0)) * 0.22;
-		vec3 lamps = vec3(1.0, 0.82, 0.55) * glint * (0.35 + glass_night * 1.2);
-		EMISSION += pane * (sky * (0.10 + 0.55 * fres) + lamps);
+		coat = max(coat, pane * 0.52);
+		EMISSION += pane * sky * (0.10 + 0.55 * fres);
 	}
+#endif
 }
 
+#ifdef L7
+// (no custom light function: the engine's own diffuse lighting)
+#else
+#ifdef L6
+void light() {
+	DIFFUSE_LIGHT += max(dot(NORMAL, LIGHT), 0.0) * LIGHT_COLOR * ATTENUATION / PI;
+}
+#else
 void light() {
 	float nl = dot(NORMAL, LIGHT);
+	if (coat > 0.0 && nl > 0.0) {
+		float halfway = max(dot(NORMAL, normalize(VIEW + LIGHT)), 0.0);
+		float highlight = pow(halfway, mix(76.0,18.0,ROUGHNESS));
+		SPECULAR_LIGHT += coat * highlight * nl * LIGHT_COLOR * ATTENUATION / PI;
+	}
 	float front = clamp((nl + wrap) / (1.0 + wrap), 0.0, 1.0);
 	if (LIGHT_IS_DIRECTIONAL) {
-		vec3 shadowed = mix(leak, vec3(1.0), mix(ATTENUATION, 1.0, cockpit_flat * 0.85));
+		vec3 shadowed = mix(leak, vec3(1.0), mix(ATTENUATION, 1.0, cockpit_flat * 0.3));
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * shadowed / PI;
 	} else {
 		// Headlights and lamps: plain wrap-lit falloff (their cone and shadow are in ATTENUATION).
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * ATTENUATION / PI;
 	}
 }
+#endif
+#endif

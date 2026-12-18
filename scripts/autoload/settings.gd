@@ -6,43 +6,127 @@ signal changed(key: String)
 
 const PATH := "user://settings.cfg"
 
+const AUDIO_KEYS := ["master_vol", "sfx_vol", "engine_vol", "pop_vol", "pop_set", "engine_set", "sound_set", "engine_depth", "engine_bark", "engine_pitch", "lift_flutter", "music_vol", "road_vol", "popup_vol", "haptics", "haptic_strength", "phone_vibration"]
+const GRAPHICS_EXTRA := ["fps", "show_fps", "season", "supersample", "speed_fx", "glass_fx", "visual_damage", "backlit", "motes", "light_halos", "drone_screen", "popups", "cockpit_fov"]
+var _defaults := {}
 const GRAPHICS_KEYS := ["render_scale", "shadows", "tilt_shift", "density", "draw_distance", "msaa", "particles", "paper_detail", "relief", "glow", "depth_fx", "car_gloss", "film_look", "ink_lines", "edge_sheen"]
 
 const PRESETS := {
-	"low": {"render_scale": 1.0, "shadows": 0, "tilt_shift": 0, "density": 0.45, "draw_distance": 80.0, "msaa": 0, "particles": 0.4, "paper_detail": false, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false},
-	"medium": {"render_scale": 1.0, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1, "particles": 0.7, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false},
-	"high": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": true, "ink_lines": false, "edge_sheen": false},
+	"low": {"shadows": 0, "tilt_shift": 0, "density": 0.45, "draw_distance": 80.0, "msaa": 0, "particles": 0.4, "paper_detail": false, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false},
+	"medium": {"shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1, "particles": 0.7, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false},
+	"high": {"shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": true, "ink_lines": false, "edge_sheen": false},
 	# Ultra: everything High has plus the depth effects (contact shading and haze), surface relief (roof tiles, brick, gravel, ploughed fields, rock beds, car tread and weave) and glow around bright lights.
-	"ultra": {"render_scale": 1.0, "shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": true, "glow": true, "depth_fx": 2, "car_gloss": 1.0, "film_look": true, "ink_lines": true, "edge_sheen": true},
+	"ultra": {"shadows": 2, "tilt_shift": 2, "density": 1.0, "draw_distance": 150.0, "msaa": 2, "particles": 1.0, "paper_detail": true, "relief": true, "glow": true, "depth_fx": 2, "car_gloss": 1.0, "film_look": true, "ink_lines": true, "edge_sheen": true},
 }
 
 var data := {
 	"preset": "medium",
+	"android_shadows": 0, "android_casters": 0, "android_lean": 0, "android_nowind": 0, "patch_debug": 0,   # Android shadow test options (must be listed here or they are not loaded)
 	"render_scale": 1.0, "shadows": 1, "tilt_shift": 1, "density": 0.7, "draw_distance": 110.0, "msaa": 1,
 	"particles": 0.7, "paper_detail": true,
+	"car_real_lights": true, "car_shadows": true,   # test toggles: the car's own lights and shadow
+	"dbg_shadow_proxy": true,   # test toggle: trees and bushes cast shadows from a simplified copy
+	"dbg_pools": true,         # test toggle: soft contact pools under props
+	"lamps_road_only": false,   # preview switch: street and stadium lamps light only the road and ground
+	"eye_shadow_short": true,  # preview switch: sun shadows reach 35 m in cockpit, bonnet and low views
+	"interior_simple": true,   # preview switch: small interior parts cast no sun shadows
+	"unlock_prompt_seen": false,   # the one-time "unlock the full game" offer has been shown
+	"scene_lights": true,      # test toggle: lamps, windows and floodlights in the scenery
 	"popups": true,            # pop-up / unfolding scenery animation (test toggle)
-	"fps": 60, "show_fps": false, "debug_hud": false, "speed_fx": true, "season": 0, "benchmarked": false, "joker_intro_seen": false, "light_halos": true,
-	"ai_difficulty": 1, "opponents": 5, "same_class": false, "time_moves": false, "weather_turns": false, "glass_fx": true, "snow_depth": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false, "dirt_depth": true, "backlit": true, "motes": true, "camera": 0, "units": 0,
-	"progressive_trigger": false, "controller_trigger_mode": 0, "cockpit_fov": 58.0,
+	"fps": 60, "show_fps": false, "debug_hud": false, "speed_fx": true, "season": 0, "benchmarked": false, "joker_intro_seen": false, "light_halos": true, "drone_screen": true,
+	"ai_difficulty": 1, "opponents": 5, "same_class": true, "time_moves": false, "weather_turns": false, "glass_fx": true, "visual_damage": true, "snow_depth": true, "relief": false, "glow": false, "depth_fx": 0, "car_gloss": 0.0, "film_look": false, "ink_lines": false, "edge_sheen": false, "dirt_depth": true, "backlit": true, "motes": true, "camera": 0, "units": 0,
+	"progressive_trigger": false, "controller_trigger_mode": 0, "cockpit_fov": 70.0, "mirror": 1, "mirror_view": 1,
+	"auto_brake": 0, "track_assist": false, "hud_minimap": true, "hud_progress": true,
 	"touch_mode": 0, "tilt_sens": 1.0, "tilt_invert": false, "touch_controls": 0,
 	"haptics": true, "haptic_strength": 1.0, "phone_vibration": true,
-	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.0, "pop_set": 0, "engine_set": 0, "engine_depth": 0.8, "engine_bark": 0.5, "engine_pitch": 1.0, "lift_flutter": 0.5, "music_vol": 0.5, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 4, "base_preset": "medium", "supersample": 1.0,
-	"codriver_on": true, "codriver_voice": "nick", "codriver_timing": 2, "codriver_volume": 0.66, "crossing_audio": true,
+	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.8, "pop_set": 0, "engine_set": 0, "sound_set": 1, "engine_depth": 0.8, "engine_bark": 0.5, "engine_pitch": 1.0, "lift_flutter": 0.5, "music_vol": 0.5, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 4, "base_preset": "medium", "supersample": 1.0,
+	"codriver_on": true, "codriver_voice": "ellis", "codriver_detail": 0, "codriver_timing": 2, "codriver_volume": 0.5, "crossing_audio": true,
 }
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_defaults = data.duplicate(true)
 	_setup_buses()
 	_setup_input()
 	load_settings()
-	data["camera"] = clampi(int(data["camera"]), 0, 4)
+	_shadow_test_guard()
+	data["camera"] = clampi(int(data["camera"]), 0, 5)
+	data["sound_set"] = 1   # the original synthesised set has been retired
 	if not FileAccess.file_exists(PATH) and OS.has_feature("mobile"):
+		# New installs start on Medium (the Adreno 840 benchmark holds 60+ fps there in every scene).
 		apply_preset("medium")
 	apply()
 
 
+## Real-time shadows crash the shader compiler of the Adreno 840 test phone, so Android draws none until the cause is found.
+const ANDROID_SHADOWS_OFF := false
+
+
+## Android shadow test: 0 = off, 1 = on but road/ground/patch shaders do not receive them, 2 = everything receives.
+## Test level "None": shadows count as on, but no light casts any (isolates whether the shadow passes crash the phone).
+func no_shadow_lights() -> bool:
+	return OS.has_feature("android") and android_shadow_level() > 0 and int(data.get("android_casters", 0)) == 3
+
+
+## Crash-loop guard for the Android shadow test: a flag file is written at launch and removed after 12 s of running. If it is
+## still there at the next launch the last run crashed, so the shadow test is switched off again.
+func _shadow_test_guard() -> void:
+	if not OS.has_feature("android"):
+		return
+	var flag := "user://shadow_test_pending"
+	if FileAccess.file_exists(flag):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(flag))
+		data["android_shadows"] = 0
+		data["android_casters"] = 0
+		save_settings()
+		return
+	if android_shadow_level() > 0:
+		var f := FileAccess.open(flag, FileAccess.WRITE)
+		if f != null:
+			f.store_string("1")
+			f.close()
+		get_tree().create_timer(12.0).timeout.connect(func(): DirAccess.remove_absolute(ProjectSettings.globalize_path(flag)))
+
+
+## A crash never delivers these, so the flag only survives a real crash.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+		if OS.has_feature("android") and FileAccess.file_exists("user://shadow_test_pending"):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://shadow_test_pending"))
+
+
+func android_shadow_level() -> int:
+	var v = data.get("android_shadows", 0)
+	if v is bool:
+		return 2 if v else 0
+	return int(v)
+
+
+## Puts the given settings back to their shipped defaults (the Default buttons in Settings).
+func reset_keys(keys: Array, graphics := false) -> void:
+	for k: String in keys:
+		if _defaults.has(k):
+			data[k] = _defaults[k]
+	if graphics:
+		apply_preset("medium")
+	save_settings()
+	apply()
+	for k: String in keys:
+		changed.emit(k)
+
+
+## Mini map: 0 off, 1 full circuit, 2 close (zoomed on the player). Older saves stored on/off as a bool.
+func minimap_mode() -> int:
+	var v: Variant = data.get("hud_minimap", 1)
+	if v is bool:
+		return 1 if v else 0
+	return clampi(int(v), 0, 2)
+
+
 func g(key: String) -> Variant:
+	if key == "shadows" and ANDROID_SHADOWS_OFF and OS.has_feature("android") and android_shadow_level() == 0:
+		return 0
 	return data.get(key)
 
 
@@ -97,8 +181,15 @@ func _matching_preset() -> String:
 func apply() -> void:
 	var vp := get_viewport()
 	if vp:
-		vp.scaling_3d_scale = scale_override if scale_override < 1.0 else supersample_factor()   # render resolution is locked at 100%: any lower value made the game crash or go black on the test phone
+		# A test's own scale wins, then the player's Resolution scale, then PC supersampling. If a run below 100%
+		# ends in a crash, GameLog puts the player's scale back to 100% on the next launch.
+		var rs := clampf(float(data["render_scale"]), MIN_RENDER_SCALE, 1.0)
+		vp.scaling_3d_scale = scale_override if scale_override < 1.0 else (rs if rs < 1.0 else supersample_factor())
 		var m: int = int(data["msaa"])
+		# Use a single depth sample for the mobile depth effects to avoid
+		# the reported stale silhouettes during multisampled depth resolves.
+		if OS.has_feature("android") and (int(data["depth_fx"]) > 0 or bool(data["ink_lines"])):
+			m = 0
 		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][clampi(m, 0, 2)]
 	Engine.max_fps = int(data["fps"])
 	var sh: int = int(data["shadows"])
@@ -162,6 +253,7 @@ func _setup_buses() -> void:
 var hold_saves := false
 ## Only the automatic resolution test sets this below 1.0; everything else renders at 100%.
 var scale_override := 1.0
+const MIN_RENDER_SCALE := 0.5
 
 
 ## True on a PC-class graphics card (a PC, or an Android emulator running on one). Phone GPUs are left alone: changing the render size
@@ -213,7 +305,12 @@ func load_settings() -> void:
 			for k in PRESETS[saved_preset].keys():
 				data[k] = PRESETS[saved_preset][k]
 		data["preset_rev"] = 4
-	data["render_scale"] = 1.0   # saved lower values from older versions are put back to 100%
+	if not cf.has_section_key("settings", "mirror_view") and int(data["mirror"]) == 0:
+		data["mirror_view"] = 0   # the old single option had its own Off: it is now the Off of the new setting
+		data["mirror"] = 1
+	data["mirror"] = clampi(int(data["mirror"]), 1, 3)
+	data["mirror_view"] = clampi(int(data["mirror_view"]), 0, 2)
+	data["render_scale"] = clampf(float(data["render_scale"]), MIN_RENDER_SCALE, 1.0)
 	data["preset"] = _matching_preset()
 	if data["preset"] != "custom":
 		data["base_preset"] = data["preset"]
@@ -257,14 +354,7 @@ func _setup_input() -> void:
 				InputMap.action_erase_event(action, event)
 	_joy_btn("ui_accept", JOY_BUTTON_A)
 	_joy_btn("ui_cancel", JOY_BUTTON_B)
-	_joy_btn("ui_left", JOY_BUTTON_DPAD_LEFT)
-	_joy_btn("ui_right", JOY_BUTTON_DPAD_RIGHT)
-	_joy_btn("ui_up", JOY_BUTTON_DPAD_UP)
-	_joy_btn("ui_down", JOY_BUTTON_DPAD_DOWN)
-	_joy_axis("ui_left", JOY_AXIS_LEFT_X, -1.0)
-	_joy_axis("ui_right", JOY_AXIS_LEFT_X, 1.0)
-	_joy_axis("ui_up", JOY_AXIS_LEFT_Y, -1.0)
-	_joy_axis("ui_down", JOY_AXIS_LEFT_Y, 1.0)
+	# D-pad and stick directions come from the PadNav autoload (debounced, with repeat), not from raw bindings.
 
 	# Menus: shoulder buttons page through tabs.
 	_action("ui_tab_prev", 0.5)

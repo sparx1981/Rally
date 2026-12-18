@@ -8,10 +8,15 @@ uniform float wrap = 0.3;
 uniform vec3 g0 : source_color = vec3(0.86, 0.84, 0.68);
 uniform vec3 g1 : source_color = vec3(0.81, 0.79, 0.6);
 uniform vec3 g2 : source_color = vec3(0.9, 0.86, 0.72);
+uniform vec3 verge_grass : source_color = vec3(0.42, 0.51, 0.27);
+uniform float verge_grass_amount = 0.0;
 uniform sampler2D noise : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float fibre_amount = 0.09;
+uniform sampler2D surf_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked detail atlas (tools/blender/make_textures.py): R dirt, G sand, B rock, A bark
+uniform float surf_amount = 0.0;   // 0 = off (Low)
 uniform float cloud_amount = 0.18;
+uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable;   // baked soft cloud map (tools/blender/make_fx.py)
 uniform int chapter_style = 0;
 uniform vec3 chapter_first = vec3(1.0);
 uniform vec3 chapter_middle = vec3(1.0);
@@ -27,6 +32,8 @@ uniform vec3 sand : source_color = vec3(0.9, 0.84, 0.68);
 uniform float variation = 1.0;   // 0 = off (Low); breaks up repeating grain and flat tone
 
 uniform float winter = 0.0;
+uniform sampler2D relief_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked relief (tools/blender/make_relief.py): RG normal, B cavity, A height; dirt or sand
+uniform float relief_k = 0.0;
 uniform float relief = 0.0;        // plough lines in fields and layered ledges on rock faces
 uniform float plough = 0.0;        // 1 on farmland stages
 uniform float ripples = 0.0;       // sand: wind ripples that catch the light, strongest on the lee side of a rise
@@ -56,15 +63,39 @@ void fragment() {
 		c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;
 	}
 	c = var_tone(c, noise, p, variation);
+	if (surf_amount > 0.0) {
+		// Baked print: soil clumps and pebbles, or sand grain and ripple on the dune stages, faded out with distance.
+		float sd = length(wpos - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+		vec4 g1t = texture(surf_tex, p * 0.21);
+		vec4 g2t = texture(surf_tex, p * 0.057 + vec2(0.41, 0.23));
+		float sand_k = step(0.5, ripples);
+		float d = (mix(g1t.r, g1t.g, sand_k) - 0.5) * 0.8 + (mix(g2t.r, g2t.g, sand_k) - 0.5) * 0.3;
+		c *= 1.0 + d * 0.42 * surf_amount * (1.0 - smoothstep(90.0, 260.0, sd));
+	}
 	// Stacked card contours: every 2.5 m of altitude is a new sheet, a step lighter, with a thin cut edge.
 	float lay = wpos.y / 2.5;
 	float fl = fract(lay);
 	c *= 1.0 + (mod(floor(lay), 2.0) * 0.035);
 	c *= 1.0 - (1.0 - smoothstep(0.0, 0.05, fl)) * 0.14;
+	float stone_grain = 0.5;
+	float face_weight = max(COLOR.b, 1.0 - smoothstep(0.50, 0.86, wnrm.y));
 	if (rock_amount > 0.0) {
 		float steep = 1.0 - smoothstep(0.5, 0.72, wnrm.y);
 		float strata = 1.0 + (mod(floor(wpos.y / 1.2), 3.0) - 1.0) * 0.06;
-		c = mix(c, rock * strata, steep * rock_amount);
+		if (face_weight > 0.01) {
+			// World-space projection keeps bedding at metre scale on vertical cuts.
+			vec3 weights = pow(abs(wnrm), vec3(4.0));
+			weights /= max(dot(weights, vec3(1.0)), 0.001);
+			vec3 q = wpos * 0.24;
+			stone_grain = texture(noise, q.xy).r;
+			if (surf_amount > 0.0) {
+				stone_grain = dot(weights, vec3(texture(surf_tex, q.zy).b,
+					texture(surf_tex, q.xz).b, texture(surf_tex, q.xy).b));
+			}
+			float bed = fract(wpos.y * 0.84 + 0.19 * stone_grain + 0.12 * sin(dot(p, vec2(0.23,0.13))));
+			float tone = (0.81 + 0.38 * stone_grain) * (0.79 + 0.21 * smoothstep(0.0, 0.09, bed));
+			c = mix(c, rock * strata * tone, face_weight * max(rock_amount, 0.82));
+		}
 		float shore = 1.0 - smoothstep(sea_y + 1.2, sea_y + 2.2, wpos.y);
 		c = mix(c, sand, shore * (1.0 - steep * 0.7));
 	}
@@ -84,12 +115,24 @@ void fragment() {
 		}
 	}
 	// Slow cloud shadows.
-	float cl = texture(noise, p * 0.006 + vec2(TIME * 0.004, TIME * 0.0025)).r;
-	float cs = smoothstep(0.55, 0.68, cl) * cloud_amount;
+	float cl = texture(cloud_tex, p * 0.0022 + vec2(TIME * 0.0035, TIME * 0.002)).r;
+	float cl2 = texture(cloud_tex, p * 0.0051 + vec2(0.37 - TIME * 0.002, 0.11 + TIME * 0.0012)).r;
+	float cs = smoothstep(0.30, 0.85, cl * 0.75 + cl2 * 0.25) * cloud_amount * 1.45;
 	c = mix(c, c * leak * 1.3, cs);
 	if (winter > 0.0) {
 		float flat_ground = smoothstep(0.55, 0.88, wnrm.y);
 		c = mix(c, vec3(0.80, 0.85, 0.94), winter * (0.55 + 0.4 * flat_ground));
+	}
+	if (COLOR.g > 0.75 && COLOR.b < 0.25) {
+		// Shoulder draw surface shares the ground palette and wash. Only the first strip collects road grit.
+		float ragged = UV.x + (texture(noise, p * 0.61).r - 0.5) * 0.55;
+		float near_road = 1.0 - smoothstep(0.025, 0.43, ragged);
+		float grain = texture(noise, p * 4.5).r;
+		c *= 1.0 + near_road * (grain * 0.22 - 0.14);
+		if (verge_grass_amount > 0.0) {
+			float grass = verge_growth(noise, p) * verge_grass_amount * (1.0 - winter);
+			c = mix(c, verge_grass, grass * (1.0 - smoothstep(0.22, 0.92, ragged)));
+		}
 	}
 	vec3 nv = NORMAL;
 	if (relief > 0.0) {
@@ -123,6 +166,17 @@ void fragment() {
 		wn0 = normalize(wn0 + tl * relief);
 		nv = normalize((VIEW_MATRIX * vec4(wn0, 0.0)).xyz);
 	}
+	if (relief_k > 0.0) {
+		// Lit soil clumps, stones or sand ripple from the baked map, on ground that is close and not too steep.
+		float flat_k = smoothstep(0.68, 0.9, wnrm.y) * (1.0 - smoothstep(25.0, 100.0, length(wpos - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz)));
+		if (flat_k > 0.0) {
+			vec4 rl = texture(relief_tex, p * 0.21);
+			vec3 wnb = normalize((INV_VIEW_MATRIX * vec4(nv, 0.0)).xyz);
+			wnb = normalize(wnb + vec3(rl.r - 0.5, 0.0, rl.g - 0.5) * 2.0 * relief_k * flat_k);
+			nv = normalize((VIEW_MATRIX * vec4(wnb, 0.0)).xyz);
+			c *= 1.0 + (rl.b - 0.5) * 0.9 * flat_k;
+		}
+	}
 	if (ripples > 0.0) {
 		vec2 wd = normalize(wind_dir);
 		vec2 across = vec2(-wd.y, wd.x);
@@ -139,7 +193,7 @@ void fragment() {
 	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);
 	NORMAL = nv;
 	ALBEDO = c;
-	ROUGHNESS = 1.0;
+	ROUGHNESS = mix(1.0, 0.67 + 0.29 * stone_grain, face_weight);
 	SPECULAR = 0.0;
 	if (winter > 0.5 && variation > 0.0) {
 		vec3 cam_g = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;

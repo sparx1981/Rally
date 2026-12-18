@@ -30,8 +30,6 @@ uniform vec2 disc_d = vec2(-1.0);
 uniform float road_haze = 0.0;     // 0..1: heat shimmer along the distant road on a hot day
 uniform float haze_y = 0.45;       // screen height of the horizon
 uniform float highlight_roll = 0.0;   // 0..1: rolls everything above ~75% brightness off towards a ceiling, so no sun or haze can blow out
-uniform float god = 0.0;           // sunset light shafts through gaps (High)
-uniform vec2 sun_uv = vec2(0.5, 0.3);
 uniform float glare = 0.0;        // 0..1: soft glow round the low sun when it is in view (Ultra)
 uniform vec2 glare_uv = vec2(0.5, 0.3);
 uniform float sharpen = 0.0;      // 0..1: light unsharp mask, only in the in-focus band (High and above)
@@ -145,19 +143,6 @@ void fragment() {
 			acc2 += texture(screen, uv - dv * kk).rgb;
 		}
 		col = mix(col, acc2 / 5.0, clamp(edge * speed_blur * 1.2, 0.0, 1.0));
-	}
-	if (god > 0.0) {
-		vec2 dl = (sun_uv - uv) / 16.0;
-		vec2 gp = uv;
-		vec3 shafts = vec3(0.0);
-		float wgt = 1.0;
-		for (int q = 0; q < 16; q++) {
-			gp += dl;
-			vec3 sm = texture(screen, clamp(gp, vec2(0.0), vec2(1.0))).rgb;
-			shafts += max(sm - vec3(0.55), vec3(0.0)) * wgt;
-			wgt *= 0.93;
-		}
-		col += shafts * god * 0.26 * vec3(1.0, 0.86, 0.62);
 	}
 	if (bloom > 0.0) {
 		vec3 glow = vec3(0.0);

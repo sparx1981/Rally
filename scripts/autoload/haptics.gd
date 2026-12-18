@@ -24,6 +24,17 @@ func has_controller() -> bool:
 	return Input.get_connected_joypads().size() > 0
 
 
+## Godot 4.4 on Android cannot rumble a game controller directly: its only haptic call is the phone's vibrator. Android passes that
+## on to a connected controller that has haptics of its own (a Razer Kishi Ultra, for one), so on a phone the vibrator call is the
+## way to reach the controller too. Pads on desktop use the normal rumble call.
+func _use_phone() -> bool:
+	return OS.has_feature("mobile")
+
+
+func _use_pad() -> bool:
+	return true
+
+
 ## One-off kick: impacts, gear shifts, countdown, landing in a puddle.
 func impulse(strength: float, duration := 0.12) -> void:
 	if not enabled():
@@ -31,9 +42,21 @@ func impulse(strength: float, duration := 0.12) -> void:
 	var s := clampf(strength * _strength(), 0.0, 1.0)
 	if s <= 0.01:
 		return
-	for d in Input.get_connected_joypads():
-		Input.start_joy_vibration(d, s * 0.55, s, duration)
+	if _use_pad():
+		for d in Input.get_connected_joypads():
+			Input.start_joy_vibration(d, s * 0.55, s, duration)
 	_phone(int(duration * 1000.0), s)
+
+
+## Settings "Test vibration": buzzes whatever is available, ignoring the on/off switches and the rate limit.
+func test() -> void:
+	for d in Input.get_connected_joypads():
+		Input.start_joy_vibration(d, 0.6, 1.0, 0.4)
+	if OS.has_feature("mobile"):
+		# The button's own click tick must not cancel this: start it a moment later. It runs even if a controller is listed,
+		# since some phones report a virtual pad.
+		await get_tree().create_timer(0.08, true).timeout
+		Input.vibrate_handheld(450)
 
 
 ## Continuous rumble (road texture, sliding, off-road). Call every frame; 0 stops it.
@@ -59,9 +82,7 @@ func pattern_finish() -> void:
 
 
 func _phone(ms: int, amp: float) -> void:
-	if not bool(Settings.g("phone_vibration")) or not OS.has_feature("mobile"):
-		return
-	if has_controller():
+	if not _use_phone():
 		return
 	var now := Time.get_ticks_msec()
 	if now - _last_phone_ms < 90:
@@ -84,11 +105,17 @@ func _process(delta: float) -> void:
 	var k := _strength()
 	var w := clampf(_weak * k, 0.0, 1.0)
 	var s := clampf(_strong * k, 0.0, 1.0)
-	for d in Input.get_connected_joypads():
-		if w < 0.02 and s < 0.02:
-			Input.stop_joy_vibration(d)
-		else:
-			Input.start_joy_vibration(d, w, s, 0.16)
-	# Phone: a light tick now and then when the surface is rough.
-	if s > 0.35:
+	if _use_pad():
+		for d in Input.get_connected_joypads():
+			if w < 0.02 and s < 0.02:
+				Input.stop_joy_vibration(d)
+			else:
+				Input.start_joy_vibration(d, w, s, 0.16)
+	if has_controller() and _use_phone():
+		# Pad on a phone: the vibrator call is what reaches the controller's haptics, so give it the road texture continuously.
+		var m := maxf(s, w * 0.6)
+		if m > 0.1:
+			_phone(70, clampf(m * 0.9, 0.1, 1.0))
+	elif s > 0.35:
+		# Phone alone: a light tick now and then when the surface is rough.
 		_phone(14, s * 0.4)

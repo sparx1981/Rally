@@ -1,0 +1,65 @@
+[
+ {
+  "id": "apex",
+  "tris_before": 30166,
+  "tris_after": 27086,
+  "verts_before": 90490,
+  "verts_after": 50067,
+  "bytes_before": 6020428,
+  "bytes_after": 1954820
+ },
+ {
+  "id": "aurelia",
+  "tris_before": 30228,
+  "tris_after": 27148,
+  "verts_before": 90676,
+  "verts_after": 50134,
+  "bytes_before": 6032708,
+  "bytes_after": 1957932
+ },
+ {
+  "id": "halo",
+  "tris_before": 30166,
+  "tris_after": 27086,
+  "verts_before": 90490,
+  "verts_after": 50064,
+  "bytes_before": 6020428,
+  "bytes_after": 1954596
+ },
+ {
+  "id": "jackrabbit",
+  "tris_before": 38872,
+  "tris_after": 32744,
+  "verts_before": 116608,
+  "verts_after": 59822,
+  "bytes_before": 7746964,
+  "bytes_after": 1869776
+ },
+ {
+  "id": "relay",
+  "tris_before": 30898,
+  "tris_after": 27738,
+  "verts_before": 92686,
+  "verts_after": 51067,
+  "bytes_before": 6165356,
+  "bytes_after": 2018244
+ },
+ {
+  "id": "scorpion",
+  "tris_before": 42380,
+  "tris_after": 36252,
+  "verts_before": 127132,
+  "verts_after": 64013,
+  "bytes_before": 8441548,
+  "bytes_after": 2118676
+ },
+ {
+  "id": "wedge",
+  "tris_before": 29692,
+  "tris_after": 26612,
+  "verts_before": 89068,
+  "verts_after": 49367,
+  "bytes_before": 5926580,
+  "bytes_after": 1916980
+ }
+]

@@ -68,7 +68,7 @@ Nick is the default co-driver and prior explicit selections are retained. Calls 
 
 ## Selectable co-driver voices · 1.0.20
 
-Audio & Haptics has a saved co-driver voice choice with Blake, Darren, James, Nick and Stephane. Each pack has 137 calls, including complete turn-to-hazard phrases. Blake is the default. The existing voice timing and volume controls apply to every pack.
+Audio & Haptics has a saved co-driver voice choice (Ellis, Imogen, Dale, Matilda and Hayden, each with a nationality in brackets). The earlier named voices were removed in 1.0.174. Ellis is the default. The existing voice timing and volume controls apply to every pack.
 
 ## Engine rev playback · 1.0.19
 

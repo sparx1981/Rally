@@ -22,17 +22,18 @@ const SURFACES := {
 	"chalk": {"grip": 0.83, "drag": 0.135, "color": "#ece8dc", "bump": 0.025, "name": "Chalk gravel"},
 	"granite": {"grip": 0.89, "drag": 0.16, "color": "#b8a29a", "bump": 0.045, "name": "Granite gravel"},
 	"clay": {"grip": 1.0, "drag": 0.09, "color": "#b5573b", "bump": 0.03, "name": "Red bauxite clay"},
-	"forest_dirt": {"grip": 0.93, "drag": 0.12, "color": "#7a5a40", "bump": 0.075, "name": "Loose forest dirt"},
+	"forest_dirt": {"grip": 0.93, "drag": 0.12, "color": "#7d6650", "bump": 0.075, "name": "Loose forest dirt"},
 	"fine_gravel": {"grip": 0.9, "drag": 0.14, "color": "#d6c49c", "bump": 0.02, "name": "Fine gravel"},
 	"sand": {"grip": 0.86, "drag": 0.15, "color": "#e2d09a", "bump": 0.02, "name": "Sand and gravel"},
 	"coarse_gravel": {"grip": 0.9, "drag": 0.17, "color": "#b6a68c", "bump": 0.04, "name": "Coarse gravel"},
 	"industrial": {"grip": 0.95, "drag": 0.12, "color": "#938878", "bump": 0.03, "name": "Dockyard dirt"},
-	"mud": {"grip": 0.62, "drag": 0.3, "color": "#6b4f38", "bump": 0.05, "name": "Watered mud"},
+	"mud": {"grip": 0.62, "drag": 0.15, "color": "#6b4f38", "bump": 0.05, "name": "Watered mud"},
 	"ford": {"grip": 0.7, "drag": 0.6, "color": "#6f9db8", "bump": 0.005, "name": "Water ford"},
 }
 
 ## Kit -> scenery weights, base palette (an existing location), barrier look.
 const KITS := {
+	"S": {"base": "meadow", "kinds": {"flag": 1}, "name": "Stadium"},
 	"A": {"base": "meadow", "kinds": {"tree": 6, "bush": 3, "tuft": 4, "bale": 4, "flowers": 2, "rock": 1, "barn": 1}, "name": "Countryside"},
 	"B": {"base": "pinewood", "kinds": {"pine": 8, "bush": 2, "logs": 3, "rock": 4, "tuft": 2, "cabin": 1}, "name": "Nordic"},
 	"C": {"base": "canyon", "kinds": {"rock": 6, "mesa": 3, "cactus": 1, "tuft": 2, "bush": 2, "tent": 1}, "name": "Quarry"},
@@ -72,6 +73,16 @@ static func reversed(c: Dictionary) -> Dictionary:
 			ni["f"] = 1.0 - float(it["f"])
 			items.push_front(ni)
 		r[key] = items
+	if c.has("tunnels"):
+		var spans: Array = []
+		for span: Array in c.tunnels:
+			spans.push_front([1.0 - float(span[1]), 1.0 - float(span[0])])
+		r.tunnels = spans
+	if c.has("truss_bridges"):
+		var stations: Array = []
+		for f: float in c.truss_bridges:
+			stations.push_front(1.0 - f)
+		r.truss_bridges = stations
 	if c.has("bridge"):
 		r["bridge"] = (c["bridge"] as Dictionary).duplicate()
 		r["bridge"]["f"] = 1.0 - float(c["bridge"]["f"])
@@ -122,7 +133,7 @@ static func circuits() -> Array:
 			"desc": "A steep launch climb, a blind summit and a plunging gravel corkscrew above the fjord.",
 			"verts": [[-60,0,24],[150,0,15],[150,-50,15],[60,-50,22],[60,-90,22],[-80,-90,14],[-80,-140,14],[200,-140,28],[200,50,28],[-60,50,24]],
 			"widths": [[0, 15], [0.10, 15], [0.18, 11], [0.60, 11], [0.75, 13], [0.95, 13], [1, 15]],
-			"elev": [[0, 0], [0.14, 17], [0.22, 30], [0.50, 0], [0.70, 0], [1, 0]],
+			"elev": [[0, 0], [0.07, 3], [0.15, 17], [0.22, 30], [0.50, 0], [0.70, 0], [0.88, 0], [0.96, 0], [1, 0]],
 			"surf": [[0.20, 0.58, "granite"]],
 			"bank": [[0.13, 0.19, 0.06], [0.37, 0.42, -0.03]],
 			"joker": {"f0": 0.340, "f1": 0.440, "side": "outer", "surf": "granite", "w": 11.0, "out": 3.0, "chicane": false, "div_in": 1.0, "div_out": 1.0, "div_min": 3.0, "cap": 12.4, "delta": 5.0},
@@ -209,11 +220,46 @@ static func circuits() -> Array:
 			"bank": [],
 			"joker": {"f0": 0.838, "f1": 0.962, "side": "inner", "surf": "granite", "w": 10.0, "out": 10.0, "cap": 13.2, "delta": 5.0},
 			"jumps": [{"f": 0.80, "kind": "table", "h": 1.5, "len": 24.0}], "barrier": [[0, 1, "tyre"]], "kerbs": []},
+		{"id": "champions_stadium", "name": "Race of Champions Stadium", "kit": "S", "stadium": true,
+			"racers": 6, "laps": 3, "length": 1930.0, "weather": "dry_day",
+			"desc": "A stadium duel through four tunnels. Cross the infield flyover and wind back through the underpass on the same lap.",
+			"verts": [[-152,-85,16],[157,-85,24],[157,82,27],[-150,82,18],[-150,44,18],
+				[-59,44,24],[-26,29,20],[10,34,14],[53,-4,14],[117,-4,15],[117,45,17],
+				[60,45,15],[13,-5,15],[-39,-5,16],[-68,11,19],[-126,11,17],[-126,-25,17],
+				[-79,-25,16],[-52,-39,16],[8,-39,17],[44,-22,17],[102,-22,15],[102,-54,15],
+				[37,-54,15],[9,-64,18],[-51,-64,15],[-83,-53,15],[-152,-53,15]],
+			"widths": [[0,13],[0.25,13],[0.42,12],[0.56,11],[0.70,11],[0.86,10.8],[1,13]],
+			"elev": [[0,5],[0.06,5.5],[0.12,8],[0.18,11],[0.24,13.5],[0.30,10.5],[0.38,6.5],[0.44,3.5],[0.50,6],[0.56,9.5],[0.62,12.5],[0.66,11],[0.71,8],[0.76,5.5],[0.82,3.5],[0.88,6],[0.91,7],[0.96,6.2],[1,5]],
+			"surf": [[0.428,0.558,"fine_gravel"],[0.713,0.822,"fine_gravel"]],
+			"bank": [[0.137,0.176,0.10],[0.204,0.264,0.24],[0.383,0.425,0.12],[0.54,0.584,0.10],[0.823,0.86,0.09]],
+			"tunnels": [[0.033,0.069],[0.281,0.32],[0.645,0.666],[0.9,0.924]],
+			"truss_bridges": [0.196,0.437],
+			"jumps": [{"f":0.108,"kind":"table","h":1.25,"len":28},{"f":0.36,"kind":"lip","h":1.3,"len":30},{"f":0.764,"kind":"lip","h":1.2,"len":28},{"f":0.945,"kind":"table","h":1.2,"len":28}],
+			"barrier": [[0,1,"armco"]], "kerbs": [[0.146,0.167],[0.385,0.418],[0.546,0.574],[0.691,0.719],[0.83,0.855]]},
+		{"id": "turbine_hall", "name": "Turbine Hall Stadium", "kit": "S", "stadium": true,
+			"racers": 6, "laps": 4, "length": 1723.0, "weather": "dry_day",
+			"desc": "A stadium duel beside an old turbine hall: bank round the east corners, an underpass beneath the south wing, a flyover where the loop round the tall chimney crosses itself, and a three-tier corkscrew in the north-west corner.",
+			"verts": [[-59,-82.5,0],[141.6,-82.5,26],[141.6,82.5,28],[-141.6,82.5,24],[-141.6,44,20],[-47.2,44,18],[-5.9,33,14],[47.2,-8.8,14],[115.6,-8.8,16],
+				[115.6,48.4,18],[61.4,48.4,16],[11.8,-8.8,14],[-35.4,-8.8,16],[-70.8,-8.8,16],[-104,-30,16],[-126,-35,0],[-150,-35,0],[-155.6,-35.7,0],
+				[-160.9,-37.5,0],[-165.7,-40.4,0],[-169.8,-44.2,0],[-173,-48.7,0],[-175.2,-53.8,0],[-176.2,-59.2,0],[-176.2,-64.7,0],[-174.9,-70.1,0],
+				[-172.6,-75.1,0],[-169.4,-79.4,0],[-165.3,-83,0],[-160.5,-85.6,0],[-155.4,-87.2,0],[-150,-87.7,0],[-144.7,-87.1,0],[-139.6,-85.3,0],
+				[-135,-82.6,0],[-131.2,-79,0],[-128.1,-74.6,0],[-126.1,-69.8,0],[-125,-64.6,0],[-125.1,-59.4,0],[-126.3,-54.3,0],[-128.5,-49.6,0],
+				[-131.6,-45.4,0],[-135.5,-42,0],[-140,-39.6,0],[-144.9,-38,0],[-150,-37.6,0],[-155.1,-38.2,0],[-159.9,-39.9,0],[-164.2,-42.5,0],[-167.9,-45.9,0],
+				[-170.8,-50,0],[-172.7,-54.6,0],[-173.7,-59.5,0],[-173.6,-64.5,0],[-172.5,-69.3,0],[-170.4,-73.8,0],[-167.4,-77.7,0],[-163.7,-80.9,0],
+				[-159.5,-83.3,0],[-154.8,-84.7,0],[-150,-85.1,0],[-145.2,-84.5,0],[-140.7,-82.9,0],[-136.6,-80.5,0],[-133.1,-77.2,0],[-130.4,-73.3,0],
+				[-128.5,-69,0],[-127.6,-64.4,0],[-127.7,-59.7,0],[-128.8,-55.1,0],[-130.7,-50.9,0],[-133.5,-47.2,0],[-137,-44.2,0],[-141.1,-41.9,0],
+				[-145.4,-40.6,0],[-150,-40.2,0],[-154.5,-40.8,0],[-158.8,-42.2,0],[-162.7,-44.6,0],[-165.9,-47.6,0],[-168.5,-51.3,0],[-170.2,-55.4,0],
+				[-171.1,-59.8,0],[-171,-64.2,0],[-170,-68.5,0],[-168.1,-72.5,0],[-165.5,-75.9,0],[-162.2,-78.8,0],[-158.4,-80.9,0],[-154.3,-82.1,0],
+				[-150,-82.5,0]],
+			"props": [{"kind": "chimney", "p": [92, 22]}, {"kind": "hall", "p": [35, -50], "w": 150, "d": 22, "h": 13}],
+			"corkscrew": {"c": [-150, -62], "R": 29},
+			"widths": [[0,13],[0.11,13],[0.24,12],[0.36,11.5],[0.48,11],[0.62,11.2],[0.72,12],[0.96,12],[1,13]],
+			"elev": [[0,20.6],[0.0402,15.9],[0.1132,7.5],[0.15,7.8],[0.1686,8],[0.2031,7],[0.2393,5],[0.2982,4.2],[0.3616,4],[0.4,5.5],[0.424,6.5],[0.45,9],[0.478,12],[0.51,10],[0.54,8],[0.57,6.5],[0.6,5],[0.62,3.8],[0.67,4.3],[0.7257,4.5],[0.7721,8.7],[0.8185,12.9],[0.8649,17.1],[0.9113,21.3],[0.9577,25.5],[1,20.6]],
+			"surf": [[0.392,0.456,"fine_gravel"],[0.515,0.58,"fine_gravel"]],
+			"bank": [[0.086,0.14,0.25],[0.176,0.23,0.14]],
+			"tunnels": [[0.222,0.257]],
+			"jumps": [{"f":0.0402,"kind":"table","h":2.5,"len":34},{"f":0.158,"kind":"lip","h":1.2,"len":28},{"f":0.2982,"kind":"table","h":1.2,"len":28}],
+			"barrier": [[0,1,"armco"]], "kerbs": [[0.101,0.125],[0.189,0.215],[0.352,0.387],[0.525,0.539],[0.553,0.569]]},
 	]
 
 
-static func by_id(id: String) -> Dictionary:
-	for c in circuits():
-		if c.id == id:
-			return c
-	return {}

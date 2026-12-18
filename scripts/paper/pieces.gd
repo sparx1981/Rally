@@ -11,9 +11,94 @@ const SPONSORS := [["Polyform Studio", "#c8553d", "#efe3c8"], ["Paper Rally", "#
 const CLOTHES := [Color("#c8553d"), Color("#3f6fa8"), Color("#e8b04a"), Color("#2f8a8a"), Color("#7a3b3b"), Color("#e2763a"), Color("#5f7f4a")]
 
 
+## Blender-built plants (assets/props/<name>.glb) that add variety to the procedural kinds. Each entry:
+## [glb name, collision radius, height, solid, locations (empty = everywhere)].
+## Parked vehicles (Blender): kind -> [[glb name, collision radius, height], ...]. Placed only where a location lists the kind.
+const VEHICLES := {
+	"tractor": [["tractor_vintage_0", 1.9, 3.0], ["tractor_vintage_1", 1.9, 3.0], ["tractor_modern_0", 2.2, 3.9], ["tractor_modern_1", 2.2, 3.9]],
+	"trailer_rig": [["trailer_rig_0", 4.2, 3.9], ["trailer_rig_1", 4.2, 3.9]],
+	"lorry": [["lorry_0", 3.2, 3.0], ["lorry_1", 3.2, 3.0]],
+	"van": [["van_yellow_0", 2.6, 2.9], ["van_yellow_1", 2.6, 2.9], ["van_white_0", 3.1, 2.9], ["van_white_1", 3.1, 2.9]],
+	"van_wreck": [["van_rusty_0", 2.5, 2.8], ["van_rusty_1", 2.5, 2.8]],
+}
+
+const GLB_POOL := {
+	"tree": [["tree_oak", 0.55, 5.4, true, ["meadow", "autumn", "lakes", "moor"]], ["tree_willow", 0.5, 5.3, true, ["meadow", "autumn", "lakes"]],
+		["tree_poplar", 0.4, 8.6, true, ["meadow", "autumn", "harbour"]], ["tree_cypress", 0.4, 6.6, true, ["harbour", "cliffs", "canyon", "gorge"]],
+		["tree_olive", 0.5, 3.8, true, ["harbour", "cliffs", "canyon", "gorge"]], ["tree_palm", 0.35, 8.8, true, ["harbour", "cliffs", "canyon"]]],
+	"bush": [["bush_gorse", 0.7, 1.3, true, ["moor", "cliffs", "meadow", "pinewood"]]],
+	"flowers": [["flowers_lavender", 0.7, 1.0, false, ["meadow", "cliffs", "autumn"]], ["flowers_sunflower", 0.6, 2.0, false, ["meadow", "autumn", "cliffs"]]],
+	"bulrush": [["bulrush_reeds", 0.5, 2.3, false, ["moor", "harbour"]]],
+	"fern": [["fern_bracken", 0.8, 1.2, false, ["autumn", "pinewood", "taiga"]]],
+	"cactus": [["cactus_saguaro", 0.45, 4.0, true, ["canyon"]], ["cactus_barrel", 0.55, 0.9, true, ["canyon"]], ["cactus_agave", 0.6, 2.7, false, ["canyon"]],
+		["cactus_pear", 0.5, 1.9, true, ["canyon"]]],
+	"tuft": [["tuft_scrub", 0.45, 0.9, false, ["canyon", "gorge"]]],
+	"rock": [["rock_boulders_grey", 1.3, 1.5, true, ["moor", "alpine", "taiga", "lakes", "pinewood", "cliffs", "meadow", "autumn"]],
+		["rock_boulders_grey_1", 1.3, 1.5, true, ["moor", "alpine", "taiga", "lakes", "pinewood", "cliffs", "meadow", "autumn"]],
+		["rock_boulders_grey_2", 1.3, 1.5, true, ["moor", "alpine", "taiga", "lakes", "pinewood", "cliffs", "meadow", "autumn"]],
+		["rock_outcrop_grey", 2.2, 6.0, true, ["moor", "alpine", "taiga", "lakes", "pinewood", "cliffs"]],
+		["rock_boulders_red", 1.3, 1.5, true, ["canyon", "gorge"]],
+		["rock_boulders_red_1", 1.3, 1.5, true, ["canyon", "gorge"]],
+		["rock_boulders_red_2", 1.3, 1.5, true, ["canyon", "gorge"]],
+		["rock_outcrop_red", 2.2, 6.0, true, ["canyon", "gorge"]]],
+}
+## Kinds whose procedural look does not suit these locations: only the glb plants are used there.
+const GLB_ONLY := {"tree": ["harbour", "cliffs", "canyon", "gorge"]}
+
+
+static func vehicle(kind: String, variant: int) -> Dictionary:
+	var list: Array = VEHICLES[kind]
+	var e: Array = list[variant % list.size()]
+	var m := PropLib.mesh(e[0])
+	if m == null:
+		return {}
+	return {"mesh": m, "r": float(e[1]), "solid": true, "h": float(e[2]), "size": 0.6}
+
+
+static func glb_pool(kind: String, region: String) -> Array:
+	var out: Array = []
+	if not GLB_POOL.has(kind) or not PropLib.enabled:
+		return out
+	for e: Array in GLB_POOL[kind]:
+		if (e[4] as Array).is_empty() or region in (e[4] as Array):
+			if PropLib.mesh(e[0]) != null:
+				out.append(e)
+	return out
+
+
+## How many variants the library builds for a kind in a location: the procedural ones plus up to four glb plants.
+static func variant_count(kind: String, region: String, default_count: int) -> int:
+	var pool := glb_pool(kind, region)
+	if pool.is_empty():
+		return default_count
+	if GLB_ONLY.has(kind) and region in GLB_ONLY[kind]:
+		return mini(pool.size(), 4)
+	return default_count + mini(pool.size(), 4)
+
+
+static func _glb_variant(kind: String, variant: int, default_count: int, region: String) -> Dictionary:
+	var pool := glb_pool(kind, region)
+	if pool.is_empty():
+		return {}
+	var only: bool = GLB_ONLY.has(kind) and region in GLB_ONLY[kind]
+	var idx := variant if only else variant - default_count
+	if idx < 0:
+		return {}
+	var e: Array = pool[idx % pool.size()]
+	return {"species": e[0], "mesh": PropLib.mesh(e[0]), "r": float(e[1]), "solid": bool(e[3]), "h": float(e[2]), "size": 0.45 if bool(e[3]) else 0.3}
+
+
 static func make(kind: String, pal: Dictionary, seed_v: int, variant := 0, region := "") -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v
+	if VEHICLES.has(kind):
+		var vh := vehicle(kind, variant)
+		if not vh.is_empty():
+			return vh
+		return crates(pal, rng)
+	var glb := _glb_variant(kind, variant, 3, region)
+	if not glb.is_empty():
+		return glb
 	match kind:
 		"pine": return pine(pal, rng, false)
 		"pine_snow": return pine(pal, rng, true)
@@ -49,7 +134,41 @@ static func make(kind: String, pal: Dictionary, seed_v: int, variant := 0, regio
 		"km": return km_board(rng)
 		"flag": return feather_flag(rng)
 		"tape": return tape(pal, rng)
+		"farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace", "inn", "watchtower", "stone_barn", "dutch_barn", "water_tower", "lighthouse", "market_stall", "granary":
+			return glb_building(kind, variant, pal, rng, region)
 	return bush(pal, rng)
+
+
+## Building types built in Blender (assets/props/<kind>_<colourway>.glb), so locations get different skylines.
+## Falls back to the paper-box house when the glb is missing.
+const BUILDINGS := ["farmhouse", "windmill", "church", "chalet", "cottage", "adobe", "silo", "terrace",
+	"inn", "watchtower", "stone_barn", "dutch_barn", "water_tower", "lighthouse", "market_stall", "granary"]
+# kind: [footprint radius, height, chimney position or null]
+const BUILDING_INFO := {
+	"farmhouse": [4.6, 7.0, Vector3(-2.4, 7.4, 0.0)], "windmill": [3.0, 10.0, null], "church": [4.6, 17.0, null],
+	"chalet": [4.4, 6.0, Vector3(2.4, 6.6, 0.8)], "cottage": [3.2, 5.0, Vector3(2.2, 5.0, 0.4)],
+	"adobe": [4.4, 5.0, null], "silo": [2.6, 10.5, null], "terrace": [7.2, 6.5, Vector3(0.9, 6.5, 0.8)],
+	"inn": [4.8, 7.5, Vector3(3.6, 8.7, 0.4)], "watchtower": [2.4, 11.0, null], "stone_barn": [4.2, 5.2, null], "dutch_barn": [4.2, 7.0, null],
+	"water_tower": [2.6, 11.5, null], "lighthouse": [3.0, 17.5, null], "market_stall": [1.8, 3.0, null], "granary": [2.6, 4.0, null],
+}
+
+
+static func glb_building(kind: String, variant: int, pal: Dictionary, rng: RandomNumberGenerator, region: String) -> Dictionary:
+	var m := PropLib.mesh("%s_%d" % [kind, variant % 2])
+	if m == null:
+		return house(pal, rng, false, variant, region)
+	var info: Array = BUILDING_INFO[kind]
+	var out := {"mesh": m, "r": float(info[0]), "solid": true, "h": float(info[1]), "size": 0.7}
+	if info[2] != null:
+		out["chimney"] = info[2]
+	if kind == "lighthouse":
+		out["beacon"] = Vector3(0.0, 14.05, 0.0)   # the lamp: a glowing core and sweeping beams at dusk and night
+	if kind == "windmill":
+		var sails := PropLib.mesh("windmill_sails_%d" % (variant % 2))
+		if sails != null:
+			out["sails"] = sails
+			out["sails_pos"] = Vector3(0.0, 7.0, -2.05)
+	return out
 
 
 ## A flat lobed crown lying across the top of a slotted tree, so overhead views read as foliage
@@ -63,7 +182,13 @@ static func _crown(b: PaperKit.Builder, r: float, y: float, col: Color, col2: Co
 ## A very cheap stand-in used beyond the near range: two crossed flat cards with the piece's outline and main
 ## colours (a pine is about 5,700 triangles close up and about 40 here). Returns null for pieces with no far form.
 static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
-	if not kind in ["pine", "pine_snow", "tree", "birch", "bush", "rock", "logs", "house", "barn", "cabin"]:
+	if kind in ["house", "barn", "cabin"] or kind in BUILDINGS:
+		# Buildings keep their own walls, roof and colours: only the small trim is dropped, so the swap is hard to spot.
+		return area_lod(info["mesh"], 0.05)
+	if kind in ["rock", "logs"]:
+		# Keep the real shape (it was a plain box, which showed as a cube from the high camera); just drop the small detail.
+		return area_lod(info["mesh"], 0.04)
+	if not kind in ["pine", "pine_snow", "tree", "birch", "bush", "house", "barn", "cabin"]:
 		return null
 	var b := PaperKit.Builder.new(5)
 	var h: float = float(info.get("h", 5.0))
@@ -103,6 +228,48 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 					b.box(Vector3(0, hh * 0.5, 0), Vector3(r * 1.7, hh, r * 1.3), Transform3D(), wall)
 					b.box(Vector3(0, hh + h * 0.12, 0), Vector3(r * 1.9, h * 0.28, r * 1.4), Transform3D(), Color("#7a4a3a"))
 	return b.mesh()
+
+
+## The same mesh without its small triangles (windows, trim, chimney pots): same silhouette, same colours.
+## Lit panes (vertex alpha below 0.5) are always kept. Returns the original when nothing would be dropped.
+static func area_lod(m: Mesh, min_area: float) -> Mesh:
+	if m == null or m.get_surface_count() == 0:
+		return m
+	var a: Array = m.surface_get_arrays(0)
+	var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var idx = a[Mesh.ARRAY_INDEX]
+	var order := PackedInt32Array()
+	if idx != null and (idx as PackedInt32Array).size() > 0:
+		order = idx
+	else:
+		order.resize(pv.size())
+		for i in pv.size():
+			order[i] = i
+	var pc = a[Mesh.ARRAY_COLOR]
+	var keep := PackedInt32Array()
+	for t in range(0, order.size(), 3):
+		var i0 := order[t]
+		var area := (pv[order[t + 1]] - pv[i0]).cross(pv[order[t + 2]] - pv[i0]).length() * 0.5
+		if area >= min_area or (pc != null and (pc as PackedColorArray)[i0].a < 0.5):
+			keep.append(order[t])
+			keep.append(order[t + 1])
+			keep.append(order[t + 2])
+	if keep.size() >= order.size() or keep.is_empty():
+		return m
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	for slot in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+		var src = a[slot]
+		if src == null or (src as Array).size() == 0:
+			continue
+		var dst = src.duplicate()
+		dst.resize(keep.size())
+		for k in keep.size():
+			dst[k] = src[keep[k]]
+		out[slot] = dst
+	var res := ArrayMesh.new()
+	res.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	return res
 
 
 static func _out(b: PaperKit.Builder, r: float, solid: bool, h: float, size: float) -> Dictionary:
@@ -189,7 +356,10 @@ static func tree(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 				var dot := PaperKit.circle(r * 0.08, cos(a) * rr, cy + sin(a) * rr, 9)
 				b.card(dot, lx * Transform3D(Basis(), Vector3(0, 0, 0.05 * side)), dot_c, {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 	_crown(b, r * 0.8, cy + r * 0.15, pal["f_dark"], pal["f_mid"], rng.randi())
-	return _out(b, r * 0.25 + 0.3, true, h, 0.5)
+	var piece := _out(b, r * 0.25 + 0.3, true, h, 0.5)
+	if not blossom:
+		piece.fruit = dot_c
+	return piece
 
 
 static func birch(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
@@ -557,6 +727,13 @@ static func barn(pal: Dictionary, rng: RandomNumberGenerator, variant: int) -> D
 
 
 static func bale(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	# Blender-built rounded bales with straw hair (plain strap, wire, stacked pair, small pyramid).
+	var roll := rng.randf()
+	var variant := 0 if roll < 0.35 else (1 if roll < 0.6 else (2 if roll < 0.88 else 3))
+	var gm := PropLib.mesh("hay_bale_%d" % variant)
+	if gm != null:
+		var up := variant >= 2
+		return {"mesh": gm, "r": 1.2 if variant == 3 else 1.0, "solid": true, "h": 1.8 if up else 0.9, "size": 0.35}
 	var b := PaperKit.Builder.new(rng.randi())
 	var straw := Color("#e3c06a")
 	var n := 1 + rng.randi() % 2
@@ -652,7 +829,39 @@ static func snowbank(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	return _out(b, w * 0.3, false, w * 0.25, 0.3)
 
 
+## Blender people (tools/blender/make_people.py) recoloured per person: shirt #ff00ff, trousers #00ffff, hat #ffff00, skin #ff8000.
+const PEOPLE_POSES := ["person_stand", "person_wave", "person_cheer", "person_photo", "person_flag", "person_arms_folded", "person_kid"]
+const TROUSERS := [Color("#49444a"), Color("#415363"), Color("#6b5a48"), Color("#2f3a4a"), Color("#7a7468")]
+
+
+## One recoloured Blender figure.
+static func person_mesh(pose: String, rng: RandomNumberGenerator) -> ArrayMesh:
+	var cloth: Color = CLOTHES[rng.randi() % CLOTHES.size()]
+	var skin: Color = SKIN[rng.randi() % SKIN.size()]
+	return PropLib.tint_map(pose, {Color("#ff00ff"): cloth.darkened(0.1), Color("#00ffff"): TROUSERS[rng.randi() % TROUSERS.size()],
+		Color("#ffff00"): cloth.lightened(0.25) if rng.randf() < 0.5 else Color("#54463d"), Color("#ff8000"): skin})
+
+
+static func crowd_group(pal: Dictionary, rng: RandomNumberGenerator, n: int) -> Dictionary:
+	var b := PaperKit.Builder.new(rng.randi())
+	var flag_col: Color = pal["accent"]
+	for i in n:
+		var pose: String = PEOPLE_POSES[rng.randi() % PEOPLE_POSES.size()]
+		var m := person_mesh(pose, rng)
+		if m == null:
+			return {}
+		var sc := rng.randf_range(0.9, 1.0) * (0.72 if pose == "person_kid" else 1.0)
+		var x := (i - (n - 1) * 0.5) * 0.8 + rng.randf_range(-0.12, 0.12)
+		var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)).scaled(Vector3.ONE * sc), Vector3(x, 0, rng.randf_range(-0.3, 0.3)))
+		b.add_mesh(m, xf)
+	return _out(b, n * 0.38, true, 2.0, 0.35)
+
+
 static func spectators(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	if PropLib.mesh("person_stand") != null:
+		var g := crowd_group(pal, rng, 3 + rng.randi() % 3)
+		if not g.is_empty():
+			return g
 	var b := PaperKit.Builder.new(rng.randi())
 	var n := 3 + rng.randi() % 3
 	for i in n:
@@ -787,6 +996,10 @@ static func billboard(rng: RandomNumberGenerator) -> Dictionary:
 
 ## Warning triangle on a post with a word plate underneath ("{TEXT}": JUMP / WATER / CHICANE ...).
 static func warn_sign(rng: RandomNumberGenerator) -> Dictionary:
+	var glb: ArrayMesh = PropLib.mesh("sign_warn")
+	if glb != null:
+		return {"mesh": glb, "r": 0.3, "solid": true, "h": 2.5, "size": 0.35, "breakable": true,
+			"labels": [_label("{TEXT}", Vector3(0, 1.16, 0.052), 0.0, 40, Color("#2b2b2b"))]}
 	var b := PaperKit.Builder.new(rng.randi())
 	b.card(PaperKit.rect(0.14, 1.9), Transform3D(), Color("#5a5a5a"), {"thick": 0.05, "edge": 0.0, "lip": 0.0})
 	var tri := PackedVector2Array([Vector2(-0.6, 1.5), Vector2(0.6, 1.5), Vector2(0, 2.5)])
@@ -803,6 +1016,10 @@ static func warn_sign(rng: RandomNumberGenerator) -> Dictionary:
 
 ## Distance board ("{TEXT}": 1 KM, 2 KM ...).
 static func km_board(rng: RandomNumberGenerator) -> Dictionary:
+	var glb: ArrayMesh = PropLib.mesh("sign_km")
+	if glb != null:
+		return {"mesh": glb, "r": 0.3, "solid": true, "h": 1.7, "size": 0.3, "breakable": true,
+			"labels": [_label("{TEXT}", Vector3(0, 1.0, 0.052), 0.0, 44, Color("#2b2b2b"))]}
 	var b := PaperKit.Builder.new(rng.randi())
 	b.card(PaperKit.rect(0.12, 1.2), Transform3D(), Color("#5a5a5a"), {"thick": 0.05, "edge": 0.0, "lip": 0.0})
 	b.card(PaperKit.rrect(1.1, 0.7, 0.06, 0, 1.0), Transform3D(), Color("#f2f2ee"), {"thick": 0.05, "edge": 0.04, "lip": 0.0})
@@ -828,6 +1045,9 @@ static func feather_flag(rng: RandomNumberGenerator) -> Dictionary:
 
 ## Road-edge marker post: chunky red-and-cream striped card post with a reflector dot.
 static func marker_post(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var glb: ArrayMesh = PropLib.mesh("marker_post")
+	if glb != null:
+		return {"mesh": glb, "r": 0.22, "solid": true, "h": 1.1, "size": 0.25}
 	var b := PaperKit.Builder.new(rng.randi())
 	var h := 1.1
 	for k in 2:
@@ -855,6 +1075,9 @@ static func tape(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 
 ## Chevron board pointing the way of the bend (dir +1 = arrows point to the card's +X).
 static func chevron(dir: float) -> ArrayMesh:
+	var glb: ArrayMesh = PropLib.mesh("sign_chevron_r" if dir > 0.0 else "sign_chevron_l")
+	if glb != null:
+		return glb
 	var b := PaperKit.Builder.new(7)
 	var red := Color("#c8553d")
 	var ink := Color("#3a3430")
@@ -921,17 +1144,3 @@ static func puddle(rng: RandomNumberGenerator) -> ArrayMesh:
 	return b.mesh()
 
 
-## Paper bird: two wing cards on a body (wings flap about the body hinge).
-static func bird_body() -> ArrayMesh:
-	var b := PaperKit.Builder.new(3)
-	var lay := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3.ZERO)
-	b.card(PaperKit.rrect(0.22, 0.8, 0.1, 0, -0.4), lay, Color("#3a3430"), {"thick": 0.04, "edge": 0.02})
-	return b.mesh()
-
-
-static func bird_wing() -> ArrayMesh:
-	var b := PaperKit.Builder.new(5)
-	var lay := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3.ZERO)
-	var w := PackedVector2Array([Vector2(0, 0.2), Vector2(0.9, -0.05), Vector2(0.75, -0.2), Vector2(0, -0.2)])
-	b.card(w, lay, Color("#efe3c8"), {"thick": 0.02, "edge": 0.025})
-	return b.mesh()

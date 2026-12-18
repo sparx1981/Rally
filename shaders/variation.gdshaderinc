@@ -35,6 +35,12 @@ vec3 var_tone(vec3 c, sampler2D n, vec2 p, float amount) {
 	return c;
 }
 
+float verge_growth(sampler2D n, vec2 p) {
+	float patch = texture(n, p * 0.42 + vec2(0.41, 0.68)).r;
+	float blade = texture(n, p * 2.6).r;
+	return smoothstep(0.39, 0.64, patch * 0.72 + blade * 0.28);
+}
+
 // Snow glitter: tiny sparkles that catch the light and twinkle, only on snow, only near the camera.
 float snow_glint(vec2 p, float dist, float t) {
 	vec2 cell = floor(p * 14.0);

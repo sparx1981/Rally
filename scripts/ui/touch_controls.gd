@@ -4,6 +4,10 @@ extends Control
 ## accelerate, brake, handbrake and pause. Multi-touch; each finger is tracked by index.
 
 signal pause_pressed
+signal lights_pressed
+
+## Set by the race: whether the headlamps are lit, so the button shows its state.
+var lights_lit := false
 
 var steer := 0.0
 var throttle := 0.0
@@ -12,6 +16,8 @@ var handbrake := 0.0
 
 var _touches := {}   # finger index -> button name
 var _rects := {}
+var _idle := _driving_style(0.14)
+var _pressed := _driving_style(0.32)
 
 
 func _ready() -> void:
@@ -38,6 +44,7 @@ func _layout() -> void:
 	var bs := 150.0 * u
 	var m := 36.0 * u
 	_rects = {}
+	_rects["lights"] = Rect2(m, h - bs * 1.0 - m - bs * 0.62 - m * 0.45, bs, bs * 0.62)
 	if int(Settings.g("touch_mode")) == 0:
 		_rects["left"] = Rect2(m, h - bs - m, bs, bs)
 		_rects["right"] = Rect2(m * 1.6 + bs, h - bs - m, bs, bs)
@@ -58,6 +65,8 @@ func _input(event: InputEvent) -> void:
 				_touches[event.index] = b
 				if b == "pause":
 					pause_pressed.emit()
+				elif b == "lights":
+					lights_pressed.emit()
 				Haptics.impulse(0.12, 0.02)
 		else:
 			_touches.erase(event.index)
@@ -65,7 +74,7 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		if _touches.has(event.index):
 			var b := _hit(event.position)
-			if b != "" and b != "pause":
+			if b != "" and b != "pause" and b != "lights":
 				_touches[event.index] = b
 			_refresh()
 
@@ -99,31 +108,78 @@ func _draw() -> void:
 	var held := {}
 	for k in _touches.values():
 		held[k] = true
-	var labels := {"left": "<", "right": ">", "gas": "GAS", "brake": "BRAKE", "hb": "HAND", "pause": "II"}
+	var labels := {"left": "<", "right": ">", "gas": "GAS", "brake": "BRAKE", "hb": "HAND", "pause": "II", "lights": ""}
 	for k in _rects.keys():
 		var r: Rect2 = _rects[k]
 		var on := held.has(k)
-		# Frosted-glass look: a clear tinted pane, a bright rim, a soft gloss across the top and a dark base edge.
-		var bg := Color(1.0, 0.96, 0.88, 0.30 if on else 0.12)   # the plate behind each button: much clearer than before
-		var sh := r
-		sh.position += Vector2(2, 4) if not on else Vector2(1, 2)
-		draw_style_box(_sb(Color(0.12, 0.08, 0.05, 0.12), Color(0, 0, 0, 0)), sh)
-		draw_style_box(_sb(bg, Color(1.0, 1.0, 1.0, 0.65 if on else 0.40)), r)
-		var gloss := Rect2(r.position + Vector2(r.size.x * 0.08, 4.0), Vector2(r.size.x * 0.84, r.size.y * 0.38))
-		var gs := _sb(Color(1.0, 1.0, 1.0, 0.06 if on else 0.10), Color(0, 0, 0, 0))
-		gs.set_corner_radius_all(14)
-		draw_style_box(gs, gloss)
-		var fs := int(r.size.y * (0.42 if labels[k].length() <= 2 else 0.2))
-		var ts := font.get_string_size(labels[k], HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
-		draw_string_outline(font, r.get_center() + Vector2(-ts.x * 0.5, ts.y * 0.32), labels[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0.16, 0.1, 0.06, 0.85))
-		draw_string(font, r.get_center() + Vector2(-ts.x * 0.5, ts.y * 0.32), labels[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.98, 0.94))
+		var face := Rect2(r.position + (Vector2(0, 3) if on else Vector2.ZERO), r.size)
+		if k == "pause":
+			var cc := minf(14.0, minf(r.size.x, r.size.y) * 0.25)
+			var down := Vector2(0, 2.0 if on else 5.0)
+			var outline := _chamfer(face, cc)
+			draw_colored_polygon(_chamfer(Rect2(face.position + down, face.size), cc), Color("#8c6d46", 0.85))
+			draw_colored_polygon(outline, Color("#efe3c8", 0.5) if on else Color("#f7f0e0", 0.82))
+			draw_polyline(outline + PackedVector2Array([outline[0]]), Color("#2c2018", 0.9), 2.5, true)
+		else:
+			draw_style_box(_pressed if on else _idle, face)
+		if k == "lights":
+			_draw_lamp_icon(face, lights_lit)
+			continue
+		var txt: String = labels[k]
+		var fs := int(r.size.y * (0.42 if txt.length() <= 2 else 0.24))
+		var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
+		if ts.x > r.size.x - 12.0:
+			fs = int(float(fs) * (r.size.x - 12.0) / ts.x)
+			ts = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
+		var pos := face.get_center() + Vector2(-ts.x * 0.5, ts.y * 0.32)
+		if k != "pause":
+			draw_string_outline(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 2, Color("#f7f0e0", 0.52))
+		var ink := Color("#2c2018") if k == "pause" else Color("#514337")
+		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
 
 
-func _sb(bg: Color, border: Color) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = bg
-	s.border_color = border
-	s.set_border_width_all(3 if border.a > 0.0 else 0)
-	s.set_corner_radius_all(18)
-	s.anti_aliasing = true
-	return s
+## The dipped-beam headlamp symbol: a D-shaped lamp with a bar by its flat face and four slightly slanting beam lines. Drawn
+## in the same ink as the GAS label; lit, the lamp fills warm yellow behind the lines.
+func _draw_lamp_icon(face: Rect2, lit: bool) -> void:
+	var cx := face.position.x + face.size.x * 0.46
+	var cy := face.get_center().y
+	var rx := face.size.y * 0.30
+	var ry := face.size.y * 0.34
+	var ink := Color("#514337")
+	var outer := _lamp_d(Vector2(cx, cy), rx, ry)
+	if lit:
+		draw_circle(Vector2(cx - rx * 0.4, cy), ry * 1.12, Color("#ffd75a", 0.2))
+	draw_colored_polygon(outer, Color("#ffd24a", 0.95) if lit else Color("#f7f0e0", 0.0))
+	draw_polyline(outer + PackedVector2Array([outer[0]]), ink, 3.2, true)
+	var bar_x := cx - rx * 0.4
+	draw_line(Vector2(bar_x, cy - ry * 0.74), Vector2(bar_x, cy + ry * 0.74), ink, 3.2, true)
+	for i in 4:
+		var y := cy + (float(i) - 1.5) * ry * 0.56
+		var a0 := Vector2(cx + rx * 0.42, y - ry * 0.10)
+		var a1 := a0 + Vector2(face.size.x * 0.22, ry * 0.26)
+		draw_line(a0, a1, ink, 3.2, true)
+
+
+## A "D" lying on its back: round on the left, flat on the right.
+func _lamp_d(c: Vector2, rx: float, ry: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 25:
+		var a := PI * 0.5 + PI * float(i) / 24.0
+		pts.append(c + Vector2(cos(a) * rx * 1.25, sin(a) * ry))
+	return pts
+
+
+func _chamfer(r: Rect2, c: float) -> PackedVector2Array:
+	return PackedVector2Array([r.position + Vector2(c, 0), Vector2(r.end.x - c, r.position.y), Vector2(r.end.x, r.position.y + c), Vector2(r.end.x, r.end.y - c),
+		Vector2(r.end.x - c, r.end.y), Vector2(r.position.x + c, r.end.y), Vector2(r.position.x, r.end.y - c), Vector2(r.position.x, r.position.y + c)])
+
+
+func _driving_style(opacity: float) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#f7f0e0", opacity)
+	style.border_color = Color("#2c2018", 0.56)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(24)
+	style.corner_detail = 12
+	style.anti_aliasing = true
+	return style

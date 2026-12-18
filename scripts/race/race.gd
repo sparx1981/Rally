@@ -52,16 +52,31 @@ var _prev_speed := 0.0
 var _log_t := 0.0
 var _log_state := State.COUNTDOWN
 var _laps := 0
+var driver_assist := DriverAssist.new()
+var track_assist: TrackAssist
 var _circuit_progress := {}
 var _lap_log := {}       # car -> race time at each completed lap
 var _joker_state := {}   # car -> {run, prev}
 var _joker_hint_t := 0.0
 const JOKER_PENALTY := 15.0   # seconds added for finishing without taking the Joker (the lane itself costs about 2-10 s)
 var _hud_layer: CanvasLayer
+var _mirror: RearMirror
 var _clock := 0.0
 var _entrants: Array = []
 var sim_dt := 0.0        # test mode: fixed simulated frame time
 var autopilot := false   # test/screenshot mode: the AI drives the player's car
+var promo_cam := false   # promo capture: something outside the race places the camera
+
+
+static func grid_station(tr: Track, slot: int, count: int) -> float:
+	const ROW_GAP := 19.0
+	var anchor := tr.start_s - 5.0
+	if tr.circuit:
+		# Keep the existing left-column stagger and painted grid alignment.
+		return anchor - floori(slot * 0.5) * ROW_GAP - (ROW_GAP * 0.5 if slot % 2 == 0 else 0.0)
+	# Forward stages only have 14 m of approach. Negative stations clamp to
+	# the same road point, so build the stagger forward from the last car.
+	return anchor + (count - 1 - slot) * ROW_GAP * 0.5
 
 
 func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod := -1, moves := false) -> void:
@@ -77,6 +92,10 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 		stage.enable_turn()
 	var tr := stage.track
 	_laps = clampi(Game.circuit_laps, 3, 12) if tr.circuit else 0
+	if not attract_v:
+		var crit := Critters.new()
+		crit.name = "Critters"
+		crit.setup(self, stage.paper_mat)
 	var n := entrants.size()
 	var player_slot := n - 1 if mode != Game.Mode.TIME_TRIAL else 0
 	var order: Array = []
@@ -96,14 +115,10 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 			cdef = Catalog.livery(cdef, Game.livery)
 		elif e.has("livery") and not attract:
 			cdef = Catalog.livery(cdef, int(e["livery"]))
-		car.setup(cdef, i + 1, stage, stage.car_material())
-		var row := i / 2
-		var gap := 12.5 if tr.circuit else 8.0
+		car.setup(cdef, i + 1, stage, stage.car_material() if car.is_player else stage.rival_material())
 		var lane := 2.7 if tr.circuit else 2.2
 		var lat := 0.0 if n == 1 else (-lane if i % 2 == 0 else lane)
-		# Circuit grids are staggered: the left column sits half a row behind the right one.
-		var stagger := (gap * 0.5 if (tr.circuit and i % 2 == 0) else 0.0)
-		car.place_at(tr.start_s - 5.0 - row * gap - stagger, lat)
+		car.place_at(grid_station(tr, i, order.size()), lat)
 		cars.append(car)
 		if _laps > 0:
 			_circuit_progress[car] = {"completed": 0, "gate": 0, "previous": car.s, "started": false}
@@ -137,10 +152,14 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 	skids.setup(Color("#3a2c22") if kind == "dry" else (Color("#2a2420") if kind == "rain" else Color("#7d86a0")), kind == "snow" or dirt, dirt_col)
 	skids.light = stage.key_light
 	skids.focus = player
-	skids.attach_targets([stage.road_mat, stage.ground_mat])
+	var skid_targets: Array = [stage.road_mat, stage.ground_mat]
+	skid_targets.append_array(stage.patch_mats)
+	if stage._stacked_road != null:
+		skid_targets.append(stage.fade_road_mat())   # the road under/over a crossing is a separate material and needs the tracks too
+	skids.attach_targets(skid_targets)
 	if dirt:
 		var tint := Vector3(0.62, 0.56, 0.50) if kind == "dry" else Vector3(0.45, 0.41, 0.38)
-		for tm: ShaderMaterial in [stage.road_mat, stage.ground_mat]:
+		for tm: ShaderMaterial in skid_targets:
 			tm.set_shader_parameter("track_tint", tint)
 			tm.set_shader_parameter("track_relief", 2.6)
 	camera = ChaseCamera.new()
@@ -162,17 +181,25 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 		# Rival lenses use the stage emissive material. Reserve the mobile
 		# renderer's per-object spotlight slots for the driver's lamp array.
 		player.enable_lights(int(Settings.g("shadows")) > 0, stage.changing_light() or stage.tod == 2)
-		if stage.changing_light():
-			player.set_headlight_level(stage.headlight_level)
+		# Always set the level, so a fixed night race starts with the lamps, glow and light button all agreeing: on, once.
+		player.set_headlight_level(stage.car_lamp_level())
 		for rc in cars:
 			if rc != player:
 				rc.enable_rival_lights()
-				rc.set_headlight_level(stage.headlight_level)
+				rc.set_headlight_level(stage.car_lamp_level())
 	camera.follow(0.016)
 	var st: Dictionary = player.stats
 	var mu := Car.BASE_MU * float(st["grip"]) * stage.grip()
 	var ideal := tr.ideal_time(mu * 0.95, player.profile_braking() * 0.85, player.profile_acceleration() * 0.75, player.top_speed())
 	medals = [ideal * 1.06, ideal * 1.3, ideal * 1.48]
+	if mode == Game.Mode.TIME_TRIAL and not attract:
+		_build_gold_ref(mu)
+	if not attract:
+		driver_assist.setup(tr, mu, player.profile_braking(), player.profile_acceleration(), player.top_speed())
+		track_assist = TrackAssist.new()
+		add_child(track_assist)
+		track_assist.setup(driver_assist)
+		track_assist.car_width = player.half_wid * 2.0
 	if attract:
 		for c in cars:
 			c.frozen = false
@@ -240,7 +267,8 @@ func set_overlay_visible(v: bool) -> void:
 
 
 func cycle_camera() -> void:
-	var v := (ChaseCamera.VIEWS.size() + camera.view_index() + 1) % ChaseCamera.VIEWS.size()
+	var pos: int = ChaseCamera.CYCLE.find(camera.view_index())
+	var v: int = ChaseCamera.CYCLE[(pos + 1) % ChaseCamera.CYCLE.size()]   # an unknown view (-1) starts at the first one
 	Settings.set_value("camera", v)
 	Sfx.toggle()
 	if hud:
@@ -256,18 +284,21 @@ func _make_hud() -> void:
 	_rain_lens = RainLens.new()
 	_rain_lens.visible = false
 	_hud_layer.add_child(_rain_lens)
+	_mirror = RearMirror.new()
+	_hud_layer.add_child(_mirror)
 	touch = TouchControls.new()
 	_hud_layer.add_child(touch)
 	touch.visible = touch.should_show()
 	touch.pause_pressed.connect(func(): pause_requested.emit())
+	touch.lights_pressed.connect(func():
+		if is_instance_valid(player):
+			touch.lights_lit = player.toggle_headlights()
+			touch.queue_redraw())
 	hud.camera_pressed.connect(cycle_camera)
 	hud.reset_requested.connect(_reset_player)
 	input.touch = touch
 	hud.pos_tag.visible = mode != Game.Mode.TIME_TRIAL
-	if mode == Game.Mode.TIME_TRIAL:
-		var best := Game.best_time(stage_index)
-		hud.set_sub("Best %s   Gold %s" % [Game.fmt_time(best), Game.fmt_time(medals[0])])
-	else:
+	if mode != Game.Mode.TIME_TRIAL:
 		hud.set_sub(Catalog.stage_title(stage_index))
 	Sfx.popped.connect(_on_popped)
 
@@ -280,6 +311,8 @@ func _on_popped() -> void:
 
 func _exit_tree() -> void:
 	RenderingServer.global_shader_parameter_set("car_push", Vector4(0, 0, 0, 4.2))
+	if OS.has_feature("android"):
+		stage.set_push(Vector4(0, 0, 0, 4.2))
 	RenderingServer.global_shader_parameter_set("beam_d", Vector4(0, 0, 1, 0))
 	if Sfx.popped.is_connected(_on_popped):
 		Sfx.popped.disconnect(_on_popped)
@@ -367,16 +400,24 @@ func _process(delta: float) -> void:
 	_clock += dt
 	if touch:
 		touch.visible = touch.should_show() and state != State.DONE
+		if touch.visible and is_instance_valid(player) and touch.lights_lit != player.lights_on():
+			touch.lights_lit = player.lights_on()
+			touch.queue_redraw()
 	if hud:
 		hud.set_controls_visible(state != State.DONE)
 	if not attract and state != State.DONE and not autopilot:
 		input.apply(player, dt)
+		_apply_assists(dt, true)
+	elif not attract:
+		_apply_assists(dt, false)
 	_update_state(dt)
 	# Plants lean away from the player's car as it passes (read by paper.gdshader); not on Low, not in the attract loop.
 	if player != null and not attract and Settings.fx_level() >= 2:
 		player.push_beam_globals()
 	if player != null and not attract and Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--nopush"):
 		RenderingServer.global_shader_parameter_set("car_push", Vector4(player.position.x, player.position.z, clampf(player.speed() / 7.0, 0.0, 1.0), 60.0 if OS.get_cmdline_user_args().has("--pushtest") else 4.2))
+		if OS.has_feature("android"):
+			stage.set_push(Vector4(player.position.x, player.position.z, clampf(player.speed() / 7.0, 0.0, 1.0), 60.0 if OS.get_cmdline_user_args().has("--pushtest") else 4.2))
 	if not attract:
 		_log_tick(dt)
 	_acc += dt
@@ -409,6 +450,7 @@ func _process(delta: float) -> void:
 				_update_recovery(FIXED)
 		if _laps > 0:
 			_check_finish()
+	stage.refresh_snow_banks()
 	for c: Car in cars:
 		c.render_fraction = clampf(_acc / FIXED, 0.0, 1.0)
 	if sim_dt > 0.0 and OS.get_cmdline_user_args().has("--trace") and Engine.get_process_frames() % 10 == 0:
@@ -436,7 +478,9 @@ func _process(delta: float) -> void:
 		if _crossing_audio:
 			_crossing_audio.feed(player.s, player.speed(), player.on_road and not player.airborne)
 	player.sync_now()
-	if _intro_t >= 0.0:
+	if promo_cam:
+		pass   # the promo capture tool places the camera itself (tools/promo_capture.gd)
+	elif _intro_t >= 0.0:
 		_intro_camera(dt)
 	elif state == State.DONE and not attract and not autopilot and DisplayServer.get_name() != "headless":
 		_finish_camera(dt)
@@ -447,6 +491,10 @@ func _process(delta: float) -> void:
 	var vi := camera.view_index()
 	stage.set_bonnet(ChaseCamera.is_ground_level(vi))
 	player.set_ground_view(ChaseCamera.is_ground_level(vi))
+	player.mounted_view = ChaseCamera.is_mounted(vi)
+	if _mirror:
+		_mirror.car = player
+		_mirror.set_active(ChaseCamera.is_mounted(vi) and _intro_t < 0.0 and state != State.DONE, vi == ChaseCamera.COCKPIT)
 	if _cracks:
 		_cracks.visible = ChaseCamera.is_mounted(vi) and _intro_t < 0.0 and player.damage_level() >= 3
 		_cracks.set_level(player.damage_level())
@@ -461,6 +509,11 @@ func _process(delta: float) -> void:
 	if vi != _last_view or want_cockpit != _cockpit_on:
 		_last_view = vi
 		_cockpit_on = want_cockpit
+		if stage.scenery:
+			var low_cam := ChaseCamera.is_ground_level(vi)
+			stage.scenery.set_view_scale(0.72 if low_cam else 1.0, 0.8 if low_cam else 1.0)
+		if hud:
+			hud.set_cockpit_layout(want_cockpit)
 		player.cockpit(want_cockpit)
 		_set_cockpit_near_fade(want_cockpit)
 		player.set_low_view(vi == ChaseCamera.LOW)
@@ -468,9 +521,11 @@ func _process(delta: float) -> void:
 	var lighting_station := clampf(_race_distance(player) / _laps, 0.0, stage.track.length) if _laps > 0 else player.s
 	if stage.advance_lighting(lighting_station):
 		for lc in cars:
-			lc.set_headlight_level(stage.headlight_level)
+			lc.set_headlight_level(stage.car_lamp_level())
 		lighting_changed.emit()
-	stage.update(dt, vf[0], float(vf[1]), player.s, camera)
+	if stage.rx_props:
+		stage.rx_props.tv_target = player   # the screens' TV camera films the player's car
+	stage.update(dt, vf[0], float(vf[1]), player.s, camera, player.global_position.y)
 	_weather_turn_step()
 	stage.set_tails(player, player.service_brake)
 	var threats: Array = []
@@ -567,7 +622,6 @@ func start_hero() -> void:
 
 
 var _hero_side := 1.0
-var _hero_off := 4.2
 
 
 ## True when no solid prop (tree, rock, house) stands within r metres of p.
@@ -712,7 +766,7 @@ func _check_finish() -> void:
 			if _laps > 0 and stage.rx_props and (c == player or not _celebrated):
 				_celebrated = true
 				stage.rx_props.celebrate()
-			if _laps > 0 and not stage.track.joker.is_empty() and not c.joker_taken:
+			if _laps > 0 and not stage.track.joker.is_empty() and not c.joker_taken and not _tt_circuit():
 				c.joker_penalty = JOKER_PENALTY
 				c.finish_time += JOKER_PENALTY
 				if c == player:
@@ -866,12 +920,16 @@ func _update_circuit(car: Car) -> void:
 		progress.started = true
 		if car == player:
 			_lap_start = race_time
+			_lap_ref_n = 1
+			if not _lap_ref.is_empty():
+				_lap_ref[0] = 0.0
 		if car == player:
 			_seek_stage_audio(true)
 	progress.gate = (int(progress.gate) + 1) % 4
 
 
 var _lap_start := 0.0
+var _minimap_ready := false
 var _splits_best := [0.0, 0.0, 0.0, 0.0]
 var _splits_now := [0.0, 0.0, 0.0, 0.0]
 var _best_lap := INF
@@ -890,6 +948,11 @@ func _split_delta(gate: int) -> void:
 		if t < _best_lap:
 			_best_lap = t
 			_splits_best = _splits_now.duplicate()
+			if not _lap_ref.is_empty():
+				for k in range(_lap_ref_n, _lap_ref.size()):
+					_lap_ref[k] = t
+				_lap_ref[_lap_ref.size() - 1] = t
+				_best_ref = _lap_ref.duplicate()
 
 
 ## Joker lane: counts the distance driven inside the lane; half of it counts as taken.
@@ -922,13 +985,31 @@ func _update_joker(c: Car) -> void:
 ## Prompt the player to use the Joker lane while they still owe it.
 func _joker_prompt(dt: float) -> void:
 	var tr := stage.track
-	if attract or tr.joker.is_empty() or player.joker_taken or state != State.RACING:
+	if attract or tr.joker.is_empty() or player.joker_taken or state != State.RACING or _tt_circuit():
 		return
 	_joker_hint_t -= dt
 	var ahead := fposmod(float(tr.joker.s0) - player.s, tr.length)
 	if _joker_hint_t <= 0.0 and ahead < 130.0 and ahead > 20.0:
 		_joker_hint_t = 6.0
 		hud.show_hint_timed("JOKER LANE REQUIRED - LAST CHANCE" if player.lap + 1 >= _laps else "JOKER LANE AHEAD", 2.6)
+
+
+## Time Trial on a circuit scores the best single lap, not the total for every lap.
+## Automatic braking and the Track Assist posts, from the Assists settings.
+func _apply_assists(dt: float, driving: bool) -> void:
+	var level := int(Settings.g("auto_brake"))
+	if driving and level > 0 and state == State.RACING:
+		var help := driver_assist.brake_for(level, player.v_long, player.s)
+		player.brake = maxf(player.brake, help.x)
+		player.throttle *= help.y
+	if track_assist:
+		track_assist.visible = bool(Settings.g("track_assist")) and state != State.DONE
+		if track_assist.visible:
+			track_assist.update(player.s, player.speed(), dt)
+
+
+func _tt_circuit() -> bool:
+	return mode == Game.Mode.TIME_TRIAL and _laps > 0 and not attract
 
 
 func _race_time_for_bench() -> float:
@@ -998,6 +1079,8 @@ func _apply_contact(c: Car, n: Vector2, cp: Vector2, other_vel: Vector2, other: 
 	# A hit never leaves a car faster than it was going (or than the other car was going).
 	c.vel = c.vel.limit_length(maxf(pre_a, pre_b * 0.6))
 	if other:
+		if (c.is_player or other.is_player) and j > 1.2:
+			Sfx.car_bump(clampf(j / 7.0, 0.2, 1.0))
 		other.vel -= n * j
 		other.yaw_rate = clampf(other.yaw_rate - clampf(j * cb / INERTIA * 0.6, -MAX_YAW_KICK, MAX_YAW_KICK), -2.5, 2.5)
 		other.vel = other.vel.limit_length(maxf(pre_b, pre_a * 0.6))
@@ -1044,7 +1127,7 @@ func _collide() -> void:
 			if knocked > 0:
 				c.vel *= pow(0.985, knocked)
 				if c == player:
-					Sfx.impact(0.2, true)
+					Sfx.hit("cone", 0.45)
 					Haptics.impulse(0.15, 0.05)
 	for c in cars:
 		if stage.track.on_stacked_span(c.s) and c.y > stage.track.terrain.height(c.pos) + 2.0:
@@ -1068,7 +1151,8 @@ func _collide() -> void:
 					_debris(Vector3(op.x, c.y + 0.5, op.y), 8.0)
 					if c == player:
 						Haptics.impulse(0.25 + (1.0 - keep) * 1.2, 0.06 + (1.0 - keep) * 0.2)
-						Sfx.impact(0.25 + (1.0 - keep), true)
+						var prop_kind := str(o[5]) if o.size() > 5 else ""
+						Sfx.hit("hay" if prop_kind in ["bale", "snowbank", "tent", "cactus"] else ("fence" if prop_kind in ["crates", "logs"] else "hay"), 0.25 + (1.0 - keep))
 				continue
 			var d := op - c.pos
 			var lx := clampf(d.dot(r), -c.half_wid, c.half_wid)
@@ -1092,12 +1176,16 @@ func _collide() -> void:
 			c.pos += n * pen
 			var v0: Vector2 = c.vel
 			var hit := _apply_contact(c, n, closest, Vector2.ZERO, null)
+			if hit > 2.0 and o.size() > 5 and o[5] in ["tree","pine","pine_snow","birch"]:
+				stage.tree_impact(int(o[3]),op,-n)
 			if o.size() > 5 and o[5] == "rxtyre":
 				# A stack of loose tyres gives way: the car keeps most of its speed and the tyres scatter.
 				c.vel = c.vel.lerp(v0, 0.6)
 				if hit > 3.0 and stage.rx_props and float(_tyre_cool.get(c, 0.0)) <= 0.0:
 					_tyre_cool[c] = 0.5
 					stage.rx_props.knock_tyres(op, n, hit * 0.8, c.y)
+					if c == player:
+						Sfx.hit("tyre", clampf(hit / 10.0, 0.3, 1.0))
 				hit *= 0.5
 			_touched[c] = true
 			_on_impact(c, hit, closest, true)
@@ -1112,6 +1200,17 @@ func _collide() -> void:
 			var wall: float = stage.track.barrier_wall(bar, c.s)
 			var offset := absf(c.lat) - wall
 			var pen := ext - absf(offset)
+			if bar.has("panels"):
+				# Test the whole projected footprint, including the nose at oblique angles.
+				if pen > 0.0 and not c.airborne:
+					var tangent := wn.orthogonal()
+					var reach := c.half_len*absf(c.fwd().dot(tangent)) + c.half_wid*absf(c.right_axis().dot(tangent))
+					if stage.break_fence(bar,stage.track.route_station(c.s),reach,c.vel):
+						c.vel *= .95
+						if c == player:
+							Sfx.hit("fence",.7)
+							Haptics.impulse(.25,.08)
+				continue
 			var pull_in := false
 			if offset > 0.0:
 				wn = -wn
@@ -1136,9 +1235,9 @@ func _collide() -> void:
 					print("  WALLHIT v %.1f -> %.1f vn=%.2f pen=%.2f ext=%.2f wall=%.2f lat=%.2f" % [v_before, c.vel.length(), hit, pen, ext, wall, c.lat])
 				c.vel *= 1.0 - 0.012 * clampf(hit / 6.0, 0.0, 1.0)   # only real impacts cost speed; scraping along does not
 				_touched[c] = true
-				_on_impact(c, hit, cp)
-				if hit > 2.0:
-					_scuff(c, cp, push, hit)
+				_on_impact(c, hit, cp, false, push)
+				if bar.kind not in ["hedge","fence","hay"]:
+					_scuff(c, bar, push, hit)
 				if hit > 1.5 and str(bar.kind) in ["armco", "jersey", "fence"]:
 					c.spark(Vector3(cp.x, c.y + 0.35, cp.y), Vector3(-push.x, 0.0, -push.y))
 				if str(bar.kind) in ["wall", "parapet"] and hit > 3.5 and float(_tyre_cool.get(c, 0.0)) <= 0.0:
@@ -1188,12 +1287,15 @@ func _collide() -> void:
 			b.pos -= bn * best * 0.5
 			# Contact point: midway between the two bodies' deepest corners along the normal.
 			var cp := (_corner_support(a, -bn) + _corner_support(b, bn)) * 0.5
+			var relative := a.vel-b.vel
 			var hit := _apply_contact(a, bn, cp, Vector2.ZERO, b)
-			_on_impact(a, hit, cp)
-			_on_impact(b, hit, cp)
+			a.scrape_paint(cp,bn,relative,hit,Color(b.stats.body))
+			b.scrape_paint(cp,-bn,-relative,hit,Color(a.stats.body))
+			_on_impact(a, hit, cp, false, bn)
+			_on_impact(b, hit, cp, false, -bn)
 
 
-func _on_impact(c: Car, strength: float, at: Vector2 = Vector2.INF, paper := false) -> void:
+func _on_impact(c: Car, strength: float, at: Vector2 = Vector2.INF, paper := false, normal := Vector2.ZERO) -> void:
 	if strength < 1.5:
 		return
 	if OS.get_cmdline_user_args().has("--rxdebug") and c == player:
@@ -1204,7 +1306,7 @@ func _on_impact(c: Car, strength: float, at: Vector2 = Vector2.INF, paper := fal
 	if at != Vector2.INF and strength > 2.5:
 		_debris(Vector3(at.x, c.y + 0.6, at.y), strength)
 	if at != Vector2.INF and strength > 4.0:
-		c.add_damage(at, strength)
+		c.add_damage(at, strength, normal)
 	if c != player or attract:
 		return
 	var k := clampf(strength / 14.0, 0.15, 1.0)
@@ -1217,6 +1319,7 @@ func _on_impact(c: Car, strength: float, at: Vector2 = Vector2.INF, paper := fal
 
 
 var _cheered := {}
+var _pass_prev := {}
 var _celebrated := false
 var _tyre_cool := {}   # car -> seconds before it can knock more tyres off a wall
 var _wall_time := {}   # car -> seconds pinned against a wall at low speed
@@ -1265,8 +1368,26 @@ func _debris(p: Vector3, strength: float) -> void:
 
 
 ## Wall damage you can see: each hard hit leaves a scrape on the wall face, in a smear of the car's paint over dark rubber and dust.
-func _scuff(c: Car, at: Vector2, push: Vector2, strength: float) -> void:
-	stage.add_scuff(at, push, strength, Color(c.stats["body"]) if c.stats.has("body") else Color("#c8553d"), c.y)
+var _last_rub := {}
+
+
+func _scuff(c: Car, bar: Dictionary, push: Vector2, strength: float) -> void:
+	var slide := absf(c.vel.dot(push.orthogonal()))
+	if strength < .65 and slide < 1.5:
+		return
+	var s := stage.track.route_station(c.s)
+	var center := stage.track.edge_point(s,bar.side*stage.track.barrier_wall(bar,s))
+	var last: Vector2 = _last_rub.get(c,center + Vector2.ONE*10.)
+	var travelled := last.distance_to(center)
+	if travelled < .44 and strength < 2.:
+		return
+	_last_rub[c] = center
+	var depth: float = {"wall":.31,"armco":.09,"parapet":.20}.get(bar.kind,.025)
+	var contact := center + push*depth
+	var length := clampf(travelled+.24,.68,1.4) if travelled < 2. else .8
+	var tint: Color = {"armco":Color("#939997"),"jersey":Color("#dad3be"),"parapet":Color("#867d70")}.get(bar.kind,Color("#847361"))
+	c.scrape_paint(_corner_support(c,-push),push,c.vel,strength,tint)
+	stage.add_scuff(contact,push,maxf(strength,minf(slide*.14,3.)),Color(c.stats.body),c.y,length)
 
 
 func _on_landed(c: Car, v: float) -> void:
@@ -1276,66 +1397,12 @@ func _on_landed(c: Car, v: float) -> void:
 		return
 	var k := clampf(v / 12.0, 0.2, 1.0)
 	if k > 0.35:
-		_shockwave(Vector3(c.position.x, c.y + 0.1, c.position.z), k)
+		c.landing_burst(k)
 	Haptics.impulse(k, 0.1 + k * 0.15)
 	Sfx.land(k)
 	camera.kick(k * 0.8)
 	camera.punch(k)
 	jolt.emit(k)
-
-
-## A hard landing sends a ring of dust grains racing out across the ground, like a wavefront from the point of impact.
-func _shockwave(p: Vector3, k: float) -> void:
-	var cp := CPUParticles3D.new()
-	cp.one_shot = true
-	cp.amount = int(40 + 60 * k)
-	cp.lifetime = 0.75
-	cp.explosiveness = 1.0
-	cp.local_coords = false
-	cp.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
-	cp.emission_ring_axis = Vector3.UP
-	cp.emission_ring_height = 0.05
-	cp.emission_ring_radius = 0.9
-	cp.emission_ring_inner_radius = 0.7
-	cp.direction = Vector3.UP
-	cp.spread = 6.0
-	cp.initial_velocity_min = 0.6
-	cp.initial_velocity_max = 1.4
-	cp.radial_accel_min = 10.0 + 8.0 * k
-	cp.radial_accel_max = 14.0 + 10.0 * k
-	cp.damping_min = 3.0
-	cp.damping_max = 5.0
-	cp.gravity = Vector3(0, -1.5, 0)
-	cp.scale_amount_min = 0.7
-	cp.scale_amount_max = 1.5
-	var qm := QuadMesh.new()
-	qm.size = Vector2(0.5, 0.5)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var dust := Color(stage.def["pal"]["road"]).lerp(Color(0.85, 0.78, 0.65), 0.55)
-	m.albedo_color = Color(dust.r, dust.g, dust.b, 0.95)
-	var gt := GradientTexture2D.new()
-	gt.fill = GradientTexture2D.FILL_RADIAL
-	gt.fill_from = Vector2(0.5, 0.5)
-	gt.fill_to = Vector2(1.0, 0.5)
-	gt.width = 32
-	gt.height = 32
-	var gr := Gradient.new()
-	gr.set_color(0, Color(1, 1, 1, 1))
-	gr.set_color(1, Color(1, 1, 1, 0))
-	gt.gradient = gr
-	m.albedo_texture = gt
-	qm.material = m
-	cp.mesh = qm
-	cp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(cp)
-	cp.global_position = p
-	cp.emitting = true
-	get_tree().create_timer(1.4).timeout.connect(func() -> void:
-		if is_instance_valid(cp):
-			cp.queue_free())
 
 
 func _on_splashed(c: Car, v: float) -> void:
@@ -1378,7 +1445,7 @@ func _feedback(dt: float) -> void:
 		var contact := float(p.wheel_load[i])
 		var surface := p.wheel_surface[i]
 		supported += contact
-		if surface == "gravel" or (surface == "verge" and kind != "snow") or (surface == "road" and surf == "dry"):
+		if surface in ["gravel", "fine_gravel", "coarse_gravel", "chalk", "granite"] or (surface == "verge" and kind != "snow") or (surface == "road" and surf == "dry" and not stage.track.rx):
 			loose += contact
 		elif surface == "mud":
 			loose += contact * 0.42
@@ -1388,6 +1455,18 @@ func _feedback(dt: float) -> void:
 	var locked := maxf(p.handbrake * 0.74, smoothstep(0.72, 1.0, p.service_brake) * 0.50)
 	var scrub := maxf(sideways, locked) * smoothstep(2.0, 13.0, grounded_speed)
 	Sfx.set_skid(scrub, surf)
+	Sfx.set_brake(p.service_brake, grounded_speed)
+	Sfx.handbrake_pull(p.handbrake)
+	for oc in cars:
+		if oc == p or oc.is_player:
+			continue
+		var rel := oc.pos - p.pos
+		var along := rel.dot(p.fwd())
+		var side := absf(rel.dot(p.right_axis()))
+		var prev_along: float = float(_pass_prev.get(oc, along))
+		_pass_prev[oc] = along
+		if side < 6.0 and signf(along) != signf(prev_along) and absf(along) < 8.0 and (oc.vel - p.vel).length() > 8.0:
+			Sfx.pass_by((oc.vel - p.vel).length())
 	# Tyre-on-surface layers: each wheel adds its share to the sound of what it is rolling on.
 	var mix := {}
 	if supported > 0.001:
@@ -1404,6 +1483,11 @@ func _feedback(dt: float) -> void:
 				"verge": layer = "snow" if surf == "snow" else "grass"
 			if layer != "":
 				mix[layer] = float(mix.get(layer, 0.0)) + float(p.wheel_load[i]) / supported
+			var ws := String(p.wheel_surface[i])
+			if ws in ["mud", "clay", "forest_dirt"]:
+				mix["skid_mud"] = float(mix.get("skid_mud", 0.0)) + float(p.wheel_load[i]) / supported
+			elif ws == "sand":
+				mix["skid_sand"] = float(mix.get("skid_sand", 0.0)) + float(p.wheel_load[i]) / supported
 		for br in stage.track.bridges:
 			if absf(p.s - float(br["s"])) < float(br["half"]):
 				mix = {"bridge": 1.0}
@@ -1474,9 +1558,114 @@ func kind_label() -> String:
 	return String(stage.kind()).capitalize()
 
 
+# --- Time Trial gaps ---------------------------------------------------------------------------------
+const REF_BIN := 10.0
+var _gold_ref := PackedFloat32Array()   # time on the Gold pace at each REF_BIN of the lap (or stage)
+var _best_ref := PackedFloat32Array()   # this run's best lap, the same way
+var _lap_ref := PackedFloat32Array()    # the lap in progress
+var _lap_ref_n := 0
+var _timing_at := 0.0
+
+
+func _ref_span() -> float:
+	var tr := stage.track
+	return tr.length if _laps > 0 else tr.finish_s - tr.start_s
+
+
+## Where the Gold time says the car should be at each REF_BIN: the ideal speed profile, scaled to the Gold total.
+func _build_gold_ref(mu: float) -> void:
+	var tr := stage.track
+	var v := tr.speed_profile(mu * 0.95, player.profile_braking() * 0.85, player.profile_acceleration() * 0.75, player.top_speed())
+	var span := _ref_span()
+	var origin := 0.0 if _laps > 0 else tr.start_s
+	var bins := int(ceil(span / REF_BIN))
+	_gold_ref.resize(bins + 1)
+	_gold_ref[0] = 0.0
+	var t := 0.0
+	var prev := tr.index_at(origin)
+	for b in range(1, bins + 1):
+		var i := tr.index_at(origin + minf(float(b) * REF_BIN, span - 0.05))
+		for k in range(prev, i):
+			t += Track.STEP / maxf((v[k] + v[k + 1]) * 0.5, 1.0)
+		prev = maxi(prev, i)
+		_gold_ref[b] = t
+	var gold_scale: float = medals[0] / maxf(t, 0.01)
+	for b in bins + 1:
+		_gold_ref[b] *= gold_scale
+	_lap_ref.resize(bins + 1)
+	_lap_ref.fill(0.0)
+
+
+static func _ref_lookup(ref: PackedFloat32Array, station: float, scale: float) -> float:
+	if ref.is_empty():
+		return -1.0
+	var f := clampf(station / REF_BIN, 0.0, float(ref.size() - 1) - 0.001)
+	var i := int(f)
+	return lerpf(ref[i], ref[i + 1], f - i) * scale
+
+
+static func _gap_text(d: float) -> String:
+	return "%s%.2f" % ["+" if d >= 0.0 else "-", absf(d)]
+
+
+## The Time Trial tags: line 1 "Lap n/N  Best t  Delta" (the gap to the best time so far), line 2 "Gold t  Delta".
+## A gap is the time on the clock against the time the chased lap had at the same place on the road.
+func _update_timing(force: bool) -> void:
+	var tr := stage.track
+	var circuit := _laps > 0
+	var started: bool = _circuit_progress[player].started if circuit else state == State.RACING
+	var elapsed := (race_time - _lap_start) if circuit else race_time
+	var station := fposmod(player.s, tr.length) if circuit else clampf(player.s - tr.start_s, 0.0, tr.finish_s - tr.start_s)
+	if started and state == State.RACING and not _lap_ref.is_empty():
+		var b := int(station / REF_BIN)
+		while _lap_ref_n <= b and _lap_ref_n < _lap_ref.size():
+			_lap_ref[_lap_ref_n] = elapsed
+			_lap_ref_n += 1
+	if not force and race_time < _timing_at:
+		return
+	_timing_at = race_time + 0.1
+	var saved := Game.best_time(stage_index)
+	var best_now := minf(_best_lap, saved) if saved >= 0.0 else (_best_lap if _best_lap < INF else -1.0)
+	var best_gap := ""
+	var best_kind := 0
+	var gold_gap := ""
+	var gold_kind := 0
+	if started and elapsed > 0.0 and state != State.DONE:
+		var chase := -1.0
+		if _best_lap < INF and (saved < 0.0 or _best_lap <= saved + 0.001):
+			chase = _ref_lookup(_best_ref, station, 1.0)
+		elif saved >= 0.0:
+			chase = _ref_lookup(_gold_ref, station, saved / maxf(medals[0], 0.01))
+		if chase >= 0.0:
+			var d := elapsed - chase
+			best_gap = _gap_text(d)
+			best_kind = 2 if d > 0.0 else 1
+		var gold := _ref_lookup(_gold_ref, station, 1.0)
+		if gold >= 0.0:
+			var dg := elapsed - gold
+			gold_gap = _gap_text(dg)
+			gold_kind = 2 if dg > 0.0 else 1
+	if best_gap == "" and best_now >= 0.0 and started:
+		best_gap = "--"
+	if circuit:
+		var lap_now := mini(int(_circuit_progress[player].completed) + 1, _laps)
+		hud.set_sub("Lap %d/%d   Best %s   Delta" % [lap_now, _laps, Game.fmt_time(best_now)], best_gap if best_gap != "" else "--", best_kind)
+	else:
+		hud.set_sub("Best %s   Delta" % Game.fmt_time(best_now), best_gap if best_gap != "" else "--", best_kind)
+	hud.set_sub2("Gold %s   Delta" % Game.fmt_time(medals[0]), gold_gap if gold_gap != "" else "--", gold_kind)
+
+
 func _update_hud() -> void:
 	hud.set_debug(_debug_text() if bool(Settings.g("debug_hud")) else "")
-	hud.set_time(race_time if state != State.DONE else player.finish_time)
+	if _tt_circuit():
+		# The clock shows the lap in progress (nothing before the first crossing of the line); after the run, the best lap.
+		var started: bool = _circuit_progress[player].started
+		hud.set_time(_best_lap if state == State.DONE and _best_lap < INF else (race_time - _lap_start if started else 0.0))
+		_update_timing(false)
+	else:
+		hud.set_time(race_time if state != State.DONE else player.finish_time)
+		if mode == Game.Mode.TIME_TRIAL and not attract:
+			_update_timing(false)
 	hud.set_speed(player.speed(), player.gear)
 	hud.pace.set_note(stage.track.next_note(player.s, 70.0), player.s)
 	var tr := stage.track
@@ -1486,13 +1675,26 @@ func _update_hud() -> void:
 		var total := tr.length * _laps if _laps > 0 else tr.finish_s - tr.start_s
 		marks.append([1.0 if c.finished else clampf(_race_distance(c) / total, 0.0, 1.0), col, c == player])
 	hud.strip.marks = marks
+	hud.strip.visible = bool(Settings.g("hud_progress")) and _laps == 0
 	hud.strip.queue_redraw()
+	var map_mode := Settings.minimap_mode()
+	var show_map := map_mode > 0 and _laps > 0 and not attract
+	hud.minimap.visible = show_map
+	if show_map:
+		hud.minimap.close = map_mode == 2
+		if not _minimap_ready:
+			_minimap_ready = true
+			hud.minimap.setup(tr)
+		var dots: Array = []
+		for c in cars:
+			dots.append([c.pos, c.stats["body"], c == player])
+		hud.minimap.set_cars(dots)
 	if mode != Game.Mode.TIME_TRIAL:
 		var pos := _positions().find(player) + 1
 		var lap := mini(int(_circuit_progress[player].completed) + 1, _laps) if _laps > 0 else 0
-		var lap_text := "  ·  Lap %d/%d" % [lap, _laps] if _laps > 0 else ""
+		var lap_text := "  Â·  Lap %d/%d" % [lap, _laps] if _laps > 0 else ""
 		hud.set_position_text("P%d/%d%s" % [pos, cars.size(), lap_text])
-	hud.set_joker(not tr.joker.is_empty() and not attract, player.joker_taken, player.lap + 1 >= _laps)
+	hud.set_joker(not tr.joker.is_empty() and not attract and not _tt_circuit(), player.joker_taken, player.lap + 1 >= _laps)
 	stage.set_lap_wear(player.lap + 1)
 	var wrong := player.vel.length() > 3.0 and player.vel.normalized().dot(tr.tang[player.track_i]) < -0.4
 	var lost := _off_track_time >= RECOVERY_WARNING and state == State.RACING
@@ -1501,7 +1703,7 @@ func _update_hud() -> void:
 	if lost and touch.visible:
 		hud.show_hint("")
 	elif lost:
-		hud.show_hint("Return to track in %ds  ·  Y / R to reset now" % seconds)
+		hud.show_hint("Return to track in %ds  Â·  Y / R to reset now" % seconds)
 	elif wrong:
 		hud.show_hint("WRONG WAY")
 	else:
@@ -1526,7 +1728,18 @@ func _results() -> Dictionary:
 		if player.finish_time <= medals[i]:
 			medal = i
 			break
-	return {"rows": rows, "player_time": player.finish_time, "medal": medal, "medals": medals, "stage": stage_index}
+	var player_time: float = player.finish_time
+	if _tt_circuit() and _best_lap < INF:
+		player_time = _best_lap
+		medal = 3
+		for i in 3:
+			if player_time <= medals[i]:
+				medal = i
+				break
+		for row: Dictionary in rows:
+			if row["player"]:
+				row["time"] = player_time
+	return {"rows": rows, "player_time": player_time, "medal": medal, "medals": medals, "stage": stage_index}
 
 
 func resume_input() -> void:

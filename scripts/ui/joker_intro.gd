@@ -1,73 +1,125 @@
 class_name JokerIntro
 extends Control
-## A short animated explainer shown the first time the Circuits section is opened: what the Joker lane is, that
-## every race must use it once, what it costs and what skipping it costs. Tap Skip or Next at any point.
+## The first-visit Joker explainer: three steps on a split screen. Left, a lit paper-craft model of a circuit with
+## callouts and stamps; right, a clipboard card with the rule. Tap Skip, Back or Next at any point.
 
 signal finished
 
 const STEPS := [
-	{"t": 0.0, "title": "Welcome to Rallycross",
-		"body": "Circuits are closed loops raced for 3 to 12 laps, side by side with your rivals."},
-	{"t": 4.0, "title": "The Joker lane",
-		"body": "Every circuit has one extra route, the Joker lane. It splits off the main track and rejoins it a little further on."},
-	{"t": 8.5, "title": "Take it once",
-		"body": "During the race you must drive through the Joker lane once, on any lap you choose. Stay in the lane until it rejoins the circuit."},
-	{"t": 13.0, "title": "It costs time",
-		"body": "The lane is longer, so using it costs a few seconds. Choose your moment: after a first-corner scrap, or when you are out of position."},
-	{"t": 17.5, "title": "Don't skip it",
-		"body": "Cross the line without using the Joker lane and 15 seconds are added to your time. Watch the Joker tag on screen."},
+	{"t": 0.0, "kicker": "RALLYCROSS 101", "title": "THE JOKER LANE", "badge": "1 EXTRA DETOUR",
+		"body": "Every circuit has one extra route. It splits off the main track and rejoins it a little further on.",
+		"note": "Must take it ONCE per race on any lap!", "timer": false},
+	{"t": 7.0, "kicker": "JOKER STRATEGY", "title": "PICK YOUR MOMENT", "badge": "",
+		"body": "The lane is longer, so using it costs a few seconds. Choose your moment: after a first-corner scrap, or when you are out of position.",
+		"note": "Clean air = faster lap times!\n- Co-Driver", "timer": true},
+	{"t": 14.0, "kicker": "FINAL RULE", "title": "DON'T SKIP IT!", "badge": "",
+		"body": "Cross the line without using the Joker lane and 15 seconds are added to your time. Watch the Joker tag on screen.",
+		"note": "JOKER: TO DO  →  JOKER: DONE!", "timer": false},
 ]
-const END_T := 22.0
+const END_T := 21.0
+const INK := Color("#2c2018")
 
 var _t := 0.0
 var _title: Label
 var _body: Label
-var _next: Button
-var _font: Font
+var _next: PaperButton
+var _prev: PaperButton
+var _kicker: Label
+var _dots: Control
+var _badge: Label
+var _badge_wrap: Control
+var _note: Label
+var _note_wrap: PanelContainer
+var _shown := -1
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	theme = PaperTheme.get_theme()
-	_font = PaperTheme.font()
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 10, 8))
+	# The right-hand clipboard card (44% of the width).
+	var card := PaperSheet.new(20)
+	card.deco = PaperSheet.Deco.BINDER
 	add_child(card)
-	card.anchor_left = 0.5
-	card.anchor_right = 1.0
-	card.anchor_top = 0.5
-	card.anchor_bottom = 0.5
-	card.offset_left = 20
-	card.offset_right = -40
-	card.offset_top = -150
-	card.offset_bottom = 150
+	card.anchor_left = 0.54
+	card.anchor_right = 0.975
+	card.anchor_top = 0.08
+	card.anchor_bottom = 0.93
+	card.offset_left = 0
+	card.offset_right = 0
+	card.offset_top = 0
+	card.offset_bottom = 0
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 12)
+	col.add_theme_constant_override("separation", 10)
 	card.add_child(col)
+	_kicker = Label.new()
+	_kicker.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	_kicker.add_theme_font_size_override("font_size", 24)
+	_kicker.add_theme_color_override("font_color", PaperCraft.RED)
+	col.add_child(_kicker)
 	_title = Label.new()
-	_title.add_theme_font_size_override("font_size", 36)
-	_title.add_theme_color_override("font_color", PaperTheme.ACCENT)
+	_title.add_theme_font_override("font", PaperCraft.font("cond", 900))
+	_title.add_theme_font_size_override("font_size", 56)
+	_title.add_theme_color_override("font_color", INK)
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_title)
+	_badge_wrap = PanelContainer.new()
+	_badge_wrap.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_badge_wrap.add_theme_stylebox_override("panel", PaperBox.make(PaperCraft.RED, PaperCraft.RED_DARK, {"radius": 5.0, "shadow": 0.6, "margins": Vector4(18, 6, 18, 8)}))
+	_badge = Label.new()
+	_badge.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	_badge.add_theme_font_size_override("font_size", 24)
+	_badge.add_theme_color_override("font_color", Color("#fff6e8"))
+	_badge_wrap.add_child(_badge)
+	col.add_child(_badge_wrap)
 	_body = Label.new()
-	_body.add_theme_font_size_override("font_size", 24)
-	_body.add_theme_color_override("font_color", PaperTheme.INK)
+	_body.add_theme_font_override("font", PaperCraft.font("body", 600))
+	_body.add_theme_font_size_override("font_size", 25)
+	_body.add_theme_color_override("font_color", INK)
 	_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_body.custom_minimum_size.x = 440
+	_body.custom_minimum_size.x = 380
 	col.add_child(_body)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_END
-	row.add_theme_constant_override("separation", 12)
-	col.add_child(row)
-	var skip := Button.new()
-	skip.text = "Skip"
+	_note_wrap = PanelContainer.new()
+	_note_wrap.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_note_wrap.add_theme_stylebox_override("panel", PaperBox.make(Color("#f7e585"), Color("#d9bf4c"), {"radius": 2.0, "shadow": 1.0, "fold": 20.0, "flap": Color("#e6cf5c"), "margins": Vector4(18, 12, 18, 12)}))
+	_note_wrap.rotation = deg_to_rad(-2.0)
+	_note = Label.new()
+	_note.add_theme_font_override("font", PaperCraft.font("hand", 700))
+	_note.add_theme_font_size_override("font_size", 30)
+	_note.add_theme_color_override("font_color", INK)
+	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_note.custom_minimum_size.x = 340
+	_note_wrap.add_child(_note)
+	col.add_child(_note_wrap)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(spacer)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 12)
+	col.add_child(foot)
+	var skip := PaperButton.new()
+	skip.text = "SKIP"
 	skip.pressed.connect(_finish)
-	row.add_child(skip)
-	_next = Button.new()
-	_next.text = "Next"
+	foot.add_child(skip)
+	_dots = Control.new()
+	_dots.custom_minimum_size = Vector2(90, 40)
+	_dots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dots.draw.connect(_draw_dots)
+	foot.add_child(_dots)
+	_prev = PaperButton.new()
+	_prev.text = "BACK"
+	_prev.pressed.connect(_back_step)
+	foot.add_child(_prev)
+	_next = PaperButton.new()
+	_next.text = "NEXT"
+	_next.primary = true
+	_next.custom_minimum_size.x = 170
 	_next.pressed.connect(_advance)
-	row.add_child(_next)
-	_set_step(0)
+	foot.add_child(_next)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--jstep="):
+			_t = float(STEPS[clampi(int(a.substr(8)), 0, STEPS.size() - 1)]["t"]) + 0.01
+	_set_step(_step_index())
 
 
 func _step_index() -> int:
@@ -79,9 +131,35 @@ func _step_index() -> int:
 
 
 func _set_step(i: int) -> void:
-	_title.text = String(STEPS[i]["title"])
-	_body.text = String(STEPS[i]["body"])
-	_next.text = "Let's race" if i == STEPS.size() - 1 else "Next"
+	_shown = i
+	var st: Dictionary = STEPS[i]
+	_kicker.text = "%s  ·  %d OF %d" % [st["kicker"], i + 1, STEPS.size()]
+	_title.text = String(st["title"])
+	_body.text = String(st["body"])
+	_note.text = String(st["note"])
+	_badge.text = String(st["badge"])
+	_badge_wrap.visible = String(st["badge"]) != ""
+	_next.text = "LET'S RACE" if i == STEPS.size() - 1 else "NEXT"
+	_prev.visible = i > 0
+	queue_redraw()
+	_dots.queue_redraw()
+
+
+func _back_step() -> void:
+	var i := _step_index()
+	if i <= 0:
+		return
+	Sfx.click()
+	_t = float(STEPS[i - 1]["t"]) + 0.01
+
+
+func _draw_dots() -> void:
+	var cur := _step_index()
+	var x0 := (_dots.size.x - 28.0 * (STEPS.size() - 1)) * 0.5
+	for k in STEPS.size():
+		var c := Vector2(x0 + 28.0 * k, _dots.size.y * 0.5)
+		_dots.draw_circle(c, 9.0 if k == cur else 6.5, PaperCraft.RED if k == cur else PaperCraft.KRAFT)
+		_dots.draw_arc(c, 9.0 if k == cur else 6.5, 0.0, TAU, 16, INK, 1.8, true)
 
 
 func _advance() -> void:
@@ -99,82 +177,18 @@ func _finish() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	var i := _step_index()
-	if _title.text != String(STEPS[i]["title"]):
-		_set_step(i)
-	if _t > END_T + 4.0:
+	if _t > END_T:
 		_t = float(STEPS[STEPS.size() - 1]["t"]) + 0.5   # hold on the last step until the player continues
-	queue_redraw()
+	var i := _step_index()
+	if i != _shown:
+		_set_step(i)
 
 
-# --- drawing: a real in-game overhead of Chalk Valley's Joker lane, with animated overlays -------------
+# --- drawing: the paper model on the left -----------------------------------------------------------------
 
-const LANE := [Vector2(1430, 915), Vector2(1250, 700), Vector2(1050, 480), Vector2(850, 300), Vector2(700, 190),
-	Vector2(560, 110), Vector2(450, 150), Vector2(415, 260)]
-var _bg: Texture2D = preload("res://ui/joker_overhead.png")
-
-
-func _to_screen(p: Vector2) -> Vector2:
-	var k := maxf(size.x / 1920.0, size.y / 1080.0)
-	return p * k + (size - Vector2(1920, 1080) * k) * 0.5
-
-
-func _lane_point(u: float) -> Vector2:
-	var f := clampf(u, 0.0, 1.0) * float(LANE.size() - 1)
-	var i := mini(int(f), LANE.size() - 2)
-	return _to_screen((LANE[i] as Vector2).lerp(LANE[i + 1], f - i))
+const CIRCUIT_DIAGRAM := preload("res://ui/joker_step_1.jpg")
 
 
 func _draw() -> void:
-	var w := size.x
-	var h := size.y
-	var k := maxf(w / 1920.0, h / 1080.0)
-	var tw := 1920.0 * k
-	var th := 1080.0 * k
-	draw_texture_rect(_bg, Rect2((size - Vector2(tw, th)) * 0.5, Vector2(tw, th)), false, Color(0.82, 0.78, 0.74))
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.1, 0.06, 0.12, 0.25))
-	var step_i := _step_index()
-	var lane := PackedVector2Array()
-	for q in LANE.size():
-		lane.append(_to_screen(LANE[q]))
-	var pulse := 0.5 + 0.5 * sin(_t * 5.0)
-	if step_i >= 1:
-		draw_polyline(lane, Color(0.23, 0.13, 0.05, 0.5), 30.0 * k, true)
-		var gold := Color("#f2c630")
-		gold.a = 0.45 + 0.4 * pulse if step_i == 1 else 0.85
-		draw_polyline(lane, gold, 16.0 * k, true)
-		# Chevrons flowing along the lane.
-		for c in 8:
-			var u := fposmod(_t * 0.18 + float(c) / 8.0, 1.0)
-			var a := _lane_point(u)
-			var b := _lane_point(u + 0.015)
-			var dir := (b - a).normalized()
-			var nrm := Vector2(-dir.y, dir.x)
-			var ch := PackedVector2Array([a + nrm * 8.0 * k, a + dir * 14.0 * k, a - nrm * 8.0 * k])
-			draw_polyline(ch, Color("#fff4d0"), 4.0 * k, true)
-	if step_i >= 1:
-		var tp := _lane_point(0.55) + Vector2(60, -60) * k
-		var tag := Rect2(tp, Vector2(180, 36) * k)
-		draw_rect(Rect2(tag.position + Vector2(3, 4), tag.size), PaperTheme.SHADOW)
-		draw_rect(tag, Color("#e8b04a"))
-		draw_rect(tag, PaperTheme.EDGE, false, 3.0)
-		draw_string(_font, tag.position + Vector2(14, 26) * k, "JOKER LANE", HORIZONTAL_ALIGNMENT_LEFT, -1, int(22.0 * k), PaperTheme.INK)
-	# The player's car: along the main road at first, then through the lane.
-	var cu := fposmod(_t * 0.09, 1.0)
-	var car_p := _to_screen(Vector2(1560, 1010).lerp(Vector2(1000, 520), cu)) if step_i < 2 else _lane_point(cu)
-	draw_circle(car_p + Vector2(2, 4), 13.0 * k, PaperTheme.SHADOW)
-	draw_circle(car_p, 13.0 * k, PaperTheme.ACCENT)
-	draw_circle(car_p, 13.0 * k, PaperTheme.EDGE, false, 3.0)
-	if step_i >= 3:
-		var states := ["JOKER: TO DO", "JOKER: NEEDED NOW", "JOKER: DONE"]
-		var colours := [Color("#8a5a12"), Color("#b0301f"), Color("#2e7a3a")]
-		var si := int(_t * 0.45) % 3 if step_i == 4 else 0
-		var box := Rect2(Vector2(40, h - 130), Vector2(330, 40))
-		draw_rect(Rect2(box.position + Vector2(3, 4), box.size), PaperTheme.SHADOW)
-		draw_rect(box, PaperTheme.CREAM)
-		draw_rect(box, PaperTheme.EDGE, false, 3.0)
-		draw_string(_font, box.position + Vector2(14, 29), String(states[si]), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, colours[si])
-	if step_i == 4:
-		var pen := Rect2(Vector2(40, h - 80), Vector2(330, 40))
-		draw_rect(pen, Color("#b0301f"))
-		draw_string(_font, pen.position + Vector2(14, 29), "+15 s if skipped", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("#fff3dc"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#ba9b75"))
+	draw_texture_rect(CIRCUIT_DIAGRAM, Rect2(Vector2.ZERO, Vector2(size.x * 0.53, size.y)), false)

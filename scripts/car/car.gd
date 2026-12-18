@@ -11,6 +11,7 @@ signal compressed(strength: float)
 signal splashed(strength: float)
 
 const BASE_TOP := 33.0
+const SPEED_BOOST := 1.1   # every car 10% faster: top speed, pull and the gear speeds that go with them
 const BASE_ACC := 14.5
 const BASE_MU := 17.0
 const BRAKE := 28.0
@@ -18,7 +19,6 @@ const BRAKE := 28.0
 const DISPLAY_KPH := 4.6
 const DISPLAY_MPH := 2.9
 const HANDBRAKE_DRAG := 3.6   # was 14: stopped the car faster than the pedal and killed powerslides
-const RADIUS := 1.55
 const GEAR_TORQUE := [1.0, 1.0, 0.88, 0.77, 0.69, 0.62]
 const GEARS := [0.0, 8.0, 14.0, 20.0, 26.0, 31.0]
 const GRAVITY := 22.0
@@ -36,6 +36,12 @@ var pos := Vector2.ZERO
 var h := 0.0
 var vel := Vector2.ZERO
 var yaw_rate := 0.0
+## Dune buggy only: 0..1 how far the inside wheels are off the ground in a corner taken too hard, and which side it leans to.
+var lean := 0.0
+var _lean_dir := 0.0
+var _lean_vis := 0.0
+## True while the bonnet or cockpit camera is riding on the body (set by the race): the buggy's lean is toned right down there.
+var mounted_view := false
 var throttle := 0.0
 var brake := 0.0
 var steer := 0.0
@@ -49,9 +55,20 @@ var on_road := true
 var slip := 0.0
 var v_long := 0.0
 var gear := 1
+var _arm_gear := 1
+var _flick_t := -1.0       # seconds into the driver's switch flick, or -1 when idle
+var _flick_next := 1.0 if OS.get_cmdline_user_args().has("--flick") else 20.0
+var _flick_up := false
+var _flick_kind := 0       # 0 random console flick, 1 the lights switch
+var _light_prev := -1      # lamps on/off last frame in the cockpit (-1 = not seen yet)
+var _lights_override := -1 # -1 follow the stage, 0 forced off, 1 forced on (the lights button)
+var _flick_done := false
+var _lever_t := 0.0   # seconds left of the hand-to-gear-lever reach
 var _transmission_ratio := 1.0
 var rpm := 900.0
 var acoustic_rpm := 900.0
+var _fan_speed := 0.0
+var _fan_angle := 0.0
 var finished := false
 var joker_taken := false   # rallycross: has used the Joker lane this race
 var lap := 0               # completed laps
@@ -91,8 +108,6 @@ var _has_prev_gh := false
 var _body: Node3D
 var _wheels: Array = []
 var _spin := 0.0
-var _dust: CPUParticles3D
-var _last_puddle := false
 var _contact: MeshInstance3D
 var _rival_engine: RecordedEngine
 
@@ -102,11 +117,16 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 	number = num
 	stage = stg
 	track = stg.track
+	era = CarEraProfile.for_stats(car_stats)
 	var compliant: bool = stg.def.loc_id in ["moor","canyon","gorge","pinewood","meadow","lakes","taiga"]
-	suspension_travel = (0.16 if compliant else 0.10) + 0.06*float(stats.offroad)
-	var m := CarModel.build(stats, num, mat)
+	suspension_travel = ((0.16 if compliant else 0.10) + 0.06*float(stats.offroad)) * float(era.travel_scale)
+	var m := CarModel.build(stats, num, mat, is_player)
 	add_child(m["root"])
 	_body = m["body"]
+	for part: Node in _body.get_children():
+		if part is MeshInstance3D:
+			_exterior_meshes.append(part)
+	_open_steering = is_player and CarModel.has_open_wheels(stats["style"])
 	_wheels = m["wheels"]
 	for wheel in _wheels:
 		_wheel_base.append(wheel.position)
@@ -114,13 +134,16 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 	half_wid = float(m["width"]) * 0.5
 	wheel_r = float(m["wheel_r"])
 	head_pos = m["head"]
+	_exterior_cabin = CarModel.exterior_cabin(stats.style, head_pos, mat)
+	_body.add_child(_exterior_cabin)
 	lamp_pos = m["lamp"]
 	model_root = m["root"]
 	_model = m
 	_mat = mat
+	if _mat is ShaderMaterial:
+		_mat.set_shader_parameter("rub_extent",Vector4.ZERO)
 	_make_contact()
-	_make_dust()
-	_make_tyre_smoke()
+	_make_exhaust()
 	_make_backfire()
 	_make_wheel_debris()
 	_make_dirt()
@@ -177,7 +200,7 @@ func _update_contact() -> void:
 			var offset := right * (uv.x - 0.5) * half_wid * 2.36 + forward * (uv.y - 0.5) * half_len * 2.16
 			var station := s + offset.dot(course)
 			var lateral := lat + offset.dot(normal)
-			var on_deck := absf(lateral) <= track.road_half_width(station) + 0.1
+			var on_deck := track.on_road_at(station, lateral, 0.1)
 			var surface_y := track.surface_height(pos + offset, station, lateral)
 			vertices.append(Vector3(offset.x, surface_y - ground + (Stage.ROAD_Y if on_deck else 0.0) + 0.035, offset.y))
 	_contact_mesh.clear_surfaces()
@@ -195,19 +218,22 @@ func _update_contact() -> void:
 ## Brake lights (bright red) and reversing lights (white): glowing lamp faces on the tail plus a
 ## small light that washes the road behind.
 var _brake_lamps: Array = []
+var _exterior_cabin: MeshInstance3D
+var _exterior_meshes: Array[MeshInstance3D] = []
 var _halos: Array = []
 var _wash_tail: MeshInstance3D   # lamp light lying on the road behind and ahead of the car (night and rain)
 var _wash_head: MeshInstance3D
 var _wash_wet := 0.0
-var _street_light: OmniLight3D
-var _street_t := 0.0
-var _street_target := 0.0
 var _rev_lamps: Array = []
 var _brake_light: OmniLight3D
 var _rev_light: OmniLight3D
 
 
+var _hopper_tail := false
+var _hopper_running := false
+
 func _make_rear_lamps() -> void:
+	_hopper_tail = _body.has_node("SandhopperChassis")
 	var lamp: Vector3 = _model["lamp"]
 	var y := lamp.y + 0.04
 	var z := -half_len - 0.03
@@ -223,6 +249,16 @@ func _make_rear_lamps() -> void:
 		var lens := Rect2(Vector2(xs*half_wid*0.68,y),Vector2(0.30,0.12))
 		if not _model.rear_lenses.is_empty():
 			lens = _model.rear_lenses[index]
+		if _hopper_tail:
+			# Match Tail_Lens and Tail_Amber in tools/blender/hopper_exterior.py.
+			lens = Rect2(xs * .509, .851, .163, .095)
+			z = -1.748
+		elif stats.style in ["scorpion","sandrail"]:
+			lens = Rect2(xs*.46,1.11,.21,.06)
+			z = -2.072
+		elif str(stats.style).begins_with("concept_"):
+			lens = Rect2(xs*.67,.48,.42,.05)
+			z = -2.323
 		var bm := BoxMesh.new()
 		bm.size = Vector3(lens.size.x*0.83, lens.size.y*0.78, 0.024)
 		var b := MeshInstance3D.new()
@@ -239,14 +275,20 @@ func _make_rear_lamps() -> void:
 		r.mesh = rm
 		r.material_override = white
 		r.position = Vector3(lens.position.x - signf(lens.position.x)*(lens.size.x*0.5+0.045),lens.position.y,z)
+		if _hopper_tail:
+			rm.size = Vector3(.129,.028,.012)
+			r.position = Vector3(xs * .509,.768,-1.759)
+		elif stats.style in ["scorpion","sandrail"] or str(stats.style).begins_with("concept_"):
+			rm.size = Vector3(.05,.036,.013)
+			r.position = Vector3(lens.position.x-xs*(lens.size.x*.5-.028),lens.position.y,z-.009)
 		r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		r.visible = false
 		_body.add_child(r)
 		_rev_lamps.append(r)
 	_brake_light = OmniLight3D.new()
 	_brake_light.light_color = Color("#ff3a24")
-	_brake_light.light_energy = 1.4
-	_brake_light.omni_range = 4.5
+	_brake_light.light_energy = .72
+	_brake_light.omni_range = 3.8
 	_brake_light.position = Vector3(0, y, z - 0.5)
 	_brake_light.visible = false
 	_body.add_child(_brake_light)
@@ -266,7 +308,9 @@ func _update_rear_lamps() -> void:
 	for b in _brake_lamps:
 		var ok: bool = not b.get_meta("broken", false)
 		rear_ok = rear_ok or ok
-		b.visible = braking and ok
+		b.visible = (braking or _hopper_running) and ok
+		if _hopper_tail and b.visible:
+			(b.material_override as StandardMaterial3D).albedo_color = Color(1,.16,.1) if braking else Color(.67,.045,.025)
 	for r in _rev_lamps:
 		r.visible = reversing and not r.get_meta("broken", false)
 	_brake_light.visible = braking and rear_ok
@@ -284,11 +328,6 @@ func set_low_view(on: bool) -> void:
 	if on == _low_view:
 		return
 	_low_view = on
-	if _dust:
-		_dust.scale_amount_min = _dust.get_meta("full_min") * (0.45 if on else 1.0)
-		_dust.scale_amount_max = _dust.get_meta("full_max") * (0.45 if on else 1.0)
-		_dust.amount = int(_dust.get_meta("full_count")) * (0.6 if on else 1.0)
-
 
 
 ## Grip of a surface patch under this car. Rallycross loose surfaces start the race watered (like
@@ -297,8 +336,21 @@ func set_low_view(on: bool) -> void:
 var _rx_grip := 1.0
 
 
+# Relative bite, extra rolling loss per second and lateral force retention.
+# Apply on top of each course's authored grip and drag.
+const LOOSE_RESPONSE := {
+	"mud": Vector3(.92,.035,.78), "deep snow": Vector3(.91,.085,.81),
+	"ice": Vector3(.78,.004,.62), "sand": Vector3(.95,.075,.82),
+	"gravel": Vector3(.98,.023,.90), "fine_gravel": Vector3(.99,.016,.93),
+	"coarse_gravel": Vector3(.96,.029,.86), "chalk": Vector3(.98,.019,.91),
+	"granite": Vector3(.98,.022,.89), "forest_dirt": Vector3(.97,.033,.88),
+	"clay": Vector3(.96,.037,.87), "ford": Vector3(.93,.06,.84)
+}
+
+
 func _patch_grip(patch: Dictionary, lateral: float) -> float:
-	var g := float(patch.get("grip", 1.0))
+	var response: Vector3 = LOOSE_RESPONSE.get(patch.get("kind",""), Vector3(1,0,1))
+	var g := float(patch.get("grip", 1.0)) * response.x
 	if not patch.get("rx", false) or patch["kind"] == "tarmac":
 		return g
 	var hw := track.road_half_width(s)
@@ -313,7 +365,6 @@ func _patch_grip(patch: Dictionary, lateral: float) -> float:
 
 ## Small dirt, gravel and snow flicked back by the driven wheels (subtle, and only on loose ground).
 var _debris: Array[CPUParticles3D] = []
-var _debris_color := Color(0, 0, 0, 0)
 
 
 func _make_wheel_debris() -> void:
@@ -352,23 +403,163 @@ func _make_wheel_debris() -> void:
 		var wp: Vector3 = _wheel_base[i]
 		p.position = Vector3(wp.x, wheel_r * 0.55, wp.z - wheel_r * 0.9)
 		_body.add_child(p)
+		p.set_meta("wheel", i)
 		_debris.append(p)
 
 
-## Colour of what the tyres are throwing, or alpha 0 on tarmac.
-func _loose_color() -> Color:
-	if patch_kind != "" and Rallycross.SURFACES.has(patch_kind):
-		return Color(0, 0, 0, 0) if patch_kind == "tarmac" else Color(Rallycross.SURFACES[patch_kind].color).darkened(0.1)
-	match patch_kind:
-		"mud": return Color("#5a4632")
-		"ice", "deep snow": return Color("#eef2f7")
-		"bare road": return Color("#8a8680")
-	if not on_road:
-		return Color(stage.def.pal.ground).darkened(0.35)
-	match stage.kind():
-		"snow": return Color("#eef2f7")
-		"rain": return Color("#5a4632")
-	return Color(stage.def.pal.road).darkened(0.12)
+const WATER_MIST := Color("#d2dce1")
+var _contacts := PackedStringArray(["road","road","road","road"])
+var _plumes: Array[Dictionary] = [{},{},{},{}]
+var _active_puffs: Array[CPUParticles3D] = [null,null,null,null]
+
+
+func _contact_material(i: int) -> String:
+	var label := wheel_surface[i]
+	var wp := _wheel_base[i]
+	var point := pos + fwd()*wp.z + right_axis()*wp.x
+	if stage.scenery:
+		for pd in stage.scenery.puddles:
+			if point.distance_squared_to(pd[0]) < float(pd[1])*float(pd[1]):
+				return "water"
+	var station := track.route_station(s + (point-pos).dot(track.tang[track_i]))
+	if label == "ford" or track.inside_ford(point,station):
+		return "water"
+	if label in ["road","verge"] and (stage.kind() == "snow" or int(Settings.g("season")) == 3):
+		return "deep snow"
+	if label == "road" and (track.rx or stage._tyre_kind() == "tarmac"):
+		return "tarmac"
+	return label
+
+
+func _surface_color(label: String) -> Color:
+	if label == "water":
+		return WATER_MIST
+	if label == "verge":
+		return Color(stage.def.pal.ground)
+	if track.rx and Rallycross.SURFACES.has(label):
+		return Color(Rallycross.SURFACES[label].color)
+	if label == "sand":
+		return Color(stage.def.pal.ground).lerp(Color("#e6b479"),.35)
+	if label in ["gravel","mud","ice","deep snow","bare road"]:
+		return stage.patch_color(label)
+	return Color(stage.def.pal.road)
+
+
+func _loose_color(i: int) -> Color:
+	var label := _contacts[i]
+	if label in ["tarmac","industrial","bare road","water","ice"]:
+		return Color.TRANSPARENT
+	return _surface_color(label)
+
+
+func landing_burst(strength: float) -> void:
+	for i in 4:
+		var label := _contact_material(i)
+		if label in ["tarmac","industrial","bare road"] and stage.kind() != "rain":
+			continue
+		var kind := "dust"
+		if label in ["water","mud"] or stage.kind() == "rain":
+			kind = "spray"
+		elif label in ["ice","deep snow"]:
+			kind = "snow"
+		var puff := Puffs.make(kind,_surface_color(label))
+		puff.emitting = false
+		puff.one_shot = true
+		puff.amount = maxi(3,roundi((5.+8.*strength)*float(Settings.g("particles"))))
+		puff.lifetime = .75
+		puff.explosiveness = .94
+		puff.scale_amount_min = .25
+		puff.scale_amount_max = .7
+		puff.spread = 48.
+		var wp := _wheel_base[i]
+		puff.direction = Vector3(signf(wp.x),.35,signf(wp.z))
+		puff.initial_velocity_max = 3.+4.*strength
+		add_child(puff)
+		puff.position = Vector3(wp.x,.1,wp.z)
+		puff.finished.connect(puff.queue_free)
+		puff.emitting = true
+
+
+func _update_plumes() -> void:
+	var spd := speed()
+	for i in 4:
+		var label := _contact_material(i)
+		_contacts[i] = label
+		var skid := clampf(maxf(slip,absf(axle_slip[i/2])),0.,1.)
+		if i >= 2:
+			skid = maxf(skid,handbrake)
+		var kind := "dust"
+		if label == "water":
+			kind = "spray"
+		elif label in ["deep snow","ice"]:
+			kind = "snow"
+		elif label == "mud":
+			kind = "mud"
+		elif stage.kind() == "rain":
+			kind = "spray"
+		elif label in ["tarmac","bare road","industrial"]:
+			kind = "smoke"
+		var intensity := smoothstep(1.,18.,spd) * (.52+.48*skid) + skid*.42*smoothstep(.5,5.,spd)
+		if kind == "smoke":
+			var spin := throttle > .85 and spd < 9. and (drive_split() > .2 if i < 2 else drive_split() < .8)
+			intensity *= 1. if spin or OS.get_cmdline_user_args().has("--smokedemo") else smoothstep(.22,.65,skid)
+		if label == "ice":
+			intensity *= .35
+		if label == "water":
+			intensity = smoothstep(.5,7.,spd)*(.85+.15*skid)
+		var on := intensity > .02 and not frozen and not airborne and wheel_load[i] > .025
+		var previous := _active_puffs[i]
+		if previous and (not on or previous != _plumes[i].get(kind)):
+			previous.emitting = false
+			_active_puffs[i] = null
+		if not on:
+			continue
+		var puff: CPUParticles3D = _plumes[i].get(kind)
+		if not puff:
+			# Separate pools let older spray settle when the tyre reaches dry ground.
+			puff = Puffs.make("spray" if kind == "mud" else kind,Color.WHITE)
+			var budget := 15 if is_player else 9
+			if kind != "smoke":
+				budget = 26 if is_player else 12
+				if kind in ["spray", "mud"]:
+					puff.lifetime = .82 if kind == "mud" else .95
+					puff.gravity.y = -5.5 if kind == "mud" else -3.8
+					puff.scale_amount_max = 1.05 if kind == "mud" else 1.35
+				else:
+					puff.lifetime = 1.35 if kind == "snow" else 1.8
+					puff.gravity.y = -.38 if kind == "snow" else .35
+					puff.scale_amount_max = 2.15
+				puff.scale_amount_curve = Puffs._curve([Vector2(0, .42), Vector2(.15, 1), Vector2(.65, .9), Vector2(1, .45)])
+				var ramp := puff.color_ramp
+				ramp.offsets = PackedFloat32Array([0., .07, .46, 1.])
+				ramp.set_color(1, Color(1, 1, 1, .68))
+				ramp.set_color(2, Color(1, 1, 1, .42))
+			puff.amount = maxi(4, roundi(budget * float(Settings.g("particles"))))
+			puff.randomness = .35
+			puff.emitting = false
+			puff.set_meta("size",puff.scale_amount_max)
+			add_child(puff)
+			_plumes[i][kind] = puff
+		var tint := _surface_color(label)
+		match kind:
+			"snow": tint = tint.lerp(Color("#edf6ff"),.82)
+			"spray": tint = tint.lerp(WATER_MIST,.82)
+			"smoke": tint = tint.lightened(.72)
+			"dust": tint = tint.lightened(.27)
+		tint.a = minf(1.,intensity)
+		puff.color = tint
+		var wp := _wheel_base[i]
+		puff.position = Vector3(wp.x,wheel_height[i]-y+.14,wp.z)
+		var smoke := kind == "smoke"
+		var size := float(puff.get_meta("size")) * lerpf(.5 if smoke else .65, 1., minf(intensity, 1.))
+		if _low_view:
+			size *= .52 if smoke else .72
+		puff.scale_amount_min = size * (.48 if smoke else .62)
+		puff.scale_amount_max = size
+		puff.direction = Vector3(signf(wp.x)*(.85 if label == "water" else .32), .58 if kind == "smoke" else 1.05,1. if v_long < 0 else -1.)
+		puff.initial_velocity_max = maxf(puff.initial_velocity_min,1.5+intensity*(4. if kind in ["spray","mud"] else 2.))
+		puff.emitting = true
+		_active_puffs[i] = puff
 
 
 ## Stones kicked up by the driven wheels fly, land on the road and bounce a couple of times before settling.
@@ -386,12 +577,14 @@ func _update_stones(delta: float) -> void:
 		for i in 10:
 			var n := MeshInstance3D.new()
 			n.mesh = _stone_mesh
+			n.material_override = sm.duplicate()
 			n.visible = false
 			n.top_level = true
 			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(n)
 			_stones.append({"node": n, "vel": Vector3.ZERO, "life": 0.0})
-	var col := _loose_color()
+	var wheel := int(_debris[Engine.get_physics_frames() % _debris.size()].get_meta("wheel")) if not _debris.is_empty() else 0
+	var col := _loose_color(wheel) if wheel_load[wheel] > .025 else Color.TRANSPARENT
 	var loose := col.a > 0.0 and absf(v_long) > 6.0 and not airborne and not frozen and not in_water and (throttle > 0.4 or slip > 0.3)
 	_stone_t -= delta
 	if loose and _stone_t <= 0.0:
@@ -399,8 +592,9 @@ func _update_stones(delta: float) -> void:
 		for st: Dictionary in _stones:
 			if st.life <= 0.0:
 				var n: MeshInstance3D = st.node
-				var side := -1.0 if randf() < 0.5 else 1.0
-				n.global_position = global_position + right_axis3() * side * (half_wid * 0.85) - fwd3() * (half_len * 0.75) + Vector3(0, 0.15, 0)
+				(n.material_override as StandardMaterial3D).albedo_color = col
+				var wp := _wheel_base[wheel]
+				n.global_position = global_position + right_axis3()*wp.x + fwd3()*wp.z + Vector3.UP*.15
 				n.visible = true
 				st.life = 1.6
 				st.vel = Vector3(vel.x, 0.0, vel.y) * 0.55 - fwd3() * randf_range(1.0, 3.0) + Vector3(randf_range(-2.0, 2.0), randf_range(2.5, 5.0), randf_range(-2.0, 2.0))
@@ -439,14 +633,12 @@ func right_axis3() -> Vector3:
 func _update_wheel_debris() -> void:
 	if _debris.is_empty():
 		return
-	var col := _loose_color()
-	var on := col.a > 0.0 and throttle > 0.25 and absf(v_long) > 3.0 and not airborne and not in_water and not frozen
-	if col != _debris_color and col.a > 0.0:
-		_debris_color = col
-		for p in _debris:
-			p.color = col
 	for p in _debris:
-		p.emitting = on
+		var i := int(p.get_meta("wheel"))
+		var col := _loose_color(i)
+		p.emitting = col.a > 0. and wheel_load[i] > .025 and throttle > .25 and speed() > 3. and not airborne and not frozen
+		if p.emitting:
+			p.color = col
 		p.speed_scale = clampf(0.7 + absf(v_long) / 30.0 + slip, 0.7, 1.8)
 
 
@@ -459,7 +651,9 @@ var _spark_t := 0.0
 var dirt := 0.0
 var dust_film := 0.0
 var _disc_heat := 0.0
-var _wheel_vis := 0.0   # smoothed steering shown on the cockpit wheel
+var _wheel_vis := 0.0
+var _wheel_vis_rate := 0.0
+var _open_steering := false
 var _disc_bloom: Array = []
 var _disc_glow: Array = []
 var _dirt_nodes: Array = []
@@ -472,11 +666,11 @@ func spark(at_world: Vector3, outward: Vector3) -> void:
 	if _sparks == null:
 		_sparks = CPUParticles3D.new()
 		_sparks.local_coords = false
-		var q := QuadMesh.new()
-		q.size = Vector2(0.11, 0.11)
+		var q := BoxMesh.new()
+		q.size = Vector3(.012,.105,.012)
+		_sparks.particle_flag_align_y = true
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		m.albedo_color = Color(1.0, 0.85, 0.4)
 		m.emission_enabled = true
 		m.emission = Color(1.0, 0.7, 0.2)
@@ -631,7 +825,7 @@ func _update_dirt(delta: float) -> void:
 	if mucky and speed() > 3.0 and not airborne:
 		dirt = minf(1.0, dirt + delta * 0.012 * clampf(speed() / 14.0, 0.0, 2.0))
 	# Dry loose ground (gravel, dirt, sand, off the road): a pale film of dust builds on the lower body instead.
-	var loose := _loose_color().a > 0.0 and stage.kind() != "rain" and stage.kind() != "snow"
+	var loose := _loose_color(2).a > 0.0 and stage.kind() != "rain" and stage.kind() != "snow"
 	if loose and not mucky and speed() > 6.0 and not airborne:
 		dust_film = minf(1.0, dust_film + delta * 0.01 * clampf(speed() / 16.0, 0.0, 2.0))
 	_update_brake_glow(delta)
@@ -639,7 +833,7 @@ func _update_dirt(delta: float) -> void:
 		return
 	var amount := maxf(dirt, dust_film * 0.8)
 	_sync_dirt_shader(amount, Color(0.30, 0.22, 0.14).lerp(Color(0.82, 0.74, 0.58), dust_film / maxf(dust_film + dirt, 0.001)))
-	var show := amount > 0.04
+	var show := amount > 0.04 and Settings.fx_level() == 0
 	for n: MeshInstance3D in _dirt_nodes:
 		n.visible = show
 	if show:
@@ -650,7 +844,6 @@ func _update_dirt(delta: float) -> void:
 
 # --- Tyre smoke and exhaust backfires -----------------------------------------------------------------------
 const BACKFIRE_STYLES := ["groupb_rwd", "quattro", "t16", "sixr4", "r5", "rally1", "wrc", "impreza", "integrale", "evo", "celica", "rally2", "pikes", "groups", "stratos", "m1", "cossie", "gt4"]
-var _tyre_smoke: Array[CPUParticles3D] = []
 var _flame: Node3D
 var _flame_t := 0.0
 var _flame_sparks: CPUParticles3D
@@ -660,58 +853,11 @@ var _bf_next := 0.0
 var _bf_cd := 0.0
 
 
-## Real tyre smoke only happens on hard, dry ground: tarmac and concrete. Loose surfaces throw dust, wet ground
-## throws spray and snow throws snow, which the other emitters already handle.
-func _hard_surface() -> bool:
-	if stage == null or stage.kind() != "dry" or not on_road:
-		return false
-	if track.rx:
-		return patch_kind == "" or patch_kind == "tarmac"
-	return false
-
-
 ## Fewer dust motes while the car sits on the grid or crawls: the extra emitter only spawns once it is moving
 ## (motes already in the air fade out over 1.6 s).
 func _update_beam_dust() -> void:
 	if _beam_dust_extra:
 		_beam_dust_extra.emitting = absf(v_long) > 5.0 and not frozen
-
-
-func _make_tyre_smoke() -> void:
-	if Settings.fx_level() < 1 or _wheels.size() < 4:
-		return
-	for i in 2:
-		var p := Puffs.make("smoke", Color(0.92, 0.92, 0.94), stage.wx["leak"])
-		p.amount = 26
-		p.lifetime = 2.1
-		p.direction = Vector3(0, 0.25, -1)
-		p.spread = 30.0
-		p.initial_velocity_min = 0.5
-		p.initial_velocity_max = 1.6
-		p.gravity = Vector3(0, 0.55, 0)
-		p.damping_min = 0.8
-		p.damping_max = 1.6
-		p.scale_amount_min = 0.8
-		p.scale_amount_max = 1.7
-		p.emitting = false
-		var wp: Vector3 = (_wheels[2 + i] as Node3D).position
-		p.position = Vector3(wp.x, 0.14, wp.z)
-		add_child(p)
-		_tyre_smoke.append(p)
-
-
-func _update_tyre_smoke() -> void:
-	if _tyre_smoke.is_empty():
-		return
-	var spd := absf(v_long)
-	var driven_spin := throttle > 0.85 and spd < 9.0 and str(stats.get("drive", "rwd")) != "fwd"
-	var sliding := slip > 0.34 or (handbrake > 0.5 and spd > 7.0) or driven_spin or OS.get_cmdline_user_args().has("--smokedemo")
-	var on := _hard_surface() and sliding and spd > 2.0 and not airborne and not in_water and not frozen
-	for p in _tyre_smoke:
-		p.emitting = on
-		p.speed_scale = clampf(0.8 + slip * 1.3, 0.8, 2.0)
-	if on and _dust:
-		_dust.emitting = false
 
 
 func _make_backfire() -> void:
@@ -846,29 +992,9 @@ func _update_backfire(delta: float) -> void:
 	_bf_prev_throttle = throttle
 
 
-func _make_dust() -> void:
-	var kind := stage.kind()
-	var pal: Dictionary = stage.def["pal"]
-	var leak: Color = stage.wx["leak"]
-	var col: Color
-	var k := "dust"
-	if kind == "snow":
-		col = Color(0.95, 0.96, 1.0)
-		k = "snow"
-	elif kind == "rain":
-		col = Color(pal["road"]).lerp(Color(0.8, 0.84, 0.88), 0.55)
-		k = "spray"
-	else:
-		col = Color(pal["road"]).lightened(0.5)
-	col = col.lerp(Color(stats["body"]), 0.16)   # tyre smoke and dust pick up a hint of the car's colour
-	_dust = Puffs.make(k, col, leak)
-	_dust.set_meta("full_min",_dust.scale_amount_min)
-	_dust.set_meta("full_max",_dust.scale_amount_max)
-	_dust.set_meta("full_count",_dust.amount)
-	_dust.emitting = false
-	_dust.position = Vector3(0, 0.3, -half_len)
-	add_child(_dust)
-	_smoke = Puffs.make("exhaust", Color(0.55, 0.53, 0.52), leak)
+func _make_exhaust() -> void:
+	var cold := stage.kind() == "snow" or int(Settings.g("season")) == 3
+	_smoke = Puffs.make("exhaust", Color("#e3e9f2") if cold else Color("#bdbdbd"))
 	_smoke.emitting = false
 	# Smoke comes out of the exhaust tip the model actually has.
 	_smoke.position = _model.get("exhaust", Vector3(-0.45, 0.3, -half_len - 0.1))
@@ -877,7 +1003,6 @@ func _make_dust() -> void:
 
 var _smoke: CPUParticles3D
 var _spray: CPUParticles3D
-var _bow_wakes: Array[CPUParticles3D] = []
 var _ford_depth := 0.0
 var _smoke_t := 0.0
 
@@ -885,7 +1010,7 @@ var _smoke_t := 0.0
 ## A big volumetric burst of water when driving through a splash.
 func spray(v: float) -> void:
 	if _spray == null:
-		_spray = Puffs.make("splash", Color("#dde7ec"), stage.wx["leak"])
+		_spray = Puffs.make("splash", WATER_MIST)
 		_spray.set_meta("full_min", _spray.scale_amount_min)
 		_spray.set_meta("full_max", _spray.scale_amount_max)
 		_spray.position = Vector3(0, 0.3, 0.6)
@@ -930,6 +1055,7 @@ func _update_wake(delta: float) -> void:
 	if _wake_node == null:
 		_wake_mat = ShaderMaterial.new()
 		_wake_mat.shader = preload("res://shaders/wake_trail.gdshader")
+		_wake_mat.set_shader_parameter("foam_tex", preload("res://assets/textures/fx_foam.png"))
 		var pm := PlaneMesh.new()
 		pm.size = Vector2(120, 120)
 		_wake_node = MeshInstance3D.new()
@@ -993,14 +1119,15 @@ func _crown(v: float) -> void:
 		var cyl := CylinderMesh.new()
 		cyl.top_radius = 1.0
 		cyl.bottom_radius = 0.55
-		cyl.height = 0.5
-		cyl.radial_segments = 14
+		cyl.height = 0.8
+		cyl.radial_segments = 32
 		cyl.rings = 1
 		cyl.cap_top = false
 		cyl.cap_bottom = false
 		var sm := StandardMaterial3D.new()
 		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		sm.albedo_color = Color(0.92, 0.97, 1.0, 0.0)
+		sm.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
+		sm.albedo_texture = preload("res://assets/textures/fx_crown.png")   # Blender-baked lip of water fingers, streaks and flung droplets
 		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
 		sm.disable_fog = true
@@ -1023,9 +1150,11 @@ func _crown(v: float) -> void:
 		_crown_tween.kill()
 	_crown_sheet.visible = true
 	_crown_sheet.scale = Vector3(0.5, 0.4, 0.5) * k
-	mat.albedo_color.a = 0.5
+	_crown_sheet.position.y = 0.06 + 0.4 * 0.4 * k   # stands on the water: the sheet grows upward, not both ways
+	mat.albedo_color.a = 0.9
 	_crown_tween = create_tween().set_parallel(true)
 	_crown_tween.tween_property(_crown_sheet, "scale", Vector3(1.9, 1.5, 1.9) * k, 0.42).set_ease(Tween.EASE_OUT)
+	_crown_tween.tween_property(_crown_sheet, "position:y", 0.06 + 0.4 * 1.5 * k, 0.42).set_ease(Tween.EASE_OUT)
 	_crown_tween.tween_property(mat, "albedo_color:a", 0.0, 0.42)
 	_crown_tween.chain().tween_callback(func(): _crown_sheet.visible = false)
 
@@ -1037,11 +1166,18 @@ func exhaust_puff(dur := 0.25) -> void:
 
 ## Headlights (and a little red tail glow) for dusk and night. Only the player's beam casts
 ## shadows, to keep phones fast.
+var _lamps_night := false   # the headlamps were built at night strength (so their level scales down by day)
+
+
 func enable_lights(shadows: bool, night := false) -> void:
+	if not _lights.is_empty():
+		return   # already built: never stack a second set of lamps
+	_lamps_night = night
 	# Two dipped-beam headlamps: a wide, soft-edged spread that lights the road ahead and the verges,
 	# brightest close in and fading with distance (no hard central hot-spot).
 	var lamp: Vector3 = _model["lamp"]
 	var mounts: PackedVector3Array = _model.beam_mounts
+	var shadow_given := false
 	for i in mounts.size():
 		var mount := mounts[i]
 		var main_lens := mount.z >= half_len - 0.10
@@ -1054,13 +1190,33 @@ func enable_lights(shadows: bool, night := false) -> void:
 		sl.spot_attenuation = 0.85 if night else 1.4
 		# A shadow-casting spot light renders the scene again. Dusk and rain beams are short and soft, so only a night beam in
 		# the dry or snow casts shadows (the cost breakdown showed the extra passes took roughly half the frame rate in rain).
-		var beam_shadow := shadows and night and stage.kind() != "rain"
-		sl.shadow_enabled = beam_shadow and main_lens and (i == 0 or (i > 0 and mount.x*mounts[i-1].x < 0))
+		var beam_shadow := shadows and night and stage.kind() != "rain" and not Settings.no_shadow_lights()
+		# One shadow map serves both lamps: they sit about a metre apart and throw near-identical shadows, and a second
+		# shadow pass cost roughly three times the first in testing.
+		sl.shadow_enabled = beam_shadow and main_lens and not shadow_given
+		shadow_given = shadow_given or sl.shadow_enabled
+		if sl.shadow_enabled:
+			# The shadowed lamp only reaches the near road: its shadow map then holds the few props within about 26 m
+			# instead of every tree down a 72 m cone. The other lamp carries the long throw (boosted below).
+			sl.spot_range = SHADOW_LAMP_RANGE
+			sl.light_energy *= 0.75
+			sl.set_meta("near_lamp", true)
 		sl.shadow_bias = 0.08
 		sl.position = mount
 		sl.rotation = Vector3(-0.085, PI + signf(mount.x)*0.035, 0.0)
 		_body.add_child(sl)
 		_lights.append(sl)
+	var pods := night and Settings.fx_level() >= 2 and str(stats.get("style", "")) in POD_STYLES
+	for node in _lights:
+		var beam := node as SpotLight3D
+		if beam == null or beam.has_meta("near_lamp") or beam.position.z < half_len - 0.10:
+			continue
+		if shadow_given:
+			beam.light_energy *= 1.45   # the long-throw lamp makes up for the shadowed lamp's shorter reach
+		if pods:
+			# Roof/bumper spot pods add reach to the main beam instead of being two more 105 m lights of their own.
+			beam.spot_range = POD_BEAM_RANGE
+			beam.light_energy *= 1.3
 	if Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--nodust") and stage.kind() == "dry":
 		_make_headlight_dust(lamp, night)
 	if LightHalo.enabled():
@@ -1081,14 +1237,14 @@ func enable_lights(shadows: bool, night := false) -> void:
 		_wash_tail = LightHalo.road_wash(Color("#ff2a1a"), half_wid * 2.0 + 1.4, 4.2, 0.30 * wet)
 		_wash_tail.position = Vector3(0, 0.03, -half_len - 1.4)
 		_body.add_child(_wash_tail)
-		_wash_head = LightHalo.road_wash(Color("#ffe8c0"), 4.2, 9.0, 0.22 * wet)
-		_wash_head.position = Vector3(0, 0.03, half_len + 5.0)
+		_wash_head = LightHalo.beam_pool(Color("#ffe8c0"), 9.0, 22.0, 0.30 * wet)
+		_wash_head.position = Vector3(0, 0.03, half_len + 11.0)
 		_body.add_child(_wash_head)
 		_wash_wet = wet
 	if LightHalo.enabled():
 		_make_beam_cones(mounts)
 		_update_beam_cones(1.0 if night else 0.0)
-	if night and Settings.fx_level() >= 2 and str(stats.get("style", "")) in POD_STYLES:
+	if pods:
 		_make_pod_lamps(lamp)
 	if night and Settings.fx_level() >= 1:
 		var under := OmniLight3D.new()
@@ -1098,15 +1254,6 @@ func enable_lights(shadows: bool, night := false) -> void:
 		under.position = Vector3(0, 0.12, 0)
 		_body.add_child(under)
 		_lights.append(under)
-	# Light from street and track lamps falls on the car as it passes beneath them.
-	_street_light = OmniLight3D.new()
-	_street_light.light_color = Color("#ffd9a0")
-	_street_light.light_energy = 0.0
-	_street_light.omni_range = 7.5
-	_street_light.omni_attenuation = 0.8
-	_street_light.position = Vector3(0, 3.4, 0)
-	_street_light.visible = false
-	_body.add_child(_street_light)
 	var tail := OmniLight3D.new()
 	tail.light_color = Color("#ff5a3a")
 	tail.light_energy = 0.7
@@ -1116,6 +1263,8 @@ func enable_lights(shadows: bool, night := false) -> void:
 	_lights.append(tail)
 
 
+const SHADOW_LAMP_RANGE := 26.0   # m: how far the one shadow-casting headlamp reaches
+const POD_BEAM_RANGE := 100.0     # m: main beam reach on cars with spot pods (the pods themselves are glow only)
 const POD_STYLES := ["quattro", "stratos", "groupb_rwd", "t16", "integrale", "evo", "impreza", "wrc", "rally1", "rally2", "groups", "escort", "cossie", "e36", "gtv6", "m1", "capri"]
 var _beam_cones: Array = []
 var _beam_cone_mat: ShaderMaterial
@@ -1166,7 +1315,12 @@ func _update_beam_cones(level: float) -> void:
 		return
 	var kind := stage.kind() if stage != null else "dry"
 	var air := 0.95 if kind == "rain" else (0.8 if kind == "snow" else (0.30 if stage != null and stage.tod > 0 else 0.20))
-	_beam_cone_mat.set_shader_parameter("k", 1.0 if OS.get_cmdline_user_args().has("--cone") else smoothstep(0.12, 0.7, level) * air)
+	var k := 1.0 if OS.get_cmdline_user_args().has("--cone") else smoothstep(0.12, 0.7, level) * air
+	_beam_cone_mat.set_shader_parameter("k", k)
+	# A beam too faint to see (clear air in a daytime lights-on) is not drawn at all: it is two long blended cones across the view.
+	var drawn := k > 0.03
+	for cone in _beam_cones:
+		cone.visible = drawn and _lamp_power(cone) > .36
 
 
 ## Rally driving lamps: a pair of narrow, long-range spots with their own glow, for the cars that carry them.
@@ -1201,17 +1355,7 @@ func _make_pod_lamps(lamp: Vector3) -> void:
 		lens.position = at + Vector3(0, 0, 0.065)
 		lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_body.add_child(lens)
-		var sl := SpotLight3D.new()
-		sl.light_color = Color("#fff0d4")
-		sl.light_energy = 9.0
-		sl.spot_range = 105.0
-		sl.spot_angle = 9.0
-		sl.spot_angle_attenuation = 1.6
-		sl.shadow_enabled = false
-		sl.position = at + Vector3(0, 0, 0.08)
-		sl.rotation = Vector3(-0.05, PI - sx * 0.01, 0.0)
-		_body.add_child(sl)
-		_lights.append(sl)
+		# No real light here: the main beam takes the pods' extra reach (see enable_lights); the lens and glow remain.
 		if LightHalo.enabled():
 			var hl := LightHalo.make(Color("#fff4dc"), 1.2, 0.8)
 			hl.position = at + Vector3(0, 0, 0.1)
@@ -1231,6 +1375,7 @@ func enable_rival_lights() -> void:
 			continue
 		var hl := LightHalo.make(Color("#fff0d0"), 1.7, 0.85)
 		hl.position = mount + Vector3(0, 0, 0.14)
+		hl.set_meta("head",true)
 		_body.add_child(hl)
 		_halos.append(hl)
 	var lamp: Vector3 = _model["lamp"]
@@ -1305,10 +1450,49 @@ func _build_beam_dust(lamp: Vector3, night: bool, count: int) -> CPUParticles3D:
 	return p
 
 
+## What the driver has set: while a press is under way this is the lamps' coming state, so the on-screen button follows at once.
+func lights_on() -> bool:
+	return _pending_on if _has_pending else _last_level > 0.12
+
+
+## The on-screen lights button: flips the headlamps against what they are doing now. Daylight stages have no lamps built, so
+## they are made on demand. In the cockpit the driver reaches for the switch and the lamps change as the hand lands on it.
+func toggle_headlights() -> bool:
+	var turn_on := not lights_on()
+	_lights_override = 1 if turn_on else 0
+	if turn_on and _lights.is_empty() and stage != null:
+		enable_lights(false, stage.tod == 2)
+	set_headlight_level(stage.car_lamp_level() if stage != null else 0.0)
+	return turn_on
+
+
+var _has_pending := false      # lamps waiting for the driver's hand to reach the switch
+var _pending_on := false
+var _pending_raw := 0.0
+
+
 func set_headlight_level(raw_level: float) -> void:
+	if _lights_override == 0:
+		raw_level = 0.0
+	elif _lights_override == 1:
+		# Forced on in daylight. Lamps built for night run hard, so a daytime switch-on is a modest 30 percent of that.
+		raw_level = maxf(raw_level, 0.3 if _lamps_night else 1.0)
+	var want_on := raw_level >= 0.12
+	if want_on != (_last_level > 0.12) and _light_prev >= 0 and not _cockpit.is_empty() and _cockpit["root"].visible:
+		# Cockpit view: hold the change until the hand has pressed the switch (see the cockpit block in _process).
+		_has_pending = true
+		_pending_on = want_on
+		_pending_raw = raw_level
+		return
+	_has_pending = false
+	_apply_headlight_level(raw_level)
+
+
+func _apply_headlight_level(raw_level: float) -> void:
 	# Headlights are for dusk and night: in the daylight part of a time-of-day journey they stay off, so a night-strength
 	# lamp a metre or two in front of the cockpit camera cannot flood the hood and the road.
 	var level := 0.0 if raw_level < 0.12 else raw_level
+	_hopper_running = _hopper_tail and level > 0.0
 	if _beam_dust:
 		_beam_dust.visible = level > 0.05
 		_beam_dust_extra.visible = level > 0.05
@@ -1317,9 +1501,12 @@ func set_headlight_level(raw_level: float) -> void:
 		var light := node as Light3D
 		if not light.has_meta("full_energy"):
 			light.set_meta("full_energy", light.light_energy)
-		light.visible = level > 0.004 and not light.get_meta("broken", false)
-		light.light_energy = float(light.get_meta("full_energy")) * level
+		light.visible = level > 0.004 and not light.get_meta("broken", false) and bool(Settings.g("car_real_lights"))
+		light.light_energy = float(light.get_meta("full_energy")) * level * (_lamp_power(light) if light is SpotLight3D else 1.)
 	_last_level = level
+	_apply_test_switches()
+	for cone in _beam_cones:
+		cone.visible = _lamp_power(cone)>.36
 	_update_beam_cones(level)
 	_apply_halos()
 
@@ -1347,8 +1534,9 @@ func _apply_halos() -> void:
 	for i in _halos.size():
 		var h := _halos[i] as Node3D
 		var own_headlight := h.has_meta("head") and _ground_view
-		h.visible = _last_level > 0.12 and not own_headlight and not h.get_meta("broken", false)
-		h.scale = Vector3.ONE * lerpf(0.35, 1.0, k)
+		var power := _lamp_power(h) if h.has_meta("head") else 1.
+		h.visible = power>.12 and _last_level > 0.12 and not own_headlight and not h.get_meta("broken", false)
+		h.scale = Vector3.ONE * lerpf(0.35, 1.0, k) * maxf(.001,power)
 
 
 ## Sync the visible car to the physics state now (before the camera follows it), so fast-moving
@@ -1368,55 +1556,357 @@ func damage_level() -> int:
 	return _damage_count
 
 
-## A bumper or mirror torn off in a hard hit tumbles away (visual only; the car keeps its shape).
-## Tear off the bumper or mirror nearest the hit: it disappears from the car and tumbles away.
-func _tear_off(side_hit: bool, x: float, z: float) -> void:
-	var det: Dictionary = _model.get("detach", {})
-	var key := ""
-	if side_hit:
-		key = "mr" if x > 0.0 else "ml"
-	else:
-		key = "bf" if z > 0.0 else "br"
-	if not det.has(key):
-		return
-	var node: MeshInstance3D = det[key]
-	if not node.visible:
-		# Already gone: the other bumper or mirror goes next.
-		key = {"bf": "br", "br": "bf", "ml": "mr", "mr": "ml"}[key]
-		if not det.has(key):
-			return
-		node = det[key]
-		if not node.visible:
-			return
-	node.visible = false
-	var out := Vector3.ZERO
-	var size := Vector3(0.9, 0.12, 0.2)
-	var col := Color("#d8d4cc")
-	if key == "ml" or key == "mr":
-		out = right_axis3() * (1.0 if key == "mr" else -1.0)
-		size = Vector3(0.18, 0.16, 0.12)
-		col = Color("#2b2b2e")
-	else:
-		out = fwd3() * (1.0 if key == "bf" else -1.0)
-	var at := global_position + out * (half_len if key.begins_with("b") else half_wid) + Vector3(0, 0.45, 0)
-	_throw_part(at, out, col, size)
+# Glass keeps its original counter. Repeated solver contacts count once per zone.
+# One lazily allocated texture per rubbed vehicle. Four strips store the two
+# flanks, nose and tail. RGB is transferred paint, alpha is abrasion depth.
+var _paint_map: Image
+var _paint_texture: ImageTexture
+var _last_paint := -1.
+var _paint_strokes := 0
 
 
-func _throw_part(at_world: Vector3, outward: Vector3, colour: Color, size: Vector3) -> void:
-	if Settings.fx_level() < 1 or _parts.size() > 6:
+func scrape_paint(at: Vector2, inward: Vector2, relative: Vector2, strength: float, tint: Color) -> void:
+	if not Settings.g("visual_damage") or _impact_clock-_last_paint < .115 or not _mat is ShaderMaterial:
 		return
+	var slide := absf(relative.dot(inward.orthogonal()))
+	if strength < 2. and slide < 3.:
+		return
+	var side := absf(inward.dot(right_axis())) > .75
+	var along := fwd() if side else right_axis()
+	var sign_out := -inward.dot(right_axis() if side else fwd())
+	var face := (0 if side else 2) + (1 if sign_out>0. else 0)
+	var extent := half_len if side else half_wid
+	var center := (at-pos).dot(along)
+	# Corner support chooses an extreme point even on a nearly parallel wall.
+	center *= 1.-smoothstep(.87,.998,absf(sign_out)) if side else 1.
+	var direction := -signf(relative.dot(along))
+	if direction==0.:
+		direction = 1.
+	var span := clampf(.14+slide*.043+strength*.017,.20,extent*1.15)
+	var force := clampf(.13+strength*.025+slide*.005,.18,.67)
+	_last_paint = _impact_clock
+	_paint_strokes += 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = number*719+face*67+_paint_strokes*104729
+	if not _paint_map:
+		var resolution := 512 if is_player and Settings.fx_level()>=2 else 256
+		_paint_map = Image.create(resolution,256,false,Image.FORMAT_RGBA8)
+		_paint_map.fill(Color(0,0,0,0))
+	var width := _paint_map.get_width()
+	var scale := width/(extent*2.3)
+	var start := clampf(center-direction*span*.35,-extent,extent)
+	var p := CarModel.shape(stats.style)
+	var height: float = p.ride+p.low*.5
+	var base := (34. if side else 24.)+rng.randf_range(-4.,4.)
+	var slope := rng.randf_range(-3.,3.)
+	var paint := tint.srgb_to_linear()
+	for lane in range(2+int(force*5.)):
+		var length := maxi(3,int(scale*span*rng.randf_range(.38,1.)))
+		var x0 := width*.5+(start+direction*span*rng.randf_range(-.13,.32))*scale
+		var y0 := base+rng.randf_range(-7.,7.)
+		var depth := force*rng.randf_range(.54,1.05)
+		for k in length:
+			var t := float(k)/length
+			var x := int(x0+direction*k)
+			if x<0 or x>=width or rng.randf()<.025+t*t*.28:
+				continue
+			var y := face*64+clampi(roundi(y0+slope*t+rng.randf_range(-.12,.12)),1,62)
+			var old := _paint_map.get_pixel(x,y)
+			var cut := depth*smoothstep(0.,.08,t)*(1.-t*.68)*rng.randf_range(.89,1.11)
+			if cut < .025:
+				continue
+			paint.a = minf(1.,maxf(old.a,cut)+minf(old.a,cut)*.48)
+			_paint_map.set_pixel(x,y,Color(paint.r*paint.a,paint.g*paint.a,paint.b*paint.a,paint.a))
+	if _paint_texture:
+		_paint_texture.update(_paint_map)
+	else:
+		_paint_texture = ImageTexture.create_from_image(_paint_map)
+		_mat.set_shader_parameter("rub_map",_paint_texture)
+		# A buggy's painted tub sits well inside its exposed wheels.
+		var flank_min := .48 if stats.style in ["buggy","scorpion","sandrail"] else .68
+		_mat.set_shader_parameter("rub_extent",Vector4(half_wid,half_len,height,flank_min))
+		preload("res://scripts/car/hopper_exterior.gd").sync_finish(_mat)
+
+
+var _lamp_hits := {}
+var _dragging: Array[LooseMount] = []
+
+
+func _mechanical_hit(zone: String, state: Dictionary, x: float) -> void:
+	if zone not in ["front","rear"] or state.hits<4 or state.load<47.:
+		return
+	var front := zone=="front"
+	if front and absf(x)>half_wid*.29:
+		var side := signf(x)
+		_lamp_hits[side] = int(_lamp_hits.get(side,0))+1
+	var mount := _mounts.get("bf" if front else "br") as LooseMount
+	if mount and mount not in _dragging and not mount.node.has_meta("lost"):
+		var box := (mount.node as MeshInstance3D).mesh.get_aabb()
+		var drop := (box.position.y-.008)/maxf(.01,box.size.x*.89)
+		mount.travel = signf(mount.travel)*asin(clampf(drop,0.,.38))
+		_dragging.append(mount)
+
+
+func _lamp_power(node: Node3D) -> float:
+	if _lamp_hits.is_empty() or not Settings.g("visual_damage"):
+		return 1.
+	var side := signf(node.position.x)
+	var hits := int(_lamp_hits.get(side,0))
+	if hits==0:
+		return 1.
+	if hits>=3:
+		return 0.
+	var phase := fmod(_impact_clock+side*.67+1.,3.85)
+	var dip := maxf(1.-absf(phase-.45)/.16,1.-absf(phase-1.01)/.08)
+	return 1.-smoothstep(0.,1.,dip)*(.75 if hits==1 else .96)
+
+
+func _update_mechanical() -> void:
+	var enabled := bool(Settings.g("visual_damage"))
+	if not _lamp_hits.is_empty():
+		_apply_headlight_level(_last_level)   # refresh the lamps for damage only: never disturbs a pending switch press
+	if not enabled or airborne or speed()<6. or _spark_t>0.:
+		return
+	for mount in _dragging:
+		if mount.node.has_meta("lost") or mount.amount<.82:
+			continue
+		var box := (mount.node as MeshInstance3D).mesh.get_aabb()
+		var lip := box.get_center()
+		lip.x = box.end.x if mount.travel<0. else box.position.x
+		lip.y = box.position.y
+		var contact := mount.node.to_global(lip)
+		if to_local(contact).y<.055:
+			spark(contact,Vector3(-vel.x,0.,-vel.y).normalized())
+			break
+
+
+var _impact_clock := 0.
+var _zone_hits := {}
+var body_dents := 0
+var loose_panels := {}
+# A damaged mount rotates around the remaining fastener in body space.
+# The original flap keeps its own local airbrake pivot underneath this node.
+class LooseMount:
+	var node: Node3D
+	var pivot: Vector3
+	var travel: float
+	var wing: bool
+	var amount := 0.
+	var rate := 4.
+	var phase := 0.
+
+	func tick(dt: float, speed: float, shock: float) -> void:
+		phase = fmod(phase+dt*lerpf(9.,18.,minf(speed/40.,1.)),TAU)
+		var air := smoothstep(0.,40.,speed)
+		var vibration := sin(phase)*(.16*air+.2*minf(1.,shock*.3))
+		var target := (.45+.34*air if wing else .82-.12*air)+vibration
+		var remaining := minf(.1,dt)
+		while remaining>0.:
+			var step := minf(remaining,.012)
+			rate += ((target-amount)*140.-rate*8.)*step
+			amount = clampf(amount+rate*step,0.,1.)
+			remaining -= step
+		var turn := Basis(Vector3.BACK,travel*amount)
+		if not wing:
+			turn = Basis(Vector3.UP,signf(pivot.z*travel)*.055*amount)*turn
+		node.transform = Transform3D(turn,pivot-turn*pivot)
+
+
+var _mounts := {}
+var _wing_skin: PanelCut
+
+
+func _loosen_trim(zone: String, x: float) -> void:
+	var rear := zone=="rear"
+	var side := 1. if x>=0. else -1.
+	var key := "br" if rear else "bf"
+	var bumper := _model.detach.get(key) as MeshInstance3D
+	if bumper and not _mounts.has(key):
+		if stats.style=="classic":
+			# The Ventura has independent chrome overriders. Keep the unhit
+			# half on its original bracket, with its own body-space transform.
+			var half := PanelCut.new()
+			half.blade = true
+			half.bounds = AABB(Vector3(0. if side>0. else -2.,0.,-3.),Vector3(2.,2.,6.))
+			half.material_override = bumper.material_override
+			bumper.mesh = half.cut(bumper.mesh)
+			bumper.remove_meta("rest_shape")
+			_body.add_child(half)
+			bumper = half
+		var box := bumper.mesh.get_aabb()
+		var mount := LooseMount.new()
+		mount.node = bumper
+		mount.pivot = box.get_center()
+		mount.pivot.x -= side*box.size.x*.39
+		# Leave ground clearance at full extension, including the bottom lip.
+		mount.travel = -side*clampf((box.position.y-.075)/maxf(box.size.x*.89,.01),0.,.24)
+		_mounts[key] = mount
+	var flaps: Array = _model.get("flaps",[])
+	if not rear or _mounts.has("wing"):
+		return
+	if stats.style in ["concept_apex","concept_halo","concept_aurelia","concept_wedge"]:
+		var aero := LooseMount.new()
+		aero.wing = true
+		aero.pivot = Vector3(-side*.56,1.055,-1.98)
+		aero.travel = side*.13
+		_wing_skin = PanelCut.new()
+		_wing_skin.blade = true
+		_wing_skin.bounds = AABB(Vector3(-1.12,.98,-2.32),Vector3(2.24,.30,.56))
+		_wing_skin.material_override = (_body.get_child(0) as MeshInstance3D).material_override
+		_body.add_child(_wing_skin)
+		aero.node = _wing_skin
+		_mounts["wing"] = aero
+		return
+	if flaps.is_empty():
+		return
+	var p := CarModel.shape(stats.style)
+	if p.wing in ["boot","none"]:
+		return # Low spoilers already move and detach with the boot.
+	var flap := flaps.back() as MeshInstance3D
+	var mount := LooseMount.new()
+	mount.wing = true
+	mount.pivot = flap.position
+	mount.pivot.x = -side*flap.mesh.get_aabb().size.x*.44
+	mount.travel = side*.12
+	if p.wing in ["big","huge","small","boot_high","ducktail"] and p.deck>=.3:
+		_wing_skin = PanelCut.new()
+		_wing_skin.blade = true
+		var height: float = p.ride+p.low+{"big":.42,"huge":.58,"small":.25}.get(p.wing,.4)
+		var end: float = -p.L*.5
+		if p.wing in ["huge","big"]:
+			_wing_skin.endplate_x = p.W*.495
+		var front := minf(end+.7,p.cab_r+.06)
+		_wing_skin.bounds = AABB(Vector3(-p.W*.6,height-.065,end-.18),
+			Vector3(p.W*1.2,.35,front-end+.18))
+		_wing_skin.material_override = (_body.get_child(0) as MeshInstance3D).material_override
+		mount.node = _wing_skin
+		mount.pivot.y = height
+	else:
+		# Roof-mounted wings share their leading edge with the cabin.
+		mount.node = Node3D.new()
+		mount.travel = -side*.078
+	_body.add_child(mount.node)
+	flap.reparent(mount.node,false)
+	_mounts["wing"] = mount
+
+
+const DamageJob := preload("res://scripts/car/damage_job.gd")
+var _shell_arrays: Array = []
+var _job: DamageJob
+var _pending_hits: Array = []
+var _cut_targets: Array = []
+var damage_worker_us := 0
+var damage_apply_us := 0
+var damage_peak_us := 0
+var damage_detail := -1
+var _whole_glass: ArrayMesh
+const PanelCut := preload("res://scripts/car/panel_cut.gd")
+
+
+var _rim_runout := Vector4.ZERO
+var _broken_tip := 0.
+var _pipe_bent := false
+
+
+func _fail_components(zone: String, state: Dictionary, x: float, z: float) -> void:
+	if state.hits<4 or state.load<47.:
+		return
+	var side := signf(x)
+	# Only a local hit near an axle can bend a rim. Keep the tyre contact model intact.
+	if absf(x)>half_wid*.62 and absf(absf(z)-absf(_wheel_base[0].z))<wheel_r+.22:
+		var index := (0 if z>0. else 2)+(0 if x>0. else 1)
+		_rim_runout[index] = minf(.026,state.load*.00032)
+	if zone not in ["rear","front"]:
+		return
+	var rear := zone=="rear"
+	var key := "br" if rear else "bf"
+	if state.hits>=6 and state.load>=72. and _mounts.has(key):
+		var bar := _mounts[key].node as MeshInstance3D
+		if not bar.has_meta("lost"):
+			_release_part(bar,side,"rear" if rear else "front")
+	if not rear or not _mounts.has("wing"):
+		return
+	if _wing_skin and _broken_tip==0. and not _wing_skin.has_meta("lost"):
+		var edge := _wing_skin.endplate_x
+		if str(stats.style).begins_with("concept_"):
+			edge = 1.043
+		if is_finite(edge):
+			var tip := PanelCut.new()
+			tip.blade = true
+			_broken_tip = edge*(side if side!=0. else 1.)
+			tip.bounds = AABB(Vector3(edge if _broken_tip>0. else -3.,0.,-4.),Vector3(3.-edge,3.,4.))
+			tip.material_override = _wing_skin.material_override
+			_wing_skin.add_child(tip)
+			_wing_skin.mesh = tip.cut(_wing_skin.mesh)
+			if tip.mesh:
+				_release_part(tip,signf(_broken_tip),"tip")
+			tip.queue_free()
+			return
+	if state.hits>=7 and state.load>=86.:
+		if _wing_skin:
+			if not _wing_skin.has_meta("lost"):
+				_release_part(_wing_skin,side,"wing")
+		else:
+			var flap := _model.flaps.back() as MeshInstance3D
+			if not flap.has_meta("lost"):
+				_release_part(flap,side,"wing")
+
+
+func _lose_mirror(key: String, side: float) -> void:
+	var part := _model.detach.get(key) as MeshInstance3D
+	if not part or part.has_meta("lost"):
+		return
+	_release_part(part,side)
+
+
+func _release_part(part: MeshInstance3D, side: float, kind := "") -> void:
+	part.set_meta("lost",true)
+	part.hide()
+	var bounds := part.mesh.get_aabb()
+	var center := bounds.get_center()
+	var a := part.mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	for i in points.size():
+		points[i] -= center
+	a[Mesh.ARRAY_VERTEX] = points
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	var sm := StandardMaterial3D.new()
-	sm.albedo_color = colour
-	sm.roughness = 1.0
-	bm.material = sm
-	mi.mesh = bm
+	mi.mesh = mesh
+	mi.material_override = part.material_override
 	mi.top_level = true
 	add_child(mi)
-	mi.global_position = at_world
-	_parts.append({"node": mi, "vel": outward * 4.0 + Vector3(randf_range(-1, 1), 3.0, randf_range(-1, 1)) + Vector3(vel.x, 0, vel.y) * 0.5, "life": 5.0})
+	mi.global_transform = part.global_transform.translated_local(center)
+	var launch := right_axis3()*side*2. + Vector3(vel.x,3.,vel.y)*.5
+	var lid := side == 0. and kind.is_empty()
+	if not kind.is_empty():
+		var direction := 1. if kind=="front" else -1.
+		launch = Vector3(vel.x,1.2 if kind in ["front","rear"] else 2.4,vel.y)
+		launch += fwd3()*direction*5.+right_axis3()*side*(3. if kind=="tip" else 1.)
+	if lid or kind=="wing":
+		# Slide the lid aft under fixed wings. Carry any lid-mounted flap with it.
+		if lid:
+			launch = Vector3(vel.x,1.45,vel.y) - fwd3()*7.
+		for flap: Node3D in _model.get("flaps",[]):
+			if flap.get_parent()==part:
+				var copy := flap.duplicate() as Node3D
+				mi.add_child(copy)
+				copy.position -= center
+	_parts.append({"node":mi,"vel":launch,"life":4.,"lid":lid or kind in ["wing","front","rear"]})
+
+
+func _dent_trim(part: MeshInstance3D, center: Vector3, outward: Vector3, radius: float, crush: float) -> void:
+	var a := part.mesh.surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	if not part.has_meta("rest_shape"):
+		part.set_meta("rest_shape",v.duplicate())
+	var original: PackedVector3Array = part.get_meta("rest_shape")
+	for i in v.size():
+		v[i] = _job._crush_point(original[i],v[i],center,outward,radius,crush)
+	a[Mesh.ARRAY_VERTEX] = v
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
+	part.mesh = mesh
 
 
 func _update_parts(delta: float) -> void:
@@ -1427,8 +1917,12 @@ func _update_parts(delta: float) -> void:
 		var v: Vector3 = pt.vel
 		v.y -= 22.0 * delta
 		n.global_position += v * delta
-		n.rotate_x(5.0 * delta)
-		n.rotate_z(3.0 * delta)
+		var lid: bool = pt.get("lid",false)
+		if lid:
+			n.global_basis = n.global_basis.slerp(Basis(Vector3.UP,n.global_rotation.y),1.-exp(-delta*6.))
+		else:
+			n.rotate_x(5.0 * delta)
+			n.rotate_z(3.0 * delta)
 		var gh: float = stage.track.surface_height(Vector2(n.global_position.x, n.global_position.z), s, lat) + 0.05
 		if n.global_position.y < gh and v.y < 0.0:
 			n.global_position.y = gh
@@ -1442,41 +1936,136 @@ func _update_parts(delta: float) -> void:
 
 
 ## Press the actual bodywork and its printed detail inward around the contact point.
-func add_damage(at: Vector2, strength: float) -> void:
-	if _body == null or strength <= 4.0 or _damage_count >= 20:
+func add_damage(at: Vector2, strength: float, contact_normal := Vector2.ZERO) -> void:
+	if _body == null or strength <= 4.0:
 		return
-	var shell := _body.get_child(0) as MeshInstance3D
-	var arrays := shell.mesh.surface_get_arrays(0)
-	var before: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var vertices := before.duplicate()
-	if _pristine_shell.is_empty():
-		_pristine_shell = vertices.duplicate()
 	var local := at - pos
 	var x := clampf(local.dot(right_axis()), -half_wid, half_wid)
 	var z := clampf(local.dot(fwd()), -half_len, half_len)
 	var side_hit := absf(x) / half_wid > absf(z) / half_len
-	if not side_hit and z > 0.0 and strength > 8.0:
-		_crack_screen(x, strength)
+	if _damage_count < 20:
+		if not side_hit and z > 0.0 and strength > 8.0:
+			_crack_screen(x, strength)
+		_damage_count += 1
+	if not Settings.g("visual_damage") or strength < 6.5:
+		return
+	# The wall solver uses an extreme corner even for a square side-on hit.
+	# Spread a broadside contact towards the door, keeping oblique hits local.
+	if contact_normal != Vector2.ZERO:
+		var across := contact_normal.dot(right_axis())
+		side_hit = absf(across) > .75
+		if side_hit:
+			x = -signf(across)*half_wid
+			z *= 1.-smoothstep(.83,.985,absf(across))
+		else:
+			z = -signf(contact_normal.dot(fwd()))*half_len
+	var zone := ("right" if x > 0 else "left") if side_hit else ("front" if z > 0 else "rear")
+	if side_hit and absf(z) > half_len*.45:
+		zone += "_front" if z > 0 else "_rear"
+	if not _register_hit(zone,x,z,side_hit,strength,1.):
+		return
+	# Doors also spring from front, rear and corner impacts, not just broadside ones; otherwise they would almost never open.
+	if zone != "left" and zone != "right" and not CarModel.has_open_wheels(stats.style):
+		var door_side := ""
+		if zone.begins_with("left") or zone.begins_with("right"):
+			door_side = zone.substr(0,zone.find("_"))
+		elif absf(x) > half_wid*.12:
+			door_side = "right" if x > 0.0 else "left"
+		else:
+			door_side = "right" if (_door_alt % 2) == 0 else "left"   # a square-on hit takes turns between the two doors
+			_door_alt += 1
+		_register_hit(door_side,half_wid if door_side == "right" else -half_wid,0.,true,strength,1.,true)
+
+
+var _door_alt := 0
+
+
+## Count a hit against a body zone and, once it has built up enough, apply it. Returns false when the hit was too soon after the last to count.
+func _register_hit(zone: String, x: float, z: float, side_hit: bool, strength: float, weight: float, door_only := false) -> bool:
+	var state: Dictionary = _zone_hits.get(zone,{"last":-1.,"hits":0,"load":0.})
+	if weight >= 1. and _impact_clock-state.last < .45:
+		return false
+	state.last = _impact_clock
+	state.hits += 1
+	state.load += minf(strength,18.)*weight
+	_zone_hits[zone] = state
+	if state.hits < 2 or state.load < 17.:
+		return true
+	# Preserve hit order while the previous cut is in flight. Capture local
+	# coordinates and cumulative thresholds now, even if the car later turns.
+	if _job:
+		_pending_hits.append([zone,state.duplicate(),x,z,side_hit,strength,door_only])
+		return true
+	_apply_hit(zone,state,x,z,side_hit,strength,door_only)
+	return true
+
+
+## door_only: a door is being sprung by a front or rear impact, so no dent is pressed into the side.
+func _apply_hit(zone: String, state: Dictionary, x: float, z: float, side_hit: bool, strength: float, door_only := false) -> void:
+	if zone in ["front","rear"] and state.hits >= 3 and state.load >= 33.:
+		_loosen_trim(zone,x)
+	_fail_components(zone,state,x,z)
+	_mechanical_hit(zone,state,x)
+	if loose_panels.has(zone):
+		var loose = loose_panels[zone]
+		if zone=="rear" and state.hits>=5 and state.load>=57. and not loose.detached:
+			loose.detached = true
+			_release_part(loose,0.)
+		elif not loose.detached:
+			loose.swing_rate = loose.limit*4.
+			if state.hits>=4 and state.load>=47. and z>.1 and side_hit:
+				_lose_mirror("mr" if x>0 else "ml",signf(x))
+		return
+	# Cap mesh rebuilds independently of hinge motion and lid release.
+	if state.hits > 7 or body_dents >= 20:
+		return
+	body_dents += 1
+	var shell := _body.get_child(0) as MeshInstance3D
+	_job = DamageJob.new()
+	if damage_detail<0:
+		var preset := str(Settings.g("preset"))
+		if preset=="custom":
+			preset = str(Settings.g("base_preset"))
+		damage_detail = {"low":0,"medium":1,"high":2,"ultra":3}.get(preset,1)
+	_job.detail = damage_detail
+	_job.arrays = shell.mesh.surface_get_arrays(0) if _shell_arrays.is_empty() else _shell_arrays.duplicate()
+	_job._pristine_shell = _pristine_shell
+	_job._wheel_base = _wheel_base
+	_job.wheel_r = wheel_r
+	_job.half_len = half_len
 	var outward := Vector3(signf(x), 0, 0) if side_hit else Vector3(0, 0, signf(z))
 	var center := Vector3(x, _model["lamp"].y, z)
 	if side_hit:
 		center.x = outward.x * half_wid
 	else:
 		center.z = outward.z * half_len
-	var crush := clampf(strength * 0.012, 0.06, 0.24)
-	var radius := 0.75 + crush * 2.2
-	for i in vertices.size():
-		var original := _pristine_shell[i]
-		vertices[i] = _crush_point(original, vertices[i], center, outward, radius, crush)
+	var crush := 0.0 if door_only else clampf(strength * .0031, .023, .056)
+	var radius := .84 + crush * 3.
+	if not side_hit:
+		var bumper := _model.detach.get("bf" if z > 0 else "br") as MeshInstance3D
+		if bumper:
+			_dent_trim(bumper,center,outward,radius,crush)
+	_job.center = center
+	_job.outward = outward
+	_job.crush = crush
+	_job.radius = radius
+	if state.hits>=3 and state.load>=33. and not CarModel.has_open_wheels(stats.style):
+		var p := CarModel.shape(stats.style)
+		_job.pipe = zone=="rear" and not _pipe_bent and x<half_wid*.15
+		_job.flap = zone.contains("_") and state.hits==3
+		_job.tip_x = -p.W*.29*(1.-CarModel._body_taper(stats.style).y)
+		_job.tip_y = p.ride+.05
+		_job.flap_z = signf(z)*(half_len-.8)-wheel_r-.12
+		_job.flap_x = signf(x)*(half_wid-.20)
 	# Keep the thin panes seated in the folded window seals after a side impact.
 	var panes := _model.glazing as MeshInstance3D
 	if panes:
-		var glass_arrays := panes.mesh.surface_get_arrays(0)
+		var glass_arrays := (_whole_glass if _whole_glass else panes.mesh).surface_get_arrays(0)
 		var points: PackedVector3Array = glass_arrays[Mesh.ARRAY_VERTEX]
 		if _pristine_glass.is_empty():
 			_pristine_glass = points.duplicate()
 		for i in points.size():
-			points[i] = _crush_point(_pristine_glass[i],points[i],center,outward,radius,crush)
+			points[i] = _job._crush_point(_pristine_glass[i],points[i],center,outward,radius,crush)
 		glass_arrays[Mesh.ARRAY_VERTEX] = points
 		var glass_normals: PackedVector3Array = glass_arrays[Mesh.ARRAY_NORMAL]
 		for i in range(0,points.size(),3):
@@ -1492,59 +2081,99 @@ func add_damage(at: Vector2, strength: float) -> void:
 	for light in _brake_lamps + _rev_lamps + _lights + _halos:
 		if not light.has_meta("undamaged_position"):
 			light.set_meta("undamaged_position", light.position)
-		light.position = _crush_point(light.get_meta("undamaged_position"), light.position, center, outward, radius, crush)
+		var front_lamp: bool = light is SpotLight3D or light.has_meta("head")
+		if front_lamp:
+			var local_hit: Vector3 = light.get_meta("undamaged_position") - center
+			local_hit.y *= 1.55
+			if local_hit.length() >= radius * 0.62:
+				continue
+			var tick := Engine.get_physics_frames()
+			if tick - int(light.get_meta("impact_tick", -10000)) < 24:
+				continue
+			light.set_meta("impact_tick", tick)
+			var hits := int(light.get_meta("impact_count", 0)) + 1
+			light.set_meta("impact_count", hits)
+			if hits < 3:
+				continue
+		light.position = _job._crush_point(light.get_meta("undamaged_position"), light.position, center, outward, radius, crush)
 		# A lamp inside the crushed patch is smashed: its beam, glow and lit lens go out for good.
 		var off: Vector3 = Vector3(light.get_meta("undamaged_position")) - center
 		off.y *= 1.55
 		if off.length() < radius * 0.62:
 			light.set_meta("broken", true)
 			light.visible = false
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	for i in range(0, vertices.size(), 3):
-		if vertices[i] == before[i] and vertices[i + 1] == before[i + 1] and vertices[i + 2] == before[i + 2]:
-			continue
-		var normal := (vertices[i + 2] - vertices[i]).cross(vertices[i + 1] - vertices[i]).normalized()
-		if normal.length_squared() > 0.5:
-			if normal.dot(normals[i]) < 0.0:
-				normal = -normal
-			normals[i] = normal
-			normals[i + 1] = normal
-			normals[i + 2] = normal
-			for v in range(i,i+3):
-				var shift := before[v].distance_to(vertices[v])
-				if shift > 0.035 and normals[v].dot(outward)>0.35:
-					var value := colors[v]
-					var wear := smoothstep(0.035,0.18,shift)*0.30
-					colors[v] = value.lerp(Color(0.28,0.24,0.20,value.a),wear)
-	for v in vertices.size():
-		if colors[v].a < 0.01:
-			var lo: Vector3 = _pristine_shell[v] - center
-			lo.y *= 1.55
-			if lo.length() < radius * 0.62:
-				colors[v] = Color(0.16, 0.14, 0.13, 1.0)
-	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_NORMAL] = normals
+	if _cockpit.get("nose"):
+		_job.scuttle = _cockpit["nose_clip"]
+	if state.hits >= 3 and state.load >= 33.:
+		if zone in ["right","left"] and state.hits >= 4 and state.load >= 47. and z > .1:
+			_lose_mirror("mr" if x>0 else "ml",signf(x))
+		if not loose_panels.has(zone):
+			var panel := PanelCut.new()
+			if panel.configure(stats.style,zone,CarModel.shape(stats.style)):
+				panel.twist = clampf(x/half_wid,-1.,1.)*.024
+				panel.material_override = shell.material_override
+				shell.add_child(panel)
+				panel.set_meta("awaiting_skin",true)
+				loose_panels[zone] = panel
+			else:
+				panel.free()
+	if _wing_skin:
+		_wing_skin.missing_tip = _broken_tip
+		_cut_targets.append(_wing_skin)
+	_cut_targets.append_array(loose_panels.values())
+	for target in _cut_targets:
+		_job.seams.append(target.snapshot())
+	_job.ready.connect(_install_damage,CONNECT_ONE_SHOT)
+	_job.start()
+
+
+func damage_vertex_count() -> int:
+	return _pristine_shell.size()
+
+
+func damage_pending() -> int:
+	return _pending_hits.size()+int(_job!=null)
+
+
+func _install_damage() -> void:
+	var began := Time.get_ticks_usec()
+	damage_worker_us += _job.worker_us
+	_shell_arrays = _job.arrays
+	_pristine_shell = _job._pristine_shell
+	var shell := _body.get_child(0) as MeshInstance3D
 	var dented := ArrayMesh.new()
-	dented.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	dented.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,_job.fixed)
 	shell.mesh = dented
-	var nose := _cockpit.get("nose") as MeshInstance3D
-	if nose:
-		nose.mesh = CarModel.cockpit_nose(dented, _cockpit["nose_clip"])
-	_damage_count += 1
-	if strength > 9.0 and _damage_count >= 3:
-		_tear_off(side_hit, x, z)
-
-
-func _crush_point(original: Vector3, current: Vector3, center: Vector3, outward: Vector3, radius: float, crush: float) -> Vector3:
-	var offset := original - center
-	offset.y *= 1.55
-	if offset.length_squared() >= radius * radius:
-		return current
-	var falloff := 1.0 - smoothstep(0.0, radius, offset.length())
-	var displacement := current - original + (-outward + Vector3.UP * 0.20) * crush * falloff
-	return original + displacement.limit_length(0.30)
+	if _job.nose:
+		_cockpit["nose"].mesh = _job.nose.mesh(true)
+	if _job.moved:
+		_pipe_bent = true
+		if _smoke:
+			_smoke.position += DamageJob.PIPE_SHIFT
+		if _flame:
+			_flame.position += DamageJob.PIPE_SHIFT
+	var panes := _model.glazing as MeshInstance3D
+	if panes:
+		_whole_glass = panes.mesh
+	for i in _cut_targets.size():
+		var panel := _cut_targets[i] as PanelCut
+		var moving: Array = _job.seams[i].moving
+		if not moving[Mesh.ARRAY_VERTEX].is_empty():
+			var lid := ArrayMesh.new()
+			lid.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,moving)
+			panel.mesh = lid
+		if panel.has_meta("awaiting_skin"):
+			panel.remove_meta("awaiting_skin")
+			panel.fit_window(stats.style,CarModel.shape(stats.style),stats.body,_model)
+		if panel.side_glass:
+			panes.mesh = panel.remove_fixed_pane(panes.mesh)
+	_cut_targets.clear()
+	_job = null
+	while not _pending_hits.is_empty() and not _job:
+		_apply_hit.callv(_pending_hits.pop_front())
+	var elapsed := Time.get_ticks_usec()-began
+	damage_apply_us += elapsed
+	damage_peak_us = maxi(damage_peak_us,elapsed)
 
 
 ## The in-car view rig (dashboard, wheel, rev needle), shown only in the cockpit camera.
@@ -1562,6 +2191,8 @@ func _crack_screen(x: float, strength: float) -> void:
 	var u := clampf(0.5 + x / (half_wid * 2.0) * 0.8 + rng.randf_range(-0.05, 0.05), 0.12, 0.88)
 	var v := clampf(rng.randf_range(0.3, 0.65) + (strength - 10.0) * 0.01, 0.2, 0.8)
 	_screen_hits.append(Vector3(u, v, strength))
+	if is_player:
+		Sfx.glass_crack()
 	if _screen_cracks:
 		_screen_cracks.set_hits(_screen_hits)
 
@@ -1579,10 +2210,40 @@ func has_glass_weather() -> bool:
 	return _screen_weather != null
 
 
+var mirror_glass: MeshInstance3D   # interior mirror picture surface (cockpit view), see RearMirror
+
+
+## Benchmark switches: the car's own real lights off (beams and glows still drawn), or the car casting no shadow at all.
+func _apply_test_switches() -> void:
+	var real := bool(Settings.g("car_real_lights"))
+	var shadow := bool(Settings.g("car_shadows"))
+	if real and shadow:
+		return
+	if not real:
+		for n in find_children("*", "Light3D", true, false):
+			(n as Light3D).light_cull_mask = 0
+	if not shadow:
+		for m in find_children("*", "MeshInstance3D", true, false):
+			(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func cockpit(show: bool) -> void:
+	_apply_test_switches.call_deferred()
 	if show and _cockpit.is_empty():
 		_cockpit = CarModel.build_cockpit(stats, _model, stage.cockpit_material() if stage != null else _mat)
 		_body.add_child(_cockpit["root"])
+		var mat: Vector3 = _cockpit.get("mirror_at", Vector3(INF, INF, INF))
+		if mat.is_finite():
+			# the interior mirror glass: a quad the Real rear-view setting paints the rear camera onto (hidden otherwise)
+			var qm := QuadMesh.new()
+			qm.size = Vector2(0.19, 0.042)
+			mirror_glass = MeshInstance3D.new()
+			mirror_glass.mesh = qm
+			mirror_glass.position = mat
+			mirror_glass.rotation.y = PI   # faces the driver
+			mirror_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mirror_glass.visible = false
+			(_cockpit["root"] as Node3D).add_child(mirror_glass)
 		if not (_cockpit["screen"] as Dictionary).is_empty():
 			_screen_cracks = WindscreenCracks.new()
 			_screen_cracks.setup(_cockpit["screen"])
@@ -1602,21 +2263,38 @@ func cockpit(show: bool) -> void:
 				_screen_weather.cold = wx_kind == "snow" or (stage != null and float(stage._winter) > 0.5)
 				_screen_weather.setup(_cockpit["screen"], rain_amt, dust_amt, dcol)
 				(_cockpit["root"] as Node3D).add_child(_screen_weather)
+	if _has_pending:
+		_has_pending = false   # leaving the cockpit mid-reach: just let the lamps change
+		_apply_headlight_level(_pending_raw)
+	_light_prev = -1
 	if not _cockpit.is_empty():
 		_cockpit["root"].visible = show
-	var body_mesh: Node3D = _body.get_child(0)
+		if show and bool(Settings.g("interior_simple")):
+			# Only the big shell and fascia shade the cabin; the wheel, arms and small fittings cast no sun shadow.
+			for g: Node in (_cockpit["root"] as Node).find_children("*", "GeometryInstance3D", true, false):
+				var gi := g as GeometryInstance3D
+				var sz := gi.get_aabb().size
+				if maxf(sz.x, maxf(sz.y, sz.z)) < 1.2:
+					gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if stage != null:
+		stage.set_cockpit_view(show)
+	_exterior_cabin.visible = not show
 	# The open buggy's cage, exposed wheels and nose are visible from its seat.
-	var exterior_visible: bool = not show or stats["style"] == "buggy"
-	body_mesh.visible = exterior_visible
-	for wnode in _wheels:
-		(wnode as Node3D).visible = exterior_visible
+	var exterior_visible: bool = not show or stats["style"] in ["buggy", "scorpion", "sandrail"]
+	for part in _exterior_meshes:
+		if is_instance_valid(part) and part.get_parent() == _body:
+			part.visible = exterior_visible and not part.has_meta("lost")
+	for i in _wheels.size():
+		(_wheels[i] as Node3D).visible = exterior_visible or (i < 2 and CarModel.has_open_wheels(stats["style"]))
 
 
 ## Where the driver's eyes are (for the cockpit camera).
 func eye_transform() -> Transform3D:
-	# A touch forward and up from the seat back: a clear view over the dash, still inside the cabin.
-	var hp: Vector3 = _model["head"] + Vector3(0.0, 0.018, -0.16)
-	return global_transform * _body.transform * Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.095), hp)
+	if _cockpit.is_empty():
+		var eye: Vector3 = _model["head"] + Vector3(0.0, 0.018, -0.205)
+		return global_transform * _body.transform * Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.16), eye)
+	var wheel_pos := (_cockpit["wheel"] as Node3D).position
+	return global_transform * _body.transform * CarModel.cockpit_eye(_model["head"], wheel_pos, stats["style"])
 
 
 ## Bonnet camera mount: above the front of the bonnet, ahead of any lamp pod.
@@ -1636,6 +2314,7 @@ func place_at(s_pos: float, lateral: float) -> void:
 	track_i = i
 	s = s_pos
 	lat = lateral
+	on_road = track.on_road_at(s, lat)
 	_s_height = s_pos
 	_has_prev_gh = false
 	y = track.surface_height(pos, s_pos, lateral)
@@ -1681,8 +2360,12 @@ func speed() -> float:
 	return vel.length()
 
 
+func _is_buggy() -> bool:
+	return str(stats["style"]) in ["buggy", "scorpion", "sandrail"]
+
+
 func top_speed() -> float:
-	return BASE_TOP * float(stats["top"])
+	return BASE_TOP * SPEED_BOOST * float(stats["top"])
 
 
 ## Wheel forces are expressed as acceleration per unit vehicle mass.
@@ -1702,10 +2385,17 @@ var lateral_force := Vector2.ZERO
 var service_brake := 0.0
 var _reverse_hold := 0.0
 var contact_pitch := 0.0
+var contact_roll := 0.0   # side-to-side tilt of the ground under the wheels (a banked corner, a camber)
+var _roll := 0.0
 var rear_lock := 0.0
 var traction_yaw := 0.0
-var _edge_spray: Array[CPUParticles3D] = []
 var suspension_travel := 0.15
+var era: Dictionary = CarEraProfile.resolve(CarEraProfile.WRC)   # chassis, tyre and drivetrain tuning for the car's era (see car_era_profile.gd)
+var _roll_ang := 0.0   # body roll (rad) on its springs and anti-roll bar; positive = the +x side is loaded
+var _roll_vel := 0.0
+var _wheel_spin := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var wheel_gap := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])    # how far the ground is below each wheel's mounting, with the body's roll and pitch
+var wheel_lift := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])   # 0 planted .. 1 hanging at full droop (its grip is gone and it spins freely)
 var _bump_cooldown := 0.0
 var telemetry_enabled := false
 signal handling_sample(data: Dictionary)
@@ -1719,10 +2409,10 @@ func drive_split() -> float:
 func profile_acceleration() -> float:
 	var split := drive_split()
 	var traction := BASE_MU * stage.grip() * float(stats.grip)
-	return minf(BASE_ACC * float(stats.accel), traction * (0.52 if split == 1.0 else (0.56 if split == 0.0 else 1.0)))
+	return minf(BASE_ACC * float(stats.accel), traction * float(era.grip_peak) * (0.52 if split == 1.0 else (0.56 if split == 0.0 else 1.0)))
 
 func profile_braking() -> float:
-	return minf(BRAKE, BASE_MU * stage.grip() * float(stats.grip))
+	return minf(BRAKE, BASE_MU * stage.grip() * float(stats.grip) * float(era.grip_peak))
 
 
 func _sample_wheels(dt: float) -> void:
@@ -1731,8 +2421,16 @@ func _sample_wheels(dt: float) -> void:
 	var course := track.tang[track_i]
 	var normal := track.nrm[track_i]
 	var wheelbase := 2.0 * _wheel_base[0].z
-	front_weight = clampf(0.53 - longitudinal_accel * 0.44 / (9.81 * wheelbase), 0.28, 0.76)
-	var roll_load := clampf(-yaw_rate * v_long * 0.013, -0.22, 0.22)
+	# Braking and acceleration shift weight in proportion to the height of the centre of mass.
+	front_weight = clampf(0.53 - longitudinal_accel * float(era.com_h) / (9.81 * wheelbase), 0.28, 0.76)
+	var cornering := -yaw_rate * v_long   # sideways acceleration; its sign says which side of the car is the outside
+	var roll_load := clampf(cornering * 0.013 * float(era.com_h) / 0.46, -0.30, 0.30)
+	# The body rolls on its springs and anti-roll bar: a soft old chassis leans far, slowly and overshoots; a modern one barely moves.
+	var roll_target := 0.0 if airborne else clampf(cornering / BASE_MU, -1.5, 1.5) * float(era.roll_grad)
+	var roll_w: float = era.roll_freq
+	_roll_vel += (roll_w * roll_w * (roll_target - _roll_ang) - 2.0 * float(era.roll_zeta) * roll_w * _roll_vel) * dt
+	var roll_stop: float = float(era.lift_roll) * 1.35   # the outside bump stop: the body cannot roll further than this
+	_roll_ang = clampf(_roll_ang + _roll_vel * dt, -roll_stop, roll_stop)
 	for i in 4:
 		var point: Vector3 = _wheel_base[i]
 		var offset := forward * point.z + right * point.x
@@ -1741,15 +2439,34 @@ func _sample_wheels(dt: float) -> void:
 		var loose := not track.on_road_at(station, lateral, 0.0)
 		var patch := track.patch_at(station, lateral)
 		var label: String = patch.get("kind", "verge" if loose else "road")
+		if label == "verge":
+			var bank := stage.bank_surface(station, lateral)
+			if not bank.is_empty():
+				label = bank
+				patch = {"kind": bank}
 		wheel_surface[i] = label
-		wheel_loose[i] = int(loose or label in ["mud", "gravel", "deep snow", "ice"])
+		wheel_loose[i] = int(loose or label in ["mud", "gravel", "deep snow", "ice", "sand", "fine_gravel", "coarse_gravel"])
 		wheel_grip[i] = stage.grip() * (lerpf(0.72, 0.95, stats.offroad) if loose else 1.0) * _patch_grip(patch, lateral)
 		wheel_height[i] = track.surface_height(pos + offset, station, lateral)
+		if label == "mud":
+			wheel_height[i] += Track.rut_height(station,lateral)
+		if loose and not airborne and not in_water and not frozen and y - wheel_height[i] < 0.48:
+			stage.compact_snow_bank(station, lateral, vel.length())
 
 	var front_h := (wheel_height[0] + wheel_height[1]) * 0.5
 	var rear_h := (wheel_height[2] + wheel_height[3]) * 0.5
 	var ground_pitch := clampf((front_h - rear_h) / wheelbase, -0.55, 0.55)
 	contact_pitch = lerpf(contact_pitch, ground_pitch, minf(dt * 18.0, 1.0))
+	# Roll to match the ground across the car: a banked corner leans the whole car with the road instead of staying level.
+	var right_h := 0.0
+	var left_h := 0.0
+	for i in 4:
+		if _wheel_base[i].x > 0.0:
+			right_h += wheel_height[i] * 0.5
+		else:
+			left_h += wheel_height[i] * 0.5
+	var gauge := maxf(2.0 * absf(_wheel_base[0].x), 0.5)
+	contact_roll = lerpf(contact_roll, clampf(atan((right_h - left_h) / gauge), -0.3, 0.3), minf(dt * 9.0, 1.0))
 	_previous_pose = _suspension_pose
 	_step_suspension(Vector2(front_h, rear_h) - Vector2.ONE * y, wheelbase, dt)
 
@@ -1757,27 +2474,36 @@ func _sample_wheels(dt: float) -> void:
 	var cross_slope := track.bank_slope(track_i) * right.dot(normal)
 	for i in 4:
 		var point: Vector3 = _wheel_base[i]
-		var gap := y + _suspension_pose.x + point.z * (contact_pitch - _suspension_pose.y) + point.x * cross_slope - wheel_height[i]
+		# Rolling presses the outside wheel into its arch and lets the inside one drop away; past the suspension's droop
+		# limit the inside wheel hangs, and its grip and share of the car's weight fade to nothing.
+		var gap := y + _suspension_pose.x + point.z * (contact_pitch - _suspension_pose.y) + point.x * (cross_slope - _roll_ang) - wheel_height[i]
 		var support := (1.0 - smoothstep(suspension_travel * 0.25, suspension_travel, gap)) * clampf(1.0 - gap * 1.2, 0.82, 1.20)
+		wheel_lift[i] = smoothstep(suspension_travel * 0.25, suspension_travel, gap)
+		wheel_gap[i] = gap
+		# Past the era's roll limit the inside wheels leave the road for good: the front one first, then the rear.
+		if signf(point.x) != signf(_roll_ang):
+			var limit: float = float(era.lift_roll) * (1.0 if i < 2 else float(era.lift_rear))
+			var rolled := smoothstep(limit * 0.8, limit, absf(_roll_ang))
+			wheel_lift[i] = maxf(wheel_lift[i], rolled)
+			support *= 1.0 - rolled
 		var axle_weight := front_weight if i < 2 else 1.0 - front_weight
 		wheel_load[i] = support * axle_weight * (0.5 + signf(point.x) * roll_load)
-	var side_load := wheel_load[0] + wheel_load[2] - wheel_load[1] - wheel_load[3]
-	_suspension_pose.z = lerpf(_suspension_pose.z, clampf(-side_load * 0.13, -0.055, 0.055), minf(dt * 10.0, 1.0))
+	_suspension_pose.z = -_roll_ang
 
 
 func _step_suspension(ground: Vector2, wheelbase: float, dt: float) -> void:
 	var travel := suspension_travel
 	var static_pitch := contact_pitch * wheelbase * 0.5
-	var weight_shift := (front_weight - 0.53) * 0.14
+	var weight_shift := (front_weight - 0.53) * 0.14 * float(era.pitch_gain) * (float(stats.get("launch_lean", 1.0)) if front_weight < 0.53 else 1.0)   # buggies squat harder than they dive
 	var target := ground - Vector2(static_pitch + weight_shift, -static_pitch - weight_shift)
 	_bump_cooldown = maxf(0.0, _bump_cooldown - dt)
 	for axle in 2:
 		var desired := clampf(target[axle], -travel, travel)
 		var offset := _suspension_offset[axle]
 		var velocity := _suspension_velocity[axle]
-		var damping := 14.0 if velocity > 0.0 else 20.0
+		var damping: float = era.bump_damp if velocity > 0.0 else era.rebound_damp
 		var stop := maxf(absf(offset) - travel * 0.67, 0.0) * signf(offset)
-		velocity += ((desired - offset) * (23.0 / travel) - damping * velocity - stop * 420.0) * dt
+		velocity += ((desired - offset) * (23.0 * float(era.spring) / travel) - damping * velocity - stop * float(era.bump_stop)) * dt
 		var next := clampf(offset + velocity * dt, -travel, travel)
 		_suspension_offset[axle] = next
 		_suspension_velocity[axle] = (next - offset) / dt
@@ -1793,7 +2519,7 @@ func _axle_forces(vl: float, thr: float, brk: float, hb: float, dt: float) -> fl
 	_transmission_ratio = move_toward(_transmission_ratio, float(GEAR_TORQUE[gear]), dt * 2.0)
 	var ratio := _transmission_ratio
 	var torque := 0.87 + 0.21*sin(PI*clampf((rpm-900.0)/6300.0,0.0,1.0))
-	var drive := BASE_ACC * float(stats.accel) * ratio * torque * thr * clampf(1.0-pow(maxf(vl,0.0)/top_speed(),2.0),0.0,1.0)
+	var drive := BASE_ACC * SPEED_BOOST * float(stats.accel) * ratio * torque * thr * clampf(1.0-pow(maxf(vl,0.0)/top_speed(),2.0),0.0,1.0)
 	if brk > 0.08 and thr < 0.05 and absf(vl) < 0.65:
 		_reverse_hold += dt
 	elif brk <= 0.08 or thr >= 0.05 or vl >= 0.65:
@@ -1807,16 +2533,23 @@ func _axle_forces(vl: float, thr: float, brk: float, hb: float, dt: float) -> fl
 	if vl > 1.0 and thr < 0.05 and service_brake == 0.0:
 		drive -= ratio * 1.3
 	rear_lock = move_toward(rear_lock,hb,dt*(12.0 if hb>rear_lock else 3.8))
-	var bias := float(stats.get("differential_bias",1.0))
+	# Open or weak limited-slip diffs (old cars) hand the torque to whichever wheel has least grip: with the inside wheel hanging
+	# in the air the axle can deliver almost nothing, and the free wheel spins up. Modern active diffs keep both wheels pulling.
+	var bias := float(stats.get("differential_bias", era.diff_awd if stats.drive == "awd" else era.diff_2wd))   # the catalog fills this from the era preset
 	traction_yaw = 0.0
 	var limits := Vector2.ZERO
 	var capacities := Vector4.ZERO
+	var aero := 1.0 + float(era.aero) * clampf(pow(absf(vl) / top_speed(), 2.0), 0.0, 1.2)   # downforce presses the tyres down at speed
 	for i in 4:
-		capacities[i] = wheel_load[i] * wheel_grip[i] * BASE_MU * float(stats.grip)
+		# Tyre load sensitivity: a heavily loaded tyre gives less than its share, and a nearly unloaded one gives almost nothing,
+		# so weight transfer in a corner costs total grip (and a wheel at full droop contributes none).
+		var share := wheel_load[i] / 0.25
+		var effective := 0.25 * pow(maxf(share, 0.0), float(era.load_exp)) * CarEraProfile.unload_factor(era, share)
+		capacities[i] = effective * wheel_grip[i] * BASE_MU * float(stats.grip) * float(era.grip_peak) * aero
 	for axle in 2:
 		var right := capacities[axle * 2]
 		var left := capacities[axle * 2 + 1]
-		limits[axle] = minf(right + left, minf(right, left) * (1.0 + bias))
+		limits[axle] = minf(right + left, minf(right, left) * (1.0 + bias) + float(era.diff_preload) * (right + left))
 	var engine_demand := Vector2(split, 1.0 - split) * drive
 	if split > 0.0 and split < 1.0:
 		# Limited centre transfer sends some surplus torque to the axle with
@@ -1844,24 +2577,42 @@ func _axle_forces(vl: float, thr: float, brk: float, hb: float, dt: float) -> fl
 		longitudinal_force[axle] = right_force+left_force
 		traction_yaw += (left_force-right_force)*half_wid / ((half_len*half_len+half_wid*half_wid)/3.0)
 		axle_slip[axle] = clampf(absf(axle_demand[axle]-longitudinal_force[axle])/maxf(1.0,a+b),0,1)
-		lateral_capacity[axle] = sqrt(maxf(0.0,a*a-right_force*right_force))+sqrt(maxf(0.0,b*b-left_force*left_force))
+		# The friction circle: drive force spent on a tyre is grip it no longer has for cornering. Modern tyres and torque-vectoring diffs let
+		# a powerful car do both at once, so only part of the drive force counts against the lateral grip (the era's circle_relief).
+		var charged := 1.0 - float(era.circle_relief) * clampf(thr, 0.0, 1.0)
+		var rf := right_force * charged
+		var lf := left_force * charged
+		lateral_capacity[axle] = sqrt(maxf(0.0,a*a-rf*rf))+sqrt(maxf(0.0,b*b-lf*lf))
+		# Without ABS a wheel braked beyond its grip locks, and a locked wheel cannot steer or hold the car in line.
+		if service_brake > 0.3 and absf(vl) > 3.0:
+			lateral_capacity[axle] *= 1.0 - 0.5 * (1.0 - float(era.abs)) * clampf(axle_slip[axle] * 2.5, 0.0, 1.0)
 		if axle==1:
 			lateral_capacity.y *= 1.0-0.85*rear_lock
 	return longitudinal_force.x+longitudinal_force.y
 
 
 var _dirt_shown := -1.0
+var _soil_tone := Color(0.30, 0.22, 0.14)
 
 
 ## The same mud and dust the splat decals show, also painted into the car paint so it spreads over the whole body.
 func _sync_dirt_shader(amount: float, tone := Color(0.30, 0.22, 0.14)) -> void:
-	if not is_player or absf(amount - _dirt_shown) < 0.01:
+	if absf(amount - _dirt_shown) < 0.01 and _soil_tone.is_equal_approx(tone):
 		return
 	_dirt_shown = amount
-	stage.set_car_dirt(amount, tone)
+	_soil_tone = tone
+	if _mat is ShaderMaterial:
+		_mat.set_shader_parameter("dirt", amount)
+		_mat.set_shader_parameter("dirt_col", Vector3(tone.r, tone.g, tone.b))
+		var key := "hopper_exterior" if _hopper_tail else "fleet_exterior"
+		if _mat.has_meta(key):
+			var finish: ShaderMaterial = _mat.get_meta(key)
+			finish.set_shader_parameter("dirt", amount)
+			finish.set_shader_parameter("dirt_col", Vector3(tone.r, tone.g, tone.b))
 
 
 func step(dt: float) -> void:
+	_impact_clock += dt
 	var hit: Array = track.project(pos, track_i, y)
 	track_i = hit[0]
 	s = hit[1]
@@ -1919,7 +2670,7 @@ func step(dt: float) -> void:
 		air_time += dt
 		# Air drag on the horizontal speed, and stronger gravity on long flights.
 		vel *= 1.0 - 0.12 * dt
-		vy -= GRAVITY * dt * (1.0 if air_time < 0.8 else 1.8)
+		vy -= GRAVITY * dt * (1.0 if air_time < 0.8 else 1.8) * (0.72 if _is_buggy() else 1.0)
 		y += vy * dt
 		if y <= gh:
 			var hit_v := ground_vy - vy
@@ -1938,7 +2689,7 @@ func step(dt: float) -> void:
 			airborne = true
 			air_time = 0.0
 			# Cap the launch so ramps and crests give a short, controlled hop, never a fling.
-			vy = minf(vy, RX_LAUNCH_VY if track.rx else MAX_LAUNCH_VY)
+			vy = minf(vy, (RX_LAUNCH_VY if track.rx else MAX_LAUNCH_VY) * (1.2 if _is_buggy() else 1.0))
 			vy -= GRAVITY * dt
 			y += vy * dt
 		else:
@@ -1961,12 +2712,24 @@ func step(dt: float) -> void:
 		a -= vl * 0.5
 	if water:
 		a -= vl * 1.1
-	a -= vl * patch_drag
+	var rolling := 0.
+	for i in 4:
+		var material: Vector3 = LOOSE_RESPONSE.get(wheel_surface[i],Vector3(1,0,1))
+		rolling += material.y*.25
+		lateral_capacity[i/2] *= sqrt(material.z)
+	a -= vl * (patch_drag+rolling)
 	if patch_cap > 0.0 and vl > patch_cap:
 		a -= (vl - patch_cap) * 6.0   # deep loose going: nothing runs faster than the lane's cap
 	# Gravity along the slope: climbs cost speed, descents add it.
 	if grounded > 0.0:
 		a -= 9.0 * clampf(track.grade_along(pos, s, lat, f) , -0.4, 0.4)
+	# A minimum crawl on any surface, after grade and drag. Leave braking,
+	# airborne motion and subsequent obstacle resolution in control.
+	if grounded > 0.0 and not frozen and hb <= 0.0 and absf(vl) < 2.0:
+		if thr > 0.0 and brk <= 0.0:
+			a = maxf(a, thr * lerpf(.85, 1.65, clampf(surface, 0., 1.)))
+		elif _reverse_hold >= .22 and brk > .08 and vl < .5:
+			a = minf(a, -1.6)
 	longitudinal_accel = lerpf(longitudinal_accel,a,minf(dt*10.0,1.0))
 	var nvl := vl + a * dt
 	if vl != 0.0 and signf(nvl) != signf(vl):
@@ -1995,7 +2758,26 @@ func step(dt: float) -> void:
 		# Banking: gravity pulls the car down the cross-slope, so a banked corner asks less of the tyres.
 		var downhill := -track.nrm[track_i] * 9.0 * clampf(track.bank_slope(track_i), -0.25, 0.25)
 		vt += downhill.dot(r) * dt
-		vl += downhill.dot(f) * dt
+		if thr > 0. and brk <= 0. and hb <= 0. and absf(vl)<2.:
+			# Cross-slope gravity must not cancel the crawl when facing uphill.
+			vl += maxf(0., downhill.dot(f)) * dt
+		else:
+			vl += downhill.dot(f) * dt
+	if _is_buggy():
+		# Light and narrow: corner too hard and the inside wheels lift. The tyres lose some bite and the car scrubs speed
+		# until you ease the steering or the throttle, and it settles back down.
+		var used := absf(lateral_force.x + lateral_force.y)
+		var cap := maxf(lateral_capacity.x + lateral_capacity.y, 1.0)
+		var want := smoothstep(0.80, 0.97, used / cap) * smoothstep(5.0, 9.0, used) if grounded > 0.0 else 0.0
+		lean = move_toward(lean, want, dt * (4.0 if want > lean else 2.2))
+		if used > 1.0:
+			_lean_dir = signf(lateral_force.x + lateral_force.y)
+		lateral_capacity *= 1.0 - 0.2 * lean
+		vl *= 1.0 - 0.25 * lean * dt
+	else:
+		lean = 0.0
+	# Tyre slip-angle curve: full force up to the era's peak slip angle, then a gentle (old bias-ply) or abrupt (modern radial) fall-off.
+	lateral_capacity *= CarEraProfile.slip_curve(era, atan2(absf(vt), maxf(absf(vl), 3.0)))
 	var lateral_wish := vt / dt
 	var applied_front := clampf(lateral_wish * front_weight, -lateral_capacity.x, lateral_capacity.x)
 	var applied_rear := clampf(lateral_wish - applied_front, -lateral_capacity.y, lateral_capacity.y)
@@ -2005,7 +2787,11 @@ func step(dt: float) -> void:
 	vt *= 1.0 - clampf(dt * lerpf(0.6, 0.30, hb), 0.0, 1.0)
 	# Sliding scrubs speed; a little lateral energy carries forward (rally momentum).
 	slip = clampf(absf(vt) / maxf(absf(vl), 4.0), 0.0, 1.0)
-	vl *= 1.0 - slip * 0.35 * dt
+	# A sideways slide scrubs speed, but a powerful car on the throttle drives through it: the era's corner_hold share of the scrub is
+	# cancelled at full throttle (scaled by how strong the car is), so hard cornering in a modern car does not feel like losing power.
+	var power_k := clampf((float(stats.accel) - 0.85) / 0.45, 0.3, 1.0)
+	var hold := float(era.corner_hold) * power_k * (0.0 if frozen else throttle) * (1.0 if brk <= 0.0 else 0.0)
+	vl *= 1.0 - slip * 0.35 * (1.0 - hold) * dt
 	vl += absf(removed) * 0.12 * signf(vl)
 	vel = f * vl + r * vt
 	v_long = vl
@@ -2022,7 +2808,7 @@ func _update_gear(vl: float, thr: float) -> void:
 	var v := absf(vl)
 	var g := 1
 	for i in range(1, GEARS.size()):
-		if v >= GEARS[i] * float(stats["top"]) * (0.90 if gear > i else 1.0):
+		if v >= GEARS[i] * SPEED_BOOST * float(stats["top"]) * (0.90 if gear > i else 1.0):
 			g = i + 1
 	g = clampi(g, 1, 5)
 	if vl < -0.5:
@@ -2033,8 +2819,8 @@ func _update_gear(vl: float, thr: float) -> void:
 		gear_changed.emit(g, previous)
 		if g > previous and thr > 0.75 and _backfire_capable() and randf() < 0.5:
 			backfire(0.6)   # a flame on the upshift under full throttle
-	var lo: float = GEARS[maxi(gear - 1, 0)] * float(stats["top"])
-	var hi: float = (GEARS[gear] if gear < GEARS.size() else GEARS[-1] + 6.0) * float(stats["top"])
+	var lo: float = GEARS[maxi(gear - 1, 0)] * SPEED_BOOST * float(stats["top"])
+	var hi: float = (GEARS[gear] if gear < GEARS.size() else GEARS[-1] + 6.0) * SPEED_BOOST * float(stats["top"])
 	var t := clampf((v - lo) / maxf(hi - lo, 1.0), 0.0, 1.0)
 	var target := 1100.0 + t * 5800.0
 	if frozen:
@@ -2045,7 +2831,7 @@ func _update_gear(vl: float, thr: float) -> void:
 	# Exhaust pitch follows a fixed ratio in each gear. A shift drops to the
 	# next ratio, while the handling model keeps its original torque curve.
 	var speed_at_redline := GEARS[1] if gear == 0 else float(GEARS[gear])
-	var coupled := 6900.0 * v / (speed_at_redline * float(stats.top))
+	var coupled := 6900.0 * v / (speed_at_redline * SPEED_BOOST * float(stats.top))
 	var free_rev := 900.0 + thr * 5500.0
 	var clutch := smoothstep(1.0, 4.0, v)
 	var driven_rpm := clampf(lerpf(minf(free_rev, 2500.0), coupled, clutch), 900.0, 7600.0)
@@ -2058,21 +2844,20 @@ func _process(delta: float) -> void:
 		_rival_engine.mix(acoustic_rpm, throttle, lerpf(0.29, 0.74, throttle))
 
 
-func _update_street_light(delta: float) -> void:
-	_street_t -= delta
-	if _street_t <= 0.0:
-		_street_t = 0.12
-		_street_target = stage.street_light_at(pos) if stage else 0.0
-	var level := move_toward(_street_light.light_energy / 3.2, _street_target, delta * 4.0)
-	_street_light.light_energy = level * 3.2
-	_street_light.visible = level > 0.02
+# Exact critically damped response for a held input. Keep this running outside
+# cockpit view too, so camera changes never restore a stale steering pose.
+func _advance_open_steering(delta: float) -> void:
+	const RATE := 36.0
+	var error := _wheel_vis - steer
+	var slope := _wheel_vis_rate + RATE * error
+	var decay := exp(-RATE * delta)
+	_wheel_vis = steer + (error + slope * delta) * decay
+	_wheel_vis_rate = (_wheel_vis_rate - RATE * slope * delta) * decay
 
 
 func _sync_visual(delta: float) -> void:
 	if not _dirt_nodes.is_empty() or _body != null:
 		_update_dirt(delta)
-	if _street_light:
-		_update_street_light(delta)
 	if _brake_light:
 		_update_rear_lamps()
 	position = Vector3(pos.x, y + (Stage.ROAD_Y if on_road else 0.0), pos.y)
@@ -2087,17 +2872,77 @@ func _sync_visual(delta: float) -> void:
 	else:
 		slope_t = -atan(contact_pitch)
 	_slope = lerpf(_slope, slope_t, clampf(delta * 8.0, 0.0, 1.0))
-	rotation = Vector3(_slope, h, 0.0)
+	_roll = lerpf(_roll, 0.0 if airborne else contact_roll * (0.6 if mounted_view else 1.0), clampf(delta * 8.0, 0.0, 1.0))
+	rotation = Vector3(_slope, h, _roll)
 	# Body on its springs: small roll and pitch about the axle line, plus compression on landings.
 	var pose := _previous_pose.lerp(_suspension_pose, render_fraction)
+	pose.z *= 0.5 if mounted_view else 1.0   # a soft chassis leans a lot: keep the cockpit and bonnet views steadier than the outside ones
+	# The cockpit and bonnet cameras ride on the body, so the full roll tips the whole view: keep it to a hint there.
+	_lean_vis = lerpf(_lean_vis, lean * _lean_dir * (0.08 if mounted_view else 0.34), clampf(delta * 12.0, 0.0, 1.0))
+	pose.z += _lean_vis
 	var pivot := Vector3(0, wheel_r, 0)
 	var bb := Basis.from_euler(Vector3(pose.y, 0.0, pose.z))
 	_body.transform = Transform3D(bb, pivot - bb * pivot + Vector3(0, pose.x, 0))
+	var fans: Array = _model["fans"]
+	if not fans.is_empty():
+		var engine_load := clampf((acoustic_rpm - 900.0) / 6700.0, 0.0, 1.0)
+		var effort := engine_load * .72 + (0.0 if frozen else throttle) * .28
+		_fan_speed = lerpf(_fan_speed, lerpf(3.0, 61.0, effort), 1.0 - exp(-delta * 2.8))
+		_fan_angle = fposmod(_fan_angle + _fan_speed * delta, TAU)
+		for i in fans.size():
+			(fans[i] as Node3D).rotation.z = _fan_angle * (1.0 if i == 0 else -1.0)
 	_spin += v_long * delta / wheel_r
+	# A wheel hanging at full droop spins up freely when the engine drives it (the open differential sends it the torque).
+	var driven := Vector2(1.0 if drive_split() > 0.0 else 0.0, 1.0 if drive_split() < 1.0 else 0.0)
+	for wi in 4:
+		var free_spin := 0.0 if frozen else wheel_lift[wi] * throttle * driven[wi >> 1] * (1.0 - brake)
+		_wheel_spin[wi] += (v_long / wheel_r + free_spin * 55.0) * delta
+	if _open_steering:
+		_advance_open_steering(delta)
 	if not _cockpit.is_empty() and _cockpit["root"].visible:
 		# The wheel eases toward the steering input (a hand turning it) instead of snapping with every input change.
-		_wheel_vis = lerpf(_wheel_vis, steer, 1.0 - exp(-delta * 7.5))
+		if not _open_steering:
+			_wheel_vis = lerpf(_wheel_vis, steer, 1.0 - exp(-delta * 7.5))
 		(_cockpit["wheel"] as Node3D).rotation.z = _wheel_vis * 1.6
+		if gear != _arm_gear:
+			_arm_gear = gear
+			_lever_t = 0.5
+		_lever_t = maxf(_lever_t - delta, 0.0)
+		var flick: Node3D = _cockpit.get("flick")
+		var flick_k := 0.0
+		# Switching the headlamps on or off (the button, or dusk coming down) makes the driver press the red lights switch.
+		if _light_prev < 0:
+			_light_prev = 1 if _last_level > 0.12 else 0
+		elif _has_pending and _flick_t < 0.0 and _lever_t <= 0.0:
+			_flick_kind = 1
+			_flick_t = 0.0
+			_flick_done = false
+		if flick != null or _flick_kind == 1:
+			# Now and then, on an easy stretch, the driver lets go of the shifter and flicks a console switch.
+			_flick_next -= delta
+			if flick != null and _flick_t < 0.0 and _flick_next <= 0.0 and _lever_t <= 0.0 and absf(steer) < 0.12 and v_long > 8.0:
+				_flick_kind = 0
+				_flick_t = 0.0
+				_flick_done = false
+			if _flick_t >= 0.0:
+				_flick_t += delta
+				var fp := _flick_t / 1.3
+				flick_k = sin(PI * clampf(fp, 0.0, 1.0))
+				if fp >= 0.5 and not _flick_done:
+					_flick_done = true
+					if _flick_kind == 0:
+						_flick_up = not _flick_up
+					elif _has_pending:
+						# The fingertip is on the switch: the lamps change now.
+						_has_pending = false
+						_apply_headlight_level(_pending_raw)
+				if fp >= 1.0:
+					_flick_t = -1.0
+					_flick_kind = 0
+					_flick_next = 0.8 if OS.get_cmdline_user_args().has("--flick") else randf_range(18.0, 40.0)
+			if flick != null:
+				flick.rotation.x = lerpf(flick.rotation.x, 0.5 if _flick_up else -0.5, 1.0 - exp(-delta * 18.0))
+		CarModel.update_rig(_cockpit["rig"], _cockpit["wheel"], sin(PI * clampf(1.0 - _lever_t / 0.5, 0.0, 1.0)) if _lever_t > 0.0 else 0.0, flick_k, _cockpit.get("light_at" if _flick_kind == 1 else "flick_at", Vector3.ZERO))
 		(_cockpit["needle"] as Node3D).rotation.z = lerpf(-2.2, 1.8, clampf(acoustic_rpm / 7500.0, 0.0, 1.0))
 		var leds: MultiMesh = _cockpit["shift_leds"]
 		# Dial and map lights come up as the light fades (not in daylight, so they never wash out the dials).
@@ -2105,8 +2950,10 @@ func _sync_visual(delta: float) -> void:
 		if stage != null and stage.tod == 2:
 			dark_k = maxf(dark_k, 0.9)
 		var dg: MultiMesh = _cockpit["dial_glow"]
+		var gcols: Array = _cockpit.get("glow_cols", [])
 		for di in int(_cockpit["dial_n"]):
-			dg.set_instance_color(di, Color(1.0, 0.72, 0.38, 1.0) * (0.55 * dark_k))
+			var gc: Color = gcols[di] if di < gcols.size() else Color(1.0, 0.72, 0.38)
+			dg.set_instance_color(di, Color(gc.r, gc.g, gc.b, 1.0) * (0.55 * dark_k))
 		(_cockpit["map_glow"] as StandardMaterial3D).albedo_color = Color(1.0, 0.82, 0.5, 1.0) * (0.45 * dark_k)
 		var lit := clampi(1 + floori((acoustic_rpm - 4200.0) / 525.0), 0, 5) if gear > 0 else 0
 		leds.visible_instance_count = lit
@@ -2129,7 +2976,17 @@ func _sync_visual(delta: float) -> void:
 		if gear_readout:
 			gear_readout.text = str(gear) if gear > 0 else "R"
 			var speed_readout: Label3D = _cockpit["speed_readout"]
-			speed_readout.text = str(roundi(speed() * (DISPLAY_MPH if int(Settings.g("units")) == 1 else DISPLAY_KPH)))
+			var mph := int(Settings.g("units")) == 1
+			var reading := roundi(speed() * (DISPLAY_MPH if mph else DISPLAY_KPH))
+			speed_readout.text = str(reading)
+			var rpm_readout: Label3D = _cockpit.get("rpm_readout")
+			if rpm_readout:
+				rpm_readout.text = "%s    %04d RPM" % ["MPH" if mph else "KM/H", roundi(acoustic_rpm)]
+				var dash: ShaderMaterial = _cockpit.displays[0]
+				dash.set_shader_parameter("speed_fraction", speed() * DISPLAY_KPH / 320.0)
+				dash.set_shader_parameter("rpm", acoustic_rpm)
+				for display: ShaderMaterial in _cockpit.displays:
+					display.set_shader_parameter("speed", reading)
 		var trip_display: Label3D = _cockpit["trip_display"]
 		var distance := floori(maxf(s, 0.0) / 10.0)
 		if trip_display and distance != _trip_centikm:
@@ -2141,54 +2998,42 @@ func _sync_visual(delta: float) -> void:
 	# Suspension travel: wheels droop in the air and jiggle over rough ground, within the arches.
 	for i in _wheels.size():
 		var wnode: Node3D = _wheels[i]
-		var travel := clampf(wheel_height[i] - y - contact_pitch * _wheel_base[i].z, -suspension_travel, suspension_travel * 0.62)
+		# The wheel droops after the ground as the body rolls away from it, and hangs once it reaches full droop. A wheel the roll limit
+		# has lifted hovers a hand's breadth above the road.
+		var travel := clampf(-wheel_gap[i], -suspension_travel, suspension_travel * 0.62) if i < 4 else clampf(wheel_height[i] - y - contact_pitch * _wheel_base[i].z, -suspension_travel, suspension_travel * 0.62)
+		if i < 4:
+			travel += wheel_lift[i] * 0.12
 		wnode.position.y = lerpf(wnode.position.y, float(_wheel_base[i].y) + travel, clampf(delta * 12.0, 0.0, 1.0))
 		if i < 2:
-			wnode.rotation.y = -steer * 0.45
-		wnode.get_child(0).rotation.x = _spin
+			wnode.rotation.y = -(_wheel_vis if _open_steering else steer) * 0.45
+		wnode.get_child(0).rotation.x = _wheel_spin[i] if i < 4 else _spin
+		if _rim_runout[i]>0.:
+			wnode.rotation.z = sin(_spin)*_rim_runout[i]
+	if _model.has("suspension"):
+		_model.suspension.pose(_body.transform, _wheels)
+	# Wing flaps: tip up as an air brake under braking, lie flat at speed to cut drag.
+	var flaps: Array = _model.get("flaps", [])
+	if not flaps.is_empty():
+		var airbrake := clampf(brake * 1.4, 0.0, 1.0)
+		var flap_target := airbrake * 0.55 - clampf(speed() / 50.0, 0.0, 1.0) * 0.08 * (1.0 - airbrake)
+		for flap: Node3D in flaps:
+			flap.rotation.x = lerpf(flap.rotation.x, flap_target, clampf(delta * 9.0, 0.0, 1.0))
+	_update_plumes()
 	_update_wheel_debris()
 	_update_stones(delta)
 	_update_parts(delta)
-	_update_tyre_smoke()
+	for key in _mounts:
+		_mounts[key].tick(delta,speed(),_suspension_velocity.length())
+	if not _lamp_hits.is_empty() or not _dragging.is_empty():
+		_update_mechanical()
+	if not loose_panels.is_empty():
+		for panel in loose_panels.values():
+			panel.rattle(delta,speed(),_suspension_velocity.length(),yaw_rate*vel.dot(fwd()))
 	_update_backfire(delta)
 	_update_beam_dust()
 	_update_wake(delta)
 	if is_player and OS.get_cmdline_user_args().has("--crowndemo") and Engine.get_process_frames() % 12 == 5:
 		spray(22.0)
-	# Dust / spray / snow from the wheels.
-	if _dust:
-		var spd := absf(v_long)
-		var emit := spd > 6.0 and (slip > 0.12 or not on_road or stage.kind() != "dry" or spd > 18.0)
-		_dust.emitting = emit and not airborne and not in_water
-		_dust.speed_scale = clampf(0.7 + slip, 0.7, 1.6)
-	var mixed_edge := wheel_loose.has(1) and wheel_loose.has(0)
-	if is_player and mixed_edge and _edge_spray.is_empty():
-		for i in 4:
-			var puff := Puffs.make("spray",Color(stage.def.pal.road).lightened(0.18),stage.wx.leak)
-			puff.amount = 9
-			puff.emitting = false
-			puff.lifetime = 0.38
-			puff.position = Vector3(_wheels[i].position.x,0.09,_wheels[i].position.z)
-			puff.direction = Vector3(signf(puff.position.x)*0.4,0.6,-0.65)
-			add_child(puff)
-			_edge_spray.append(puff)
-	for i in _edge_spray.size():
-		_edge_spray[i].emitting = mixed_edge and wheel_loose[i] and wheel_load[i]>0.04 and speed()>4.0 and not in_water
-	if mixed_edge and not _edge_spray.is_empty():
-		_dust.emitting = false
-	if in_water and speed()>1.5 and _bow_wakes.is_empty():
-		for side: float in [-1,1]:
-			var wake := Puffs.make("spray",Color("#c8d9dd"),stage.wx.leak)
-			wake.amount = 14
-			wake.lifetime = 0.42
-			wake.position = Vector3(side*(half_wid-0.15),0.16,half_len-0.8)
-			wake.direction = Vector3(side*0.82,0.54,-0.35)
-			add_child(wake)
-			_bow_wakes.append(wake)
-	for wake in _bow_wakes:
-		wake.emitting = in_water and not airborne and speed()>1.5
-		if wake.emitting:
-			wake.initial_velocity_max = clampf(1.0+_ford_depth*speed()*1.2,1.3,5.0)
 	if _smoke:
 		_smoke_t -= delta
 		# Launch smoke and backfire smoke.

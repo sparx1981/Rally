@@ -6,6 +6,7 @@ const STEP := 2.0
 const BRIDGE_CLEARANCE := 7.6     # deck, 5.5 m of headroom and a margin
 const ISLAND_GAP := 2.0           # island between the main road and the Joker lane
 const EDGE_OFFSET := 0.9          # barrier line outside the road edge
+const ARMCO_OFFSET := 0.25        # the armco's collision line outside the road edge
 
 
 # --- shape -----------------------------------------------------------------------------------------
@@ -52,7 +53,9 @@ static func trace(verts: Array, scale: float) -> PackedVector2Array:
 	for i: int in order:
 		var cut = cuts[i]
 		var entry: Vector2 = cut.a if cut != null else points[i]
-		var steps := maxi(1, roundi(cur.distance_to(entry) / STEP))
+		# Two corners that fill the straight between them meet at one point: adding it again makes a zero-length segment in the
+		# road, whose undefined direction shows up as a bump in the surface there.
+		var steps := 0 if cur.distance_to(entry) < 0.02 else maxi(1, roundi(cur.distance_to(entry) / STEP))
 		for j in range(1, steps + 1):
 			out.append(cur.lerp(entry, float(j) / steps))
 		if cut != null:
@@ -64,7 +67,7 @@ static func trace(verts: Array, scale: float) -> PackedVector2Array:
 			cur = cut.b
 		else:
 			cur = points[i]
-	var close_steps := maxi(1, roundi(cur.distance_to(start) / STEP))
+	var close_steps := 0 if cur.distance_to(start) < 0.02 else maxi(1, roundi(cur.distance_to(start) / STEP))
 	for j in range(1, close_steps + 1):
 		out.append(cur.lerp(start, float(j) / close_steps))
 	out[out.size() - 1] = out[0]
@@ -104,7 +107,8 @@ static func _smooth_key(keys: Array, f: float) -> float:
 	return float(keys[-1][1])
 
 
-## Periodic Catmull-Rom through the keys (for altitude).
+## Periodic monotone cubic (Fritsch-Carlson) through the keys, for altitude. Unlike Catmull-Rom it never overshoots, so a flat run
+## meeting a climb (or the lap seam) cannot dip or bump the road there.
 static func _periodic_key(keys: Array, f: float) -> float:
 	var m := keys.size() - 1
 	f = fposmod(f, 1.0)
@@ -113,12 +117,37 @@ static func _periodic_key(keys: Array, f: float) -> float:
 		i += 1
 	var f0 := float(keys[i][0])
 	var f1 := float(keys[i + 1][0])
-	var t := (f - f0) / maxf(f1 - f0, 0.000001)
-	var p0 := float(keys[(i - 1 + m) % m][1])
-	var p1 := float(keys[i][1])
-	var p2 := float(keys[(i + 1) % m][1])
-	var p3 := float(keys[(i + 2) % m][1])
-	return 0.5 * (2.0 * p1 + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t * t * t)
+	var h := maxf(f1 - f0, 0.000001)
+	var t := (f - f0) / h
+	var y0 := float(keys[i][1])
+	var y1 := float(keys[i + 1][1])
+	var m0 := _mono_slope(keys, i)
+	var m1 := _mono_slope(keys, (i + 1) % m)
+	var t2 := t * t
+	var t3 := t2 * t
+	return (2.0 * t3 - 3.0 * t2 + 1.0) * y0 + (t3 - 2.0 * t2 + t) * h * m0 + (-2.0 * t3 + 3.0 * t2) * y1 + (t3 - t2) * h * m1
+
+
+## Slope at key i (per unit of f): zero at a turning point, else the weighted harmonic mean of the two neighbouring secants.
+static func _mono_slope(keys: Array, i: int) -> float:
+	var m := keys.size() - 1
+	var prev := (i - 1 + m) % m
+	var hl := float(keys[i][0]) - float(keys[prev][0])
+	var yl := float(keys[i][1]) - float(keys[prev][1])
+	if i == 0:
+		hl = 1.0 - float(keys[m - 1][0])
+		yl = float(keys[m][1]) - float(keys[m - 1][1])
+	var hr := float(keys[(i + 1) % (m + 1)][0]) - float(keys[i][0])
+	var yr := float(keys[(i + 1) % (m + 1)][1]) - float(keys[i][1])
+	hl = maxf(hl, 0.000001)
+	hr = maxf(hr, 0.000001)
+	var dl := yl / hl
+	var dr := yr / hr
+	if dl * dr <= 0.0:
+		return 0.0
+	var w1 := 2.0 * hr + hl
+	var w2 := hr + 2.0 * hl
+	return (w1 + w2) / (w1 / dl + w2 / dr)
 
 
 static func _wrap_dist(a: float, b: float, length: float) -> float:
@@ -171,7 +200,6 @@ static func build(track: Track, def: Dictionary) -> void:
 			for k in range(-rad, rad + 1):
 				acc += src[posmod(i + k, n)]
 			track.elev[i] = acc / float(rad * 2 + 1)
-	_find_crossing(track)
 	# Surfaces: tarmac everywhere, loose sectors on top, the Joker lane last.
 	track.patches_unsorted = true
 	_add_patch(track, 0.0, length, -99.0, 99.0, "tarmac")
@@ -189,10 +217,17 @@ static func build(track: Track, def: Dictionary) -> void:
 		var mid := (float(span[0]) + float(span[1])) * 0.5 * length
 		track.add_switchback_tunnel(mid, (float(span[1]) - float(span[0])) * 0.5 * length)
 		track.flatten_at(mid, 40.0, 30.0)
+	for span: Array in rx.get("tunnels", []):
+		track.add_switchback_tunnel((span[0] + span[1]) * 0.5 * length, (span[1] - span[0]) * 0.5 * length)
+	for fraction: float in rx.get("truss_bridges", []):
+		track.add_switchback_bridge(fraction * length)
 	if rx.has("bridge"):
 		_add_covered_bridge(track, float(rx.bridge.f) * length)
 	if int(rx.get("tchicane", 0)) > 0:
 		_add_tyre_chicane(track)
+	if rx.has("corkscrew"):
+		_register_helix(track, rx.corkscrew, scale)
+	_find_crossing(track, (0 if bool(rx.get("reverse", false)) else 1) if bool(rx.get("stadium", false)) else -1)
 	_build_barriers(track, rx)
 	# The lap line must not carry a step in the road: make the end of the lap meet the start.
 	var last := n - 1
@@ -225,7 +260,13 @@ static func _turn_signs(track: Track) -> PackedFloat32Array:
 		if absf(raw[i]) > 0.08:
 			last = signf(raw[i])
 		out[i] = last
-	return out
+	var smooth := out.duplicate()
+	for i in n:
+		var total := 0.0
+		for offset in range(-12, 13):
+			total += out[posmod(i + offset, n - 1)] * (13 - absi(offset))
+		smooth[i] = total / 169.0
+	return smooth
 
 
 static func _add_patch(track: Track, s0: float, s1: float, lat0: float, lat1: float, kind: String) -> void:
@@ -235,17 +276,48 @@ static func _add_patch(track: Track, s0: float, s1: float, lat0: float, lat1: fl
 
 
 ## First place the line crosses itself: the second pass becomes the upper deck.
-static func _find_crossing(track: Track) -> void:
+## A corkscrew: the road spirals several stacked turns round a centre point. The stretch of road inside `R` of the centre is one
+## block of samples; its turns lie over one another, so the track resolves them by height (Track.project).
+static func _register_helix(track: Track, cs: Dictionary, scale: float) -> void:
+	var center := Vector2(float(cs.c[0]), float(cs.c[1])) * scale
+	var radius := float(cs.R)
+	var first := -1
+	var last := -1
+	var best_len := 0
+	var run_start := -1
+	for i in track.pts.size():
+		var inside := track.pts[i].distance_to(center) <= radius
+		if inside and run_start < 0:
+			run_start = i
+		if (not inside or i == track.pts.size() - 1) and run_start >= 0:
+			var run_end := i if inside else i - 1
+			if run_end - run_start > best_len:
+				best_len = run_end - run_start
+				first = run_start
+				last = run_end
+			run_start = -1
+	if first < 0:
+		return
+	track.helix = {"center": center, "R": radius, "i0": first, "i1": last, "s0": track.dist[first], "s1": track.dist[last]}
+
+
+static func _find_crossing(track: Track, upper_first := -1) -> void:
 	var n := track.pts.size()
 	var skip := 60
 	var found := false
 	var lower := 0
 	var upper := 0
 	var center := Vector2.ZERO
+	var h0 := int(track.helix.i0) if not track.helix.is_empty() else -1
+	var h1 := int(track.helix.i1) if not track.helix.is_empty() else -2
 	for i in range(0, n - 1):
+		if i >= h0 and i <= h1:
+			continue   # a corkscrew's own turns are not "the" crossing
 		for j in range(i + skip, n - 1):
 			if (n - 1) - (j - i) < skip:
 				continue   # neighbours across the lap line are not a crossing (this matters when the lap is driven backwards)
+			if j >= h0 and j <= h1:
+				continue
 			if track.pts[i].distance_squared_to(track.pts[j]) > 9.0:
 				continue
 			var hit = Geometry2D.segment_intersects_segment(track.pts[i], track.pts[i + 1], track.pts[j], track.pts[j + 1])
@@ -260,12 +332,12 @@ static func _find_crossing(track: Track) -> void:
 	if not found:
 		return
 	var length := track.length
-	if track.elev[lower] > track.elev[upper]:
+	if upper_first == 1 or (upper_first == -1 and track.elev[lower] > track.elev[upper]):
 		# Driven the other way round, the higher road is met first: the bridge belongs to whichever pass is physically higher.
 		var tmp := lower
 		lower = upper
 		upper = tmp
-	var diff: float = track.elev[upper] - track.elev[lower]
+	var diff: float = track.road_h(track.dist[upper]) - track.road_h(track.dist[lower])
 	if diff < BRIDGE_CLEARANCE:
 		var add := BRIDGE_CLEARANCE - diff
 		for i in n:
@@ -311,8 +383,8 @@ static func _build_joker(track: Track, jk: Dictionary) -> void:
 	var blend := clampf((s1 - s0) * 0.3, 36.0, 80.0)
 	for i in range(i0, i1 + 1):
 		var u := clampf((track.dist[i] - s0) / (s1 - s0), 0.0, 1.0)
-		var d0 := track.dist[i] - s0
-		var d1 := s1 - track.dist[i]
+		var d0 := track.dist[i] - track.dist[i0]
+		var d1 := track.dist[i1] - track.dist[i]
 		var hw: float = track.widths[i] * 0.5
 		max_hw = maxf(max_hw, hw)
 		var ramp := smoothstep(0.7 * blend, 1.9 * blend, d0) * smoothstep(0.7 * blend, 1.9 * blend, d1)
@@ -323,8 +395,8 @@ static func _build_joker(track: Track, jk: Dictionary) -> void:
 		var excursion := float(jk.out) * 0.5 * pow(sin(PI * u), 1.3) * grow
 		var inner_edge := hw + gap[i] + excursion
 		lo[i] = inner_edge
-		var enter := maxf(smoothstep(0.0, 1.3 * blend, d0), 0.12)
-		var leave := 0.25 + 0.75 * smoothstep(0.0, 1.3 * blend, d1)
+		var enter := smoothstep(0.0, 1.3 * blend, d0)
+		var leave := smoothstep(0.0, 1.3 * blend, d1)
 		hi[i] = inner_edge + lane_w * enter * leave
 	track.joker = {"s0": s0, "s1": s1, "side": side, "w": lane_w, "i0": i0, "i1": i1, "lo": lo, "hi": hi, "gap": gap,
 		"surf": str(jk.surf), "max_hw": max_hw, "blend": blend, "cap": float(jk.get("cap", 0.0)), "chicane": bool(jk.get("chicane", true)), "div_in": float(jk.get("div_in", _dv_in)), "div_out": float(jk.get("div_out", _dv_out)), "div_min": float(jk.get("div_min", 1.5))}
@@ -494,4 +566,5 @@ static func dist_from_start_ok(track: Track, i: int, jk: Dictionary) -> bool:
 
 
 static func _bar(s0: float, s1: float, side: float, kind: String, ref: String) -> Dictionary:
-	return {"s0": s0, "s1": s1, "side": side, "kind": kind, "ref": ref, "offset": EDGE_OFFSET}
+	# Armco stands right at the road edge (no strip of dirt for a wheel to drop into); walls and tyre stacks keep their run-off.
+	return {"s0": s0, "s1": s1, "side": side, "kind": kind, "ref": ref, "offset": ARMCO_OFFSET if kind == "armco" else EDGE_OFFSET}

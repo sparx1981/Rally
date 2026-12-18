@@ -1,8 +1,14 @@
 // The rally road: a printed strip with a dark cut edge, a pale verge lip, wheel ruts and gravel
 // speckle. UV.x runs across the road (0..1), UV.y along it in road widths.
 shader_type spatial;
-render_mode diffuse_lambert, specular_disabled;
 //DEFINES
+#ifdef SSR
+// The SSR road is drawn with the transparent things, which do not write depth by default: the far side of a crest then showed
+// through the near side as a grey band. Writing depth lets the near road hide what lies behind it.
+render_mode diffuse_lambert, depth_draw_always;
+#else
+render_mode diffuse_lambert;
+#endif
 #ifdef SSR
 uniform sampler2D scr : hint_screen_texture, filter_linear;
 #endif
@@ -12,14 +18,29 @@ uniform float wrap = 0.3;
 uniform vec3 road : source_color = vec3(0.79, 0.67, 0.49);
 uniform vec3 rut : source_color = vec3(0.66, 0.54, 0.38);
 uniform vec3 edge_col : source_color = vec3(0.3, 0.2, 0.12);
+uniform vec3 verge_col : source_color = vec3(0.5, 0.45, 0.3);
+uniform vec3 verge_grass : source_color = vec3(0.42, 0.51, 0.27);
+uniform float verge_grass_amount = 0.0;
+uniform float verge_mix = 0.0;      // 1 on rally stages: the road edge frays into the surrounding ground instead of a printed line
 uniform sampler2D noise : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D fibre : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float fibre_amount = 0.09;
+uniform sampler2D surf_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked detail atlas (tools/blender/make_textures.py): R gravel, G tarmac, B mud, A wash
+uniform sampler2D decal_tex : hint_default_black, filter_linear_mipmap, repeat_enable;   // baked wear atlas (tools/blender/make_fx.py): R cracks, G patch repairs, B oil stains, A scuffing
+uniform float surf_amount = 0.0;   // 0 = off (Low): the old procedural speckle is used instead
 uniform float wet = 0.0;
+uniform sampler2D relief_tex : hint_default_white, filter_linear_mipmap, repeat_enable;   // baked relief (tools/blender/make_relief.py): RG normal, B cavity, A height; tarmac or gravel
+uniform float relief_k = 0.0;      // strength of the baked relief normal; 0 = no relief map bound
+uniform sampler2D mud_relief_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform float clay_enabled = 0.0;
+uniform sampler2D clay_maps : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform float mud_relief_k = 0.0;
+uniform float parallax = 0.0;      // 1 on High and Ultra: the baked height shifts the lookup close up, so stones and joints slide against each other
 uniform float relief = 0.0;        // fine surface relief: tarmac aggregate and loose gravel
 uniform float tarmac = 0.0;        // 1 on a sealed road, 0 on gravel and dirt
 uniform float cobble = 0.0;        // 1 on cobbled streets: a relief of rounded setts that headlights rake across and rain pools between
 uniform vec3 lamp_pts[8];
+uniform vec3 lamp_tint : source_color = vec3(1.0,0.82,0.55);
 uniform int lamp_n = 0;
 uniform float refl = 0.0;
 uniform float rings = 0.0;           // 1 on Ultra: raindrops draw expanding rings on the puddles
@@ -55,10 +76,46 @@ float sett_h(vec2 p) {
 void fragment() {
 	vec3 c = road;
 	float rutmask = 0.0;
+	// Baked relief lookup, shared by the printed grain and the lit bumps so the two always line up.
+	vec2 rp = wpos.xz * 0.30;
+	vec4 rl = vec4(0.5, 0.5, 0.5, 0.5);
+	float relief_near = 0.0;
+	float clay = 0.0;
+	float verge = 0.0;
+	if (relief_k > 0.0 && cobble < 0.5 && COLOR.r >= 0.5) {
+		vec3 to_cam = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz - wpos;
+		float dcam = length(to_cam);
+		relief_near = 1.0 - smoothstep(40.0, 110.0, dcam);
+		float mud = 0.0;
+		if (mud_relief_k > 0.0 && wet > 0.0 && clay_enabled < 0.5) {
+			mud = clamp(wet, 0.0, 1.0) * smoothstep(0.32, 0.63, texture(noise, wpos.xz * 0.061).r);
+		}
+		if (parallax > 0.0) {
+			vec3 vd = to_cam / max(dcam, 0.001);
+			float h0 = texture(relief_tex, rp).a - 0.5;
+			if (mud > 0.0) {
+				h0 = mix(h0, (texture(mud_relief_tex, rp).a - 0.5) * 1.45, mud);
+			}
+			rp -= vd.xz / max(vd.y, 0.12) * h0 * 0.05 * 0.30 * (1.0 - smoothstep(6.0, 26.0, dcam)) * parallax;
+		}
+		rl = texture(relief_tex, rp);
+		if (clay_enabled > 0.0 && wet > 0.0) {
+			clay = smoothstep(0.10, 0.62, wet);
+			vec2 clay_uv = wpos.xz / 2.8;
+			if (parallax > 0.0) {
+				vec3 eye_dir = to_cam / max(dcam, 0.001);
+				float clay_h = texture(clay_maps, clay_uv).a - 0.5;
+				clay_uv -= eye_dir.xz / max(0.18, eye_dir.y) * clay_h * 0.023 * (1.0 - smoothstep(4.0, 23.0, dcam));
+			}
+			rl = mix(rl, texture(clay_maps, clay_uv), clay);
+		}
+		if (mud > 0.0) {
+			rl = mix(rl, texture(mud_relief_tex, rp), mud);
+		}
+	}
 	float puddle_m = 0.0;
 	if (COLOR.r < 0.5) {
-		// Side strip of the road card: darker print.
-		c = road * 0.52;
+		c = mix(road * 0.52, verge_col * 0.9, verge_mix);
 	} else {
 		float u = UV.x;
 		float wob = (texture(noise, vec2(UV.y * 0.05, 0.5)).r - 0.5) * 0.06;
@@ -66,8 +123,37 @@ void fragment() {
 		float r2 = 1.0 - smoothstep(0.0, 0.05, abs(u - 0.7 - wob));
 		c = mix(c, rut, clamp(r1 + r2, 0.0, 1.0) * 0.8);
 		rutmask = clamp(r1 + r2, 0.0, 1.0);
-		float sp = texture(noise, wpos.xz * 0.9).r;
-		c *= 1.0 + (step(0.62, sp) * 0.08 - step(sp, 0.36) * 0.07);
+		if (surf_amount > 0.0) {
+			// Baked print: gravel stones or tarmac aggregate, mud and cracks where it is wet, two scales so the tile never repeats.
+			vec4 t1 = texture(surf_tex, rp);
+			vec4 t2 = texture(surf_tex, wpos.xz * 0.083 + vec2(0.37, 0.61));
+			float mudk = clamp(wet, 0.0, 1.0) * (1.0 - tarmac) * smoothstep(0.45, 0.65, t2.a);
+			float base = mix(t1.r, t1.g, tarmac);
+			float d = (mix(base, t1.b, mudk) - 0.5) * 0.8 + (mix(t2.r, t2.g, tarmac) - 0.5) * 0.45 + (t2.a - 0.5) * 0.35;
+			c *= 1.0 + d * 0.6 * surf_amount;
+			if (tarmac > 0.5) {
+				// Road wear: cracks, sealed patches and oil stains from a baked atlas (every one multiplies the road colour, so each stage's
+				// palette tints them), and the cut joints of the tarmac, one across every few metres and one down the middle.
+				vec2 wob = (vec2(texture(noise, wpos.xz * 1.7).r, texture(noise, wpos.xz * 1.7 + vec2(4.1, 2.2)).r) - 0.5) * 0.012;
+				vec4 dd = texture(decal_tex, wpos.xz * 0.036 + wob);
+				vec4 d2 = texture(decal_tex, wpos.xz * 0.0113 + vec2(0.5, 0.25));
+				float crk = max(dd.r, d2.r * 0.8);
+				c *= 1.0 - crk * 0.5 * surf_amount;
+				float fill = smoothstep(0.75, 0.95, dd.g);
+				float seal = smoothstep(0.2, 0.45, dd.g) * (1.0 - fill);
+				c = mix(c, c * 0.8, fill * 0.85 * surf_amount);
+				c *= 1.0 - seal * 0.28 * surf_amount;
+				float oilk = max(dd.b, d2.b * 0.7);
+				c = mix(c, c * vec3(0.5, 0.52, 0.58), oilk * 0.5 * surf_amount);
+				float sy = abs(fract(UV.y * 1.15) - 0.5);
+				float sx = abs(UV.x - 0.5);
+				float seam = (1.0 - smoothstep(0.0, 0.010, sy)) * (0.55 + 0.45 * dd.a) + (1.0 - smoothstep(0.0, 0.0045, sx)) * 0.7;
+				c *= 1.0 - clamp(seam, 0.0, 1.0) * 0.22 * surf_amount;
+			}
+		} else {
+			float sp = texture(noise, wpos.xz * 0.9).r;
+			c *= 1.0 + (step(0.62, sp) * 0.08 - step(sp, 0.36) * 0.07);
+		}
 		// Wet patches: a darker value step, never gloss.
 		float wp = smoothstep(0.55, 0.6, texture(noise, wpos.xz * 0.03 + vec2(0.2, 0.9)).r);
 		c *= 1.0 - wet * wp * 0.18;
@@ -81,8 +167,22 @@ void fragment() {
 		c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.0 + 0.14 * damp);
 		puddle_m = max(puddle_m, 0.0);
 		float e = min(u, 1.0 - u);
-		c = mix(c, mix(road, vec3(1.0, 0.97, 0.9), 0.4), (1.0 - smoothstep(0.012, 0.03, e)) * 0.7);
-		c = mix(c, edge_col, 1.0 - smoothstep(0.004, 0.012, e));
+		vec3 c_in = c;
+		vec3 crisp = mix(c, mix(road, vec3(1.0, 0.97, 0.9), 0.4), (1.0 - smoothstep(0.012, 0.03, e)) * 0.7);
+		crisp = mix(crisp, edge_col, 1.0 - smoothstep(0.004, 0.012, e));
+		c = crisp;
+#ifdef VERGE_BLEND
+		if (verge_mix > 0.0) {
+			// Ragged, wandering transition: loose grit first, then the verge colour creeping in with a noisy front.
+			// COLOR.g is 1 in open country and 0 where buildings crowd the road (crisp edge there).
+			float n1 = texture(noise, wpos.xz * 0.45).r;
+			float n2 = texture(noise, wpos.xz * 1.9 + vec2(3.1, 1.7)).r;
+			float openness = smoothstep(0.0, 0.94, COLOR.g);
+			float reach = 0.025 + 0.18 * n1 * n1 + 0.075 * n2 + 0.05 * texture(noise, wpos.xz * 0.098).r;
+			verge = (1.0 - smoothstep(0.012, reach, e + (n2 - 0.5) * 0.022)) * openness;
+			c = mix(crisp, c_in * (1.0 + (n2 - 0.5) * 0.16 * verge), openness);
+		}
+#endif
 		if (fibre_amount > 0.0) {
 			float f = var_fibre(fibre, noise, wpos.xz, variation);
 			c *= 1.0 + (f - 0.5) * fibre_amount * 2.0;
@@ -132,35 +232,30 @@ void fragment() {
 		c *= 0.92 + 0.12 * fract(sin(dot(floor(wpos.xz * 2.6), vec2(7.1, 3.7))) * 437.5);   // each stone its own value
 		joint_w = joint * clamp(wet, 0.0, 1.0);       // water lies in the joints
 	}
-	if (relief > 0.0 && COLOR.r >= 0.5 && cobble < 0.5) {
-		float near_fade = 1.0 - smoothstep(25.0, 70.0, length(wpos - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz));
-		vec2 q = wpos.xz;
-		float e = 0.012;
-		vec3 tl = vec3(0.0);
-		if (tarmac > 0.5) {
-			// Sealed road: fine aggregate, a hundred small bumps to a metre.
-			float h0 = texture(noise, q * 9.0).r;
-			float gx = texture(noise, (q + vec2(e, 0.0)) * 9.0).r - h0;
-			float gz = texture(noise, (q + vec2(0.0, e)) * 9.0).r - h0;
-			tl = vec3(-gx, 0.0, -gz) * 5.0;
-			c *= 0.93 + 0.14 * h0;
-		} else {
-			// Loose road: pebbles as little domes, each its own size and tone, with a dusty film between them.
-			vec2 g = q * 7.0;
-			vec2 cell = floor(g);
-			vec2 f = fract(g) - 0.5;
-			float r = fract(sin(dot(cell, vec2(12.9, 78.2))) * 43758.5);
-			vec2 off = (vec2(fract(r * 7.3), fract(r * 13.1)) - 0.5) * 0.4;
-			float d = length(f - off);
-			float rad = 0.16 + 0.18 * r;
-			float dome = 1.0 - smoothstep(rad * 0.6, rad, d);
-			vec2 dir = normalize(f - off + 0.0001);
-			tl = vec3(dir.x, 0.0, dir.y) * dome * (1.0 - smoothstep(0.0, rad, d)) * -2.6 * step(0.35, r);
-			c = mix(c, c * (0.78 + 0.5 * r), dome * step(0.35, r) * 0.7);
-		}
+	if (relief_near > 0.0) {
+		// Lit bumps from the baked normal map (stones, aggregate, clods, cracks), fading out with distance.
 		vec3 wnr = normalize((INV_VIEW_MATRIX * vec4(nv_c, 0.0)).xyz);
-		wnr = normalize(wnr + tl * 0.22 * relief * near_fade);
+		vec3 tl = vec3((rl.r - 0.5) * 2.0, 0.0, (rl.g - 0.5) * 2.0);
+		wnr = normalize(wnr + tl * relief_k * relief_near);
 		nv_c = normalize((VIEW_MATRIX * vec4(wnr, 0.0)).xyz);
+		c *= 1.0 + (rl.b - 0.5) * 1.25 * relief_k * relief_near;
+	}
+	if (clay > 0.0 && COLOR.r >= 0.5 && relief_near > 0.0) {
+		float minerals = 0.5 + 0.5 * texture(noise, wpos.xz * vec2(0.47, 0.62)).r;
+		float clay_mix = smoothstep(0.0, 0.055, min(UV.x, 1.0 - UV.x)) * relief_near;
+		float damp_rut = rutmask * (0.26 + 0.40 * puddle_m);
+		vec3 clay_tone = vec3(0.42, 0.30, 0.215) * (0.62 + 0.43 * rl.a + 0.24 * minerals) * (1.0 - damp_rut);
+		c = mix(c, clay_tone, clay_mix * 0.66 * clay);
+	}
+	if (verge > 0.0) {
+		vec3 shoulder = mix(verge_col, vec3(0.80, 0.85, 0.94), winter * 0.8);
+		if (verge_grass_amount > 0.0) {
+			shoulder = mix(shoulder, verge_grass, verge_growth(noise, wpos.xz) * verge_grass_amount * (1.0 - winter));
+		}
+		shoulder *= 0.89 + texture(noise, wpos.xz * 4.5).r * 0.17;
+		c = mix(c, shoulder, verge);
+		nv_c = normalize(mix(nv_c, NORMAL, verge));
+		puddle_m *= 1.0 - verge;
 	}
 	vec3 nv = nv_c;
 	track_shade(wpos.xz, c, nv, VIEW_MATRIX, INV_VIEW_MATRIX);
@@ -232,17 +327,18 @@ void fragment() {
 		for (int i = 0; i < 8; i++) {
 			if (i >= lamp_n) break;
 			vec3 d = lamp_pts[i] - wpos;
-			float dist = length(d);
-			sp += vec3(1.0, 0.82, 0.55) * pow(max(dot(rv, d / dist), 0.0), 38.0) / (1.0 + dist * 0.02);
+			float dist = max(length(d),0.001);
+			float lamp_fade = (1.0 - smoothstep(14.0, 38.0, dist)) * smoothstep(0.0, 2.0, d.y);
+			sp += lamp_tint * lamp_fade * pow(max(dot(rv, d / dist), 0.0), 38.0) / (1.0 + dist * 0.02);
 			if (streak > 0.0) {
 				// A lamp's image on wet tarmac is stretched along the line of sight: narrow across, long toward the viewer.
 				vec2 g = lamp_pts[i].xz - wpos.xz;
 				float along = dot(g, vg);                         // > 0: the fragment lies between the viewer and the lamp
 				float across = abs(g.x * vg.y - g.y * vg.x);
 				float wd = 0.35 + 0.012 * vgl;
-				float reach = 2.5 + max(lamp_pts[i].y, 0.0) * 2.6 + 0.05 * vgl;
+				float reach = 2.5 + max(d.y, 0.0) * 2.6 + 0.05 * vgl;
 				float sh = exp(-(across * across) / (wd * wd)) * smoothstep(-0.4, 0.5, along) * exp(-max(along, 0.0) * 1.8 / reach);
-				sk += vec3(1.0, 0.82, 0.55) * sh / (1.0 + dist * 0.015);
+				sk += lamp_tint * lamp_fade * sh / (1.0 + dist * 0.015);
 			}
 		}
 		EMISSION += mix(sp, sk * graze * 2.4 + sp * 0.35, streak) * refl * puddle * wet * 1.5;
@@ -286,5 +382,9 @@ void light() {
 	} else {
 		// Headlights and lamps: plain wrap-lit falloff (their cone and shadow are in ATTENUATION).
 		DIFFUSE_LIGHT += front * LIGHT_COLOR * ATTENUATION / PI;
+		if (wet > 0.0) {
+			float sheen = pow(max(dot(NORMAL, normalize(VIEW + LIGHT)),0.0),32.0);
+			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * sheen * wet * 0.12;
+		}
 	}
 }

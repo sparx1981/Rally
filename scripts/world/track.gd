@@ -42,8 +42,8 @@ var gate_distances := PackedFloat32Array()
 var bridges: Array = []              # {s, kind: stone | covered, half, a, b (river ends), water_y}
 var tunnels: Array[Dictionary] = []
 var stacked_crossing := {}
+var helix := {}   # a corkscrew: {center, R, i0, i1, s0, s1} - the road winds up stacked turns around one point
 var chapters: Array = []
-
 
 
 ## Pre-generated layouts ship in res://data/tracks (same seed and settings = same road), so phones
@@ -228,9 +228,14 @@ func _register_stacked_bridge() -> void:
 	notes.append({"s0": lower - 7.0, "s1": lower + 7.0, "kind": "underpass", "dir": 0.0, "sev": 0, "hairpin": false})
 
 
-
 func on_stacked_span(station: float, margin := 0.0) -> bool:
+	if not helix.is_empty() and station >= float(helix.s0) - margin and station <= float(helix.s1) + margin:
+		return true
 	return not stacked_crossing.is_empty() and absf(station - float(stacked_crossing.upper)) <= float(stacked_crossing.half) + margin
+
+
+func on_helix_span(station: float, margin := 0.0) -> bool:
+	return not helix.is_empty() and station >= float(helix.s0) - margin and station <= float(helix.s1) + margin
 
 
 func crossing_near(p: Vector2) -> bool:
@@ -494,7 +499,17 @@ func chapter_progress(s: float) -> float:
 
 
 func index_at(s: float) -> int:
+	if rx:
+		return clampi(dist.bsearch(route_station(s), false) - 1, 0, pts.size() - 1)
 	return clampi(int(route_station(s) / _sample_step), 0, pts.size() - 1)
+
+
+func _sample_at(s: float) -> float:
+	if rx:
+		var station := route_station(s)
+		var i := mini(index_at(station), dist.size() - 2)
+		return minf(i + clampf(inverse_lerp(dist[i], dist[i + 1], station), 0.0, 1.0), dist.size() - 1.00001)
+	return clampf(route_station(s) / _sample_step, 0.0, pts.size() - 1.001)
 
 
 func route_station(s: float) -> float:
@@ -502,7 +517,7 @@ func route_station(s: float) -> float:
 
 
 func point_at(s: float) -> Vector2:
-	var f := clampf(route_station(s) / _sample_step, 0.0, pts.size() - 1.001)
+	var f := _sample_at(s)
 	var i := int(f)
 	return pts[i].lerp(pts[i + 1], f - i)
 
@@ -537,6 +552,14 @@ func project(p: Vector2, hint: int, altitude := INF) -> Array:
 				if d + 0.25 < score:
 					best = index
 					score = d
+	if is_finite(altitude) and not helix.is_empty() and p.distance_squared_to(helix.center) < pow(float(helix.R) + 8.0, 2.0):
+		# Stacked turns of a corkscrew sit on top of each other: pick the turn by height as well as by distance.
+		var hscore := p.distance_squared_to(pts[best]) + pow((altitude - road_h_i(best)) * 2.0, 2.0)
+		for index in range(int(helix.i0), int(helix.i1) + 1):
+			var hd := p.distance_squared_to(pts[index]) + pow((altitude - road_h_i(index)) * 2.0, 2.0)
+			if hd + 0.25 < hscore:
+				best = index
+				hscore = hd
 	var i0 := best
 	var i1 := mini(best + 1, n - 1)
 	if best > 0 and (p - pts[best]).dot(tang[best]) < 0.0:
@@ -686,13 +709,15 @@ func bounds() -> Rect2:
 	return r
 
 
-## Ideal speed per sample for a given lateral grip (u/s^2), braking and acceleration.
-func speed_profile(a_lat: float, a_brake: float, a_acc: float, v_top: float) -> PackedFloat32Array:
+## Fastest speed each sample can be taken at on its own (its curvature, hazards and loose surfaces), before braking
+## and acceleration limits link the samples together.
+func limit_profile(a_lat: float, v_top: float, k_abs := PackedFloat32Array()) -> PackedFloat32Array:
 	var n := pts.size()
 	var v := PackedFloat32Array()
 	v.resize(n)
+	var ks := k_abs if k_abs.size() == n else curv_abs
 	for i in n:
-		v[i] = minf(v_top, sqrt(a_lat / maxf(curv_abs[i], 0.0005)))
+		v[i] = minf(v_top, sqrt(a_lat / maxf(ks[i], 0.0005)))
 	# Hazards: slow for chicanes, splashes and jump take-offs; loose surfaces cost grip.
 	for f in features:
 		var cap := 99.0
@@ -705,6 +730,13 @@ func speed_profile(a_lat: float, a_brake: float, a_acc: float, v_top: float) -> 
 	for p in patches:
 		for i in range(index_at(p["s0"]), index_at(p["s1"]) + 1):
 			v[i] *= sqrt(float(p["grip"]))
+	return v
+
+
+## Ideal speed per sample for a given lateral grip (u/s^2), braking and acceleration.
+func speed_profile(a_lat: float, a_brake: float, a_acc: float, v_top: float) -> PackedFloat32Array:
+	var n := pts.size()
+	var v := limit_profile(a_lat, v_top)
 	for i in range(n - 2, -1, -1):
 		v[i] = minf(v[i], sqrt(v[i + 1] * v[i + 1] + 2.0 * a_brake * STEP))
 	if not circuit:
@@ -722,17 +754,6 @@ func ideal_time(a_lat: float, a_brake: float, a_acc: float, v_top: float) -> flo
 	for i in range(i0, i1):
 		t += STEP / maxf((v[i] + v[i + 1]) * 0.5, 1.0)
 	return t
-
-
-## Pace note for the next corner within `ahead` units of s, or {}.
-func next_corner(s: float, ahead: float) -> Dictionary:
-	for c in corners:
-		if c["s1"] < s:
-			continue
-		if c["s0"] - s > ahead:
-			return {}
-		return c
-	return {}
 
 
 # --- altitude -------------------------------------------------------------------------------------
@@ -792,13 +813,13 @@ func build_elevation(params: Dictionary, seed_v: int) -> void:
 func bank_at(s: float) -> float:
 	if banks.is_empty():
 		return 0.0
-	var f := clampf(route_station(s) / _sample_step, 0.0, pts.size() - 1.001)
+	var f := _sample_at(s)
 	var i := int(f)
 	return lerpf(banks[i], banks[mini(i + 1, banks.size() - 1)], f - i)
 
 
 func road_h(s: float) -> float:
-	var f := clampf(route_station(s) / _sample_step, 0.0, pts.size() - 1.001)
+	var f := _sample_at(s)
 	var i := int(f)
 	return lerpf(elev[i] + heights[i], elev[i + 1] + heights[i + 1], f - i)
 
@@ -817,15 +838,46 @@ func surface_height(p: Vector2, s: float, lat: float) -> float:
 				ext = maxf(ext, jb.y)
 			elif lat < 0.0 and jb.x < 0.0:
 				ext = maxf(ext, -jb.x)
+		# A barrier stands out from the edge: the strip between the road and its wall is kerb, not a drop, so it keeps the
+		# road's height up to the wall (otherwise a wheel sinks into the gap, and on a viaduct that is a long way down).
+		var side := 1.0 if lat > 0.0 else -1.0
+		var bar := barrier_at(s, side)
+		if not bar.is_empty() and str(bar.get("kind", "")) != "cliff":
+			ext = maxf(ext, barrier_wall(bar, s) + 0.5)
 		var over := absf(lat) - ext
 		if over < 3.0 and terrain:
 			var edge_h := road_h(s) + clampf(lat, -ext, ext) * bank_at(s)
 			return lerpf(edge_h, terrain.height(p), smoothstep(0.0, 3.0, maxf(over, 0.0)))
-	elif absf(lat) <= road_half_width(s) + 0.1:
-		return road_h(s)
+	else:
+		var half := road_half_width(s)
+		if absf(lat) <= half:
+			return road_h(s) + lat * bank_at(s)
+		if terrain and has_road_shoulder(s, 1.0 if lat > 0.0 else -1.0):
+			return shoulder_height(p, s, lat)
 	if terrain:
 		return terrain.height(p)
 	return road_h(s)
+
+
+func has_road_shoulder(s: float, side: float) -> bool:
+	return not rx and bridge_at(s, 0.0).is_empty() and not on_stacked_span(s) and str(barrier_at(s, side).get("kind", "")) != "cliff"
+
+
+func shoulder_width(s: float, side: float) -> float:
+	return 2.5 + 0.55 * sin(s * 0.095 + side * 2.0) + 0.28 * sin(s * 0.27 - side)
+
+
+func shoulder_height(p: Vector2, s: float, lat: float) -> float:
+	var half := road_half_width(s)
+	var side := 1.0 if lat >= 0.0 else -1.0
+	var reach := shoulder_width(s, side)
+	var over := maxf(0.0, absf(lat) - half)
+	var ground := terrain.height(p)
+	if over >= reach:
+		return ground
+	var bank := bank_at(s)
+	var deck := road_h(s) + half * side * bank
+	return lerpf(deck + minf(over, 0.8) * side * bank, ground, smoothstep(0.0, reach, over))
 
 
 ## Uphill grade along the given direction at a point (+ = climbing).
@@ -900,7 +952,7 @@ func build_hazards(seed_v: int, kind: String, twist: float) -> void:
 					continue
 				heights[i] = maxf(heights[i], _bump(f, dist[i]))
 	# Loose-surface patches on the road (gravel / mud / ice / deep snow).
-	var pk := {"dry": ["gravel", 0.78, 0.1], "rain": ["mud", 0.62, 0.45], "snow": ["ice", 0.53, 0.0]}
+	var pk := {"dry": ["gravel", 0.78, 0.1], "rain": ["mud", 0.62, 0.22], "snow": ["ice", 0.53, 0.0]}
 	for k in int(6 * maxf(1.0, length / 2200.0)):
 		var sc := rng.randf_range(120.0, length - 120.0)
 		var near := false
@@ -972,16 +1024,15 @@ func _bump(f: Dictionary, s: float) -> float:
 	return h * (1.0 - (s - sc) / (float(f["s1"]) - sc))
 
 
-func height_at(s: float, lat: float) -> float:
-	if absf(lat) > width * 0.5 + 0.1:
-		return 0.0
-	var f := clampf(route_station(s) / _sample_step, 0.0, pts.size() - 1.001)
-	var i := int(f)
-	return lerpf(heights[i], heights[i + 1], f - i)
-
-
 func road_h_i(i: int) -> float:
 	return elev[i] + heights[i]
+
+
+static func rut_height(s: float, lat: float) -> float:
+	var d := absf(lat - .12*sin(s*.49) - .055*sin(s*1.31)) - .86
+	var bank := exp(-pow(absf(absf(d)-.31)*8.,2.))
+	var rut := exp(-pow(absf(d)*5.,2.))
+	return (.034*bank-.018*rut)*(.78+.22*sin(s*1.72+lat)) + .006*sin(s*3.1+lat*4.)
 
 
 func patch_at(s: float, lat: float) -> Dictionary:
@@ -1165,7 +1216,9 @@ func build_bridges(seed_v: int, kinds: Array) -> void:
 
 func road_half_width(s: float) -> float:
 	if not widths.is_empty():
-		return widths[index_at(s)] * 0.5
+		var f := _sample_at(s)
+		var i := int(f)
+		return lerpf(widths[i], widths[mini(i + 1, widths.size() - 1)], f - i) * 0.5
 	var br := bridge_at(s, 12.0)
 	if br.get("kind") == "stone":
 		var approach := absf(s - float(br.s)) - float(br.half)
@@ -1189,8 +1242,10 @@ class Watercourse:
 	var length: float
 	var width: float
 	var bounds: Rect2
+	var level: float
 
-	func _init(a: Vector2, b: Vector2, half_width: float) -> void:
+	func _init(a: Vector2, b: Vector2, half_width: float, water_y: float) -> void:
+		level = water_y
 		middle = (a + b) * 0.5
 		flow = a.direction_to(b)
 		across = Vector2(flow.y, -flow.x)
@@ -1207,16 +1262,36 @@ class Watercourse:
 var watercourses: Array[Watercourse] = []
 
 
+# Extend to the far landscape unless a switchback or Joker lane intervenes.
+# Keep the whole channel and its bank clear of other drivable surfaces.
+func _stream_reach(i: int, side: float, channel: float, level: float) -> float:
+	var reach := width*.5 + 16.
+	while reach < 190.:
+		var q := pts[i] + nrm[i]*side*(reach+5.)
+		if near_road(q,channel+7.,3.):
+			break
+		if terrain and reach > channel + terrain.cell*2.2 + width*.5:
+			if terrain.height(q) < level-2.5 or near_road(q,channel+terrain.cell*1.85,2.):
+				break
+		if reach >= 185.:
+			break
+		reach += 5.
+	return reach
+
+
 func index_watercourses() -> void:
 	watercourses.clear()
 	for br in bridges:
 		if not br.dry:
-			watercourses.append(Watercourse.new(br.a, br.b, br.channel))
+			br.a = pts[br.i] - nrm[br.i]*_stream_reach(br.i,-1.,br.channel,br.water_y)
+			br.b = pts[br.i] + nrm[br.i]*_stream_reach(br.i,1.,br.channel,br.water_y)
+			watercourses.append(Watercourse.new(br.a, br.b, br.channel, br.water_y))
 	for f in features:
 		if f["type"] == "splash":
 			var i: int = f["i"]
-			var offset := nrm[i] * (width * 0.5 + 16.0)
-			watercourses.append(Watercourse.new(pts[i] - offset, pts[i] + offset, 3.6))
+			f.reach = minf(_stream_reach(i,-1.,3.6,f.water_y),_stream_reach(i,1.,3.6,f.water_y))
+			var offset := nrm[i] * float(f.reach)
+			watercourses.append(Watercourse.new(pts[i] - offset, pts[i] + offset, 3.6, f.water_y))
 
 
 static func channel_x(z: float, fraction: float, width: float, seed_v: int) -> float:
@@ -1240,7 +1315,7 @@ func inside_ford(p: Vector2, s: float) -> bool:
 	var offset := p - pts[i]
 	var across := -offset.dot(tang[i])
 	var along := -offset.dot(nrm[i])
-	if absf(along) > width * 0.5 + 16.0 or surface_height(p, s, along) + (Stage.ROAD_Y if absf(along) <= width * 0.5 else 0.0) >= float(ford["water_y"]):
+	if absf(along) > float(ford.get("reach",width*.5+16.)) or surface_height(p, s, along) + (Stage.ROAD_Y if absf(along) <= width * 0.5 else 0.0) >= float(ford["water_y"]):
 		return false
 	var breadth := ford_width(along, width * 0.5)
 	return across >= channel_x(along, -1.0, breadth, i) and across <= channel_x(along, 1.0, breadth, i)
@@ -1256,49 +1331,100 @@ func overlaps_water(p: Vector2, radius: float) -> bool:
 ## Parapets: added after the ordinary barriers so a bridge always has its own.
 func add_bridge_barriers() -> void:
 	for b in bridges:
+		var run := float(b.half) + (2.5 if b.kind == "stone" else 1.5)
 		for side: float in [-1.0, 1.0]:
-			barriers.append({"s0": float(b["s"]) - float(b["half"]) - 1.5, "s1": float(b["s"]) + float(b["half"]) + 1.5, "side": side, "kind": "parapet", "wall": road_half_width(b.s) + (0.0 if b.kind == "stone" else Stage.BARRIER_LAT)})
+			barriers.append({"s0": b.s-run, "s1": b.s+run, "side": side, "kind": "parapet", "wall": road_half_width(b.s) + (0.0 if b.kind == "stone" else Stage.BARRIER_LAT)})
+		# The approaches keep a wall at the road edge for a way past each end of the deck, so a car cannot
+		# slip off the embankment beside the bridge and down the riverbank.
+		for side2: float in [-1.0, 1.0]:
+			for end_sign: float in [-1.0, 1.0]:
+				var e0 := float(b["s"]) + end_sign * run
+				var e1 := e0 + end_sign * 18.0
+				var wall := {"s0": minf(e0,e1), "s1": maxf(e0,e1), "side": side2, "kind":"wall", "ref":"road", "offset":.75}
+				if b.kind == "stone":
+					wall.join_s = e0
+					wall.join_width = road_half_width(b.s)
+					wall.join_point = pts[b.i]+tang[b.i]*end_sign*run+nrm[b.i]*side2*wall.join_width
+				barriers.append(wall)
 
 
-## Coast: Armco wherever the land drops away into the sea beside the road.
+## Probe the finished terrain from the banked edge, including short cuts
+## between two higher points. The RX outer wall follows the Joker branch.
+func exposed_drop(i: int, side: float) -> bool:
+	var s := dist[i]
+	var edge := road_half_width(s)
+	if rx:
+		var band := joker_band(s)
+		if not is_nan(band.x):
+			edge = maxf(edge, band.y if side > 0 else -band.x)
+	var out := nrm[i] * side
+	var rim := pts[i] + out * edge
+	var deck := road_h(s) + side * edge * bank_at(s)
+	var previous := deck
+	for reach: float in [0.5, 1.5, 3., 5., 7., 9., 11., 13., 15., 18.]:
+		var q := rim + out * reach
+		var ground := terrain.height(q)
+		if ground < previous - 1.15 or ground < deck - 3.8 or terrain.is_sea(q):
+			return true
+		previous = ground
+	return false
+
+
 func add_cliff_barriers() -> void:
-	var hw := width * 0.5
-	for side: float in [-1.0, 1.0]:
-		var run_s := -1.0
-		var last := -1.0
-		var i := 0
-		while i < pts.size():
-			var s := dist[i]
-			var q := pts[i] + nrm[i] * side * (hw + 9.0)
-			var q2 := pts[i] + nrm[i] * side * (hw + 18.0)
-			var drop := terrain.is_sea(q) or terrain.is_sea(q2) or terrain.height(q) < elev[i] - 4.0
-			var ok := drop and s > 40.0 and s < finish_s - 20.0 and bridge_at(s, 15.0).is_empty()
-			if ok:
-				if run_s < 0.0:
-					run_s = s - 10.0
-				last = s + 10.0
-			elif run_s >= 0.0 and s - last > 12.0:
-				_add_cliff_run(run_s, last, side)
-				run_s = -1.0
-			i += 3
-		if run_s >= 0.0:
-			_add_cliff_run(run_s, last, side)
+	for side: float in [-1., 1.]:
+		var start := -1.0
+		var end := -1.0
+		for i in pts.size():
+			if not exposed_drop(i, side):
+				continue
+			if start >= 0 and dist[i] - 10.0 > end:
+				_add_cliff_run(start, end, side)
+				start = -1.0
+			if start < 0:
+				start = maxf(0., dist[i] - 10.)
+			end = minf(length, dist[i] + 10.)
+		if start >= 0:
+			_add_cliff_run(start, end, side)
+	index_barriers()
 
 
 func _add_cliff_run(s0: float, s1: float, side: float) -> void:
-	if s1 - s0 < 24.0:
-		return
-	# Drop any fence already on that stretch; the Armco takes over.
-	var keep: Array = []
+	# Preserve authored structures and both ends of partially replaced fences.
+	var gaps := [Vector2(s0, s1)]
+	var keep := []
 	for b in barriers:
-		if float(b["side"]) == side and float(b["s1"]) > s0 and float(b["s0"]) < s1 and b["kind"] != "parapet":
+		if b.side != side or b.s1 <= s0 or b.s0 >= s1 or b.get("ref","") in ["mid","lane_in"] or b.kind == "island":
+			keep.append(b)
+			continue
+		if not rx and b.kind in ["fence","hedge"]:
+			if b.s0 < s0:
+				var left: Dictionary = b.duplicate()
+				left.s1 = s0
+				keep.append(left)
+			if b.s1 > s1:
+				var right: Dictionary = b.duplicate()
+				right.s0 = s1
+				keep.append(right)
 			continue
 		keep.append(b)
+		var remaining := []
+		for gap: Vector2 in gaps:
+			if gap.x < b.s0:
+				remaining.append(Vector2(gap.x, minf(gap.y, b.s0)))
+			if gap.y > b.s1:
+				remaining.append(Vector2(maxf(gap.x, b.s1), gap.y))
+		gaps = remaining
 	barriers = keep
-	barriers.append({"s0": s0, "s1": s1, "side": side, "kind": "armco"})
+	for gap: Vector2 in gaps:
+		barriers.append({"s0":gap.x, "s1":gap.y, "side":side, "kind":"armco", "ref":"road", "offset":0.42})
 
 
-## Barrier at s on the given side of the road, or {}.
+func edge_point(s: float, lat: float) -> Vector2:
+	var f := _sample_at(s)
+	var i := int(f)
+	return point_at(s) + nrm[i].lerp(nrm[i+1], f-i).normalized() * lat
+
+
 ## Joker lane band (signed lateral lo, hi) at s, or Vector2(NAN, NAN).
 func joker_band(s: float) -> Vector2:
 	if joker.is_empty():
@@ -1310,6 +1436,10 @@ func joker_band(s: float) -> Vector2:
 	var hi: float = joker.hi[i]
 	if is_nan(lo):
 		return Vector2(NAN, NAN)
+	if i < int(joker.i1):
+		var weight := clampf(inverse_lerp(dist[i], dist[i + 1], route_station(s)), 0.0, 1.0)
+		lo = lerpf(lo, joker.lo[i + 1], weight)
+		hi = lerpf(hi, joker.hi[i + 1], weight)
 	return Vector2(lo, hi) * float(joker.side) if float(joker.side) > 0.0 else Vector2(-hi, -lo)
 
 
@@ -1337,6 +1467,8 @@ func bank_slope(i: int) -> float:
 
 ## Lateral distance of a barrier's wall from the centre line at s.
 func barrier_wall(bar: Dictionary, s: float) -> float:
+	if bar.has("join_s"):
+		return lerpf(bar.join_width,road_half_width(s)+.75,smoothstep(0.,7.,absf(s-bar.join_s)))
 	match str(bar.get("ref", "")):
 		"road":
 			return road_half_width(s) + float(bar.get("offset", 0.75))

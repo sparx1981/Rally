@@ -23,6 +23,7 @@ var champ_entrants: Array = []   # [{name, car, skill, player}]
 var champ_last_results: Array = []
 
 var no_save := false         # test / screenshot runs never touch the player's progress
+var records_version := 2
 var best_times := {}         # "stage_id" -> {time, car}
 var cups := {}               # "series_id" -> best finishing position
 
@@ -191,6 +192,7 @@ func save() -> void:
 		return
 	var cf := ConfigFile.new()
 	cf.set_value("progress", "best_times", best_times)
+	cf.set_value("progress", "records_version", records_version)
 	cf.set_value("progress", "cups", cups)
 	cf.set_value("progress", "car_index", car_index)
 	cf.set_value("progress", "livery", livery)
@@ -201,7 +203,16 @@ func _load() -> void:
 	var cf := ConfigFile.new()
 	if cf.load(SAVE_PATH) != OK:
 		return
+	var migrated := false
 	best_times = cf.get_value("progress", "best_times", {})
+	if int(cf.get_value("progress", "records_version", 1)) < 2:
+		# Circuit records used to be the total for every lap. Time Trial now scores the best lap, so they start afresh once.
+		for st: Dictionary in Catalog.stages():
+			if bool(st.get("circuit", false)):
+				best_times.erase(Catalog.record_id(st))
+		migrated = true
 	cups = cf.get_value("progress", "cups", {})
 	livery = int(cf.get_value("progress", "livery", 0))
 	car_index = clampi(int(cf.get_value("progress", "car_index", 11)), 0, Catalog.cars().size() - 1)
+	if migrated:
+		save()

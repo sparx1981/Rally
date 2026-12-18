@@ -28,8 +28,9 @@ varying vec2 ey_s;
 
 void vertex() {
 	st = UV;
-	vec3 ex_v = (MODELVIEW_MATRIX * vec4(ex_dir, 0.0)).xyz;
-	vec3 ey_v = (MODELVIEW_MATRIX * vec4(ey_dir, 0.0)).xyz;
+	bool side = abs(UV2.x) > 1.0;
+	vec3 ex_v = (MODELVIEW_MATRIX * vec4(side ? vec3(0.,0.,1.) : ex_dir, 0.0)).xyz;
+	vec3 ey_v = (MODELVIEW_MATRIX * vec4(side ? vec3(0.,1.,0.) : ey_dir, 0.0)).xyz;
 	float depth = max(-(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z, 0.2);
 	vec2 k = vec2(0.5 * PROJECTION_MATRIX[0][0], -0.5 * PROJECTION_MATRIX[1][1]) / depth;
 	ex_s = ex_v.xy * k;
@@ -117,7 +118,10 @@ void drops(vec2 P, float cell, float seed, float density, out vec2 shift, out fl
 }
 
 void fragment() {
-	vec2 P = st * glass;
+	bool side = abs(UV2.x) > 1.0;
+	vec2 P = side ? vec2(abs(UV2.x), UV2.y) : st * glass;
+	if (UV2.x < -1.) { P.x += 5.; }
+	float border = min(min(st.x, 1.-st.x)*1.8, min(st.y, 1.-st.y));
 	float ang = atan(P.x - pivot.x, P.y - pivot.y);
 	float rad_p = length(P - pivot);
 	float lo = min(wip_start, wip);
@@ -125,6 +129,7 @@ void fragment() {
 	float swept = step(lo, ang) * step(ang, hi) * step(rad_p, 0.95);
 	float age = abs(wip - ang) / omega + wip_age;
 	float clean = swept * (1.0 - smoothstep(0.0, regrow, age));
+	if (side) { clean = 0.; }
 	vec3 col = vec3(0.0);
 	float alpha = 0.0;
 	if (dust > 0.0) {
@@ -149,6 +154,7 @@ void fragment() {
 		vec2 rel = pg0 - vec2(cxp, -0.2);
 		float ar = clamp(rel.x * 0.55, -0.3, 0.3) * spd01;   // a slight fan, not a sweep
 		vec2 pg = vec2(cos(ar) * rel.x - sin(ar) * rel.y, sin(ar) * rel.x + cos(ar) * rel.y) + vec2(cxp, -0.2);
+		if (side) { pg = vec2(P.x - P.y * spd01 * .6, P.y) * 1.8; }
 		float stp = 1.0 / 1100.0;
 		float wet = clamp(rain, 0.0, 1.0) * 0.62;
 		float hgt = dropHeight(pg, wet);
@@ -164,6 +170,7 @@ void fragment() {
 		// Frost grows inward from the rim: crystals are ridged noise lines, thicker and whiter where the ice is deeper.
 		vec3 blurf = textureLod(screen_tex, SCREEN_UV, 3.5).rgb;
 		float rim = min(min(st.x, 1.0 - st.x) * glass.x * 1.4, st.y * glass.y * 2.2);   // metres from the glass edge
+		if (side) { rim = border * 2.2; }
 		vec2 q = P * 14.0;
 		float ridge = 1.0 - abs(vn(q + fbm(q * 0.5) * 2.0) - 0.5) * 2.0;
 		float ridge2 = 1.0 - abs(vn(q * 2.3 + 7.0) - 0.5) * 2.0;
@@ -179,10 +186,19 @@ void fragment() {
 	float arc = abs(ang - wip) * rad_p;
 	float blade = blade_on * step(0.10, rad_p) * step(rad_p, 0.98) * smoothstep(0.011, 0.005, arc);
 	float arm = blade_on * step(rad_p, 1.1) * smoothstep(0.005, 0.0015, arc);
-	over(col, alpha, vec3(0.04, 0.035, 0.03), max(blade, arm * 0.7));
+	if (!side) { over(col, alpha, vec3(0.04, 0.035, 0.03), max(blade, arm * 0.7)); }
 	float edge = smoothstep(0.0, 0.04, min(st.x, 1.0 - st.x)) * smoothstep(0.0, 0.06, min(st.y, 1.0 - st.y));
 	// The sheet is a little bigger than the visible glass, so fade it out towards the lower edge instead of spilling over the dash.
 	float behind = smoothstep(0.10, 0.34, st.y);
+	if (side) {
+		alpha *= mix(.16, .84, 1.-smoothstep(.015,.28,border));
+		float grazing = 1.-abs(dot(normalize(cross(dFdx(VERTEX),dFdy(VERTEX))), VIEW));
+		vec3 reflection = textureLod(screen_tex, vec2(SCREEN_UV.x, .94-SCREEN_UV.y*.8), 4.).rgb;
+		over(col, alpha, reflection, .025 + .09*grazing*grazing);
+		over(col, alpha, vec3(.075,.068,.06), .58*(1.-smoothstep(.004,.018,border)));
+		edge = smoothstep(0.,.004,border);
+		behind = 1.;
+	}
 	ALBEDO = col;
 	ALPHA = alpha * edge * behind;
 }

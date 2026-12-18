@@ -12,7 +12,14 @@ var menu_layer: CanvasLayer
 var menu: Control
 var _back: Callable = Callable()
 var _paused := false
+const SETTINGS_TABS := ["Graphics", "Controls", "Assists", "Audio & Haptics", "Debug"]
 var _settings_tab := 0
+## The Debug tab and the pause menu's Debug log are hidden until the Paper Rally logo on the title screen is tapped
+## DEBUG_TAPS times (see docs/debug-menu.md). Unlocking lasts until the app closes.
+const DEBUG_TAPS := 7
+var _debug_unlocked := false
+var _ver_taps := 0
+var _ver_tap_ms := 0
 const OPP_CHOICES := [3, 5, 7, 9]
 const OPP_LABELS := ["3", "5", "7", "9"]
 
@@ -57,12 +64,14 @@ func _ready() -> void:
 	governor = PerfGovernor.new()
 	add_child(governor)
 	if _shot.is_empty():
-		if not Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--autotest")):
+		if not Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--autotest")) and not FileAccess.file_exists("user://autotest_request.txt"):
 			await _start_attract(randi() % Catalog.stages().size(), true)
 		_title()
-		governor.run_self_check()
 		_autotest_boot()
+		if not _at_running and not _at_cli and not AutoTest.load_state().get("active", false):
+			governor.run_self_check()
 	else:
+		Unlock.force_full = true   # dev screenshots can show any car or stage
 		_run_shot()
 
 
@@ -234,22 +243,15 @@ func _hero_hold(seconds: float) -> void:
 func _hero_tap(sky: Control) -> void:
 	if DisplayServer.get_name() == "headless" or _shot.has("path"):
 		return
-	var prompt := Label.new()
-	prompt.text = "TAP TO START"
-	prompt.add_theme_font_override("font", PaperTheme.font())
-	prompt.add_theme_font_size_override("font_size", 30)
-	prompt.add_theme_color_override("font_color", Color("#fff3dc"))
-	prompt.add_theme_color_override("font_outline_color", Color(0.18, 0.06, 0.1, 0.9))
-	prompt.add_theme_constant_override("outline_size", 8)
-	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var prompt := PaperPieces.Ribbon.new("\u00bb  TAP TO START  \u00ab")
 	prompt.anchor_left = 0.5
 	prompt.anchor_right = 0.5
 	prompt.anchor_top = 1.0
 	prompt.anchor_bottom = 1.0
-	prompt.offset_left = -240
-	prompt.offset_right = 240
-	prompt.offset_top = -110
-	prompt.offset_bottom = -60
+	prompt.offset_left = -280
+	prompt.offset_right = 280
+	prompt.offset_top = -190
+	prompt.offset_bottom = -108
 	sky.add_child(prompt)
 	var tw := prompt.create_tween().set_loops()
 	tw.tween_property(prompt, "modulate:a", 0.35, 0.9).set_trans(Tween.TRANS_SINE)
@@ -270,149 +272,76 @@ func _hero_tap(sky: Control) -> void:
 	await out.finished
 
 
-## Loading screen: a cut-paper sunrise or sunset, the stage name in large type, a preview card and a tip.
+## Loading screen. At start-up: the splash art, a "folding" note and a TAP TO START ribbon. Before a race: a blueprint
+## clipboard with the stage picture, the stage records and conditions on tan cards, a co-driver tip on a sticky note
+## and a progress strip with a little paper car.
 func _loading_stage(sdef: Dictionary, startup := false) -> void:
 	_clear_menu()
 	var tod_i := Game.race_tod()
 	if tod_i < 0:
 		tod_i = int(sdef.get("tod", 0))
-	var sunrise := (int(sdef.get("seed", 0)) % 2 == 0 or tod_i == Catalog.DAWN) and tod_i != 1
 	var sky := TextureRect.new()
-	sky.texture = preload("res://ui/boot.png") if startup else preload("res://ui/loading_hero.png")
+	sky.texture = preload("res://ui/boot.png") if startup else Catalog.stage_preview(sdef)
 	sky.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	sky.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(sky)
-	_hero_life(sky, startup)
+	if startup and menu.size.y > 0.0:
+		# Wide screens crop the splash art top and bottom: crop mostly from the bottom so the PAPER RALLY logo stays whole.
+		var full := sky.texture.get_size()
+		var want_h := minf(full.y, full.x * menu.size.y / menu.size.x)
+		var top := (full.y - want_h) * 0.0
+		var atlas := AtlasTexture.new()
+		atlas.atlas = sky.texture
+		atlas.region = Rect2(0.0, top, full.x, want_h)
+		sky.texture = atlas
+	if not startup and sky.texture == null:
+		sky.texture = preload("res://ui/loading_hero.png")
+	var ver := PaperTheme.strip("v%s" % str(ProjectSettings.get_setting("application/config/version", "?")), 20)
+	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ver.offset_right = -32
+	ver.offset_bottom = -26
+	ver.rotation = deg_to_rad(-1.5)
+	sky.add_child(ver)
 	if startup:
-		var boot_wait := Label.new()
-		boot_wait.text = "Folding the paper…"
-		boot_wait.add_theme_font_override("font", PaperTheme.font())
-		boot_wait.add_theme_font_size_override("font_size", 22)
-		boot_wait.add_theme_color_override("font_color", Color("#fff3dc"))
-		boot_wait.add_theme_color_override("font_outline_color", Color(0.18, 0.06, 0.1, 0.85))
-		boot_wait.add_theme_constant_override("outline_size", 6)
-		boot_wait.anchor_left = 0.0
-		boot_wait.anchor_top = 1.0
-		boot_wait.anchor_bottom = 1.0
-		boot_wait.offset_left = 56
-		boot_wait.offset_top = -64
-		boot_wait.offset_bottom = -28
+		var boot_wait := PaperTheme.strip("Folding the paper…", 22)
+		boot_wait.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+		boot_wait.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		boot_wait.offset_left = 32
+		boot_wait.offset_bottom = -26
+		boot_wait.rotation = deg_to_rad(1.0)
 		sky.add_child(boot_wait)
-		_boot_features(sky)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		await get_tree().process_frame
 		await _hero_tap(sky)
 		return
-	var scrim := TextureRect.new()
-	var gr := Gradient.new()
-	gr.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
-	gr.colors = PackedColorArray([Color(0.08, 0.04, 0.12, 0.0), Color(0.08, 0.04, 0.12, 0.35), Color(0.08, 0.04, 0.12, 0.88)])
-	var gt := GradientTexture2D.new()
-	gt.gradient = gr
-	gt.fill_from = Vector2(0, 0.0)
-	gt.fill_to = Vector2(0, 1.0)
-	scrim.texture = gt
-	scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	scrim.anchor_top = 0.35
-	scrim.offset_top = 0
-	sky.add_child(scrim)
-	var font := PaperTheme.font()
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 6)
-	left.anchor_left = 0.0
-	left.anchor_top = 1.0
-	left.anchor_right = 0.62
-	left.anchor_bottom = 1.0
-	left.offset_left = 56
-	left.offset_bottom = -52
-	left.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	sky.add_child(left)
-	var over := Label.new()
-	over.text = "PAPER RALLY  ·  %s" % ("NOW FOLDING" if startup else ("RALLYCROSS CIRCUIT" if sdef.get("circuit", false) else "RALLY STAGE"))
-	over.add_theme_font_override("font", font)
-	over.add_theme_font_size_override("font_size", 20)
-	over.add_theme_color_override("font_color", Color("#ffd9a8"))
-	left.add_child(over)
-	var title := Label.new()
-	title.text = String(sdef["name"])
-	title.add_theme_font_override("font", font)
-	title.add_theme_font_size_override("font_size", 76)
-	title.add_theme_color_override("font_color", Color("#fff6e4"))
-	title.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.12, 0.9))
-	title.add_theme_constant_override("outline_size", 8)
-	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
-	title.add_theme_constant_override("shadow_offset_x", 3)
-	title.add_theme_constant_override("shadow_offset_y", 4)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(title)
-	if not startup:
-		var sub := Label.new()
-		sub.text = String(sdef["variant_name"])
-		sub.add_theme_font_override("font", font)
-		sub.add_theme_font_size_override("font_size", 32)
-		sub.add_theme_color_override("font_color", Color("#ffc08a"))
-		sub.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.12, 0.9))
-		sub.add_theme_constant_override("outline_size", 5)
-		left.add_child(sub)
-		var chips := HBoxContainer.new()
-		chips.add_theme_constant_override("separation", 10)
-		var distance := "%d laps" % Game.circuit_laps if sdef.get("circuit", false) else "%.1f km" % (float(sdef["length"]) / 1000.0)
-		for txt in [distance, Catalog.weather(sdef["weather"])["label"], Catalog.TOD_NAMES[clampi(tod_i, 0, Catalog.TOD_NAMES.size() - 1)]]:
-			chips.add_child(PaperTheme.tag(String(txt), 22))
-		left.add_child(chips)
-		var tip := PanelContainer.new()
-		tip.add_theme_stylebox_override("panel", PaperTheme.box(Color(0.1, 0.05, 0.14, 0.62), Color("#ffd9a8"), 1, 8, 0))
-		tip.custom_minimum_size = Vector2(620, 0)
-		var tip_text := Label.new()
-		tip_text.text = "TIP   " + String(TIPS.pick_random())
-		tip_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		tip_text.add_theme_font_size_override("font_size", 20)
-		tip_text.add_theme_color_override("font_color", Color("#fff1da"))
-		tip.add_child(tip_text)
-		left.add_child(tip)
-	if not startup:
-		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 6, 10))
-		var pic := TextureRect.new()
-		pic.texture = Catalog.stage_preview(sdef)
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		pic.custom_minimum_size = Vector2(380, 228)
-		card.add_child(pic)
-		card.anchor_left = 1.0
-		card.anchor_right = 1.0
-		card.anchor_top = 0.0
-		card.anchor_bottom = 0.0
-		card.offset_left = -440
-		card.offset_right = -56
-		card.offset_top = 56
-		card.offset_bottom = 296
-		card.rotation = deg_to_rad(-1.6)
-		sky.add_child(card)
-	var wait := Label.new()
-	wait.text = "Folding the course…"
-	wait.add_theme_font_size_override("font_size", 18)
-	wait.add_theme_color_override("font_color", Color("#ffd9a8"))
-	wait.anchor_left = 1.0
-	wait.anchor_right = 1.0
-	wait.anchor_top = 1.0
-	wait.anchor_bottom = 1.0
-	wait.offset_left = -300
-	wait.offset_right = -56
-	wait.offset_top = -64
-	wait.offset_bottom = -30
-	wait.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	sky.add_child(wait)
+	var dossier := LoadingDossier.new()
+	sky.add_child(dossier)
+	dossier.setup(sdef, String(TIPS.pick_random()))
+
 	await get_tree().process_frame
 	await get_tree().process_frame
-	await _hero_hold(2.4)
+	# The strip follows the time the screen is held for; the real build starts when it ends.
+	var hold := 2.4
+	var tw := create_tween()
+	tw.tween_method(func(v: float):
+		dossier.set_progress(v), 0.0, 1.0, hold)
+	if _shot.get("view", "") == "loading":
+		await get_tree().create_timer(hold * 0.68).timeout
+	else:
+		await _hero_hold(hold)
+	tw.kill()
 	await get_tree().process_frame
 
 
 func _start_race() -> void:
+	# Last guard: whatever screen got here, a locked car, stage or mode never starts in the free game.
+	if not (Unlock.stage_open(Game.stage_index) and Unlock.car_open(Game.car_index) and Unlock.mode_open(Game.mode)):
+		_unlock_card(_title, "That part of the game is in the full version.")
+		return
 	get_tree().paused = false
 	_paused = false
 	_clear_race()
@@ -534,6 +463,8 @@ func _start_race() -> void:
 				sc.global_position = Vector3(pc.x, pc.y + 0.35, pc.z)
 				sc.radius = sr
 				sc._mat.set_shader_parameter("center", pc))
+	if _arg_float("--minimap=", -1.0) >= 0.0:
+		Settings.set_value("hud_minimap", int(_arg_float("--minimap=", 1.0)))   # dev preview
 	if OS.get_cmdline_user_args().has("--butterflies"):
 		var bf := Butterflies.new()
 		bf.setup(race, race.player)   # dev preview
@@ -765,10 +696,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_resume()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_tab_next") and menu.has_meta("tabs"):
-		_settings_tab = (_settings_tab + 1) % 4
+		_settings_tab = wrapi(_settings_tab + 1, 0, _tab_count())
 		_settings()
 	elif event.is_action_pressed("ui_tab_prev") and menu.has_meta("tabs"):
-		_settings_tab = (_settings_tab + 3) % 4
+		_settings_tab = wrapi(_settings_tab - 1, 0, _tab_count())
 		_settings()
 
 
@@ -794,9 +725,17 @@ func _center_box() -> VBoxContainer:
 
 
 ## A full-screen menu page: title tag, a content area and a bottom bar.
-func _page(title: String, back: Callable, plain_title := false) -> Dictionary:
+func _page(title: String, back: Callable, plain_title := false, scenery: Texture2D = null) -> Dictionary:
 	_clear_menu()
 	_back = back
+	if scenery:
+		var landscape := TextureRect.new()
+		landscape.texture = scenery
+		landscape.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		landscape.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		landscape.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		menu.add_child(landscape)
+		landscape.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var shade := ColorRect.new()
 	shade.color = Color(0.23, 0.13, 0.05, 0.18)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -813,16 +752,27 @@ func _page(title: String, back: Callable, plain_title := false) -> Dictionary:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 16)
 	v.add_child(top)
-	if plain_title:
-		var heading := Label.new()
-		heading.text = title
-		heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		heading.add_theme_font_size_override("font_size", 37)
-		heading.add_theme_color_override("font_outline_color", Color("#eee4d4"))
-		heading.add_theme_constant_override("outline_size", 3)
-		top.add_child(heading)
+	if title in ["Stage complete", "Race result"]:
+		var trials := title == "Stage complete"
+		var heading := TextureRect.new()
+		heading.texture = preload("res://ui/stage_complete_heading.png") if trials else preload("res://ui/race_result_heading.png")
+		heading.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		heading.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		heading.custom_minimum_size = Vector2(435, 95)
+		var grouping := VBoxContainer.new()
+		grouping.add_theme_constant_override("separation", -8)
+		grouping.add_child(heading)
+		var stage: Dictionary = Catalog.stages()[Game.stage_index]
+		var subtitle := PaperTheme.strip("Time trial • " + str(stage.variant_name) if trials else str(stage.variant_name) + " • " + Game.mode_name(), 20)
+		subtitle.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		grouping.add_child(subtitle)
+		var heading_space := Control.new()
+		heading_space.custom_minimum_size = Vector2(435, 52)
+		heading_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top.add_child(heading_space)
+		heading_space.add_child(grouping)
 	else:
-		top.add_child(PaperTheme.tag(title, 34))
+		top.add_child(PaperTheme.plate(title, 40 if plain_title else 34))
 	var content := VBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 12)
@@ -839,9 +789,10 @@ func _page(title: String, back: Callable, plain_title := false) -> Dictionary:
 	return {"top": top, "content": content, "bar": bar}
 
 
-func _button(text: String, cb: Callable, min_w := 0.0) -> Button:
-	var b := Button.new()
-	b.text = text
+func _button(text: String, cb: Callable, min_w := 0.0, primary := false) -> Button:
+	var b := PaperButton.new()
+	b.text = text.to_upper()
+	b.primary = primary
 	b.focus_mode = Control.FOCUS_ALL
 	if min_w > 0.0:
 		b.custom_minimum_size.x = min_w
@@ -862,37 +813,93 @@ func _focus_first(root: Node) -> void:
 
 # --- title --------------------------------------------------------------------------------------
 
+## Settings tabs on show: the last one (Debug) only once unlocked.
+func _tab_count() -> int:
+	return SETTINGS_TABS.size() if _debug_unlocked else SETTINGS_TABS.size() - 1
+
+
+## Seven quick taps on the Paper Rally logo on the title screen unlock the debug tools until the app closes.
+func _on_logo_tap(event: InputEvent) -> void:
+	var tapped := (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT) \
+		or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
+	if not tapped or _debug_unlocked:
+		return
+	var now := Time.get_ticks_msec()
+	_ver_taps = (_ver_taps + 1) if now - _ver_tap_ms < 1500 else 1
+	_ver_tap_ms = now
+	if _ver_taps >= DEBUG_TAPS:
+		_debug_unlocked = true
+		Haptics.impulse(0.6)
+		GameLog.note("DEBUG", "debug menu unlocked")
+		var note := PaperTheme.tag("Debug menu on", 24)
+		note.position = Vector2(48, 24)
+		menu.add_child(note)
+		var tw := note.create_tween()
+		tw.tween_interval(1.6)
+		tw.tween_property(note, "modulate:a", 0.0, 0.5)
+		tw.tween_callback(note.queue_free)
+
+
 func _title() -> void:
 	get_tree().paused = false
 	_paused = false
 	_clear_menu()
 	_back = _quit_prompt if not OS.has_feature("web") else Callable()
+	var backdrop := TextureRect.new()
+	backdrop.texture = preload("res://ui/title_desert.jpg")
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_SCALE
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var mc := MarginContainer.new()
 	mc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mc.add_theme_constant_override("margin_left", 48)
-	mc.add_theme_constant_override("margin_top", 36)
+	mc.add_theme_constant_override("margin_top", roundi(menu.size.y * 0.455))
 	mc.add_theme_constant_override("margin_bottom", 36)
 	menu.add_child(mc)
+	# Invisible hotspot over the logo: seven quick taps show the debug menu (docs/debug-menu.md).
+	var logo_tap := Control.new()
+	logo_tap.anchor_right = 0.42
+	logo_tap.anchor_bottom = 0.43
+	logo_tap.mouse_filter = Control.MOUSE_FILTER_STOP
+	logo_tap.gui_input.connect(_on_logo_tap)
+	menu.add_child(logo_tap)   # added after the margin container so it sits on top of it
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
 	v.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	mc.add_child(v)
-	var logo := PaperTheme.tag("PAPER RALLY", 64)
-	v.add_child(logo)
-	var sub := PaperTheme.tag("a cut-and-fold rally game", 22)
-	sub.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	v.add_child(sub)
-	var gap := Control.new()
-	gap.custom_minimum_size.y = 16
-	v.add_child(gap)
-	v.add_child(_button("Time Trial", func(): _choose_mode(Game.Mode.TIME_TRIAL), 360))
-	v.add_child(_button("Championship", func(): _choose_mode(Game.Mode.CHAMPIONSHIP), 360))
-	v.add_child(_button("Race vs AI", func(): _choose_mode(Game.Mode.RACE), 360))
-	v.add_child(_button("Settings", func():
-		_settings_return = _title
-		_settings(), 360))
+	# The menu tray: dark corrugated cardboard; the selected item is a folded crimson ribbon.
+	var tray := PanelContainer.new()
+	tray.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tray.add_theme_stylebox_override("panel", PaperBox.make(Color("#4a3b2c"), Color("#2c2018"), {"radius": 8.0, "shadow": 1.2, "light": 0.5, "margins": Vector4(6, 5, 6, 5)}))
+	v.add_child(tray)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 6)
+	tray.add_child(tv)
+	var items: Array = [["Time Trial", func(): _choose_mode(Game.Mode.TIME_TRIAL)], ["Championship" + ("" if Unlock.mode_open(Game.Mode.CHAMPIONSHIP) else "  ·  FULL GAME"), func(): _choose_mode(Game.Mode.CHAMPIONSHIP)],
+		["Race vs AI", func(): _choose_mode(Game.Mode.RACE)], ["Settings", func():
+			_settings_return = _title
+			_settings()]]
 	if not OS.has_feature("web"):
-		v.add_child(_button("Quit", _quit_prompt, 360))
+		items.append(["Quit", _quit_prompt])
+	var ribbon := PaperBox.make(PaperCraft.RED, PaperCraft.RED_DARK, {"radius": 6.0, "fold": 16.0, "flap": Color("#f08a74"), "shadow": 0.5, "light": 0.8})
+	var plain := PaperTheme.card(PaperTheme.CREAM, PaperTheme.EDGE, 3, 1)
+	for it: Array in items:
+		var tb := _button(String(it[0]), it[1], 340)
+		tb.custom_minimum_size.y = 46
+		tb.add_theme_stylebox_override("normal", plain)
+		tb.add_theme_stylebox_override("pressed", ribbon)
+		tb.add_theme_stylebox_override("hover", ribbon)
+		tb.add_theme_stylebox_override("hover_pressed", ribbon)
+		tb.add_theme_stylebox_override("focus", ribbon)
+		for cn in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+			tb.add_theme_color_override(cn, Color("#f7f0e0"))
+		tb.add_theme_color_override("font_color", PaperTheme.INK)
+		tb.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tb.add_theme_constant_override("h_separation", 20)
+		tb.add_theme_font_size_override("font_size", 30)
+		tv.add_child(tb)
 	var pads := Input.get_connected_joypads()
 	var hint := "Controller connected: %s" % Input.get_joy_name(pads[0]) if pads.size() > 0 else "Tip: pair a Bluetooth or USB-C controller any time"
 	var ht := PaperTheme.tag(hint, 18)
@@ -907,19 +914,69 @@ func _quit_prompt() -> void:
 	var v := _center_box()
 	v.add_child(PaperTheme.tag("Quit Paper Rally?", 36))
 	v.add_child(_button("Keep playing", _title, 300))
-	v.add_child(_button("Quit", func(): get_tree().quit(), 300))
+	v.add_child(_button("Quit", _quit_game, 300))
 	_focus_first(v)
 
 
+## Really close the game. On Android, quit() only finishes the activity and the process can linger in the background
+## (it looks as if the app was minimised), so the process is ended too once settings are saved.
+func _quit_game() -> void:
+	Settings.save_settings()
+	get_tree().quit()
+	if OS.has_feature("android"):
+		await get_tree().create_timer(0.35).timeout
+		OS.kill(OS.get_process_id())
+
+
 func _choose_mode(m: int) -> void:
+	if not Unlock.mode_open(m):
+		_unlock_card(_title, "Championship is part of the full game.")
+		return
 	Game.mode = m
 	_car_select()
+
+
+## The "Unlock the full game" card. `back` returns to the screen the player came from; `reason` says what they ran into.
+## What is free and what is locked is listed in scripts/autoload/unlock.gd. The price and the purchase come from Google Play.
+func _unlock_card(back: Callable, reason := "") -> void:
+	_clear_menu()
+	_back = back
+	var v := _center_box()
+	v.add_child(PaperTheme.tag("Unlock the full game", 40))
+	if reason != "":
+		v.add_child(_note(reason))
+	v.add_child(_note("All 38 cars  ·  every location in all four lengths, forward and reverse\nRallycross circuits  ·  Championship\nOne purchase. No ads, no subscription."))
+	var msg := _note("")
+	msg.visible = false
+	var say := func(t: String):
+		msg.text = t
+		msg.visible = t != ""
+	var buy := _button("Unlock full game", func(): say.call(Unlock.purchase()), 420)
+	v.add_child(buy)
+	v.add_child(msg)
+	v.add_child(_button("Restore purchase", func(): say.call(Unlock.restore()), 420))
+	if _debug_unlocked:
+		v.add_child(_button("Test unlock (debug menu only)", func(): Unlock.set_full(true, "debug"), 420))
+	v.add_child(_button("Not now", back, 420))
+	var paint := func():
+		buy.text = ("Unlock full game" + ("  ·  " + Unlock.price_text if Unlock.price_text != "" else "")).to_upper()
+		say.call(Unlock.status_text)
+	paint.call()
+	# Google Play answers later: repaint the price, and leave this card as soon as the game is unlocked.
+	var on_store := func():
+		if Unlock.is_full():
+			back.call()
+		else:
+			paint.call()
+	Unlock.store_changed.connect(on_store)
+	v.tree_exiting.connect(func(): Unlock.store_changed.disconnect(on_store))
+	_focus_first(v)
 
 
 # --- car select ----------------------------------------------------------------------------------
 
 func _car_select() -> void:
-	var pg := _page("Choose your car  -  %s" % Game.mode_name(), _title)
+	var pg := _page("Choose your car", _title)
 	var content: VBoxContainer = pg["content"]
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -930,49 +987,104 @@ func _car_select() -> void:
 	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	preview.stretch = true
 	row.add_child(preview)
-	var info := PanelContainer.new()
-	info.custom_minimum_size.x = 430
+	var info := PaperSheet.new(10)
+	info.deco = PaperSheet.Deco.CLIP
+	info.custom_minimum_size.x = 470
 	row.add_child(info)
 	var iv := VBoxContainer.new()
-	iv.add_theme_constant_override("separation", 4)
+	iv.add_theme_constant_override("separation", 2)
 	info.add_child(iv)
+	var name_wrap := PanelContainer.new()
+	name_wrap.add_theme_stylebox_override("panel", PaperBox.make(PaperTheme.CREAM, PaperTheme.EDGE, {"radius": 3.0, "shadow": 0.5, "margins": Vector4(16, 4, 16, 6)}))
+	iv.add_child(name_wrap)
+	var name_row := HBoxContainer.new()
+	name_wrap.add_child(name_row)
 	var name_l := Label.new()
-	name_l.add_theme_font_size_override("font_size", 32)
-	iv.add_child(name_l)
+	name_l.add_theme_font_override("font", PaperCraft.font("cond", 900))
+	name_l.add_theme_font_size_override("font_size", 34)
+	name_l.add_theme_color_override("font_color", PaperTheme.INK)
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_l.clip_text = true
+	name_row.add_child(name_l)
+	# Padlock (locked) or FREE tag (free) at the end of the name plate; nothing once the game is unlocked.
+	var name_badge := HBoxContainer.new()
+	name_badge.alignment = BoxContainer.ALIGNMENT_CENTER
+	name_row.add_child(name_badge)
+	var ribbon := Label.new()
+	ribbon.text = "FULL GAME"
+	ribbon.add_theme_font_override("font", PaperCraft.font("cond", 900))
+	ribbon.add_theme_font_size_override("font_size", 26)
+	ribbon.add_theme_color_override("font_color", PaperTheme.INK)
+	var rib_style := PaperCraft.rounded(Color("#f0cf6a"), 3, PaperTheme.INK, 3, 0)
+	rib_style.content_margin_left = 16
+	rib_style.content_margin_right = 16
+	rib_style.content_margin_top = 2
+	rib_style.content_margin_bottom = 4
+	ribbon.add_theme_stylebox_override("normal", rib_style)
+	ribbon.position = Vector2(40, 40)
+	ribbon.rotation = deg_to_rad(-8.0)
+	ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview.add_child(ribbon)
+	var desc_wrap := PanelContainer.new()
+	desc_wrap.add_theme_stylebox_override("panel", PaperBox.make(Color("#efe2bd"), PaperCraft.KRAFT_LIGHT, {"radius": 2.0, "shadow": 0.6, "margins": Vector4(12, 4, 12, 6)}))
+	iv.add_child(desc_wrap)
 	var desc := Label.new()
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 18)
+	desc.add_theme_font_size_override("font_size", 16)
 	desc.custom_minimum_size.x = 380
-	iv.add_child(desc)
+	desc_wrap.add_child(desc)
 	var bars := {}
 	for stat in [["Top speed", "top"], ["Acceleration", "accel"], ["Grip", "grip"], ["Handling", "steer"]]:
 		var l := Label.new()
-		l.text = stat[0]
-		l.add_theme_font_size_override("font_size", 16)
+		l.text = String(stat[0]).to_upper()
+		l.add_theme_font_override("font", PaperCraft.font("cond", 800))
+		l.add_theme_font_size_override("font_size", 15)
 		iv.add_child(l)
 		var pb := StatBar.new()
-		pb.custom_minimum_size = Vector2(380, 14)
+		pb.custom_minimum_size = Vector2(380, 12)
 		iv.add_child(pb)
 		bars[stat[1]] = pb
+	var go_ref: Array = [null]
+	var strip_ref: Array = [null]
+	var cls_f := [-1]
 	var refresh := func():
 		var c: Dictionary = Catalog.livery(Catalog.cars()[Game.car_index], Game.livery)
-		name_l.text = c["name"]
+		var open_car := Unlock.car_open(Game.car_index)
+		name_l.text = String(c["name"]).to_upper()
+		for b in name_badge.get_children():
+			b.queue_free()
+		if not open_car:
+			name_badge.add_child(MenuCards.LockBadge.new(34.0))
+		elif not Unlock.is_full():
+			name_badge.add_child(MenuCards.free_tag(20))
+		ribbon.visible = not open_car
+		preview.modulate = Color.WHITE if open_car else Color(0.82, 0.8, 0.78)
+		if go_ref[0] != null:
+			(go_ref[0] as Button).text = "Select" if open_car else "Unlock"
+			(go_ref[0] as Button).text = (go_ref[0] as Button).text.to_upper()
+		if strip_ref[0] != null:
+			(strip_ref[0] as Callable).call()
 		desc.text = "%s  ·  %s class  -  %s drive\n%s" % [c["class"], Catalog.class_name_of_id(String(c["id"])), {"rwd": "Rear", "fwd": "Front", "awd": "Four-wheel"}[c["drive"]], c["desc"]]
 		for k in bars.keys():
 			bars[k].value = clampf((float(c[k]) - 0.8) / 0.38, 0.05, 1.0)
 			bars[k].queue_redraw()
 		preview.show_car(c, Game.car_index + 1)
+	var nav_gap := Control.new()
+	nav_gap.custom_minimum_size.y = 8
+	iv.add_child(nav_gap)
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 12)
 	iv.add_child(nav)
-	# Class filter: -1 shows every car, otherwise only that class is stepped through.
-	var cls_f := [-1]
+	# Filter: -2 shows only the free cars, -1 every car, otherwise only that class is stepped through.
+	var in_filter := func(i: int) -> bool:
+		var f: int = cls_f[0]
+		return f == -1 or (f == -2 and Unlock.car_open(i)) or (f >= 0 and Catalog.car_class(i) == f)
 	var step_car := func(dir: int):
 		var n := Catalog.cars().size()
 		var i := Game.car_index
 		for _k in n:
 			i = (i + dir + n) % n
-			if int(cls_f[0]) < 0 or Catalog.car_class(i) == int(cls_f[0]):
+			if in_filter.call(i):
 				break
 		Game.car_index = i
 		refresh.call()
@@ -985,19 +1097,24 @@ func _car_select() -> void:
 	chips.add_theme_constant_override("separation", 8)
 	chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var chip_btns: Array = []
-	var chip_names: Array = ["All cars"]
+	var chip_names: Array = []
+	if not Unlock.is_full():
+		chip_names.append("Free")
+	chip_names.append("All cars")
 	chip_names.append_array(Catalog.CLASS_NAMES)
+	# Chip 0 is "Free" while the game is locked, so every chip's filter value is its position minus the offset.
+	var chip_off := 2 if not Unlock.is_full() else 1
 	var paint_chips := func():
 		for ci in chip_btns.size():
-			var on: bool = (ci - 1) == int(cls_f[0])
+			var on: bool = (ci - chip_off) == int(cls_f[0])
 			(chip_btns[ci] as Button).add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI) if on else PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 12, 6))
 	for ci in chip_names.size():
 		var cidx := ci
 		var chip := _button(str(chip_names[ci]), func():
-			cls_f[0] = cidx - 1
+			cls_f[0] = cidx - chip_off
 			paint_chips.call()
-			# Land on a car of that class if the current one isn't.
-			if int(cls_f[0]) >= 0 and Catalog.car_class(Game.car_index) != int(cls_f[0]):
+			# Land on a car in that filter if the current one isn't in it.
+			if not in_filter.call(Game.car_index):
 				step_car.call(1)
 			else:
 				refresh.call(), 150)
@@ -1006,19 +1123,77 @@ func _car_select() -> void:
 	content.add_child(chips)
 	content.move_child(chips, 0)
 	paint_chips.call()
+	# A strip of nearby cars along the bottom, each with a padlock or a FREE tag, so free cars are easy to spot.
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 8)
+	pg.bar.add_child(strip)
+	pg.bar.move_child(strip, 1)
+	strip_ref[0] = func():
+		for t in strip.get_children():
+			t.queue_free()
+		var cars := Catalog.cars()
+		var matching: Array[int] = []
+		for i in cars.size():
+			if in_filter.call(i):
+				matching.append(i)
+		var cur := matching.find(Game.car_index)
+		var first := clampi(cur - 3, 0, maxi(0, matching.size() - 7))
+		for k in range(first, mini(first + 7, matching.size())):
+			var ci: int = matching[k]
+			var tile := Button.new()
+			tile.text = String(cars[ci]["name"]).to_upper()
+			tile.focus_mode = Control.FOCUS_NONE
+			tile.custom_minimum_size = Vector2(108, 54)
+			tile.clip_text = true
+			tile.add_theme_font_override("font", PaperCraft.font("cond", 800))
+			tile.add_theme_font_size_override("font_size", 15)
+			tile.add_theme_color_override("font_color", PaperTheme.INK)
+			var tile_box: StyleBox = PaperTheme.box(PaperTheme.CREAM_HI, PaperCraft.RED, 3, 8, 4) if ci == Game.car_index else PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 8, 4)
+			tile_box.content_margin_bottom = 22   # room for the padlock / FREE tag under the name
+			tile_box.content_margin_left = 6
+			tile_box.content_margin_right = 6
+			tile.add_theme_stylebox_override("normal", tile_box)
+			tile.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			if not Unlock.car_open(ci):
+				tile.modulate = Color(0.85, 0.83, 0.8)
+				var lk := MenuCards.LockBadge.new(22.0)
+				lk.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+				lk.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+				lk.grow_vertical = Control.GROW_DIRECTION_BEGIN
+				lk.offset_right = -3
+				lk.offset_bottom = -2
+				tile.add_child(lk)
+			elif not Unlock.is_full():
+				var ft := MenuCards.free_tag(11)
+				ft.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+				ft.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+				ft.grow_vertical = Control.GROW_DIRECTION_BEGIN
+				ft.offset_right = -3
+				ft.offset_bottom = -2
+				tile.add_child(ft)
+			tile.pressed.connect(func():
+				Sfx.click()
+				Game.car_index = ci
+				refresh.call())
+			strip.add_child(tile)
 	var liv := _button("Livery: %s" % Catalog.LIVERY_NAMES[Game.livery], func(): pass, 0)
+	liv.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	liv.pressed.connect(func():
 		Game.livery = (Game.livery + 1) % 3
 		liv.text = "Livery: %s" % Catalog.LIVERY_NAMES[Game.livery]
 		refresh.call())
 	iv.add_child(liv)
 	var go := _button("Select", func():
+		if not Unlock.car_open(Game.car_index):
+			_unlock_card(_car_select, "This car is part of the full game.")
+			return
 		Game.save()
 		if Game.mode == Game.Mode.CHAMPIONSHIP:
 			_series_select()
 		else:
 			_event_type(), 200)
 	nav.add_child(go)
+	go_ref[0] = go
 	refresh.call()
 	_focus_rows([chip_btns, [prev, nxt, go], [liv], _focus_controls(pg.bar)], go)
 
@@ -1028,13 +1203,16 @@ class StatBar:
 	var value := 0.5
 
 	func _draw() -> void:
-		var r := Rect2(Vector2.ZERO, size)
-		draw_style_box(PaperTheme.box(Color("#e2d2b2"), PaperTheme.EDGE, 2, 5, 0), r)
-		var f := Rect2(Vector2(3, 3), Vector2((size.x - 6) * value, size.y - 6))
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = PaperTheme.ACCENT
-		sb.set_corner_radius_all(3)
-		draw_style_box(sb, f)
+		# Five chamfered paper ticks: filled ones in red, the rest in pale kraft.
+		var n := 5
+		var gap := 6.0
+		var w := (size.x - gap * (n - 1)) / float(n)
+		var lit := clampi(int(ceil(value * float(n))), 1, n)
+		for k in n:
+			var r := Rect2(Vector2(k * (w + gap), 0), Vector2(w, size.y))
+			var o := PaperCraft.paper_outline(r, 0, 3.0, 0.0, 0.0, 0.0)
+			draw_colored_polygon(o, PaperCraft.RED if k < lit else Color("#e2d2b2"))
+			draw_polyline(o + PackedVector2Array([o[0]]), PaperCraft.INK, 2.0, true)
 
 
 class CarPreview:
@@ -1052,7 +1230,7 @@ class CarPreview:
 		vp.msaa_3d = Viewport.MSAA_4X
 		add_child(vp)
 		mat = ShaderMaterial.new()
-		mat.shader = preload("res://shaders/paper.gdshader")
+		mat.shader = Stage.paper_shader()
 		mat.set_shader_parameter("fibre", Stage.fibre_tex())
 		var env := Environment.new()
 		env.background_mode = Environment.BG_CLEAR_COLOR
@@ -1066,7 +1244,7 @@ class CarPreview:
 		key.light_color = Color("#fbeedd")
 		key.light_energy = 0.5
 		key.rotation = Vector3(deg_to_rad(-50), deg_to_rad(35), 0)
-		key.shadow_enabled = true
+		key.shadow_enabled = not Settings.no_shadow_lights()
 		vp.add_child(key)
 		var fill := DirectionalLight3D.new()
 		fill.light_color = Color("#f2dcc2")
@@ -1161,18 +1339,6 @@ func _process(delta: float) -> void:
 							uvp = Vector2(-1, -1)
 				pm.set_shader_parameter(names[i], uvp)
 	pm.set_shader_parameter("disc_heat", heat)
-	var god := 0.0
-	var sun_uv := Vector2(0.5, 0.2)
-	if Settings.fx_level() >= 2 and race != null and race.stage != null and race.camera != null and not race.attract:
-		var sun_dir: Vector3 = race.stage.key_light.global_basis.z
-		var altitude := rad_to_deg(asin(clampf(sun_dir.y, -1.0, 1.0)))
-		# Shafts are a chase-camera treat: from the cockpit, bonnet or low view they add to an already bright sky and blind.
-		var ground_view := ChaseCamera.is_ground_level(int(Settings.g("camera")))
-		if altitude > 1.0 and altitude < 46.0 and race.stage.kind() != "rain" and not ground_view:
-			var wpos: Vector3 = race.camera.global_position + sun_dir * 800.0
-			if not race.camera.is_position_behind(wpos):
-				sun_uv = race.camera.unproject_position(wpos) / Vector2(get_viewport().get_visible_rect().size)
-				god = 0.85 * clampf(1.0 - absf(altitude - 10.0) / 40.0, 0.0, 1.0) * (1.0 if sun_uv.x > -0.2 and sun_uv.x < 1.2 else 0.0)
 	# Sun glare (Ultra with Glow on): a soft glow round the low sun whenever it is in view, in any camera.
 	var glare := 0.0
 	var glare_uv := Vector2(0.5, 0.3)
@@ -1186,7 +1352,7 @@ func _process(delta: float) -> void:
 				glare_uv = race.camera.unproject_position(sw) / Vector2(get_viewport().get_visible_rect().size)
 				var on_screen := clampf(1.0 - maxf(absf(glare_uv.x - 0.5) - 0.5, absf(glare_uv.y - 0.5) - 0.5) / 0.25, 0.0, 1.0)
 				var low := clampf(1.0 - (alt - 4.0) / 34.0, 0.25, 1.0)
-				glare = on_screen * low * (0.55 if ChaseCamera.is_ground_level(int(Settings.g("camera"))) else 1.0)
+				glare = on_screen * low * 0.24
 	(post.material as ShaderMaterial).set_shader_parameter("glare", glare)
 	(post.material as ShaderMaterial).set_shader_parameter("glare_uv", glare_uv)
 	var hz := 0.0
@@ -1200,8 +1366,6 @@ func _process(delta: float) -> void:
 			hz = 1.0
 	(post.material as ShaderMaterial).set_shader_parameter("road_haze", hz)
 	(post.material as ShaderMaterial).set_shader_parameter("haze_y", hy)
-	(post.material as ShaderMaterial).set_shader_parameter("god", god)
-	(post.material as ShaderMaterial).set_shader_parameter("sun_uv", sun_uv)
 
 
 # --- stage / series select --------------------------------------------------------------------------
@@ -1209,15 +1373,6 @@ func _process(delta: float) -> void:
 func _weather_style(kind: String) -> StyleBoxFlat:
 	var col: Color = {"dry": Color("#f3dfb0"), "rain": Color("#cfd8dc"), "snow": Color("#e4e4f2")}[kind]
 	return PaperTheme.box(col)
-
-
-## Short surface line shown on a location's card.
-const STAGE_BADGES := {
-	"meadow": "GRAVEL • ROLLING LANES", "canyon": "GRAVEL • ROCKY CLIMBS", "gorge": "GRAVEL • STONE GORGE",
-	"autumn": "GRAVEL • FOREST RIDGE", "moor": "GRAVEL • OPEN MOORLAND", "pinewood": "GRAVEL • DENSE PINES",
-	"harbour": "COBBLES • COASTAL VILLAGE", "alpine": "SNOW • HAIRPIN CLIMB", "lakes": "ICE • FROZEN LAKES",
-	"taiga": "SNOW • TWILIGHT FOREST", "cliffs": "GRAVEL • CLIFFTOP ROAD", "arena": "SAND • CLOSED CIRCUIT",
-}
 
 
 func _navigation_tip(noun: String) -> String:
@@ -1229,13 +1384,14 @@ func _navigation_tip(noun: String) -> String:
 
 
 func _tip_tag(text: String, bar: HBoxContainer) -> void:
-	var tag := PaperTheme.tag(text, 18)
+	var tag := PaperTheme.strip(text, 18, false, true)
 	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tag.rotation = deg_to_rad(-1.0)
 	bar.add_child(tag)
 
 
 func _subtitle(content: VBoxContainer, text: String) -> void:
-	var sub := PaperTheme.tag(text, 22)
+	var sub := PaperTheme.strip(text, 24, true)
 	sub.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	content.add_child(sub)
 
@@ -1254,17 +1410,20 @@ func _event_type() -> void:
 	var arena_index := Catalog.locations().size() * Catalog.VARIANTS.size()
 	var defs := [
 		{"title": "STAGES", "sub": "Point-to-point rally routes with unique terrain challenges.",
-			"image": Catalog.stage_preview(Catalog.stages()[1]), "circuits": false},
+			"image": preload("res://ui/event_stages.jpg"), "circuits": false},
 		{"title": "CIRCUITS", "sub": "Closed-loop rallycross with mixed-surface challenges.",
-			"image": Catalog.stage_preview(Catalog.stages()[arena_index]), "circuits": true},
+			"image": preload("res://ui/event_circuits.jpg"), "circuits": true},
 	]
 	var cards: Array = []
 	for d in defs:
-		var card := MenuCards.Card.new().setup({"title": d.title, "sub": d.sub, "image": d.image, "size": Vector2(500, 400), "title_size": 56, "sub_size": 22})
+		var card := MenuCards.Card.new().setup({"title": d.title, "sub": d.sub, "image": d.image, "size": Vector2(500, 400), "title_size": 56, "sub_size": 22,
+			"locked": bool(d.circuits) and not Unlock.is_full(), "free": not bool(d.circuits) and not Unlock.is_full()})
 		var circuits: bool = d.circuits
 		card.pressed.connect(func():
 			Sfx.click()
-			if circuits and not bool(Settings.g("joker_intro_seen")):
+			if circuits and not Unlock.is_full():
+				_unlock_card(_event_type, "Rallycross circuits are part of the full game.")
+			elif circuits and not bool(Settings.g("joker_intro_seen")):
 				_joker_intro(func(): _stage_carousel(true))
 			else:
 				_stage_carousel(circuits))
@@ -1297,6 +1456,14 @@ func _autotest_boot() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a == "--autotest" or a.begins_with("--autotest="):
 			flag = a.substr(11) if a.length() > 11 else "full"
+			_at_cli = true
+	# Android cannot take command-line arguments, so tools/android/stage_survey.ps1 drops a request file instead.
+	var req_path := "user://autotest_request.txt"
+	if FileAccess.file_exists(req_path):
+		flag = FileAccess.get_file_as_string(req_path).strip_edges()
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(req_path))
+		if flag != "":
+			st = {}   # a new request replaces any older unfinished run
 			_at_cli = true
 	if not st.is_empty() and bool(st.get("active", false)):
 		if flag == "":
@@ -1344,6 +1511,7 @@ func _autotest_run(st: Dictionary) -> void:
 	if _at_running:
 		return
 	_at_running = true
+	Unlock.force_full = true   # tests use every car and stage
 	Settings.hold_saves = true
 	_at_cancel = false
 	GameLog.note("TEST", "suite %s started at scenario %d of %d" % [str(st.get("suite", "?")), int(st["idx"]) + 1, (st["list"] as Array).size()])
@@ -1362,6 +1530,9 @@ func _autotest_run(st: Dictionary) -> void:
 	stop.position = Vector2(16, 56)
 	layer.add_child(stop)
 	var list: Array = st["list"]
+	var comparing := not list.is_empty() and bool(list[0].get("comparison", false))
+	if comparing:
+		governor.set_process(false)
 	while int(st["idx"]) < list.size() and not _at_cancel:
 		var i := int(st["idx"])
 		st["in_scenario"] = true
@@ -1373,7 +1544,10 @@ func _autotest_run(st: Dictionary) -> void:
 		st["in_scenario"] = false
 		AutoTest.save_state(st)
 	layer.queue_free()
+	if comparing:
+		governor.set_process(true)
 	_at_running = false
+	Unlock.force_full = false
 	_autotest_finish(st, _at_cancel)
 
 
@@ -1390,7 +1564,7 @@ func _autotest_finish(st: Dictionary, cancelled: bool) -> void:
 		Settings.set_value("opponents", orig.get("opponents", 5))
 		Settings.set_value("weather_turns", orig.get("weather_turns", false))
 		_gfx_restore(orig.get("gfx", {}))
-		Settings.set_value("snow_depth", true)
+		Settings.set_value("snow_depth", orig.get("gfx",{}).get("snow_depth",true))
 		for gk in ["shadows", "msaa", "render_scale"]:
 			if orig.has(gk):
 				Settings.set_value(gk, orig[gk])
@@ -1441,7 +1615,7 @@ func _autotest_hazard(stage_i: int) -> String:
 
 func _gfx_snapshot() -> Dictionary:
 	var d := {"preset": Settings.g("preset"), "relief": Settings.g("relief"), "glow": Settings.g("glow"), "dirt_depth": Settings.g("dirt_depth"), "light_halos": Settings.g("light_halos"), "popups": Settings.g("popups")}
-	for k in Settings.GRAPHICS_KEYS:
+	for k in Settings.GRAPHICS_KEYS + Settings.GRAPHICS_EXTRA + ["base_preset","snow_depth","debug_hud"]:
 		d[k] = Settings.g(k)
 	return d
 
@@ -1456,6 +1630,21 @@ func _gfx_restore(d: Dictionary) -> void:
 	Settings.changed.emit("preset")
 
 
+## A small JPEG of what the player would see, kept with the report (user://autotest_shots/).
+func _autotest_shot(label: String) -> void:
+	var img := get_viewport().get_texture().get_image()
+	if img == null:
+		return
+	if img.get_width() > 1000:
+		img.resize(1000, int(1000.0 * img.get_height() / img.get_width()))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://autotest_shots"))
+	var nm := label.to_lower()
+	for ch in ["[", "]", "#", " ", "/", "(", ")", ":", ",", "'"]:
+		nm = nm.replace(ch, "_")
+	nm = nm.lstrip("_")
+	img.save_jpg("user://autotest_shots/%s.jpg" % nm, 0.82)
+
+
 func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Game.mode = Game.Mode.RACE if int(sc.get("mode", 0)) == 2 else Game.Mode.TIME_TRIAL
 	Game.stage_index = int(sc["stage"])
@@ -1467,6 +1656,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	Settings.set_value("weather_turns", bool(sc.get("turn", false)))
 	if sc.has("tier"):
 		var tr := str(sc["tier"])
+		if sc.get("comparison", false):
+			Settings.data.merge({"fps": 0, "supersample": 1.0, "render_scale": 1.0, "season": 0, "show_fps": false, "debug_hud": false, "snow_depth": true}, true)
 		Settings.apply_preset(tr)
 		Settings.set_value("dirt_depth", tr != "low")
 	_at_set_undo = {}
@@ -1490,13 +1681,23 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		if hz != "":
 			race.skip_to_hazard(hz)
 			GameLog.event("TEST", "start moved to the first %s" % hz)
+	var shot_done := false
 	var last_probe := Time.get_ticks_msec()
+	var damage_samples := 0
+	var damage_us := 0
+	var contact_peak_us := 0
 	var next_bump := float(sc.get("bump", 0))
 	var stuck_events := 0
 	GameLog.note("TEST", "scenario start: %s (stage %d, %d s)" % [str(sc["label"]), int(sc["stage"]), int(sc["secs"])])
 	var res := {"label": sc["label"], "stage": sc["stage"], "result": "OK"}
+	var comparison := bool(sc.get("comparison", false))
+	if comparison:
+		res.merge({"stage_id": race.stage.def.id, "weather": race.stage.def.weather, "camera": race.camera.view_index(),
+			"settings": _gfx_snapshot(), "cap": Engine.max_fps, "scale": get_viewport().scaling_3d_scale,
+			"viewport": str(get_viewport().size), "power_start": GameLog.power_text()})
 	var frames: Array = []
 	var mem0 := Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
+	var temp0 := AutoTest.device_temp()
 	var t0 := Time.get_ticks_msec()
 	var t_end := t0 + int(sc["secs"]) * 1000
 	var worst := 0.0
@@ -1512,26 +1713,55 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	_probe_prev = -1.0
 	_probe_same = 0
 	_probe_proc = 0
+	var previous_us := Time.get_ticks_usec()
 	var unwedge0 := int(GameLog.counts.get("UNWEDGE", 0))
 	var err0 := int(GameLog.counts.get("ERROR", 0))
+	var trend_every := float(sc.get("trend", 0.0))
+	var trend_next := t0 + int(trend_every * 1000.0)
+	var trend: Array = []
+	var trend_ms := 0.0
+	var trend_n := 0
 	while Time.get_ticks_msec() < t_end and not _at_cancel and race != null and race.state != Race.State.DONE:
 		await get_tree().process_frame
 		if race == null:
 			break
 		var now := Time.get_ticks_msec()
 		var ms := get_process_delta_time() * 1000.0
-		if now - t0 > 1500:   # skip the warm-up second
+		var current_us := Time.get_ticks_usec()
+		if comparison:
+			ms = (current_us - previous_us) / 1000.0
+		previous_us = current_us
+		if now - t0 > (5000 if comparison else 1500):
 			frames.append(ms)
+			trend_ms += ms
+			trend_n += 1
 			worst = maxf(worst, ms)
 			if ms > 50.0:
 				hitches += 1
 			if ms > 400.0:
 				stalls += 1
 				GameLog.event("STALL", "one frame took %d ms at t=%.1fs (s=%.0f)" % [int(ms), float(now - t0) / 1000.0, race.player.s])
-		if now - last_probe > 1500:
+		if bool(sc.get("shots", false)) and now - t0 > 2000 and (now - t0) / 700 != int(sc.get("_last_shot", -1)):
+			sc["_last_shot"] = (now - t0) / 700
+			_autotest_shot("%s_s%04d" % [str(sc["label"]), int(race.player.s)])
+		if bool(sc.get("shot", false)) and not shot_done and now - t0 > int(sc.get("shot_at", 9000)):
+			shot_done = true
+			_autotest_shot(str(sc["label"]))
+		if not comparison and now - last_probe > 1500:
 			last_probe = now
 			for pf in _autotest_probe(float(now - t0) / 1000.0):
 				seen[pf] = int(seen.get(pf, 0)) + 1
+		if trend_every > 0.0 and now >= trend_next:
+			trend_next += int(trend_every * 1000.0)
+			var tp := {"t": float(now - t0) / 1000.0, "fps": 1000.0 * float(trend_n) / maxf(trend_ms, 1.0),
+				"mem": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+				"vram": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
+				"nodes": int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), "objs": int(Performance.get_monitor(Performance.OBJECT_COUNT)),
+				"draws": int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))}
+			trend.append(tp)
+			trend_ms = 0.0
+			trend_n = 0
+			GameLog.note("TREND", "t=%ds fps=%d mem=%dMB vram=%dMB nodes=%d objs=%d draws=%d s=%d" % [int(tp["t"]), int(tp["fps"]), int(tp["mem"]), int(tp["vram"]), int(tp["nodes"]), int(tp["objs"]), int(tp["draws"]), int(race.player.s)])
 		draws = maxi(draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 		vram = maxf(vram, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)
 		# Measured in race time, not wall time, so a very slow machine cannot look "stuck" while the race has hardly started.
@@ -1544,6 +1774,16 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			GameLog.event("TEST", "autopilot stuck at s=%.0f; putting the car back on the road" % race.player.s)
 			race.player.place_at(race.player.s, 0.0)
 			last_move_rt = race.race_time
+		# Identical scripted contacts without changing the autopilot trajectory.
+		if sc.get("damage_test",false) and damage_samples < 6 and now-t0 >= 6000+damage_samples*1100:
+			var target: Car = race.player
+			var impact := target.pos + target.right_axis()*target.half_wid
+			var began := Time.get_ticks_usec()
+			target.add_damage(impact,16.)
+			var contact_us := Time.get_ticks_usec()-began
+			damage_us += contact_us
+			contact_peak_us = maxi(contact_peak_us,contact_us)
+			damage_samples += 1
 		if next_bump > 0.0 and float(now - t0) / 1000.0 > next_bump and race.state == Race.State.RACING:
 			next_bump += float(sc["bump"])
 			var pl: Car = race.player
@@ -1563,16 +1803,52 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		mean += float(m)
 	mean = mean / maxf(1.0, float(frames.size()))
 	res["fps"] = 1000.0 / maxf(mean, 0.001)
+	if comparison:
+		if sc.get("damage_test",false):
+			res.damage_hits = damage_samples
+			res.damage_us = damage_us
+			res.contact_peak_us = contact_peak_us
+			res.apply_us = race.player.damage_apply_us
+			res.apply_peak_us = race.player.damage_peak_us
+			res.worker_us = race.player.damage_worker_us
+			res.damage_vertices = race.player.damage_vertex_count()
+			res.damage_pending = race.player.damage_pending()
+			res.dents = race.player.body_dents
+			res.hinges = race.player.loose_panels.size()
+		res.frames = frames.size()
+		res.sample_s = frames.size() * mean / 1000.
+		res.power_end = GameLog.power_text()
+		res.partial = _at_cancel or Time.get_ticks_msec() < t_end
+		for pct in [50,90,95,99]:
+			res["p%d_ms" % pct] = AutoTest.percentile(sorted,pct / 100.)
+		for budget in [30,60]:
+			var missed := 0
+			for duration in frames:
+				if duration > 1000. / budget + .5:
+					missed += 1
+			res["over_%dfps_budget_pct" % budget] = 100. * missed / frames.size()
+		var window := maxi(1,frames.size()/3)
+		var first_ms := 0.
+		var last_ms := 0.
+		for j in window:
+			first_ms += frames[j]
+			last_ms += frames[-1-j]
+		res.first_third_fps = 1000. * window / maxf(first_ms,.001)
+		res.last_third_fps = 1000. * window / maxf(last_ms,.001)
 	res["low1"] = 1000.0 / maxf(AutoTest.percentile(sorted, 0.99), 0.001)
 	res["worst"] = worst
 	res["hitches"] = hitches
 	res["mem0"] = mem0
+	res["t0"] = temp0
+	res["t1"] = AutoTest.device_temp()
 	res["mem1"] = Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
 	res["vram"] = vram
 	res["draws"] = draws
 	res["s"] = race.player.s if race else last_s
 	res["stuck"] = stuck
 	res["stuck_events"] = stuck_events
+	if not trend.is_empty():
+		res["trend"] = trend
 	res["counts"] = GameLog.counts.duplicate()
 	# Anything that points at a real problem turns the scenario from OK to FLAG, with the reasons listed in the report.
 	var flags: Array = []
@@ -1605,6 +1881,27 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	await get_tree().process_frame
 	GameLog.note("ORPHANS", GameLog.orphan_summary())
 	GameLog.note("PROCESS", GameLog.power_text())
+	# A pause on the quiet menu between runs lets the phone cool, so heat does not skew the comparison with the next run.
+	var cool := int(sc.get("cool", 0))
+	if cool > 0:
+		GameLog.note("TEST", "cooling down for %d s" % cool)
+		for _c in cool:
+			if _at_cancel:
+				break
+			await get_tree().create_timer(1.0).timeout
+	# Then wait for the battery to cool to a steady start temperature (when the phone reports it), up to a limit, so runs are comparable.
+	var t_now := float(AutoTest.device_temp().get("batt", -1.0))
+	if t_now > AutoTest.COOL_TARGET_C and not _at_cancel:
+		GameLog.note("TEST", "waiting for the phone to cool: %.1f C, target %.1f C, up to %d s" % [t_now, AutoTest.COOL_TARGET_C, AutoTest.COOL_MAX_S])
+		var waited := 0
+		while waited < AutoTest.COOL_MAX_S and not _at_cancel:
+			await get_tree().create_timer(5.0).timeout
+			waited += 5
+			t_now = float(AutoTest.device_temp().get("batt", -1.0))
+			if t_now <= AutoTest.COOL_TARGET_C:
+				break
+		res["cooled_s"] = waited
+		GameLog.note("TEST", "cool wait over after %d s at %.1f C" % [waited, t_now])
 	return res
 
 
@@ -1670,7 +1967,23 @@ func _autotest_probe(t: float) -> Array:
 
 
 var _at_set_undo := {}
-var _at_sel := "mix"
+var _at_sel := "tiers"
+var _at_stage := 17   # stage for the long tests; -1 = every forward stage
+var _at_preset := "ultra"   # preset for the tests that offer a choice (feature sweep, cockpit cost, resolution scale)
+
+
+## The suite name to run: the long tests carry the chosen stage and preset ("sweep:17:low", "long:all", "resscale:low").
+func _at_suite_name(key: String) -> String:
+	for e: Dictionary in AutoTest.CATALOG:
+		if str(e["key"]) == key:
+			var out := key
+			if bool(e.get("staged", false)):
+				out += ":%s" % ("all" if _at_stage < 0 else str(_at_stage))
+			if bool(e.get("preset_pick", false)):
+				out += ":" + _at_preset
+			return out
+	return key
+var _at_more := false   # the older checks (stability, crash hunts) stay hidden unless asked for
 
 
 ## The test planner: pick a suite from a drop-down, see what it covers and how long it takes, start it. Results sit beside it.
@@ -1689,27 +2002,41 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	plan.custom_minimum_size = Vector2(560, 0)
 	cols.add_child(plan)
 	var pv := VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 12)
+	pv.add_theme_constant_override("separation", 7)
 	plan.add_child(pv)
 	var kicker := Label.new()
 	kicker.text = "CHOOSE A TEST"
 	kicker.add_theme_font_size_override("font_size", 18)
 	kicker.add_theme_color_override("font_color", PaperTheme.ACCENT)
-	pv.add_child(kicker)
+	var nav := HBoxContainer.new()
+	pv.add_child(nav)
+	kicker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nav.add_child(kicker)
 	# A scrolling list of tests, grouped, instead of a drop-down: easy to drag on a touch screen.
 	var pick_scroll := ScrollContainer.new()
-	pick_scroll.custom_minimum_size = Vector2(0, 250)
+	pick_scroll.custom_minimum_size = Vector2(0, 128)
 	pick_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	pick_scroll.scroll_deadzone = 8
+	pick_scroll.scroll_deadzone = 5
+	pick_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pick_scroll.get_v_scroll_bar().custom_minimum_size.x = 28
+	for direction in [-1,1]:
+		var step: int = direction
+		var page := _button("Up" if step < 0 else "Down",func():
+			pick_scroll.scroll_vertical += step * maxi(60,int(pick_scroll.size.y)-60),112)
+		page.custom_minimum_size.y = 54
+		nav.add_child(page)
 	pick_scroll.follow_focus = true
 	pv.add_child(pick_scroll)
 	var pick_list := VBoxContainer.new()
 	pick_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pick_list.mouse_filter = Control.MOUSE_FILTER_PASS
 	pick_list.add_theme_constant_override("separation", 6)
 	pick_scroll.add_child(pick_list)
 	var pick_btns := {}
 	var last_group := ""
 	for entry: Dictionary in AutoTest.CATALOG:
+		if bool(entry.get("hidden", false)) and not _at_more:
+			continue
 		if str(entry["group"]) != last_group:
 			last_group = str(entry["group"])
 			var gl := Label.new()
@@ -1718,12 +2045,22 @@ func _autotest_view(back: Callable, exported := "") -> void:
 			gl.add_theme_color_override("font_color", PaperTheme.ACCENT)
 			pick_list.add_child(gl)
 		var tb := _button(str(entry["name"]), func(): pass, 0)
-		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tb.add_theme_color_override("font_color", PaperTheme.INK)
+		tb.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tb.mouse_filter = Control.MOUSE_FILTER_PASS
+		tb.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
 		tb.clip_text = true
 		tb.custom_minimum_size.y = 54
 		tb.add_theme_font_size_override("font_size", 22)
 		pick_list.add_child(tb)
 		pick_btns[str(entry["key"])] = tb
+	if not _at_more:
+		var more := _button("Show older tests", func():
+			_at_more = true
+			_autotest_view(back, exported), 0)
+		more.custom_minimum_size.y = 44
+		more.add_theme_font_size_override("font_size", 18)
+		pick_list.add_child(more)
 	var title := Label.new()
 	title.add_theme_font_size_override("font_size", 34)
 	title.visible = false   # the drop-down already shows the name
@@ -1733,13 +2070,50 @@ func _autotest_view(back: Callable, exported := "") -> void:
 	desc.add_theme_font_size_override("font_size", 20)
 	desc.custom_minimum_size = Vector2(500, 0)
 	pv.add_child(desc)
-	var chips := HFlowContainer.new()
-	chips.add_theme_constant_override("h_separation", 8)
-	chips.add_theme_constant_override("v_separation", 8)
-	pv.add_child(chips)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pv.add_child(spacer)
+	var facts := Label.new()
+	facts.add_theme_font_size_override("font_size", 17)
+	pv.add_child(facts)
+	# Stage chooser for the long tests: step through the forward stages, or run them all.
+	var stage_row := HBoxContainer.new()
+	stage_row.add_theme_constant_override("separation", 8)
+	pv.add_child(stage_row)
+	var stage_lbl := Label.new()
+	stage_lbl.add_theme_font_size_override("font_size", 20)
+	stage_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stage_lbl.clip_text = true
+	var refresh_ref := [Callable()]
+	var stage_ids := AutoTest.forward_stages()
+	var step_stage := func(dir: int) -> void:
+		# order: all, then each forward stage
+		var pos := -1 if _at_stage < 0 else stage_ids.find(_at_stage)
+		pos = posmod(pos + 1 + dir, stage_ids.size() + 1) - 1
+		_at_stage = -1 if pos < 0 else stage_ids[pos]
+		(refresh_ref[0] as Callable).call()
+	var prev_b := _button("<", func(): step_stage.call(-1), 0)
+	var next_b := _button(">", func(): step_stage.call(1), 0)
+	for sb: Button in [prev_b, next_b]:
+		sb.custom_minimum_size = Vector2(64, 50)
+	stage_row.add_child(prev_b)
+	stage_row.add_child(stage_lbl)
+	stage_row.add_child(next_b)
+	# Preset chooser for the tests that can run at any preset.
+	var preset_row := HBoxContainer.new()
+	preset_row.add_theme_constant_override("separation", 8)
+	pv.add_child(preset_row)
+	var preset_lbl := Label.new()
+	preset_lbl.add_theme_font_size_override("font_size", 20)
+	preset_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var step_preset := func(dir: int) -> void:
+		var tp: Array = AutoTest.TEST_PRESETS
+		_at_preset = str(tp[posmod(tp.find(_at_preset) + dir, tp.size())])
+		(refresh_ref[0] as Callable).call()
+	var pprev_b := _button("<", func(): step_preset.call(-1), 0)
+	var pnext_b := _button(">", func(): step_preset.call(1), 0)
+	for pb2: Button in [pprev_b, pnext_b]:
+		pb2.custom_minimum_size = Vector2(64, 50)
+	preset_row.add_child(pprev_b)
+	preset_row.add_child(preset_lbl)
+	preset_row.add_child(pnext_b)
 	var start := _button("Start this test", func(): pass, 0)
 	start.custom_minimum_size = Vector2(0, 84)
 	start.add_theme_font_size_override("font_size", 34)
@@ -1763,33 +2137,17 @@ func _autotest_view(back: Callable, exported := "") -> void:
 		for e: Dictionary in AutoTest.CATALOG:
 			if str(e["key"]) == key:
 				entry = e
-		var sm := AutoTest.summary(AutoTest.suite(key))
+		var staged_entry := bool(entry.get("staged", false))
+		stage_row.visible = staged_entry
+		preset_row.visible = bool(entry.get("preset_pick", false))
+		preset_lbl.text = "Preset: %s" % _at_preset.capitalize()
+		if staged_entry:
+			stage_lbl.text = "Stage: ALL forward stages" if _at_stage < 0 else "Stage: %s" % str((Catalog.stages()[_at_stage] as Dictionary)["name"])
+		var sm := AutoTest.summary(AutoTest.suite(_at_suite_name(key)))
 		title.text = str(entry["name"])
 		desc.text = str(entry["desc"])
 		start.text = "Start  ·  %d runs, about %d min" % [int(sm["runs"]), int(sm["minutes"])]
-		for c in chips.get_children():
-			c.queue_free()
-		var facts: Array = ["%d runs" % int(sm["runs"]), "~%d min" % int(sm["minutes"]), "%d stages" % int(sm["stages"]), "%d cars" % int(sm["cars"])]
-		if int(sm["weather"]) > 1:
-			facts.append("%d weathers" % int(sm["weather"]))
-		if int(sm["light"]) > 1:
-			facts.append("%d times of day" % int(sm["light"]))
-		if int(sm["cameras"]) > 1:
-			facts.append("%d cameras" % int(sm["cameras"]))
-		if int(sm["rivals"]) > 0:
-			facts.append("%d with rivals" % int(sm["rivals"]))
-		if int(sm["knocks"]) > 0:
-			facts.append("%d with knocks" % int(sm["knocks"]))
-		if int(sm["hazards"]) > 0:
-			facts.append("%d hazard starts" % int(sm["hazards"]))
-		for i in facts.size():
-			var chip := PaperTheme.tag(str(facts[i]), 18, PaperTheme.CREAM_HI if i < 2 else PaperTheme.CREAM)
-			chips.add_child(chip)
-			if animate:
-				chip.modulate.a = 0.0
-				var tw := chip.create_tween()
-				tw.tween_interval(0.035 * i)
-				tw.tween_property(chip, "modulate:a", 1.0, 0.18)
+		facts.text = "Stages %d   |   Cars %d   |   Weather %d   |   Cameras %d" % [sm.stages, sm.cars, sm.weather, sm.cameras]
 		if animate:
 			for n: Control in [title, desc]:
 				n.modulate.a = 0.0
@@ -1801,15 +2159,22 @@ func _autotest_view(back: Callable, exported := "") -> void:
 				pb.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
 			else:
 				pb.remove_theme_stylebox_override("normal")
+	refresh_ref[0] = func(): show_suite.call(_at_sel, false)
 	show_suite.call(_at_sel, false)
 	paint_picks.call()
+	pick_scroll.ensure_control_visible.call_deferred(pick_btns[_at_sel])
 	for k in pick_btns.keys():
 		var kk: String = str(k)
 		(pick_btns[k] as Button).pressed.connect(func():
 			show_suite.call(kk, true)
 			paint_picks.call())
 	start.pressed.connect(func():
-		_autotest_run(_autotest_new(_at_sel)))
+		start.disabled = true
+		while governor.is_benchmarking():
+			await get_tree().process_frame
+			if not is_instance_valid(start):
+				return
+		_autotest_run(_autotest_new(_at_suite_name(_at_sel))))
 
 	# ---- right: results
 	var res := PanelContainer.new()
@@ -1989,12 +2354,18 @@ func _stage_entries(rally: bool, circuits: bool) -> Array:
 				out.append({"param": li, "reverse": rev, "sd": sd, "title": str(sd.name) + (" (Reverse)" if rev else ""), "circuit": false,
 					"preview": st, "loc_id": str(sd.get("loc_id", sd.id)), "record_stage": (Catalog.reverse_rally_index(li, variant) if rev else li * routes + variant)})
 	if circuits:
-		var fc := Catalog.circuit_count()
-		for k in fc:
+		var stages := Catalog.stages()
+		var indices := {}
+		for i in stages.size():
+			if stages[i].get("circuit", false):
+				indices[stages[i].id] = i
+		for id: String in indices:
+			if stages[indices[id]].get("reverse", false):
+				continue
 			for rev in [false, true]:
-				var si := loc_n * routes + k + (fc if rev else 0)
-				var sd: Dictionary = Catalog.stages()[si]
-				out.append({"param": loc_n + k + (fc if rev else 0), "reverse": rev, "sd": sd, "title": str(sd.name), "circuit": true,
+				var si: int = indices[id + "_rev" if rev else id]
+				var sd: Dictionary = stages[si]
+				out.append({"param": loc_n + si - loc_n * routes, "reverse": rev, "sd": sd, "title": str(sd.name), "circuit": true,
 					"preview": sd, "loc_id": str(sd.get("loc_id", sd.id)), "record_stage": si})
 	return out
 
@@ -2008,12 +2379,16 @@ func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> voi
 	var items: Array = []
 	for e: Dictionary in entries:
 		var sd: Dictionary = e.sd
-		var item := {"title": e.title, "title_size": 21 if bool(e.reverse) else 25, "size": Vector2(260, 280), "badge": STAGE_BADGES.get(e.loc_id, ""),
-			"image": Catalog.stage_preview(e.preview)}
-		if not circuits:
-			var best := Game.best_time(int(e.record_stage))
-			if best > 0.0:
-				item["best"] = "BEST: " + Game.fmt_time(best)
+		# No text over the preview: only a small sticker for circuits and for reversed stages.
+		var stickers: Array[String] = []
+		if bool(e.reverse) and not circuits:
+			stickers.append("Reverse")
+		var stage_locked: bool = not Unlock.location_open(str(e.loc_id)) or (bool(e.reverse) and not Unlock.is_full())
+		var item := {"title": str(sd.name), "title_size": 25, "size": Vector2(260, 280), "badge": " · ".join(stickers),
+			"image": Catalog.stage_preview(e.preview), "locked": stage_locked, "free": not stage_locked and not Unlock.is_full()}
+		if circuits:
+			item["route"] = sd
+			item["reverse_plate"] = bool(e.reverse)
 		items.append(item)
 	# Open on the entry that matches the current stage; a given focus is a location (or circuit) number.
 	var start := 0
@@ -2048,12 +2423,16 @@ func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> voi
 	nxt.get_child(0).pressed.connect(func(): carousel.select(carousel.selected + 1))
 	carousel.chosen.connect(func(i: int):
 		Sfx.click()
-		_stage_details(int(entries[i].param), bool(entries[i].reverse)))
+		var picked: Dictionary = entries[i]
+		if not Unlock.location_open(str(picked.loc_id)) or (bool(picked.reverse) and not Unlock.is_full()):
+			_unlock_card(func(): _stage_carousel(circuits, int(picked.param), bool(picked.reverse)), "This stage is part of the full game.")
+			return
+		_stage_details(int(picked.param), bool(picked.reverse)))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pg.bar.add_child(spacer)
 	_tip_tag(_navigation_tip("circuits" if circuits else "stages"), pg.bar)
-	_focus_rows([carousel.cards, _focus_controls(pg.bar)], carousel.cards[start])
+	_focus_rows([carousel.cards, _focus_controls(pg.bar)], carousel.cards[start], true)
 	await get_tree().process_frame
 	for i in carousel.cards.size():
 		if absi(i - start) <= 2:
@@ -2064,11 +2443,13 @@ func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> voi
 func _arrow_button(glyph: String, shoulder: String) -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var b := Button.new()
+	var b := PaperButton.new()
 	b.text = glyph
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(56, 56)
-	b.add_theme_font_size_override("font_size", 28)
+	b.custom_minimum_size = Vector2(64, 72)
+	b.add_theme_font_size_override("font_size", 34)
+	for st in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(st, PaperTheme.box(PaperTheme.CREAM, PaperCraft.KRAFT, 6, 14, 6))
 	box.add_child(b)
 	if MenuCards.controller_present():
 		var tab := PaperTheme.tag(shoulder, 15)
@@ -2204,7 +2585,7 @@ func _toggle_button(title: String, on: bool, on_toggle: Callable) -> Button:
 	return b
 
 
-## Stage / circuit confirmation: the stage art and a one-line summary with a big Start button, quick picks for
+## Stage / circuit confirmation: the loading screen's dossier page (live preview in the photo) with a big Start button, for
 ## common setups, and a Customise drawer (Course, Conditions, Rivals tabs) for everything else.
 func _stage_details(location: int, reverse := false) -> void:
 	var routes := Catalog.VARIANTS.size()
@@ -2213,7 +2594,7 @@ func _stage_details(location: int, reverse := false) -> void:
 	var circuit_index := location_count * routes + location - location_count
 	var sd: Dictionary = Catalog.stages()[circuit_index] if circuit else Catalog.locations()[location]
 	var ai_race := Game.mode == Game.Mode.RACE
-	var selection := {"variant": int(Catalog.stages()[Game.stage_index].variant) % routes + (routes if reverse and not circuit else 0), "time": Game.time_of_day, "laps": Game.circuit_laps,
+	var selection := {"variant": int(Catalog.stages()[Game.stage_index].variant) % routes + (routes if reverse and not circuit else 0), "time": Game.time_of_day, "laps": int(sd.rx.laps) if circuit and sd.get("rx", {}).get("stadium", false) else Game.circuit_laps,
 		"weather": Game.weather_override, "moves": Game.race_moves(), "turns": bool(Settings.g("weather_turns")), "contact": Game.ai_contact, "ghost": Game.show_ghost}
 	var ui := {"open": false, "tab": "course"}
 	_clear_menu()
@@ -2221,83 +2602,51 @@ func _stage_details(location: int, reverse := false) -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(root)
-	var art := TextureRect.new()
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(art)
-	var fade := TextureRect.new()
-	var gt := GradientTexture2D.new()
-	var gr := Gradient.new()
-	gr.colors = PackedColorArray([Color(0.1, 0.05, 0.02, 0.0), Color(0.1, 0.05, 0.02, 0.0), Color(0.1, 0.05, 0.02, 0.82)])
-	gr.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
-	gt.gradient = gr
-	gt.fill_from = Vector2(0, 0)
-	gt.fill_to = Vector2(0, 1)
-	gt.width = 4
-	gt.height = 256
-	fade.texture = gt
-	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	fade.stretch_mode = TextureRect.STRETCH_SCALE
-	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(fade)
-
-	var title := PaperTheme.tag(str(sd.name) + (" (Reverse)" if reverse and not circuit else ""), 34)
-	title.position = Vector2(36, 24)
-	root.add_child(title)
+	var dossier := LoadingDossier.new()
+	root.add_child(dossier)
+	var place := func(c: Control, r: Rect2):
+		# Position by the dossier page's own coordinates (1360 x 765), so controls track the paper at any screen size.
+		c.anchor_left = r.position.x / 1360.0
+		c.anchor_right = (r.position.x + r.size.x) / 1360.0
+		c.anchor_top = r.position.y / 765.0
+		c.anchor_bottom = (r.position.y + r.size.y) / 765.0
+		c.offset_left = 0
+		c.offset_right = 0
+		c.offset_top = 0
+		c.offset_bottom = 0
+		c.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		c.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var customise := _button("Customise", func(): pass, 0)
-	customise.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	customise.offset_left = -236
-	customise.offset_right = -36
-	customise.offset_top = 24
-	customise.offset_bottom = 82
+	place.call(customise, Rect2(998, 595, 180, 80))
+	customise.add_theme_font_size_override("font_size", 22)
 	root.add_child(customise)
-
-	# Quick picks.
-	var picks: Array = []
-	if ai_race:
-		picks = [
-			{"n": "Fair fight", "d": "Medium AI, your class, 5 rivals", "set": {"time": -1, "weather": -1, "moves": false}, "ai": {"ai_difficulty": 1, "opponents": 5, "same_class": true}},
-			{"n": "Dawn run", "d": "Dawn into day, dry", "set": {"time": 3, "weather": 0, "moves": true}},
-			{"n": "Night in the rain", "d": "Night, rain, Hard AI", "set": {"time": 2, "weather": 1, "moves": false}, "ai": {"ai_difficulty": 2}},
-		]
-	else:
-		picks = [
-			{"n": "Dawn run", "d": "Dawn into day, dry", "set": {"time": 3, "weather": 0, "moves": true}},
-			{"n": "Night run", "d": "Night, dry", "set": {"time": 2, "weather": 0, "moves": false}},
-			{"n": "Wet and grey", "d": "Rain, default light", "set": {"time": -1, "weather": 1, "moves": false}},
-		]
-	var picks_box := VBoxContainer.new()
-	picks_box.position = Vector2(36, 104)
-	picks_box.custom_minimum_size.x = 330
-	picks_box.add_theme_constant_override("separation", 10)
-	root.add_child(picks_box)
-	var picks_cap := Label.new()
-	picks_cap.text = "QUICK PICKS"
-	picks_cap.add_theme_font_size_override("font_size", 15)
-	picks_cap.add_theme_color_override("font_color", Color("#fff2d1"))
-	picks_cap.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.02, 0.9))
-	picks_cap.add_theme_constant_override("outline_size", 5)
-	picks_box.add_child(picks_cap)
 	var pick_buttons: Array = []
 
 	# Summary chips and the bottom bar.
-	var chips := HBoxContainer.new()
-	chips.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	chips.offset_left = 36
-	chips.offset_right = -36
-	chips.offset_top = -168
-	chips.offset_bottom = -112
-	chips.add_theme_constant_override("separation", 10)
+	var chips := VBoxContainer.new()   # on the yellow sticky note
+	chips.add_theme_constant_override("separation", 5)
+	chips.alignment = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(chips)
-	var bar := HBoxContainer.new()
-	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	bar.offset_left = 36
-	bar.offset_right = -36
-	bar.offset_top = -94
-	bar.offset_bottom = -22
+	# The chips are tilted to lie flat on the sticky note's paper. The page is stretched to the screen, so the note's
+	# centre follows the page's own coordinates and the tilt is corrected for the stretch.
+	var fit_note := func():
+		var sx := root.size.x / 1360.0
+		var sy := root.size.y / 765.0
+		if sx <= 0.0 or sy <= 0.0:
+			return
+		chips.anchor_left = 0.0
+		chips.anchor_right = 0.0
+		chips.anchor_top = 0.0
+		chips.anchor_bottom = 0.0
+		chips.size = Vector2(LoadingDossier.NOTE_SIZE.x * sx, LoadingDossier.NOTE_SIZE.y * sy)
+		chips.pivot_offset = chips.size * 0.5
+		chips.position = Vector2(LoadingDossier.NOTE_CENTRE.x * sx, LoadingDossier.NOTE_CENTRE.y * sy) - chips.size * 0.5
+		chips.rotation = atan(tan(LoadingDossier.NOTE_TILT) * sy / sx)
+	root.resized.connect(fit_note)
+	fit_note.call_deferred()
+	var bar := Control.new()   # Back and Start, placed on the page
+	bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bar)
 
 	# Drawer.
@@ -2354,10 +2703,15 @@ func _stage_details(location: int, reverse := false) -> void:
 		return String(Catalog.weather(sd.weather).label) if int(selection.weather) < 0 else String(Catalog.WEATHER_NAMES[int(selection.weather)])
 
 	var summary_chips: Array = []
+	var live := {"sig": "", "tex": null}   # the live preview picture and the settings it was built for
+	var cur_sig := func() -> String:
+		return "%d_%d_%d" % [stage_index.call(), int(selection.time), int(selection.weather)]
 	var fn := {}   # forward-declared callables: a dictionary is captured by reference, a local Callable by value
 	var refresh_bg := func():
-		art.texture = Catalog.stage_preview(Catalog.stages()[stage_index.call()])
+		var stage_def: Dictionary = Catalog.stages()[stage_index.call()]
 		var mode: int = int(sd.get("tod", 0)) if int(selection.time) < 0 else int(selection.time)
+		var wx_label: String = weather_text.call()
+		dossier.update_page(stage_def, {"laps": int(selection.laps), "conditions": "%s\n%s" % [look_text.call(), wx_label]})
 		var tint := Color.WHITE
 		match mode:
 			1: tint = Color(1.0, 0.82, 0.72)
@@ -2368,7 +2722,9 @@ func _stage_details(location: int, reverse := false) -> void:
 			tint = tint * Color(0.82, 0.88, 0.94)
 		elif wx == 2:
 			tint = tint * Color(0.94, 0.96, 1.0)
-		art.modulate = tint
+		dossier.set_photo_tint(tint)
+		if live.tex != null and String(live.sig) == String(cur_sig.call()):
+			dossier.set_photo(live.tex)
 	var refresh_chips := func():
 		for c in chips.get_children():
 			c.queue_free()
@@ -2384,8 +2740,9 @@ func _stage_details(location: int, reverse := false) -> void:
 		for d in defs:
 			var chip := _button(String(d[0]), func():
 				fn.open.call(String(d[1])), 0)
-			chip.custom_minimum_size.y = 48
-			chip.add_theme_font_size_override("font_size", 21)
+			chip.custom_minimum_size.y = 38
+			chip.add_theme_font_size_override("font_size", 15)
+			chip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			chips.add_child(chip)
 			summary_chips.append(chip)
 	var refresh_all := func():
@@ -2393,40 +2750,6 @@ func _stage_details(location: int, reverse := false) -> void:
 		refresh_chips.call()
 		if bool(ui.open):
 			fn.rebuild.call()
-
-	# Quick pick buttons.
-	for p: Dictionary in picks:
-		var pb := _button("", func():
-			for k: String in p["set"]:
-				selection[k] = p["set"][k]
-			if p.has("ai"):
-				for k: String in p["ai"]:
-					Settings.set_value(k, p["ai"][k])
-			refresh_all.call()
-			if fn.has("hero"):
-				fn.hero.call(), 0)
-		pb.custom_minimum_size = Vector2(330, 78)
-		var inner := VBoxContainer.new()
-		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		inner.offset_left = 16
-		inner.offset_right = -12
-		inner.alignment = BoxContainer.ALIGNMENT_CENTER
-		inner.add_theme_constant_override("separation", 0)
-		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var pn := Label.new()
-		pn.text = String(p["n"])
-		pn.add_theme_font_size_override("font_size", 25)
-		pn.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		inner.add_child(pn)
-		var pd := Label.new()
-		pd.text = String(p["d"])
-		pd.add_theme_font_size_override("font_size", 16)
-		pd.add_theme_color_override("font_color", Color("#6a543e"))
-		pd.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		inner.add_child(pd)
-		pb.add_child(inner)
-		picks_box.add_child(pb)
-		pick_buttons.append(pb)
 
 	# Drawer body builders.
 	var course_tab := func():
@@ -2445,7 +2768,10 @@ func _stage_details(location: int, reverse := false) -> void:
 			grid.add_theme_constant_override("v_separation", 8)
 			var group := ButtonGroup.new()
 			for i in distance_names.size():
-				var db := _button(distance_names[i], func():
+				var db := _button(distance_names[i] + ("" if Unlock.variant_open(i) else " · FULL GAME"), func():
+					if not Unlock.variant_open(i):
+						_unlock_card(func(): _stage_details(location, reverse), "Longer stages are part of the full game.")
+						return
 					selection.variant = i + (routes if int(selection.variant) >= routes else 0)
 					refresh_bg.call()
 					refresh_chips.call()
@@ -2542,32 +2868,47 @@ func _stage_details(location: int, reverse := false) -> void:
 
 	# Live background: build the stage behind the screen, then fade the still image out. Rebuilt when the drawer
 	# closes with different distance, time of day or weather.
-	var live := {"sig": ""}
 	var loading_tag := PaperTheme.tag("Loading live preview…", 18)
 	loading_tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	loading_tag.offset_top = 30
+	loading_tag.offset_top = 6
 	loading_tag.visible = false
 	root.add_child(loading_tag)
+	# The live preview renders into a small viewport that fills the photo on the page.
+	var svp := SubViewport.new()
+	svp.size = Vector2i(768, 446)
+	svp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(svp)
+	svp.tree_exiting.connect(func():
+		# Hand the camera back to the preview race so the menus behind keep working.
+		for c in svp.get_children():
+			if c is Camera3D and is_instance_valid(race) and not race.is_queued_for_deletion():
+				c.reparent(race, false)
+				c.make_current())
 	fn.hero = func():
 		if Settings.fx_level() < 1:
 			return
-		var sig := "%d_%d_%d" % [stage_index.call(), int(selection.time), int(selection.weather)]
+		var sig: String = cur_sig.call()
 		if sig == String(live.sig):
 			return
 		live.sig = sig
+		live.tex = null
 		loading_tag.visible = true
-		var show := create_tween()
-		show.tween_property(art, "self_modulate:a", 1.0, 0.15)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		if not is_instance_valid(root):
 			return
+		for c in svp.get_children():
+			svp.remove_child(c)
+			c.queue_free()
 		_hero_start(stage_index.call(), int(selection.time), int(selection.weather))
 		if not is_instance_valid(root):
 			return
+		if race != null and race.camera != null:
+			race.camera.reparent(svp, false)
+			race.camera.make_current()
+			live.tex = svp.get_texture()
+			dossier.set_photo(live.tex)
 		loading_tag.visible = false
-		var hide := create_tween()
-		hide.tween_property(art, "self_modulate:a", 0.0, 0.7)
 
 	# Open / close.
 	var set_drawer := func(open: bool):
@@ -2588,7 +2929,7 @@ func _stage_details(location: int, reverse := false) -> void:
 		fn.focus_closed.call()
 		fn.hero.call()
 	fn.focus_closed = func():
-		var rows: Array = [pick_buttons, summary_chips, _focus_controls(bar), [customise]]
+		var rows: Array = [summary_chips, [customise], _focus_controls(bar)]
 		_focus_rows(rows.filter(func(r): return not r.is_empty()), _focus_controls(bar)[-1])
 
 	customise.pressed.connect(func():
@@ -2607,11 +2948,12 @@ func _stage_details(location: int, reverse := false) -> void:
 			close_drawer.call()
 		else:
 			back_to_carousel.call(), 0)
+	place.call(back, Rect2(16, 14, 150, 56))
 	bar.add_child(back)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.add_child(spacer)
 	var start := _button("Start run" if Game.mode == Game.Mode.TIME_TRIAL else "Start race", func():
+		if not Unlock.stage_open(stage_index.call()):
+			_unlock_card(func(): _stage_details(location, reverse), "This stage is part of the full game.")
+			return
 		Game.stage_index = stage_index.call()
 		if circuit:
 			Game.circuit_laps = int(selection.laps)
@@ -2623,9 +2965,9 @@ func _stage_details(location: int, reverse := false) -> void:
 			Game.ai_contact = bool(selection.contact)
 		else:
 			Game.show_ghost = bool(selection.ghost)
-		_start_race(), 300)
-	start.custom_minimum_size.y = 72
-	start.add_theme_font_size_override("font_size", 32)
+		_start_race(), 300, true)
+	place.call(start, Rect2(435, 628, 496, 80))
+	start.add_theme_font_size_override("font_size", 34)
 	bar.add_child(start)
 	_back = func():
 		if bool(ui.open):
@@ -2664,7 +3006,7 @@ func _stage_options(parent: VBoxContainer, title: String, options: Array, active
 
 ## Link physical rows in display order. Vertical movement crosses to the nearest
 ## column and a short final row stays reachable from every column above it.
-func _focus_rows(rows: Array, initial: Control) -> void:
+func _focus_rows(rows: Array, initial: Control, loop_first := false) -> void:
 	await get_tree().process_frame
 	if not is_instance_valid(initial) or not initial.is_inside_tree():
 		return
@@ -2675,8 +3017,9 @@ func _focus_rows(rows: Array, initial: Control) -> void:
 		var row: Array = rows[row_index]
 		for column in row.size():
 			var button: Control = row[column]
-			button.focus_neighbor_left = button.get_path_to(row[maxi(0, column - 1)])
-			button.focus_neighbor_right = button.get_path_to(row[mini(row.size() - 1, column + 1)])
+			var wrap_row := loop_first and row_index == 0   # a carousel loops round
+			button.focus_neighbor_left = button.get_path_to(row[posmod(column - 1, row.size()) if wrap_row else maxi(0, column - 1)])
+			button.focus_neighbor_right = button.get_path_to(row[(column + 1) % row.size() if wrap_row else mini(row.size() - 1, column + 1)])
 			button.focus_neighbor_top = button.get_path_to(_nearest_column(button, rows[maxi(0, row_index - 1)]) if row_index > 0 else button)
 			button.focus_neighbor_bottom = button.get_path_to(_nearest_column(button, rows[mini(rows.size() - 1, row_index + 1)]) if row_index + 1 < rows.size() else button)
 			var index := order.find(button)
@@ -2756,7 +3099,7 @@ func _series_select() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pg.bar.add_child(spacer)
 	_tip_tag("Points per stage: 10 - 8 - 6 - 4 - 2 - 1", pg.bar)
-	_focus_rows([carousel.cards, _focus_controls(pg.bar)], carousel.cards[carousel.selected])
+	_focus_rows([carousel.cards, _focus_controls(pg.bar)], carousel.cards[carousel.selected], true)
 	await get_tree().process_frame
 	for i in carousel.cards.size():
 		if absi(i - carousel.selected) <= 2:
@@ -3026,7 +3369,7 @@ func _champ_intro() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(spacer)
-	var start := _button("Start stage", _start_race, 300)
+	var start := _button("Start stage", _start_race, 300, true)
 	start.custom_minimum_size.y = 72
 	start.add_theme_font_size_override("font_size", 32)
 	bar.add_child(start)
@@ -3108,7 +3451,8 @@ func _pause_menu() -> void:
 	v.add_child(_button("Photo mode", _photo_mode, 340))
 	if race and not race.attract:
 		v.add_child(_button("Stage map", func(): _topo_view(_pause_menu), 340))
-	v.add_child(_button("Debug log", func(): _log_view(_pause_menu), 340))
+	if _debug_unlocked:
+		v.add_child(_button("Debug log", func(): _log_view(_pause_menu), 340))
 	v.add_child(_button("Settings", func():
 		_settings_return = _pause_menu
 		_settings(), 340))
@@ -3247,25 +3591,33 @@ func _log_view(back: Callable) -> void:
 
 
 func _settings() -> void:
-	var pg := _page("Settings", func(): _settings_return.call(), true)
+	var pg := _page("Settings", func(): _settings_return.call(), true, preload("res://ui/previews/pinewood.png"))
+	var margins := (pg.top as Control).get_parent().get_parent() as MarginContainer
+	var inset := maxi(36, roundi((menu.size.x - 1180.0) * 0.5))
+	margins.add_theme_constant_override("margin_left", inset)
+	margins.add_theme_constant_override("margin_right", inset)
 	menu.set_meta("tabs", true)
 	var top: HBoxContainer = pg["top"]
-	var tabs := ["Graphics", "Controls", "Audio & Haptics", "Debug"]
 	var tab_btns: Array = []
-	for i in tabs.size():
+	_settings_tab = mini(_settings_tab, _tab_count() - 1)
+	for i in _tab_count():
 		var idx := i
-		var b := _button(tabs[i], func():
+		var b := _button(SETTINGS_TABS[i], func():
 			_settings_tab = idx
 			_settings())
-		if i == _settings_tab:
-			b.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
+		(b as PaperButton).active = i == _settings_tab
 		top.add_child(b)
 		tab_btns.append(b)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	(pg["content"] as VBoxContainer).add_child(scroll)
+	var sheet := PaperSheet.new(18)
+	sheet.deco = PaperSheet.Deco.CLIP
+	sheet.crease = true
+	sheet.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sheet.add_child(scroll)
+	(pg["content"] as VBoxContainer).add_child(sheet)
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 10)
@@ -3289,8 +3641,7 @@ func _settings() -> void:
 				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				b.clip_text = true
 				b.add_theme_font_size_override("font_size", 17)
-				if p == cur:
-					b.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
+				(b as PaperButton).primary = p == cur
 				chip_row.add_child(b)
 			# "Custom" lights up by itself when the options below no longer match a preset; tapping it changes nothing.
 			var cb := _button("Custom", func(): pass, 0)
@@ -3302,27 +3653,23 @@ func _settings() -> void:
 			var chip_names: Array = ["low", "medium", "high", "ultra", "custom"]
 			var paint_presets := func(_key = ""):
 				var now: String = Settings.g("preset")
-				preset_lbl.text = "Quality preset (%s)" % now.capitalize()
+				preset_lbl.text = ("Quality preset (%s)" % now.capitalize()).to_upper()
 				for ci in chip_row.get_child_count():
 					var chb := chip_row.get_child(ci) as Button
 					if chb == null:
 						continue
-					if str(chip_names[ci]) == now:
-						chb.add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI))
-					else:
-						chb.remove_theme_stylebox_override("normal")
+					(chb as PaperButton).primary = str(chip_names[ci]) == now
 			paint_presets.call()
 			Settings.changed.connect(paint_presets)
 			chip_row.tree_exiting.connect(func(): Settings.changed.disconnect(paint_presets))
 			list.add_child(pr)
 			list.add_child(_choice("Pop-up scenery animation", ["Off (static, batched)", "On (unfolds as you drive)"], 1 if Settings.g("popups") else 0,
 				func(i): Settings.set_value("popups", i == 1)))
-			list.add_child(_note("Turn off to keep the paper look but stop scenery unfolding. Off also batches scenery into fewer draw calls."))
-			list.add_child(_note("Render resolution is fixed at 100% on phones (lower values made the game crash or go black on some)."))
 			if Settings.desktop_class_gpu():
 				list.add_child(_choice("Supersampling (PC graphics card)", ["Off", "1.25x", "1.5x", "2x"], [1.0, 1.25, 1.5, 2.0].find(float(Settings.g("supersample"))) if [1.0, 1.25, 1.5, 2.0].has(float(Settings.g("supersample"))) else 0,
 					func(i): Settings.set_value("supersample", [1.0, 1.25, 1.5, 2.0][i])))
-				list.add_child(_note("Draws the picture bigger than the window and shrinks it down for a sharper, smoother image. Heavy on the GPU: 1.5x is a good start on a PC, 2x for a fast card."))
+			list.add_child(_slider("Resolution scale", Settings.MIN_RENDER_SCALE, 1.0, 0.05, float(Settings.g("render_scale")), func(v): Settings.set_value("render_scale", v), "%d%%", 100.0))
+			list.add_child(_note("Lower draws the 3D scene at fewer pixels: faster on slow phones and tablets, slightly softer. Menus and text stay sharp."))
 			list.add_child(_choice("Shadows", ["Off", "Low", "High"], int(Settings.g("shadows")), func(i): Settings.set_value("shadows", i)))
 			list.add_child(_choice("Tilt-shift lens blur", ["Off", "Low", "High"], int(Settings.g("tilt_shift")), func(i): Settings.set_value("tilt_shift", i)))
 			list.add_child(_choice("Anti-aliasing (MSAA)", ["Off", "2x", "4x"], int(Settings.g("msaa")), func(i): Settings.set_value("msaa", i)))
@@ -3332,38 +3679,38 @@ func _settings() -> void:
 			list.add_child(_choice("Paper fibre & grain detail", ["Off", "On"], 1 if Settings.g("paper_detail") else 0, func(i): Settings.set_value("paper_detail", i == 1)))
 			var fps_vals := [30, 60, 90, 120, 0]
 			list.add_child(_choice("Frame rate", ["30 fps", "60 fps", "90 fps", "120 fps", "Match display"], maxi(0, fps_vals.find(int(Settings.g("fps")))), func(i): Settings.set_value("fps", fps_vals[i])))
-			list.add_child(_note("Match display runs at your screen's full refresh rate (120 Hz on the Galaxy S26 Ultra if Motion smoothness is set to Adaptive). Higher rates use more battery."))
-			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
 			list.add_child(_choice("Surface relief", ["Off", "On"], 1 if Settings.g("relief") else 0, func(i): Settings.set_value("relief", i == 1)))
-			list.add_child(_note("Surface relief adds depth to roof tiles, brick, gravel, ploughed fields, rock beds and the cars' tyres and seats. It is on in the Ultra preset."))
 			list.add_child(_choice("Glow around bright lights", ["Off", "On"], 1 if Settings.g("glow") else 0, func(i): Settings.set_value("glow", i == 1)))
-			list.add_child(_choice("Depth effects (experimental)", ["Off", "Shading + haze", "Shading, haze + focus"], int(Settings.g("depth_fx")), func(i): Settings.set_value("depth_fx", i)))
-			list.add_child(_note("Uses the scene's depth for soft contact shading, a cool haze on distant scenery and, on the last setting, a depth-based focus blur instead of the tilt-shift. High and Ultra only; if the picture goes wrong or the game drops out, switch this off."))
-			list.add_child(_choice("Ink outlines & layer shadows (experimental)", ["Off", "On"], 1 if Settings.g("ink_lines") else 0, func(i): Settings.set_value("ink_lines", i == 1)))
-			list.add_child(_note("Draws a thin ink line round the nearer card where it overlaps a farther one, and a short drop shadow like stacked cut paper. Uses the scene's depth, so run Settings > Debug > Depth texture check first; High and Ultra only."))
+			list.add_child(_choice("Depth effects", ["Off", "Shading + haze", "Shading, haze + focus"], int(Settings.g("depth_fx")), func(i): Settings.set_value("depth_fx", i)))
+			list.add_child(_choice("Ink outlines & layer shadows", ["Off", "On"], 1 if Settings.g("ink_lines") else 0, func(i): Settings.set_value("ink_lines", i == 1)))
 			list.add_child(_choice("Paper edge sheen", ["Off", "On"], 1 if Settings.g("edge_sheen") else 0, func(i): Settings.set_value("edge_sheen", i == 1)))
-			list.add_child(_note("Paper edge sheen puts a pale glint on the cut edges and bevels of cards that face the sun, nearby only. It is on in the Ultra preset."))
 			list.add_child(_choice("Film colour look", ["Off", "On"], 1 if Settings.g("film_look") else 0, func(i): Settings.set_value("film_look", i == 1)))
-			list.add_child(_note("Film colour look gives each weather and time of day its own colour grade (warm days, golden dusk, cool rain, blue night) and a film-style highlight roll-off. High and Ultra only."))
 			list.add_child(_choice("Car paint gloss (clear coat)", ["Off", "Subtle", "Full"], 0 if float(Settings.g("car_gloss")) < 0.2 else (1 if float(Settings.g("car_gloss")) < 0.75 else 2), func(i): Settings.set_value("car_gloss", [0.0, 0.5, 1.0][i])))
-			list.add_child(_note("Car paint gloss gives the cars a clear-coat sheen: a soft reflection of the sky on the bodywork and a bright band that slides along it. It is on (Full) in the Ultra preset. It only shows from the Medium preset up."))
-			list.add_child(_note("Glow softly blooms headlights, brake lights and other bright lights at dusk, dawn and night (not in full daylight). It is on in the Ultra preset."))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
+			list.add_child(_slider("Cockpit field of view", 58, 90, 1, float(Settings.g("cockpit_fov")), func(v): Settings.set_value("cockpit_fov", v), "%d°", 1.0))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
-			list.add_child(_choice("Windscreen rain & dust (cockpit views)", ["Off", "On"], 1 if Settings.g("glass_fx") else 0, func(i): Settings.set_value("glass_fx", i == 1)))
+			list.add_child(_choice("Visual car damage (bodywork)", ["Off", "On"], 1 if Settings.g("visual_damage") else 0, func(i): Settings.set_value("visual_damage", i == 1)))
+			list.add_child(_choice("Windscreen rain & dust", ["Off", "On"], 1 if Settings.g("glass_fx") else 0, func(i): Settings.set_value("glass_fx", i == 1)))
 			list.add_child(_choice("Backlit paper", ["Off", "On"], 1 if Settings.g("backlit") else 0, func(i): Settings.set_value("backlit", i == 1)))
 			list.add_child(_choice("Drifting dust and pollen", ["Off", "On"], 1 if Settings.g("motes") else 0, func(i): Settings.set_value("motes", i == 1)))
 			list.add_child(_choice("Light glow (night)", ["Off", "On"], 1 if Settings.g("light_halos") else 0, func(i): Settings.set_value("light_halos", i == 1)))
-			list.add_child(_note("Density and draw distance apply from the next stage you load."))
-			list.add_child(_aligned_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings())))
-			list.add_child(_aligned_button("Run benchmark (12 s, current settings)", func(): _benchmark_ui()))
+			list.add_child(_choice("Drone camera on video screens", ["Off", "On"], 1 if Settings.g("drone_screen") else 0, func(i): Settings.set_value("drone_screen", i == 1)))
+			list.add_child(_aligned_button("Default (reset graphics)", func():
+				Settings.reset_keys(Settings.GRAPHICS_KEYS + Settings.GRAPHICS_EXTRA, true)
+				_settings()))
 		1:
 			list.add_child(_choice("On-screen controls", ["Auto (hide with controller)", "Always show", "Off"], int(Settings.g("touch_controls")), func(i): Settings.set_value("touch_controls", i)))
-			list.add_child(_choice("Touch steering", ["Buttons", "Tilt the phone"], int(Settings.g("touch_mode")), func(i): Settings.set_value("touch_mode", i)))
-			list.add_child(_slider("Tilt sensitivity", 0.5, 2.0, 0.1, float(Settings.g("tilt_sens")), func(v): Settings.set_value("tilt_sens", v), "%.1fx", 1.0))
-			list.add_child(_choice("Invert tilt", ["Off", "On"], 1 if Settings.g("tilt_invert") else 0, func(i): Settings.set_value("tilt_invert", i == 1)))
+			var tilt_row := _slider("Tilt sensitivity", 0.5, 2.0, 0.1, float(Settings.g("tilt_sens")), func(v): Settings.set_value("tilt_sens", v), "%.1fx", 1.0)
+			var invert_row := _choice("Invert tilt", ["Off", "On"], 1 if Settings.g("tilt_invert") else 0, func(i): Settings.set_value("tilt_invert", i == 1))
+			tilt_row.visible = int(Settings.g("touch_mode")) == 1
+			invert_row.visible = tilt_row.visible
+			list.add_child(_choice("Steering", ["Buttons", "Tilt the phone"], int(Settings.g("touch_mode")), func(i):
+				Settings.set_value("touch_mode", i)
+				tilt_row.visible = i == 1
+				invert_row.visible = i == 1))
+			list.add_child(tilt_row)
+			list.add_child(invert_row)
 			list.add_child(_choice("Camera view", ChaseCamera.VIEWS.map(func(v): return v["name"]), int(Settings.g("camera")), func(i): Settings.set_value("camera", i)))
-			list.add_child(_slider("Cockpit field of view", 58, 90, 1, float(Settings.g("cockpit_fov")), func(v): Settings.set_value("cockpit_fov", v), "%d°", 1.0))
 			list.add_child(_choice("Accelerator trigger", ["Match touch", "Progressive"], int(Settings.g("progressive_trigger")), func(i): Settings.set_value("progressive_trigger", i == 1)))
 			list.add_child(_choice("Controller triggers", ["Auto", "Zero rest", "Half rest", "Brake with X only"], int(Settings.g("controller_trigger_mode")), func(i):
 				Settings.set_value("controller_trigger_mode", i)))
@@ -3377,12 +3724,47 @@ func _settings() -> void:
 			list.add_child(_note(pad_txt + "  Menus: D-pad or left stick to move, A to select, B to go back. Driving: RT/A accelerate, LT/X brake, B/RB handbrake, Y reset, Start pause, Back/LB or the camera icon cycles camera views."))
 			list.add_child(_note("Keyboard: W/S or arrows, Space handbrake, R reset, C camera, Esc pause."))
 		2:
+			list.add_child(_section("Driving aids"))
+			list.add_child(_choice("Auto braking", ["None", "Helpful", "Full"], int(Settings.g("auto_brake")), func(i): Settings.set_value("auto_brake", i)))
+			list.add_child(_note("Helpful brakes lightly when you are carrying far too much speed into a corner. You still need to brake early and pick your line. Full brakes for every corner for you."))
+			list.add_child(_choice("Track assist", ["Off", "On"], 1 if Settings.g("track_assist") else 0, func(i): Settings.set_value("track_assist", i == 1)))
+			list.add_child(_note("Posts and a strip on the road show how your speed suits each corner ahead: red means slow down more, yellow means about right, green means you will easily make it."))
+			list.add_child(_section("Co-driver"))
+			if ResourceLoader.exists(Race.CO_DRIVER_SCRIPT):
+				var voice_script := load(Race.CO_DRIVER_SCRIPT)
+				var voices: Array[String] = voice_script.available_voices()
+				var voice_names: Array = ["Off"]
+				voice_names.append_array(voices.map(func(id): return voice_script.PACK_NAMES[id]))
+				var voice_index := (voices.find(voice_script.selected_voice(voices)) + 1) if Settings.g("codriver_on") else 0
+				list.add_child(_choice("Co-driver voice", voice_names, voice_index,
+					func(i):
+						Settings.set_value("codriver_on", i > 0)
+						if i > 0:
+							Settings.set_value("codriver_voice", voices[i - 1])))
+				if voices.any(func(id): return id in voice_script.PACK_NAMES):
+					list.add_child(_choice("Co-driver call detail", voice_script.DETAIL_NAMES, int(Settings.g("codriver_detail")),
+						func(i): Settings.set_value("codriver_detail", i)))
+				list.add_child(_choice("Co-driver voice timing", ["Off", "Late", "Normal", "Early"], int(Settings.g("codriver_timing")),
+					func(i): Settings.set_value("codriver_timing", i)))
+			list.add_child(_section("HUD"))
+			list.add_child(_choice("Mini map (circuits only)", ["Off", "Full", "Close"], Settings.minimap_mode(), func(i): Settings.set_value("hud_minimap", i)))
+			list.add_child(_note("Full shows the whole circuit. Close zooms in on the stretch of track around you."))
+			list.add_child(_choice("Stage progress (stages only)", ["Off", "On"], 1 if Settings.g("hud_progress") else 0, func(i): Settings.set_value("hud_progress", i == 1)))
+			list.add_child(_choice("Rear view mirror", RearMirror.VIEW_NAMES, int(Settings.g("mirror_view")), func(i): Settings.set_value("mirror_view", i)))
+			list.add_child(_note("Virtual is a small mirror panel on screen (cockpit and bonnet). Real shows the rear view in the car's own interior mirror (cockpit view only; the bonnet view uses the panel)."))
+			list.add_child(_choice("Rear view mirror quality", RearMirror.NAMES, int(Settings.g("mirror")) - 1, func(i): Settings.set_value("mirror", i + 1)))
+			list.add_child(_aligned_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings())))
+		3:
 			list.add_child(_choice("Haptics", ["Off", "On"], 1 if Settings.g("haptics") else 0, func(i): Settings.set_value("haptics", i == 1)))
 			list.add_child(_slider("Haptic strength", 0.2, 1.5, 0.1, float(Settings.g("haptic_strength")), func(v):
 				Settings.set_value("haptic_strength", v)
 				Haptics.impulse(0.6, 0.12), "%d%%", 100.0))
-			list.add_child(_choice("Phone vibration (when no controller)", ["Off", "On"], 1 if Settings.g("phone_vibration") else 0, func(i): Settings.set_value("phone_vibration", i == 1)))
-			list.add_child(_button("Test vibration", func(): Haptics.impulse(0.8, 0.25)))
+			var vib_row := HBoxContainer.new()
+			vib_row.add_theme_constant_override("separation", 12)
+			vib_row.add_child(_label("Test vibration"))
+			var vib_btn := _button("Test", func(): Haptics.test(), 220)
+			vib_row.add_child(vib_btn)
+			list.add_child(vib_row)
 			list.add_child(_slider("Master volume", 0.0, 1.0, 0.05, float(Settings.g("master_vol")), func(v): Settings.set_value("master_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Effects volume", 0.0, 1.0, 0.05, float(Settings.g("sfx_vol")), func(v): Settings.set_value("sfx_vol", v), "%d%%", 100.0))
 			list.add_child(_slider("Engine volume", 0.0, 1.0, 0.05, float(Settings.g("engine_vol")), func(v): Settings.set_value("engine_vol", v), "%d%%", 100.0))
@@ -3396,44 +3778,24 @@ func _settings() -> void:
 				list.add_child(_slider("Test engine depth", 0.0, 1.0, 0.05, float(Settings.g("engine_depth")), func(v): Settings.set_value("engine_depth", v), "%d%%", 100.0))
 				list.add_child(_slider("Test engine pitch (lower = deeper)", 0.7, 1.1, 0.02, float(Settings.g("engine_pitch")), func(v): Settings.set_value("engine_pitch", v), "%d%%", 100.0))
 				list.add_child(_slider("Test engine throttle bark",0.0, 1.0, 0.05, float(Settings.g("engine_bark")), func(v): Settings.set_value("engine_bark", v), "%d%%", 100.0))
-			list.add_child(_slider("Turbo flutter on lift-off", 0.0, 1.0, 0.05, float(Settings.g("lift_flutter")), func(v): Settings.set_value("lift_flutter", v), "%d%%", 100.0))
-			_audio_test_label = _note("Engine test: plays idle, a full-throttle pull and lift-offs for about 38 s and saves a WAV, so the sound can be judged without a recording rig.")
-			list.add_child(_button("Record engine test (saves a WAV)", func(): _record_audio_test()))
-			list.add_child(_audio_test_label)
 			if Sfx.has_trial_pops():
 				list.add_child(_choice("Exhaust pop sound", ["Original", "Trial set (5 recorded)"], int(Settings.g("pop_set")), func(i):
 					Settings.set_value("pop_set", i)
 					Sfx.play("pop_es_0" if i == 1 else "pop_0", -4.5)))
 			if ResourceLoader.exists(Race.CO_DRIVER_SCRIPT):
-				var voice_script := load(Race.CO_DRIVER_SCRIPT)
-				var voices: Array[String] = voice_script.available_voices()
-				var voice_names: Array = ["Off"]
-				voice_names.append_array(voices.map(func(id): return voice_script.VOICE_NAMES[id]))
-				var voice_index := (voices.find(voice_script.selected_voice(voices)) + 1) if Settings.g("codriver_on") else 0
-				list.add_child(_choice("Co-driver voice", voice_names, voice_index,
-					func(i):
-						Settings.set_value("codriver_on", i > 0)
-						if i > 0:
-							Settings.set_value("codriver_voice", voices[i - 1])))
-				list.add_child(_choice("Co-driver voice timing", ["Off", "Late", "Normal", "Early"], int(Settings.g("codriver_timing")),
-					func(i): Settings.set_value("codriver_timing", i)))
 				list.add_child(_slider("Co-driver volume", 0.0, 1.0, 0.05, float(Settings.g("codriver_volume")), func(v): Settings.set_value("codriver_volume", v), "%d%%", 100.0))
 			if ResourceLoader.exists(Race.CROSSING_AUDIO_SCRIPT):
 				list.add_child(_choice("Crossing sounds", ["Off", "On"], int(Settings.g("crossing_audio")), func(i): Settings.set_value("crossing_audio", i == 1)))
-		3:
+			list.add_child(_aligned_button("Default (reset audio & haptics)", func():
+				Settings.reset_keys(Settings.AUDIO_KEYS)
+				_settings()))
+		4:
 			list.add_child(_note("Tools for finding and reporting problems."))
-			list.add_child(_button("Automatic test (benchmark and crash hunt)", func(): _autotest_view(func(): _settings()), 520))
+			list.add_child(_choice("Version for testing", ["Free game", "Full game"], 1 if Unlock.is_full() else 0, func(i): Unlock.set_full(i == 1, "debug")))
+			list.add_child(_note("Switches the locks on or off without a purchase, to test the free game."))
+			list.add_child(_button("Automatic test (benchmark, crash hunt and more)", func(): _autotest_view(func(): _settings()), 520))
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
-			var depth_note := _note("")
-			depth_note.visible = false
-			list.add_child(_button("Depth texture check (developer)", func():
-				depth_note.visible = true
-				depth_note.text = "Checking..."
-				var res: Dictionary = await DepthCheck.run(self)
-				depth_note.text = str(res["text"])
-				GameLog.note("DEPTH", str(res["text"])), 460))
-			list.add_child(depth_note)
-			list.add_child(_note("Checks whether the phone lets shaders read scene depth. Needed before fog, ambient occlusion or depth-of-field effects can be built. Result goes into the debug log."))
+			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
 			list.add_child(_choice("Debug panel (for bug reports)", ["Off", "On"], 1 if Settings.g("debug_hud") else 0, func(i): Settings.set_value("debug_hud", i == 1)))
 			list.add_child(_note("The debug panel shows car, track, sector, surface and speed in the corner of the race screen. Include it in screenshots when reporting a problem."))
 	var rows: Array = [tab_btns]
@@ -3447,9 +3809,9 @@ func _settings() -> void:
 
 func _label(t: String, w := 420.0) -> Label:
 	var l := Label.new()
-	l.text = t
+	l.text = t.to_upper()
 	l.custom_minimum_size.x = w
-	l.add_theme_font_size_override("font_size", 23)
+	l.add_theme_font_size_override("font_size", 27)
 	return l
 
 
@@ -3481,13 +3843,32 @@ func _record_audio_test() -> void:
 		_audio_test_label.text = "Recording... keep this screen open (about 38 s)."
 
 
+## A heading that splits a settings page into sections.
+func _section(t: String) -> Label:
+	var l := Label.new()
+	l.text = t.to_upper()
+	l.add_theme_font_size_override("font_size", 31)
+	l.add_theme_color_override("font_color", Color("#8a4b22"))
+	l.custom_minimum_size.y = 52
+	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	return l
+
+
 func _note(t: String) -> Label:
 	var l := Label.new()
 	l.text = t
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size", 18)
-	l.add_theme_color_override("font_color", Color("#6a543e"))
+	l.add_theme_font_override("font", PaperCraft.font("body", 500, true))
+	l.add_theme_font_size_override("font_size", 20)
+	l.add_theme_color_override("font_color", Color("#4d3a26"))
 	l.custom_minimum_size.x = 600
+	# A strip of masking-tape paper with a ragged feel: warm beige, a hair of kraft border.
+	var tape := PaperCraft.rounded(Color("#ecdfba"), 3, Color(PaperCraft.KRAFT_LIGHT, 0.8), 1, 0)
+	tape.content_margin_left = 18
+	tape.content_margin_right = 18
+	tape.content_margin_top = 6
+	tape.content_margin_bottom = 8
+	l.add_theme_stylebox_override("normal", tape)
 	return l
 
 
@@ -3536,13 +3917,14 @@ func _choice(label: String, options: Array, current: int, on_change: Callable) -
 	row.add_theme_constant_override("separation", 12)
 	row.add_child(_label(label))
 	var state := {"i": clampi(current, 0, options.size() - 1)}
-	var b := Button.new()
-	b.custom_minimum_size.x = 430
+	var b := PaperButton.new()
+	b.custom_minimum_size.x = 520
 	b.focus_mode = Control.FOCUS_ALL
-	b.text = "<  %s  >" % options[state["i"]]
+	b.chevrons = true
+	b.text = str(options[state["i"]]).to_upper()
 	var change := func(d: int):
 		state["i"] = (state["i"] + d + options.size()) % options.size()
-		b.text = "<  %s  >" % options[state["i"]]
+		b.text = str(options[state["i"]]).to_upper()
 		Sfx.toggle()
 		on_change.call(state["i"])
 	# Touch / mouse: the "<" end steps back, the ">" end (and the middle) steps forward. Keys and pad: left / right
@@ -3582,7 +3964,8 @@ func _slider(label: String, mn: float, mx: float, stp: float, value: float, on_c
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(s)
 	var vl := Label.new()
-	vl.custom_minimum_size.x = 90
+	vl.custom_minimum_size.x = 110
+	vl.add_theme_font_size_override("font_size", 26)
 	vl.text = fmt % (value * mul)
 	row.add_child(vl)
 	s.value_changed.connect(func(v):
@@ -3616,41 +3999,148 @@ func _on_race_finished(result: Dictionary) -> void:
 
 
 func _results_back() -> void:
+	# One gentle offer, after the first finished race of the free game.
+	if not Unlock.is_full() and not bool(Settings.g("unlock_prompt_seen")):
+		Settings.set_value("unlock_prompt_seen", true)
+		_unlock_card(_results_back, "Enjoying Paper Rally? The full game adds every car and stage.")
+		return
 	await _start_attract(Game.stage_index)
 	if Game.mode == Game.Mode.CHAMPIONSHIP:
 		_title()
 	else:
-		_stage_select()
+		_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false)))
+
+
+## The souvenir-postcard page the result screens share. Returns the Postcard; fill pc.body, add buttons to pc.bar.
+func _postcard_page(title: String, subtitle: String, photo: Texture2D = null) -> Postcard:
+	_clear_menu()
+	var pc := Postcard.new()
+	pc.title = title
+	pc.subtitle = subtitle
+	pc.photo = photo
+	pc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(pc)
+	return pc
+
+
+func _ticket_bar(pc: Postcard, entries: Array) -> Button:
+	# entries: [text, callable, tint, min_width]; the first is the main action and gets focus
+	var tilts := [-0.035, 0.02, -0.02, 0.03]
+	var fills := [Color("#f6e2d2"), Color("#e4e4dc"), Color("#f1ead6"), Color("#f6e2d2")]
+	var first: Button
+	for i in entries.size():
+		var e: Array = entries[i]
+		var t := Postcard.ticket(str(e[0]), e[1], e[2], fills[i % 4], tilts[i % 4], float(e[3]))
+		pc.bar.add_child(t)
+		if i == 0:
+			first = t
+	return first
 
 
 func _tt_results(r: Dictionary) -> void:
 	var record := Game.submit_time(int(r["stage"]), float(r["player_time"]))
-	var pg := _page("Stage complete", Callable())
+	var stg: Dictionary = Catalog.stages()[int(r["stage"])]
+	var circuit := bool(stg.get("circuit", false))
+	var pc := _postcard_page("CIRCUIT COMPLETE" if circuit else "STAGE COMPLETE", "TIME TRIAL \u2022 " + str(stg.variant_name).to_upper(), Catalog.stage_preview(stg))
 	_back = _results_back
-	var content: VBoxContainer = pg["content"]
-	var sd: Dictionary = Catalog.stages()[int(r["stage"])]
-	content.add_child(PaperTheme.tag(Catalog.stage_title(int(r["stage"])), 30))
-	content.add_child(PaperTheme.tag("Time  %s%s" % [Game.fmt_time(r["player_time"]), "   NEW RECORD!" if record else ""], 40))
-	var medal_names := ["GOLD", "SILVER", "BRONZE", "No medal"]
-	var medal_cols := [Color("#f0cf6a"), Color("#dfe2e6"), Color("#d9a070"), PaperTheme.CREAM]
 	var mi := int(r["medal"])
-	content.add_child(PaperTheme.tag(medal_names[mi], 36, medal_cols[mi]))
 	var m: Array = r["medals"]
-	content.add_child(PaperTheme.tag("Gold %s   Silver %s   Bronze %s" % [Game.fmt_time(m[0]), Game.fmt_time(m[1]), Game.fmt_time(m[2])], 20))
-	content.add_child(PaperTheme.tag("Best  %s" % Game.fmt_time(Game.best_time(int(r["stage"]))), 22))
-	var bar: HBoxContainer = pg["bar"]
-	var retry := _button("Retry", _start_race, 180)
-	bar.add_child(retry)
-	bar.add_child(_button("Next stage", func():
-		Game.stage_index = (Game.stage_index + 1) % Catalog.stages().size()
-		_start_race(), 220))
-	bar.add_child(_button("Stages", func():
-		await _start_attract(Game.stage_index)
-		_stage_select(), 180))
-	bar.add_child(_button("Menu", func():
-		await _start_attract(Game.stage_index)
-		_title(), 160))
-	_focus_rows([_focus_controls(pg.bar)], retry)
+	var medal := Postcard.Rosette.new(mi)
+	pc.medal = medal
+	pc.add_child(medal)
+	var split := Postcard.body_split()
+	var left := Control.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = split
+	pc.body.add_child(left)
+	var rm := MarginContainer.new()
+	rm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rm.size_flags_stretch_ratio = 1.0 - split
+	rm.add_theme_constant_override("margin_left", 34)
+	rm.add_theme_constant_override("margin_right", 10)
+	pc.body.add_child(rm)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	rm.add_child(col)
+	var head_row := HBoxContainer.new()
+	head_row.add_theme_constant_override("separation", 12)
+	head_row.add_child(Postcard.Stopwatch.new())
+	var head := Label.new()
+	head.text = Catalog.stage_title(int(r["stage"])).to_upper()
+	head.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	head.add_theme_color_override("font_color", PaperCraft.INK)
+	head.clip_text = true
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head_font := PaperCraft.font("cond", 800)
+	var head_fs := 42
+	while head_fs > 24 and head_font.get_string_size(head.text, HORIZONTAL_ALIGNMENT_LEFT, -1, head_fs).x > 500.0:
+		head_fs -= 2
+	head.add_theme_font_size_override("font_size", head_fs)
+	head_row.add_child(head)
+	col.add_child(head_row)
+	var rule := ColorRect.new()
+	rule.color = Color(PaperCraft.INK, 0.55)
+	rule.custom_minimum_size = Vector2(0, 3)
+	col.add_child(rule)
+	var kick := Label.new()
+	kick.text = "BEST LAP" if circuit else "STAGE TIME"
+	kick.add_theme_font_override("font", PaperCraft.font("cond", 600))
+	kick.add_theme_font_size_override("font_size", 28)
+	kick.add_theme_color_override("font_color", PaperCraft.INK)
+	col.add_child(kick)
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 30)
+	var tbox := PanelContainer.new()
+	var tsb := StyleBoxFlat.new()
+	tsb.bg_color = Color(1, 1, 1, 0.25)
+	tsb.border_color = Color(PaperCraft.INK, 0.45)
+	tsb.set_border_width_all(2)
+	tsb.content_margin_left = 22
+	tsb.content_margin_right = 22
+	tsb.content_margin_top = 2
+	tsb.content_margin_bottom = 2
+	tbox.add_theme_stylebox_override("panel", tsb)
+	var tl := Label.new()
+	tl.text = Game.fmt_time(r["player_time"])
+	tl.add_theme_font_override("font", PaperCraft.font("cond", 800, true))
+	tl.add_theme_font_size_override("font_size", 66)
+	tl.add_theme_color_override("font_color", PaperCraft.INK)
+	tbox.add_child(tl)
+	trow.add_child(tbox)
+	if record:
+		trow.add_child(Postcard.InkStamp.new("NEW RECORD"))
+	col.add_child(trow)
+	var tiers: Array = ["GOLD", "SILVER", "BRONZE"]
+	var tier_cols: Array = [Color("#e0b53f"), Color("#bcc3cc"), Color("#c98a55")]
+	var targets := HBoxContainer.new()
+	targets.add_theme_constant_override("separation", 14)
+	targets.custom_minimum_size.y = 124
+	for i in 3:
+		var tag := Postcard.Tag.new()
+		tag.tier_name = tiers[i]
+		tag.col = tier_cols[i]
+		tag.time_text = Game.fmt_time(m[i])
+		tag.achieved = mi <= i
+		targets.add_child(tag)
+	col.add_child(targets)
+	var pb := Label.new()
+	pb.text = "PERSONAL BEST: %s" % Game.fmt_time(Game.best_time(int(r["stage"])))
+	pb.add_theme_font_override("font", PaperCraft.font("cond", 600))
+	pb.add_theme_font_size_override("font_size", 28)
+	pb.add_theme_color_override("font_color", PaperCraft.INK)
+	col.add_child(pb)
+	var first := _ticket_bar(pc, [
+		["Retry", _start_race, Color("#c9483a"), 160],
+		["Next stage", func():
+			Game.stage_index = (Game.stage_index + 1) % Catalog.stages().size()
+			_start_race(), Color("#5b6b78"), 235],
+		["Stages", func():
+			await _start_attract(Game.stage_index)
+			_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false))), Color("#3f6a8a"), 185],
+		["Menu", func():
+			await _start_attract(Game.stage_index)
+			_title(), Color("#c9743a"), 150]])
+	_focus_rows([_focus_controls(pc.bar)], first)
 
 
 func _results_table(parent: Control, rows: Array, with_points: bool) -> void:
@@ -3678,40 +4168,67 @@ func _results_table(parent: Control, rows: Array, with_points: bool) -> void:
 			grid.add_child(_cell(str(Catalog.POINTS[i] if i < Catalog.POINTS.size() else 0), you))
 
 
+## Your finishing place on the race pages: a rosette on the car photo (a number in the middle).
+func _race_photo(pc: Postcard, r: Dictionary, place: int) -> void:
+	pc.photo = Catalog.stage_preview(Catalog.stages()[int(r.stage)])
+	var cid: String = str(Catalog.cars()[maxi(Game.car_index, 0)].id)
+	var path := "res://ui/car_profiles/%s.png" % cid
+	if ResourceLoader.exists(path):
+		pc.car = load(path)
+	var medal := Postcard.Rosette.new(place - 1 if place <= 3 else 3, str(place))
+	pc.medal = medal
+	pc.add_child(medal)
+
+
+func _race_place(r: Dictionary) -> int:
+	var rows: Array = r["rows"]
+	for i in rows.size():
+		if rows[i]["player"]:
+			return i + 1
+	return 1
+
+
 func _race_results(r: Dictionary) -> void:
-	var pg := _page("Race result", Callable())
+	var stg: Dictionary = Catalog.stages()[int(r.stage)]
+	var pc := _postcard_page("RACE RESULT", (str(stg.variant_name) + " \u2022 " + Game.mode_name()).to_upper())
 	_back = _results_back
-	var content: VBoxContainer = pg["content"]
-	content.add_child(RaceResults.new().setup(r))
-	var bar: HBoxContainer = pg["bar"]
-	var retry := _button("Race again", _start_race, 220)
-	bar.add_child(retry)
-	bar.add_child(_button("Stages", func():
-		await _start_attract(Game.stage_index)
-		_stage_select(), 180))
-	bar.add_child(_button("Menu", func():
-		await _start_attract(Game.stage_index)
-		_title(), 160))
-	_focus_rows([_focus_controls(pg.bar)], retry)
+	_race_photo(pc, r, _race_place(r))
+	var rr := RaceResults.new()
+	rr.postcard = true
+	rr.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pc.body.add_child(rr.setup(r))
+	var first := _ticket_bar(pc, [
+		["Race again", _start_race, Color("#c9483a"), 260],
+		["Stages", func():
+			await _start_attract(Game.stage_index)
+			_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false))), Color("#3f6a8a"), 185],
+		["Menu", func():
+			await _start_attract(Game.stage_index)
+			_title(), Color("#c9743a"), 150]])
+	_focus_rows([_focus_controls(pc.bar)], first)
 
 
 func _champ_results(r: Dictionary) -> void:
 	var se := Game.current_series()
-	var pg := _page("%s  -  Round %d of %d" % [se["name"], Game.champ_round, Game.champ_total_rounds()], Callable())
+	var done := Game.champ_finished()
+	var pc := _postcard_page("CHAMPIONSHIP COMPLETE" if done else "ROUND %d RESULT" % Game.champ_round, ("%s \u2022 ROUND %d OF %d" % [str(se["name"]), Game.champ_round, Game.champ_total_rounds()]).to_upper())
 	_back = _results_back
-	var content: VBoxContainer = pg["content"]
-	content.add_child(RaceResults.new().setup(r, RaceResults.champ_info(r)))
-	var bar: HBoxContainer = pg["bar"]
-	var b: Button
-	if Game.champ_finished():
-		b = _button("Menu", func():
+	var info := RaceResults.champ_info(r)
+	_race_photo(pc, r, int(info["final_pos"]) if done else _race_place(r))
+	var rr := RaceResults.new()
+	rr.postcard = true
+	rr.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pc.body.add_child(rr.setup(r, info))
+	var first: Button
+	if done:
+		first = _ticket_bar(pc, [["Menu", func():
 			await _start_attract(Game.stage_index)
-			_title(), 200)
+			_title(), Color("#c9743a"), 220]])
 	else:
-		b = _button("Next stage", func():
-			_champ_intro(), 220)
-	bar.add_child(b)
-	_focus_rows([_focus_controls(pg.bar)], b)
+		first = _ticket_bar(pc, [["Next stage", func(): _champ_intro(), Color("#c9483a"), 260]])
+	_focus_rows([_focus_controls(pc.bar)], first)
 
 
 # --- automated screenshots (development) -------------------------------------------------------------
@@ -3722,7 +4239,8 @@ func _parse_args() -> void:
 			Game.no_save = true
 			_shot["path"] = a.substr(7)
 		elif a.begins_with("--tab="):
-			_settings_tab = int(a.substr(6))   # dev: which settings tab a --view=settings shot opens on
+			_settings_tab = clampi(int(a.substr(6)), 0, SETTINGS_TABS.size() - 1)   # dev: which settings tab a --view=settings shot opens on
+			_debug_unlocked = true
 		elif a.begins_with("--stage="):
 			_shot["stage"] = int(a.substr(8))
 		elif a.begins_with("--time="):
@@ -3751,6 +4269,10 @@ func _parse_args() -> void:
 			Settings.data["edge_sheen"] = a.substr(12) == "1"
 		elif a.begins_with("--engineset="):
 			Settings.data["engine_set"] = int(a.substr(12))
+		elif a.begins_with("--autobrake="):
+			Settings.data["auto_brake"] = int(a.substr(12))
+		elif a.begins_with("--trackassist="):
+			Settings.data["track_assist"] = a.substr(14) == "1"
 		elif a.begins_with("--ink="):
 			Settings.data["ink_lines"] = a.substr(6) == "1"
 		elif a.begins_with("--filmlook="):
@@ -3759,6 +4281,8 @@ func _parse_args() -> void:
 			Settings.data["glow"] = a.substr(7) == "1"
 		elif a.begins_with("--popups="):
 			Settings.data["popups"] = a.substr(9) == "1"
+		elif a.begins_with("--mirror="):
+			Settings.data["mirror_view"] = int(a.substr(9))
 		elif a.begins_with("--camera="):
 			Settings.data["camera"] = int(a.substr(9))
 		elif a == "--notilt":
@@ -3821,14 +4345,14 @@ func _lineup() -> void:
 	var key := DirectionalLight3D.new()
 	key.light_energy = 0.6
 	key.rotation = Vector3(deg_to_rad(-50), deg_to_rad(30), 0)
-	key.shadow_enabled = true
+	key.shadow_enabled = not Settings.no_shadow_lights()
 	w.add_child(key)
 	var fill := DirectionalLight3D.new()
 	fill.light_energy = 0.3
 	fill.rotation = Vector3(deg_to_rad(-35), deg_to_rad(10), 0)
 	w.add_child(fill)
 	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/paper.gdshader")
+	mat.shader = Stage.paper_shader()
 	mat.set_shader_parameter("fibre", Stage.fibre_tex())
 	var cars := Catalog.cars()
 	var pick := ""
@@ -4251,14 +4775,16 @@ func _run_shot() -> void:
 		match view:
 			"title": _title()
 			"cars": _car_select()
-			"stages": _stage_select()
+			"stages": _stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false)))
 			"events": _event_type()
 			"carousel": _stage_carousel(false, int(_shot.get("stage", 0)))
 			"circuits": _stage_carousel(true)
 			"jokerintro": _joker_intro(func(): _event_type())
 			"series": _series_select()
 			"details": _stage_details(int(_shot.get("stage", 0)))
-			"settings": _settings()
+			"settings":
+				_settings_tab = int(_arg_float("--tab=", 0.0))
+				_settings()
 			"changelog": _changelog_view()
 			"autotest": _autotest_view(_title, "/storage/emulated/0/Download/PaperRally_log_example.txt")
 			"topo": _topo_view()
@@ -4268,6 +4794,9 @@ func _run_shot() -> void:
 				Game.start_championship(1)
 				_champ_intro()
 			"raceresults", "champresults": _fake_results(view == "champresults")
+			"ttresults":
+				var ms := int(_arg_float("--medal=", 0.0))
+				_tt_results({"player_time": 35.3, "medal": ms, "medals": [42.38, 47.91, 54.54] if ms == 0 else [30.0, 40.0, 50.0], "stage": int(_shot.get("stage", 0)), "rows": []})
 	var t: float = _shot.get("time", 6.0)
 	var frames := 0
 	var t0 := Time.get_ticks_msec()

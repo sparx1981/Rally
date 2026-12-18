@@ -1,0 +1,278 @@
+extends MeshInstance3D
+## Separate the dented skin along panel seams while retaining both UV channels.
+var bounds: AABB
+var blade := false
+var endplate_x := INF
+var missing_tip := 0.
+var pivot: Vector3
+var axis: Vector3
+var outward := Vector3.UP
+var limit := 0.
+var spoiler_bounds: AABB
+var detached := false
+var swing_rate := 0.
+var clock := 0.
+var angle := 0.
+var twist := 0.
+
+
+func configure(style: String, zone: String, p: Dictionary) -> bool:
+	if CarModel.has_open_wheels(style) or not CarModel.STYLES.has(style):
+		return false
+	var end: float = p.L*.5
+	var top: float = p.ride+p.low
+	var w: float = p.W*.5
+	var opening: float = end-.875-p.wr
+	if zone in ["left","right"]:
+		var side := 1. if zone=="right" else -1.
+		var front := minf(opening-.055,p.cab_f)
+		var rear := maxf(-opening+.048,(p.cab_f+p.cab_r)*.5-.326)
+		outward = Vector3.RIGHT*side
+		pivot = Vector3(side*w,top,front)
+		axis = -side*Vector3.UP
+		limit = 46.   # doors hang well open when sprung, so a damaged car reads at a glance
+		bounds = AABB(Vector3(w-.19 if side>0 else -w-.09,p.ride+.113,rear),
+			Vector3(.28,p.low-.143,front-rear))
+	elif zone == "front":
+		# Stop before a fixed light bar, including its feet.
+		var pod: bool = p.get("pod",false) and style != "truck"
+		var lip := end - (.515 if pod else .262)
+		var start := maxf(p.cab_f+.04,minf(end-p.bon+.035,lip-.48))
+		pivot = Vector3(0,top,start)
+		axis = Vector3.LEFT
+		limit = 26. if lip-start < .45 else 19.
+		bounds = AABB(Vector3(-w*.54,top-.23,start),Vector3(w*1.08,.40,lip-start))
+	elif zone == "rear" and style != "truck" and p.deck >= .30:
+		# Limit travel below transverse aerofoils. Upright hatches have no deck.
+		var start: float = p.cab_r-(.16 if style=="stratos" else .04)
+		pivot = Vector3(0,top,start)
+		axis = Vector3.RIGHT
+		limit = 52.
+		if p.wing=="boot":
+			# Restrict the cut to the spoiler slab and its brackets. The raised
+			# rear wheel arches also extend above the boot surface.
+			spoiler_bounds = AABB(Vector3(-p.W*.425,p.ride+p.tail+.063,-end+.09),
+				Vector3(p.W*.85,.14,.45))
+		elif p.wing not in ["none","roof"]:
+			limit = 14. if p.wing=="ducktail" else 28.   # still has to clear the fixed aerofoil
+		bounds = AABB(Vector3(-w*.56,top-.26,-end+.13),Vector3(w*1.12,.33,start+end-.13))
+	else:
+		return false
+	angle = limit*.24
+	swing_rate = limit*4.
+	rattle(0.,0.,0.)
+	return true
+
+
+func rattle(dt: float, speed: float, shock: float, lateral := 0.) -> void:
+	if detached:
+		return
+	clock = fmod(clock+dt,TAU*100.)
+	var air := smoothstep(2.,38.,speed)
+	var bump := clampf(shock*.21,0.,1.)
+	var load := -.047*lateral*outward.x if outward.x != 0. else .43*air
+	var rest := .31 + load - .19*air*absf(outward.x)
+	var flutter := (.07*air+.19*bump)*sin(clock*14.)
+	var target := limit*clampf(rest+flutter,.045,.97)
+	var remaining := minf(dt,.1)
+	while remaining > 0.:
+		var step := minf(remaining,.012)
+		swing_rate += ((target-angle)*62.-swing_rate*5.)*step
+		angle += swing_rate*step
+		if angle > limit or angle < .6:
+			angle = clampf(angle,.6,limit)
+			swing_rate *= -.28
+		remaining -= step
+	var turn := Basis(axis,deg_to_rad(angle))
+	# Sag the latch end of a door. Lift the struck corner of a lid without
+	# pushing the opposite corner through the compartment rim.
+	var rise := Vector3.ZERO
+	if outward.x != 0.:
+		turn = Basis(Vector3.LEFT,.018)*turn
+	else:
+		turn = Basis(Vector3.BACK,twist)*turn
+		rise.y = absf(twist)*bounds.size.x*.5
+	transform = Transform3D(turn,pivot-turn*pivot+rise)
+	if mirror:
+		mirror.transform = transform
+
+
+const Geometry := preload("res://scripts/car/panel_geometry.gd")
+
+
+func snapshot() -> Geometry:
+	var seam := Geometry.new()
+	seam.bounds = bounds
+	seam.blade = blade
+	seam.endplate_x = endplate_x
+	seam.missing_tip = missing_tip
+	seam.pivot = pivot
+	seam.axis = axis
+	seam.outward = outward
+	seam.spoiler_bounds = spoiler_bounds
+	return seam
+
+
+func cut(source: Mesh) -> Mesh:
+	var seam := snapshot()
+	var fixed := seam.split_surface(source.surface_get_arrays(0))
+	var moving := seam.moving
+	if moving[Mesh.ARRAY_VERTEX].is_empty():
+		return source
+	var lid := ArrayMesh.new()
+	lid.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,moving)
+	mesh = lid
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,fixed)
+	return result
+
+
+# Split long edges once on first damage. Otherwise a dense printed number
+# can sink through a door made from only two triangles.
+static func refine(source: Array, max_edge_squared := .085) -> Array:
+	var channels := [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_COLOR,Mesh.ARRAY_TEX_UV2]
+	if source[Mesh.ARRAY_TEX_UV] != null:
+		channels.append(Mesh.ARRAY_TEX_UV)
+	var result := source.duplicate(true)
+	result[Mesh.ARRAY_TANGENT] = null
+	var v: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
+	var stack: Array[Vector3i] = []
+	for start in range(0,v.size(),3):
+		var tri := Vector3i(start,start+1,start+2)
+		var first := true
+		stack.append(tri)
+		while not stack.is_empty():
+			tri = stack.pop_back()
+			var a: Vector3 = source[0][tri.x]
+			var b: Vector3 = source[0][tri.y]
+			var c: Vector3 = source[0][tri.z]
+			var ab := a.distance_squared_to(b)
+			var bc := b.distance_squared_to(c)
+			var ca := c.distance_squared_to(a)
+			var longest := maxf(ab,maxf(bc,ca))
+			if longest > max_edge_squared:
+				if longest == bc:
+					tri = Vector3i(tri.y,tri.z,tri.x)
+				elif longest == ca:
+					tri = Vector3i(tri.z,tri.x,tri.y)
+				var mid: int = source[0].size()
+				for slot in channels:
+					source[slot].append(source[slot][tri.x].lerp(source[slot][tri.y],.5))
+				stack.append(Vector3i(tri.x,mid,tri.z))
+				stack.append(Vector3i(mid,tri.y,tri.z))
+			elif first:
+				if tri.x != start or tri.y != start+1 or tri.z != start+2:
+					for slot in channels:
+						for k in 3:
+							result[slot][start+k] = source[slot][tri[k]]
+				first = false
+			else:
+				for slot in channels:
+					for k in 3:
+						result[slot].append(source[slot][tri[k]])
+	return result
+const Coach := preload("res://scripts/car/coachwork.gd")
+var side_glass: MeshInstance3D
+var mirror: MeshInstance3D
+var rear_edge: Vector3
+var rear_normal: Vector3
+
+
+# Retain the fixed A/B pillars. The door carries its own folded upper rail,
+# rubber channel, side light and mirror. Leave the windscreen untouched.
+func fit_window(style: String, p: Dictionary, paint: Color, model: Dictionary) -> void:
+	if outward.x == 0.:
+		if spoiler_bounds.size.x > 0.:
+			for flap: Node3D in model.get("flaps",[]):
+				flap.reparent(self,false)
+		var liner := PaperKit.Builder.new()
+		var center := bounds.get_center()
+		center.y = bounds.position.y+.018
+		var xf := Transform3D.IDENTITY
+		liner.box(center,Vector3(bounds.size.x+.008,.028,bounds.size.z+.008),xf,Color("#272429"))
+		for i in range(-3,4):
+			liner.box(center+Vector3(i*bounds.size.x*.113,.021,0),Vector3(.032,.019,bounds.size.z*.78),xf,Color("#413e3d"))
+		var tub := MeshInstance3D.new()
+		tub.mesh = liner.mesh(true)
+		tub.material_override = material_override
+		get_parent().add_child(tub)
+		return
+	var top: float = p.ride+p.low
+	var sill := top-.01
+	var w: float = p.W*.42
+	var roof: float = top+p.cab_h
+	var upper: float = w*Coach.SECTIONS.get(style,Vector3(.85,.075,.06)).x
+	var front := Vector3(0,sill,p.cab_f)+outward*w
+	var rear := Vector3(0,sill,p.cab_r)+outward*w
+	var header := Vector3(0,roof,p.cab_f-p.rake)+outward*upper
+	var rail := Vector3(0,roof,p.cab_r+p.back)+outward*upper
+	var fraction := .5
+	if style in ["estate","suv","integrale"]:
+		fraction = 2./3.
+	elif style in ["classic","stratos","groups","truck"]:
+		fraction = clampf(inverse_lerp(rear.z,front.z,bounds.position.z),0.,.65)
+	var lower := rear.lerp(front,fraction)
+	var upper_rear := rail.lerp(header,fraction)
+	rear_edge = lower
+	rear_normal = (upper_rear-lower).cross(Vector3.LEFT).normalized()
+	var trim := PaperKit.Builder.new()
+	var pane := PaperKit.Builder.new()
+	var lip := outward*.009
+	Coach.window(trim,pane,[lower+lip,front+lip,header+lip,upper_rear+lip],outward,paint,Vector2(.036,.056))
+	var left := Vector3(outward.x*(p.W*.5+.006),top-.035,bounds.position.z)
+	var right := Vector3(left.x,left.y,pivot.z)
+	Coach.panel(trim,left,right,front+lip,lower+lip,Vector3.UP,paint)
+	Coach.panel(trim,left,lower+lip,lower-outward*.035,left-outward*.04,Vector3.FORWARD,Color("#211f20"))
+	var pad := Vector3(pivot.x,left.y-bounds.size.y*.5,(left.z+right.z)*.5)-outward*.104
+	trim.box(pad-outward*.02,Vector3(.012,bounds.size.y*.91,bounds.size.z*.93),Transform3D.IDENTITY,Color("#262327"))
+	trim.box(pad-outward*.024+Vector3.UP*.045,Vector3(.035,.041,bounds.size.z*.56),Transform3D.IDENTITY,Color("#493f36"))
+	var seal := Color("#211f20")
+	for pair in [[lower,upper_rear],[upper_rear,header],[header,front]]:
+		Coach.panel(trim,pair[0]+lip,pair[1]+lip,pair[1]-lip,pair[0]-lip,Vector3.UP,seal)
+	var frame := MeshInstance3D.new()
+	frame.mesh = trim.mesh(true)
+	frame.material_override = material_override
+	add_child(frame)
+	side_glass = MeshInstance3D.new()
+	side_glass.mesh = pane.mesh()
+	side_glass.material_override = model.glazing.material_override
+	side_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(side_glass)
+	mirror = model.detach.get("mr" if outward.x>0 else "ml")
+	if mirror:
+		mirror.transform = transform
+
+
+func remove_fixed_pane(source: Mesh) -> Mesh:
+	var data := source.surface_get_arrays(0)
+	var v: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = data[Mesh.ARRAY_NORMAL]
+	var fixed := PaperKit.Builder.new()
+	for i in range(0,v.size(),3):
+		var center := (v[i]+v[i+1]+v[i+2])/3.
+		if center.dot(outward)>.32 and absf(n[i].x)>.65:
+			# Keep the rear quarter glass on the fixed body.
+			var poly := PackedVector3Array()
+			var a := v[i+2]
+			for j in range(i,i+3):
+				var b := v[j]
+				var da := (a-rear_edge).dot(rear_normal)
+				var db := (b-rear_edge).dot(rear_normal)
+				if (da<0.) != (db<0.):
+					poly.append(a.lerp(b,da/(da-db)))
+				if db<0.:
+					poly.append(b)
+				a = b
+			for k in range(1,poly.size()-1):
+				fixed.tri3(poly[0],poly[k],poly[k+1],n[i],Color.WHITE,Color.WHITE,Color.WHITE)
+		else:
+			for j in range(i,i+3):
+				fixed.v.append(v[j])
+				fixed.n.append(n[j])
+				fixed.c.append(data[Mesh.ARRAY_COLOR][j])
+	return fixed.mesh()
+
+
+
+# Small exposed fibres along the torn latch edge. Work in fixed body space
+# so the lip stays on the tub after the boot separates.

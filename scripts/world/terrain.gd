@@ -133,15 +133,24 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 	wsum.resize(total)
 	var near_e := PackedFloat32Array()
 	near_e.resize(total)
+	var near_g := PackedFloat32Array()
+	near_g.resize(total)
 	# 1. Splat the road altitude into the cells near the road.
 	var R := 46.0
 	var r_cells := int(ceil(R / cell))
 	var n := track.pts.size()
+	var eff_e := PackedFloat32Array()
+	eff_e.resize(n)
+	for i in n:
+		eff_e[i] = track.elev[i] + (track.heights[i] if absf(track.heights[i]) < 1.0 else 0.0)
 	for i in range(0, n, 2):
 		if track.on_stacked_span(track.dist[i]):
 			continue
 		var p := track.pts[i]
-		var e := track.elev[i]
+		# Road bumps and dips (jump crests, hollows) are part of the surface the ground must sit under; bridge decks
+		# (large offsets) are not, so the valley stays below them.
+		var e0 := eff_e[i]
+		var grade := (eff_e[mini(i + 1, n - 1)] - eff_e[maxi(i - 1, 0)]) / maxf(track.dist[mini(i + 1, n - 1)] - track.dist[maxi(i - 1, 0)], 0.1)
 		var cx := int((p.x - origin.x) / cell)
 		var cz := int((p.y - origin.y) / cell)
 		for dz in range(-r_cells, r_cells + 1):
@@ -153,7 +162,10 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 				if x < 0 or x >= nx:
 					continue
 				var k := z * nx + x
-				var d := Vector2(origin.x + x * cell - p.x, origin.y + z * cell - p.y).length()
+				var dvec := Vector2(origin.x + x * cell - p.x, origin.y + z * cell - p.y)
+				var d := dvec.length()
+				# The road climbs along its length: read its height where this node's foot meets it, not at the sample.
+				var e := e0 + clampf(dvec.dot(track.tang[i]), -3.0, 3.0) * grade + clampf(dvec.dot(track.nrm[i]), -track.width * 0.5, track.width * 0.5) * track.bank_slope(i)
 				# Inverse-distance blend of nearby road altitudes (smooth slopes between switchbacks),
 				# with the closest stretch of road dominating near the edge.
 				var wgt := 1.0 / (d * d * d + 4.0)
@@ -162,6 +174,7 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 				if d < mind[k]:
 					mind[k] = d
 					near_e[k] = e
+					near_g[k] = absf(grade)
 					if not _route_progress.is_empty():
 						_route_progress[k] = track.chapter_progress(track.dist[i])
 				filled[k] = 1
@@ -238,9 +251,23 @@ func build(track: Track, hills: float, seed_v: int, roughness := 1.0, bank_heigh
 			var across := -wx * wind.y + wz * wind.x
 			var ridge := smoothstep(-0.02, 0.36, ynoise.get_noise_2d(along * 0.16, across * 1.15))
 			v += ridge * (22.0 + nv * 5.0) * smoothstep(hw + 20.0, hw + 95.0, d)
-		if d < hw + 2.5:
-			# Keep the sampled terrain clear of the circuit's banked bridge approaches.
-			v = road_e[k] - (0.42 if track.circuit else 0.1)
+		# Under the road the ground sits clear below it (no z-fighting); at and beyond the edge it is flush with the road
+		# surface, and the land beside the road never falls below the edge for a few cells, so there is no step down to
+		# the ground. Any triangle touching the road has corners ~1.4 cells away, so nodes that close are pinned.
+		var pin := hw + cell * 1.45
+		var under := 0.42 if track.circuit else 0.26
+		var flush := 0.03 + cell * 0.22 * minf(near_g[k], 0.4)
+		var depth := flush + (under - flush) * (1.0 - smoothstep(hw - 0.8, hw + 1.2, d))
+		# Next to the road use the exact height of the nearest road (the blended value drifts with the grade).
+		var base_e := lerpf(near_e[k], road_e[k], smoothstep(pin, pin + cell * 1.6, d))
+		var pinned := base_e - depth
+		var flush_h := base_e - flush
+		if d < pin:
+			v = pinned
+		else:
+			var shoulder_floor := flush_h - 1.0 * smoothstep(pin + cell * 3.0, pin + cell * 5.5, d)
+			var raised := maxf(v, shoulder_floor)
+			v = lerpf(pinned, raised, smoothstep(pin, pin + cell * 1.6, d))
 		h[k] = v
 		far[k] = 1 if d > hw + 300.0 else 0
 		min_h = minf(min_h, v)
@@ -255,9 +282,11 @@ func height(p: Vector2) -> float:
 	var tx := fx - x
 	var tz := fz - z
 	var k := z * nx + x
-	var a := lerpf(h[k], h[k + 1], tx)
-	var b := lerpf(h[k + nx], h[k + nx + 1], tx)
-	return lerpf(a, b, tz)
+	# The rendered cell is split along its other diagonal. Sample the same two planes.
+	if tx + tz <= 1.0:
+		return h[k] + tx * (h[k + 1] - h[k]) + tz * (h[k + nx] - h[k])
+	var opposite := h[k + nx + 1]
+	return opposite + (1.0 - tx) * (h[k + nx] - opposite) + (1.0 - tz) * (h[k + 1] - opposite)
 
 
 ## Test the occupied ground across a footprint. A flat headland may be built on
@@ -276,8 +305,59 @@ func supports_prop(p: Vector2, radius: float) -> bool:
 	return true
 
 
+# Broken rock courses share the terrain batch. Each has a buried skirt,
+# an uneven shoulder and a smaller shelf. Blue tags rock for the ground shader.
+func _ledge(v: PackedVector3Array, nn: PackedVector3Array, colors: PackedColorArray,
+		idx: PackedInt32Array, center: Vector3, along: Vector2, size: Vector3, progress: float, seed_v: int) -> void:
+	var base := v.size()
+	var out := Vector2(-along.y, along.x)
+	for row in 3:
+		for j in 6:
+			var angle := (j + .12 * sin(seed_v+j)) * TAU / 6.
+			var radius := (1. + .14*cos(seed_v*3+j*7)) * float([1.,.94,.69][row])
+			var radial := along * cos(angle) * size.x + out * sin(angle) * size.z
+			var y := size.y * (float([-1.2,.43,.68][row]) + .08*sin(seed_v+j*3))
+			v.append(center + Vector3(radial.x*radius,y,radial.y*radius))
+			var normal := along * cos(angle) * size.z + out * sin(angle) * size.x
+			nn.append(Vector3(normal.x, .08 if row < 2 else size.x*2., normal.y).normalized())
+			colors.append(Color(progress,0.,1.))
+			var a := base + row*6 + j
+			var next := base + row*6 + (j+1)%6
+			if row < 2:
+				idx.append_array([a,next,a+6,next,next+6,a+6])
+	for j in range(1,5):
+		idx.append_array([base+12,base+12+j,base+13+j])
+
+
+func _rock_cell(track: Track, k: int, center: Vector3, v: PackedVector3Array, nn: PackedVector3Array,
+		colors: PackedColorArray, idx: PackedInt32Array) -> void:
+	var downhill := Vector2(h[k]+h[k+nx]-h[k+1]-h[k+nx+1], h[k]+h[k+1]-h[k+nx]-h[k+nx+1]) / (2.*cell)
+	var slope := downhill.length()
+	if slope < .66:
+		return
+	var out := downhill / slope
+	var along := Vector2(out.y,-out.x)
+	var pos := origin + Vector2(k%nx+.5, floorf(float(k)/nx)+.5)*cell
+	var progress := _route_progress[k] if not _route_progress.is_empty() else 0.
+	var layers := clampi(ceili(slope*cell/3.), 2, 5)
+	for j in layers:
+		var key := k*7+j
+		var xy := pos + out * cell * ((j+.5)/layers-.5) + along * sin(key*2.3)*.72
+		var y := height(xy)
+		if y < sea_y-.6 or track.near_road(xy, 3.1, .85):
+			continue
+		var size := Vector3(2.20+.66*cos(key), clampf(slope*cell/layers,.65,3.4), 1.05+.37*sin(key))
+		_ledge(v,nn,colors,idx,Vector3(xy.x,y,xy.y)-center,along,size,progress,key)
+		if j == 0 or j == layers-1:
+			var foot := xy + out * (1.65 if j else -1.65) + along * sin(key)
+			var level := height(foot)
+			if level > sea_y and normal_at(foot).y > .68 and not track.near_road(foot,.8):
+				var r := .34+.19*cos(key)
+				_ledge(v,nn,colors,idx,Vector3(foot.x,level,foot.y)-center,along,Vector3(r*1.4,r,r),progress,key+9)
+
+
 ## Chunked meshes (each with its own visibility range).
-func build_meshes(parent: Node3D, mat: Material, chunk := 28) -> void:
+func build_meshes(parent: Node3D, mat: Material, chunk := 28, track: Track = null) -> void:
 	for cz in range(0, nz - 1, chunk):
 		for cx in range(0, nx - 1, chunk):
 			var x1 := mini(cx + chunk, nx - 1)
@@ -302,8 +382,7 @@ func build_meshes(parent: Node3D, mat: Material, chunk := 28) -> void:
 			for z in range(cz, z1 + 1):
 				for x in range(cx, x1 + 1):
 					var k := z * nx + x
-					if not _route_progress.is_empty():
-						chapter.append(Color(_route_progress[k], 0.0, 0.0, 1.0))
+					chapter.append(Color(_route_progress[k] if not _route_progress.is_empty() else 0., 0., 0.))
 					v.append(Vector3(origin.x + x * cell, h[k], origin.y + z * cell) - cen)
 					var hl := h[z * nx + maxi(x - 1, 0)]
 					var hr := h[z * nx + mini(x + 1, nx - 1)]
@@ -315,6 +394,9 @@ func build_meshes(parent: Node3D, mat: Material, chunk := 28) -> void:
 					var a := z * w + x
 					# Clockwise front faces (Godot), viewed from above.
 					idx.append_array([a, a + 1, a + w, a + 1, a + w + 1, a + w])
+					var k := (z+cz)*nx+x+cx
+					if track and _mind[k] < 90.0 and not track.rx:
+						_rock_cell(track,k,cen,v,nn,chapter,idx)
 			var arr := []
 			arr.resize(Mesh.ARRAY_MAX)
 			arr[Mesh.ARRAY_VERTEX] = v
@@ -328,7 +410,7 @@ func build_meshes(parent: Node3D, mat: Material, chunk := 28) -> void:
 			mi.mesh = m
 			mi.position = cen
 			mi.material_override = mat
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if OS.has_feature("android") else GeometryInstance3D.SHADOW_CASTING_SETTING_ON   # Adreno: the ground's shadow pass crashes the shader compiler
 			mi.visibility_range_end = 700.0
 			parent.add_child(mi)
 
@@ -336,7 +418,11 @@ func build_meshes(parent: Node3D, mat: Material, chunk := 28) -> void:
 ## Level the ground in a disc (the parc fermé lot), blending out over the rim.
 ## Rallycross circuits: make the ground meet the road surface exactly (banking, wide bowls, the Joker lane),
 ## with an embankment that eases out to the surrounding land, so no road is buried or left floating.
-func conform_to_road(track: Track) -> void:
+## ceiling: the ground never rises above this level to meet a road. Raised roads above it stand on piers (a viaduct) over a
+## level stadium floor, instead of an earth embankment whose fill would wall in the lower roads.
+func conform_to_road(track: Track, hold := 0.0, ceiling := INF) -> void:
+	var free := PackedByteArray()
+	free.resize(nx * nz)
 	var total := nx * nz
 	var n := track.pts.size()
 	# Each sample's reach to either side: the road, or the Joker lane out to its far edge.
@@ -360,10 +446,10 @@ func conform_to_road(track: Track) -> void:
 	sink_i.resize(n)
 	for i in n:
 		var si := track.dist[i]
-		base_i[i] = track.road_h(si)
+		base_i[i] = minf(track.road_h(si), ceiling)
 		var gr := absf(track.road_h(si + 4.0) - track.road_h(si - 4.0)) / 8.0
 		# The grid is coarse: sink the ground by the road's tilt across a quarter cell so it never pokes through.
-		sink_i[i] = 0.12 + cell * 0.25 * (absf(track.bank_slope(i)) + gr)
+		sink_i[i] = 0.22 + cell * 0.3 * (absf(track.bank_slope(i)) + gr)
 	var inner := cell * 0.95   # a cell of shoulder, so the road edge never overhangs a drop
 	# Two tiers: a cell inside some road's corridor takes the lowest such road; only cells inside no corridor
 	# fall back on a road's shoulder. A lower road's shoulder must never overrule a higher road's own edge,
@@ -383,8 +469,8 @@ func conform_to_road(track: Track) -> void:
 	var reach := 46.0
 	var rc := int(ceil(reach / cell))
 	for i in range(0, n, 2):
-		if track.on_stacked_span(track.dist[i]):
-			continue
+		if track.on_stacked_span(track.dist[i]) and not track.on_helix_span(track.dist[i]):
+			continue   # (a corkscrew's turns count as ground-level road here: the ceiling holds the floor at their lowest turn)
 		var p := track.pts[i]
 		var cx := int((p.x - origin.x) / cell)
 		var cz := int((p.y - origin.y) / cell)
@@ -438,10 +524,21 @@ func conform_to_road(track: Track) -> void:
 		# Outside every corridor: ease from the nearest road edge to whatever the land was doing.
 		var slope_len := clampf(absf(h[k] - road_here) * 1.4, 7.0, 34.0)
 		var out_d := Vector2(maxf(edge - inner, 0.0), maxf(absf(along) - (4.0 * (1.0 + absf(lat) * absf(track.curv[i])) + 0.5), 0.0)).length()
-		var t := smoothstep(0.0, slope_len, out_d)
-		if out_d < slope_len:
+		var t := smoothstep(hold, hold + slope_len, out_d)
+		if out_d < hold + slope_len:
 			h[k] = lerpf(road_here - sink_i[i], h[k], t)
 			far[k] = 0
+			if hold > 0.0 and out_d < hold:
+				free[k] = 1
+	if hold > 0.0:
+		# A stadium floor: smooth the held ground between roads so it reads as one bowl, not steps.
+		for pass_i in 8:
+			var src := h.duplicate()
+			for z in range(1, nz - 1):
+				for x in range(1, nx - 1):
+					var k := z * nx + x
+					if free[k] == 1:
+						h[k] = (src[k] * 4.0 + src[k - 1] + src[k + 1] + src[k - nx] + src[k + nx]) / 8.0
 	min_h = 1e9
 	max_h = -1e9
 	for k in total:
@@ -452,6 +549,12 @@ func conform_to_road(track: Track) -> void:
 		for latv in [0.0, 4.0, 6.0]:
 			var q5: Vector2 = track.pts[i5] + track.nrm[i5] * latv
 			print("CONFORM540 lat=%.0f terrain=%.2f road=%.2f bank=%.3f hw=%.1f" % [latv, height(q5), track.road_h(540.0) + latv * track.bank_slope(i5), track.bank_slope(i5), track.road_half_width(540.0)])
+
+
+func normal_at(p: Vector2) -> Vector3:
+	var dx := Vector2(cell, 0)
+	var dz := Vector2(0, cell)
+	return Vector3(height(p - dx) - height(p + dx), cell * 2.0, height(p - dz) - height(p + dz)).normalized()
 
 
 func flatten_disc(c: Vector2, r: float, height: float, blend := 15.0) -> void:
@@ -492,8 +595,30 @@ func carve_river(a: Vector2, b: Vector2, water_y: float, half := 5.5, depth := 1
 			if taper_ends:
 				var axis := a.direction_to(b)
 				var to_end := minf((p - a).dot(axis), (b - p).dot(axis))
-				cut *= smoothstep(0, 7, to_end)
+				cut *= smoothstep(cell*.65, cell*2.2, to_end)
 			var target := lerpf(h[k], bed, cut)
 			h[k] = minf(h[k], target)
 			far[k] = 0
 			min_h = minf(min_h, h[k])
+
+
+# Cover the full end section, including the terrain triangles it spans. Do this
+# after all channel cuts, so a neighbouring cut cannot reopen the end.
+func cover_stream_end(track: Track, end: Vector2, axis: Vector2, half: float, level: float) -> void:
+	var radius := half*1.4+cell*3.
+	var center := (end-origin)/cell
+	var span := ceili(radius/cell)
+	for z in range(maxi(0,int(center.y)-span),mini(nz,int(center.y)+span+2)):
+		for x in range(maxi(0,int(center.x)-span),mini(nx,int(center.x)+span+2)):
+			var p := origin+Vector2(x,z)*cell
+			var offset := p-end
+			var across := absf(offset.dot(axis.orthogonal()))
+			var along := offset.dot(axis)
+			var k := z*nx+x
+			var amount := 1.-smoothstep(cell*1.42,cell*2.8,absf(along))
+			amount *= 1.-smoothstep(half*1.4+cell*1.42,radius,across)
+			if amount <= 0. or track.near_road(p,0.,.25):
+				continue
+			var crest := level + 1.05 + .38*sin(x*.82+z*.55)
+			h[k] = lerpf(h[k],maxf(h[k],crest),amount)
+			max_h = maxf(max_h,h[k])

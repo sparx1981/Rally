@@ -18,9 +18,23 @@ class Builder:
 	## When set, cards at least FLUTE_MIN_THICK thick show a corrugated-cardboard cut edge (two liner sheets
 	## around a zig-zag of flute) instead of a flat dark strip.
 	var fluted := false
+	static var lite := false   # mid-distance build: cut edges drawn as plain strips (no corrugated flutes), same silhouette
 
 	func _init(seed_v: int = 1) -> void:
 		tone_rng.seed = seed_v
+
+	## Append a flat (unindexed) mesh such as a PropLib figure, transformed by xf; vertex colours are kept as authored.
+	func add_mesh(m: ArrayMesh, xf: Transform3D) -> void:
+		if m == null or m.get_surface_count() == 0:
+			return
+		var arr := m.surface_get_arrays(0)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		for i in vs.size():
+			v.append(xf * vs[i])
+			n.append((xf.basis * ns[i]).normalized())
+			c.append(cs[i] if i < cs.size() else Color.WHITE)
 
 	func tri3(a: Vector3, b: Vector3, d: Vector3, nn: Vector3, ca: Color, cb: Color, cd: Color) -> void:
 		# Godot front faces are clockwise: make the winding agree with the wanted normal.
@@ -62,8 +76,11 @@ class Builder:
 		var back_src: Color = opts.get("back", col.lerp(KRAFT, 0.45))
 		var back_c := PaperKit.lin(back_src, 1.0)
 		var side_c := PaperKit.lin((col * 0.52).lerp(CREAM, 0.08), 1.0)
+		if lite:
+			ew = 0.0
+			lw = 0.0
 		var nrm := PaperKit.vnormals(p)
-		var in1 := PaperKit.inset_with(p, nrm, ew)
+		var in1 := p if lite else PaperKit.inset_with(p, nrm, ew)
 		var in2 := in1 if lw < 0.01 else PaperKit.inset_with(p, nrm, ew + lw)
 		var bas := xf.basis
 		var fz := (bas * Vector3(0, 0, 1)).normalized()
@@ -78,7 +95,8 @@ class Builder:
 				var o_j := xf * Vector3(p[j].x, p[j].y, z)
 				var a_i := xf * Vector3(in1[i].x, in1[i].y, z)
 				var a_j := xf * Vector3(in1[j].x, in1[j].y, z)
-				quad(o_i, o_j, a_j, a_i, fn, edge_c)
+				if ew >= 0.002:
+					quad(o_i, o_j, a_j, a_i, fn, edge_c)
 				if lw >= 0.01:
 					var b_i := xf * Vector3(in2[i].x, in2[i].y, z)
 					var b_j := xf * Vector3(in2[j].x, in2[j].y, z)
@@ -106,7 +124,7 @@ class Builder:
 					var q2 := in2[idx[k + 2]]
 					tri3(xf * Vector3(q0.x, q0.y, z), xf * Vector3(q1.x, q1.y, z), xf * Vector3(q2.x, q2.y, z), fn, fc, fc, fc)
 		if opts.get("sides", true):
-			var use_flute := fluted and t >= FLUTE_MIN_THICK
+			var use_flute := fluted and not lite and t >= FLUTE_MIN_THICK
 			for i in cnt:
 				var j := (i + 1) % cnt
 				var e := p[j] - p[i]
@@ -395,6 +413,3 @@ static func wobble(p: PackedVector2Array, amt: float, seed_v: int) -> PackedVect
 	return out
 
 
-static func xf_at(pos: Vector3, yaw := 0.0, pitch := 0.0, roll := 0.0) -> Transform3D:
-	var b := Basis.from_euler(Vector3(pitch, yaw, roll))
-	return Transform3D(b, pos)

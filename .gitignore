@@ -7,3 +7,6 @@ build/
 *.tmp
 export_credentials.cfg
 audio/trial/
+build_id.txt
+android/build/
+android/.build_version

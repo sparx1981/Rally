@@ -8,8 +8,10 @@ signal camera_pressed
 
 var time_tag: PanelContainer
 var sub_tag: PanelContainer
+var sub2_tag: PanelContainer
 var speed_tag: PanelContainer
 var joker_tag: PanelContainer
+var _joker_pulse: Tween
 var pos_tag: PanelContainer
 var fps_label: Label
 var debug_panel: PanelContainer
@@ -19,6 +21,7 @@ var reset_button := Button.new()
 var hint_tag: PanelContainer
 var pace: PaceNote
 var strip: ProgressStrip
+var minimap: MiniMap
 var _center_t := 0.0
 
 
@@ -28,8 +31,11 @@ func _ready() -> void:
 	theme = PaperTheme.get_theme()
 	time_tag = PaperTheme.tag("0:00.00", 38)
 	_place(time_tag, Vector2(24, 20))
-	sub_tag = PaperTheme.tag("", 22)
+	sub_tag = _split_tag()
 	_place(sub_tag, Vector2(24, 92))
+	sub2_tag = _split_tag()
+	_place(sub2_tag, Vector2(24, 146))
+	sub2_tag.visible = false
 	pos_tag = PaperTheme.tag("", 34)
 	pos_tag.visible = false
 	speed_tag = PaperTheme.tag("0 km/h  1", 30)
@@ -38,8 +44,8 @@ func _ready() -> void:
 	speed_tag.anchor_right = 0.5
 	speed_tag.anchor_top = 1.0
 	speed_tag.anchor_bottom = 1.0
-	speed_tag.offset_top = -72
-	speed_tag.offset_bottom = -18
+	speed_tag.offset_top = -90
+	speed_tag.offset_bottom = -34
 	speed_tag.offset_left = -120
 	speed_tag.offset_right = 120
 	speed_tag.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -54,8 +60,9 @@ func _ready() -> void:
 	add_child(joker_tag)
 	joker_tag.anchor_left = 1.0
 	joker_tag.anchor_right = 1.0
-	joker_tag.offset_left = -300
-	joker_tag.offset_right = -130
+	joker_tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN   # sized to its text, flush with the right edge
+	joker_tag.offset_left = -20
+	joker_tag.offset_right = -12
 	joker_tag.offset_top = 172
 	var cam := CameraButton.new()
 	add_child(cam)
@@ -81,6 +88,16 @@ func _ready() -> void:
 	strip.anchor_right = 0.75
 	strip.offset_top = 14
 	strip.offset_bottom = 38
+	minimap = MiniMap.new()
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(minimap)
+	# Top left, under the time and best-time tags: the right side holds the camera, position and Joker tags and, on a
+	# phone, the handbrake button sits low on the right.
+	minimap.offset_left = 20
+	minimap.offset_right = 200
+	minimap.offset_top = 206
+	minimap.offset_bottom = 386
+	minimap.visible = false
 	var cc := CenterContainer.new()
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cc)
@@ -119,14 +136,14 @@ func _ready() -> void:
 	debug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(debug_panel)
 	debug_panel.offset_left = 12
-	debug_panel.offset_top = 172
+	debug_panel.offset_top = 396
 	debug_label = Label.new()
 	debug_label.add_theme_font_size_override("font_size", 14)
 	debug_label.add_theme_color_override("font_color", Color("#e8ffd8"))
 	debug_label.add_theme_constant_override("line_spacing", 0)
 	debug_panel.add_child(debug_label)
 	fps_label = Label.new()
-	fps_label.position = Vector2(24, 140)
+	fps_label.position = Vector2(280, 34)
 	fps_label.add_theme_font_size_override("font_size", 18)
 	add_child(fps_label)
 
@@ -137,16 +154,51 @@ func _place(c: Control, p: Vector2) -> void:
 
 
 static func _txt(tag: PanelContainer, text: String) -> void:
-	(tag.get_child(0) as Label).text = text
+	var c := tag.get_child(0)
+	if c is HBoxContainer:
+		c = c.get_child(0)
+	(c as Label).text = text
+
+
+## A tag with a line of text and, after it, a coloured figure (a time gap).
+static func _split_tag() -> PanelContainer:
+	var t := PaperTheme.tag("", 22)
+	var l := t.get_child(0) as Label
+	t.remove_child(l)
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t.add_child(box)
+	box.add_child(l)
+	var d := Label.new()
+	d.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	d.add_theme_font_size_override("font_size", 22)
+	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(d)
+	return t
+
+
+static func _set_split(tag: PanelContainer, text: String, delta: String, kind: int) -> void:
+	tag.visible = text != ""
+	_txt(tag, text)
+	var d := (tag.get_child(0) as HBoxContainer).get_child(1) as Label
+	d.visible = delta != ""
+	d.text = delta
+	# kind: 1 ahead of the time being chased (green), 2 behind it (red), anything else plain ink.
+	d.add_theme_color_override("font_color", Color("#2f8a4f") if kind == 1 else (Color("#c23a2a") if kind == 2 else PaperCraft.INK))
 
 
 func set_time(t: float) -> void:
 	_txt(time_tag, Game.fmt_time(maxf(t, 0.0)))
 
 
-func set_sub(text: String) -> void:
-	sub_tag.visible = text != ""
-	_txt(sub_tag, text)
+func set_sub(text: String, delta := "", kind := 0) -> void:
+	_set_split(sub_tag, text, delta, kind)
+
+
+## The second timing line (Time Trial: the Gold time and the gap to it); empty text hides it.
+func set_sub2(text: String, delta := "", kind := 0) -> void:
+	_set_split(sub2_tag, text, delta, kind)
 
 
 ## Rallycross: whether this race's Joker lane has been driven (hidden on stages without one).
@@ -157,6 +209,17 @@ func set_joker(present: bool, taken: bool, last_lap: bool) -> void:
 	var label := joker_tag.get_child(0) as Label
 	label.text = "JOKER: DONE" if taken else ("JOKER: NEEDED NOW" if last_lap else "JOKER: TO DO")
 	label.add_theme_color_override("font_color", Color("#2f7a3a") if taken else (Color("#b3362a") if last_lap else Color("#9a6b12")))
+	# "Needed now" pulses to draw the eye; the other states sit still.
+	var pulse := last_lap and not taken
+	if pulse and _joker_pulse == null:
+		joker_tag.pivot_offset = Vector2(joker_tag.size.x, joker_tag.size.y * 0.5)
+		_joker_pulse = create_tween().set_loops()
+		_joker_pulse.tween_property(joker_tag, "scale", Vector2(1.12, 1.12), 0.35).set_trans(Tween.TRANS_SINE)
+		_joker_pulse.tween_property(joker_tag, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_SINE)
+	elif not pulse and _joker_pulse != null:
+		_joker_pulse.kill()
+		_joker_pulse = null
+		joker_tag.scale = Vector2.ONE
 
 
 func set_position_text(text: String) -> void:
@@ -168,7 +231,7 @@ func set_speed(v: float, gear: int) -> void:
 	var mph := int(Settings.g("units")) == 1
 	var k := v * (Car.DISPLAY_MPH if mph else Car.DISPLAY_KPH)
 	var g := "R" if gear == 0 else str(gear)
-	_txt(speed_tag, "%d %s   %s" % [int(absf(k)), "mph" if mph else "km/h", g])
+	_txt(speed_tag, "%d %s   %s" % [int(absf(k)), "MPH" if mph else "KM/H", g])
 
 
 func show_center(text: String, dur := 1.0, size := 72) -> void:
@@ -206,6 +269,16 @@ func show_reset(active: bool, seconds := 5) -> void:
 func set_controls_visible(v: bool) -> void:
 	if _cam_btn:
 		_cam_btn.visible = v
+
+
+func set_cockpit_layout(active: bool) -> void:
+	pace.pivot_offset = Vector2(95, 0)
+	pace.scale = Vector2.ONE * (0.82 if active else 1.0)
+	pace.offset_top = 38 if active else 46
+	pace.offset_bottom = pace.offset_top + 110
+	for card in [hint_tag, reset_button]:
+		card.anchor_top = 0.78 if active else 0.62
+		card.anchor_bottom = card.anchor_top
 
 
 func show_hint_timed(text: String, dur: float) -> void:
@@ -347,8 +420,10 @@ class PaceNote:
 		var label: String = {"jump": "JUMP", "crest": "CREST", "splash": "SPLASH", "chicane": "CHICANE"}.get(kind, kind.to_upper())
 		var fs := 24
 		var ts := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-		draw_string(font, Vector2(r.size.x * 0.5 - ts.x * 0.5, r.size.y * 0.78), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, red if kind in ["jump", "chicane", "ice"] else ink)
-		draw_string(font, Vector2(r.size.x - 50, r.size.y - 8), "%dm" % int(dist), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
+		draw_string(font, Vector2(r.size.x * 0.5 - ts.x * 0.5, r.size.y * 0.66), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, red if kind in ["jump", "chicane", "ice"] else ink)
+		var dts := "%dm" % int(dist)
+		var dtw := font.get_string_size(dts, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		draw_string(font, Vector2(r.size.x - dtw - 14.0, r.size.y - 14.0), dts, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
 
 
 class CameraButton:

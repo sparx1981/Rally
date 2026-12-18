@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
 uniform vec4 trail[28];
 uniform vec3 foam : source_color = vec3(0.93, 0.97, 1.0);
+uniform sampler2D foam_tex : filter_linear_mipmap, repeat_enable;   // baked bubbles and streaks (tools/blender/make_fx.py)
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float H(vec2 p) {
@@ -20,7 +21,13 @@ float H(vec2 p) {
 	return h;
 }
 void fragment() {
-	float a = clamp(abs(H(wp.xz)) * 9.0, 0.0, 0.55);
-	ALBEDO = foam;
-	ALPHA = a;
+	float h = abs(H(wp.xz));
+	float f1 = texture(foam_tex, wp.xz * 0.21).r;
+	float f2 = texture(foam_tex, wp.xz * 0.53 + vec2(0.37, 0.19)).r;
+	float f = f1 * 0.6 + f2 * 0.4;
+	float body = clamp(h * 9.0, 0.0, 1.0);
+	// Bubbly foam breaks the smooth ring up: dense in the thick of the wake, ragged at its edges.
+	float a = body * smoothstep(0.18, 0.62, f * (0.55 + 0.9 * body)) * 0.72 + body * 0.14;
+	ALBEDO = mix(foam * 0.9, foam, f2);
+	ALPHA = clamp(a, 0.0, 0.62);
 }

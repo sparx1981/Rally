@@ -11,13 +11,17 @@ extends AudioStreamPlayer
 signal call_started(key: String, station: float, note: int)
 
 const CLIP_DIRECTORY := "res://audio/codriver/"
-const VOICE_NAMES := {
-	"blake": "Blake",
-	"darren": "Darren",
-	"james": "James",
-	"nick": "Nick",
-	"stephane": "Stephane",
+## Co-driver voices, each with two levels of detail: audio/codriver/<id>/simple/ and audio/codriver/<id>/detailed/.
+## Simple calls say "easy left", "hard right" and so on; Detailed calls say the number and extra detail.
+const PACK_NAMES := {
+	"ellis": "Ellis (British)",
+	"imogen": "Imogen (British)",
+	"dale": "Dale (American)",
+	"matilda": "Matilda (Australian)",
+	"hayden": "Hayden (Canadian)",
 }
+const DEFAULT_VOICE := "ellis"
+const DETAIL_NAMES := ["Simple", "Detailed"]
 const LEAD_SECONDS := [0.0, 1.25, 2.05, 2.85]
 const COMBINED_HAZARDS := ["jump", "crest", "splash", "chicane", "ice", "tunnel", "underpass", "bridge"]
 ## Calls are level-matched to this mean level, but never louder than the peak ceiling.
@@ -37,18 +41,28 @@ var _quiet_until := 0
 var _fade: Tween
 var _voice_id := ""
 var _saved_voice := ""
+var _saved_detail := 0
+var _last_take := {}                     # call key -> index of the take last played
+var _last_any_take := -1                 # the take index used for the previous call of any key (varies the wording)
 var _streams := {}                       # call key -> {stream, gain_db}
 
 
-static func clip_path(voice: String, call: String) -> String:
+static func detail_folder() -> String:
+	return "detailed" if int(Settings.g("codriver_detail")) == 1 else "simple"
+
+
+static func clip_path(voice: String, call: String, detail := "") -> String:
+	if voice in PACK_NAMES:
+		return CLIP_DIRECTORY + voice + "/" + (detail if detail != "" else detail_folder()) + "/" + call + ".ogg"
 	var folder := "" if voice == "george" else voice + "/"
 	return CLIP_DIRECTORY + folder + call + ".ogg"
 
 
 static func available_voices() -> Array[String]:
 	var voices: Array[String] = []
-	for voice: String in VOICE_NAMES:
-		if ResourceLoader.exists(clip_path(voice, "left1"), "AudioStream"):
+	for voice: String in PACK_NAMES:
+		# a pack is listed once it has recordings; calls it lacks fall back to the original voice
+		if ResourceLoader.exists(clip_path(voice, "left3", "simple"), "AudioStream") or ResourceLoader.exists(clip_path(voice, "left3", "detailed"), "AudioStream"):
 			voices.append(voice)
 	return voices
 
@@ -57,8 +71,8 @@ static func selected_voice(voices: Array[String]) -> String:
 	var saved := str(Settings.g("codriver_voice"))
 	if saved in voices:
 		return saved
-	if "nick" in voices:
-		return "nick"
+	if DEFAULT_VOICE in voices:
+		return DEFAULT_VOICE
 	return voices[0] if not voices.is_empty() else "george"
 
 
@@ -108,6 +122,7 @@ func _load_voice() -> void:
 	var voices := available_voices()
 	_voice_id = selected_voice(voices)
 	_saved_voice = str(Settings.g("codriver_voice"))
+	_saved_detail = int(Settings.g("codriver_detail"))
 	_streams.clear()
 	for key in _plan_key:
 		if _streams.has(key):
@@ -118,7 +133,13 @@ func _load_voice() -> void:
 			voice = "george"
 			path = clip_path(voice, key)
 		if ResourceLoader.exists(path, "AudioStream"):
-			_streams[key] = {"stream": load(path), "gain_db": clip_gain_db(voice, key)}
+			# Other takes of the same call (key_2.ogg, key_3.ogg ...) so a phrase is not heard on every corner.
+			var takes: Array = [load(path)]
+			for n in range(2, 7):
+				var alt := path.replace(".ogg", "_%d.ogg" % n)
+				if ResourceLoader.exists(alt, "AudioStream"):
+					takes.append(load(alt))
+			_streams[key] = {"stream": takes[0], "takes": takes, "gain_db": clip_gain_db(voice, key)}
 
 
 ## Re-aim after the car is moved (respawn, recovery, lap line). Never interrupts a clip that is
@@ -156,7 +177,7 @@ func call_ahead(station: float, speed: float) -> void:
 	var lead := clampf(speed * LEAD_SECONDS[timing] + 8.0, 16.0, 110.0)
 	if float(note.s0) - station > lead:
 		return
-	if str(Settings.g("codriver_voice")) != _saved_voice:
+	if str(Settings.g("codriver_voice")) != _saved_voice or int(Settings.g("codriver_detail")) != _saved_detail:
 		_load_voice()
 	var index := _cursor
 	var key := _plan_key[index]
@@ -168,10 +189,27 @@ func call_ahead(station: float, speed: float) -> void:
 	var clip: Dictionary = _streams[key]
 	if _fade:
 		_fade.kill()
-	stream = clip.stream
+	stream = _pick_take(key, clip)
 	volume_db = linear_to_db(volume) + float(clip.gain_db)
 	play()
 	call_started.emit(key, station, index)
+
+
+## One of the takes for this call, never the one just used for it, and rarely the same tip twice running.
+func _pick_take(key: String, clip: Dictionary) -> AudioStream:
+	var takes: Array = clip.get("takes", [clip.stream])
+	if takes.size() <= 1:
+		return clip.stream
+	var options: Array = []
+	for i in takes.size():
+		if i != int(_last_take.get(key, -1)) and i != _last_any_take:
+			options.append(i)
+	if options.is_empty():
+		options = range(takes.size())
+	var chosen: int = options.pick_random()
+	_last_take[key] = chosen
+	_last_any_take = chosen
+	return takes[chosen]
 
 
 func _key(note: Dictionary) -> String:

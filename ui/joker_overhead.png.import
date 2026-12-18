@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/joker_overhead.png-16b0f060b5c3531077ecc51211
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
