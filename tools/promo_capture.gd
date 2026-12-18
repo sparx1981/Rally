@@ -53,6 +53,9 @@ var _dr_hold := Vector3.ZERO
 var _heat_hold := 0.0   # >0: every car's brake discs are kept at this heat, fading slowly (!heat=1)
 var _wsmooth_p := Vector3.ZERO
 var _wsmooth_t := Vector3.ZERO
+var _aero_b := 0.0
+var _aero_taken := false
+var _aero_hold := 0
 var _spr_local := Vector3.ZERO
 var _spr_h := 0.0
 var _lvl_y := 0.0
@@ -313,6 +316,9 @@ func _command(c: String) -> void:
 				print("PROMO probe feature ", str(pf["type"]), " s0=", pf.get("s0"), " s1=", pf.get("s1"), " h=", pf.get("h"))
 			for pp: Dictionary in ptr.patches:
 				print("PROMO probe patch ", pp["kind"], " s0=%.0f s1=%.0f" % [float(pp["s0"]), float(pp["s1"])])
+			for hn in ptr.notes:
+				if bool(hn.get("hairpin", false)):
+					print("PROMO probe hairpin s0=%.0f s1=%.0f dir=%s" % [float(hn["s0"]), float(hn["s1"]), str(hn.get("dir"))])
 			for pc in ptr.corners:
 				print("PROMO probe corner s0=%.0f s1=%.0f dir=%s sev=%s" % [float(pc["s0"]), float(pc["s1"]), str(pc["dir"]), str(pc["sev"])])
 			for si in range(0, int(ptr.length), 40):
@@ -770,6 +776,52 @@ func _shot_run(name: String, secs: float) -> void:
 				cam.global_position = base + _wsmooth_p
 				cam.look_at(base + _wsmooth_t, Vector3.UP)
 				cam.fov = fov5
+			"aero":   # follows the car up to a hairpin, then the camera settles on the rear wing as the flap tips up under braking
+				cam.near = 0.05
+				var flaps_a: Array = car._model.get("flaps", [])
+				var wing_w: Vector3 = base + Vector3(0, 1.2, 0) - fwd * 1.8
+				if not flaps_a.is_empty():
+					wing_w = (flaps_a.back() as Node3D).global_position + Vector3(0, 0.08, 0)
+				if f == 0:
+					_aero_b = 0.0
+					_aero_hold = 0
+					_wsmooth_ok = false
+				if _promo_arg("--alog=", "0") == "1" and f % 10 == 0:
+					print("PROMO aero f=%d s=%.0f spd=%.1f brake=%.2f thr=%.2f style=%s id=%s" % [f, car.s, car.speed(), car.brake, car.throttle, str(car.stats.style), str(car.stats.get("id", "?"))])
+				# The rally driver only touches the brakes gently for a hairpin, so the shot brakes hard itself: straight-line braking, then the driver takes over again for the corner.
+				if f == 0:
+					_aero_taken = false
+				var hp_s := float(_promo_arg("--hps=", "1380"))
+				if not _aero_taken and car.s >= hp_s - float(_promo_arg("--alead=", "60")):
+					_aero_taken = true
+					if race.drivers.has(car):
+						_held_driver = race.drivers[car]
+						race.drivers.erase(car)
+				if _aero_taken and _held_driver != null:
+					if car.speed() > float(_promo_arg("--arel=", "11")):
+						car.throttle = 0.0
+						car.brake = float(_promo_arg("--abr=", "0.6"))
+						car.steer = 0.0
+					else:
+						race.drivers[car] = _held_driver
+						_held_driver = null
+				var braking: bool = car.brake > float(_promo_arg("--abrk=", "0.35"))
+				_aero_hold = int(_promo_arg("--ahold=", "45")) if braking else maxi(_aero_hold - 1, 0)
+				_aero_b = lerpf(_aero_b, 1.0 if _aero_hold > 0 else 0.0, 0.05)
+				var ea := smoothstep(0.0, 1.0, _aero_b)
+				var chase_a := base - fwd * 6.5 + right * 1.6 + Vector3(0, 2.1, 0)
+				var wing_cam := wing_w - fwd * float(_promo_arg("--adist=", "3.2")) + right * float(_promo_arg("--aside=", "1.5")) + Vector3(0, float(_promo_arg("--ahigh=", "0.7")), 0)
+				var want_a := chase_a.lerp(wing_cam, ea)
+				var aim_a := (base + fwd * 3.0 + Vector3(0, 0.6, 0)).lerp(wing_w, ea)
+				if not _wsmooth_ok:
+					_wsmooth_p = want_a - base
+					_wsmooth_t = aim_a - base
+					_wsmooth_ok = true
+				_wsmooth_p = _wsmooth_p.lerp(want_a - base, lerpf(0.12, 0.6, ea))   # glides, and on the wing rides with the car so the flap's motion reads
+				_wsmooth_t = _wsmooth_t.lerp(aim_a - base, lerpf(0.2, 0.7, ea))
+				cam.global_position = base + _wsmooth_p
+				cam.look_at(base + _wsmooth_t, Vector3.UP)
+				cam.fov = lerpf(52.0, float(_promo_arg("--afov=", "34")), ea)
 			"screen":
 				cam.global_transform = screen_cam
 				cam.fov = 34.0

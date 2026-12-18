@@ -42,6 +42,7 @@ SEGMENTS = [
     ("g2_damage", "frontclose", "frontclose", 6, "bl", -3, 0.3, 2.8),
     ([("h_classes", 0), ("h_classes", 2), ("h_classes", 3), ("h_classes", 4)], "", "", 5, "tr", 3, 0.3, 5.0),
     ("i_susp", "suspspring", "suspspring", 10, "bl", 3, 0.4, 3.0),
+    ("a_aero", "aero", "aero", 13, "tl", -3, 0.3, 3.0),   # dynamic aero: the wing flap tips up under braking for a hairpin
     ("n_brake4", "brake", "brake", None, "", 0, 0, 0),
     ([("p_drone", 0, 0, 22, False), ("j_screen", 0, 70, 0, True)], "", "", None, "", 0, 0, 0),   # the drone glides onto the board, which dissolves to its live picture
     ([("q_timber", 0, 0, 85), ("q_apex", 0, 68, 54), ("s_funnel", 0, 0, 0)], "", "", 11, "tl", -3, 0.3, 3.4),   # closed circuits: a rainy pack start, then a gap jump
@@ -68,9 +69,9 @@ def dark_cut(avi, s, e, thresh=22.0, run=4):
     return e
 
 
-TAIL = {"i_susp": 12, "o_top": 30, "n_brake4": 62, "f_jump": 102}   # frames dropped from the end of a recording (a quieter ending, or a cut-down)
+TAIL = {"a_aero": 80, "i_susp": 12, "o_top": 30, "n_brake4": 62, "f_jump": 102}   # frames dropped from the end of a recording (a quieter ending, or a cut-down)
 SLOW = {"f_jump": 3.0, "q_apex": 3.0}   # recordings made in real time at 60 fps, slowed this many times
-HEAD = {"j_screen": 30, "b_wheel": 4, "f_jump": 55}   # frames dropped from the start of a recording's first shot (the screen feed is still warming up)
+HEAD = {"a_aero": 45, "j_screen": 30, "b_wheel": 4, "f_jump": 55}   # frames dropped from the start of a recording's first shot (the screen feed is still warming up)
 
 
 def make_segment(idx, rec, first, last, lab, corner, tilt, t0, t1):

@@ -116,3 +116,8 @@ Also: ramp (trackside, car seen leaving the ground), camera clearance checks aga
 
 ## Cut v14 notes
 - Brake-disc glow shot: the car no longer slides. The old shot applied handbrake 0.5 and steering 0.35, which measured 20-75 degrees of sideways slip. It is now straight hard braking (`--bhand=0 --bsteer=0` defaults), slip under 1 degree. `--slog=1` prints slip angle. Clip trimmed to end as the car stops (TAIL 62).
+
+## Cut v15 notes
+- Label 10 now reads "WITH WORKING SUSPENSION".
+- New "AND DYNAMIC AERO" scene (`aero` shot) straight after the suspension scene: chase cam follows a big-winged car (`wraith`) on Timber into a hairpin; the shot takes over for a straight-line hard brake (`--abr=0.6`, the AI driver only brakes lightly), the camera settles on the rear wing as its flap tips up, and the driver takes over again for the corner. `--hps/--alead/--arel` set the hairpin, braking start and release speed; `--alog=1` logs braking. `!probe` also lists hairpins.
+- Corkscrew buggies: same shot, re-recorded with the twin rear fans capped at 20 rad/s (`PROMO_FAN=20`, capture-copy-only edit to `car.gd`) so the 30 fps video shows them turning rather than aliasing. Cars and camera match the previous take.
