@@ -666,7 +666,7 @@ func _pops_step(delta: float) -> void:
 			pp.active = true
 			rose += 1
 		if pp.active:
-			var p := sp.step(delta)
+			var p := sp.step(delta * FlapSpring.SCENERY_TIME_SCALE)
 			var pv: Node3D = pp.pivot
 			pv.rotation.x = (1.0 - p) * PI * 0.5
 			pv.visible = p > 0.01

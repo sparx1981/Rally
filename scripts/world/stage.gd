@@ -154,6 +154,8 @@ var debug_board: Array = []
 var arch_stations: Array = []
 static var ARCH_STYLE := 2   # night lighting: 0 none, 1 glowing name and trim, 2 LED underside and base glow, 3 floodlit
 var _crowd_boost := 0.0
+## Trackside pieces built as one mesh (marshal posts, the landmark) that unfold like scenery: [pivot, spring, ground position].
+var _hinged: Array = []
 var _crowd: Array = []   # [node, base, phase, is_stand]: spectators that cheer when the action is near
 var _car_mat: ShaderMaterial
 var _puddle_pts: Array = []
@@ -199,6 +201,10 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 		landmark = RegionalLandmark.new()
 		if landmark.build(def["loc_id"], track, paper_mat):
 			add_child(landmark)
+			var lm_at := landmark.origin()
+			var lm_near: Vector2 = track.pts[track.nearest_global(lm_at)]
+			var lm_out := (lm_at - lm_near).normalized()
+			_hinge(landmark, lm_at, lm_out if lm_out != Vector2.ZERO else Vector2.RIGHT, 0.7)
 		else:
 			landmark.free()
 			landmark = null
@@ -4537,6 +4543,7 @@ func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Came
 		_budget_fixture_lights(focus)
 	if scenery:
 		scenery.update(Vector2(focus.x, focus.z), radius, dt)
+	_hinged_step(focus, radius, dt)
 	if leaf_litter:
 		leaf_litter.advance(dt)
 	weather_fx.position = focus
@@ -4724,6 +4731,46 @@ func _overhead_crossing() -> void:
 	add_child(mi)
 
 
+## Hinges an already-built node so it lies flat until the car comes near, then unfolds like the scenery pieces (pop-ups on only).
+## `out` is the ground direction it falls toward (away from the road); `at` the ground point it hinges on.
+func _hinge(node: Node3D, at: Vector2, out: Vector2, size: float) -> void:
+	if not bool(Settings.g("popups")):
+		return
+	var parent := node.get_parent()
+	var pivot := Node3D.new()
+	pivot.position = Vector3(at.x, node.position.y, at.y)
+	var yaw := atan2(out.x, out.y)
+	pivot.rotation.y = yaw
+	var offset := Vector3(node.position.x - at.x, 0.0, node.position.z - at.y)
+	parent.remove_child(node)
+	parent.add_child(pivot)
+	pivot.add_child(node)
+	node.position = offset.rotated(Vector3.UP, -yaw)
+	node.rotation.y -= yaw
+	pivot.rotation.x = PI * 0.5
+	pivot.visible = false
+	var sp := FlapSpring.new(size, 0.0)
+	sp.reset(0.0)
+	_hinged.append([pivot, sp, at])
+
+
+func _hinged_step(focus: Vector3, radius: float, dt: float) -> void:
+	var c := Vector2(focus.x, focus.z)
+	for h: Array in _hinged:
+		var sp: FlapSpring = h[1]
+		var d := c.distance_to(h[2] as Vector2)
+		if d < radius and sp.target < 1.0:
+			sp.set_target(1.0)
+		elif d > radius + 14.0 and sp.target > 0.0:
+			sp.set_target(0.0)
+		if sp.at_rest and (sp.p >= 1.0 or sp.p <= 0.0):
+			continue
+		var p := sp.step(dt * FlapSpring.SCENERY_TIME_SCALE)
+		var pv: Node3D = h[0]
+		pv.rotation.x = (1.0 - p) * PI * 0.5
+		pv.visible = p > 0.01
+
+
 func _marshal_post(s: float, role: String) -> void:
 	var i := track.index_at(s)
 	var preferred := -1.0 if role == "finish" else 1.0
@@ -4795,6 +4842,7 @@ func _marshal_post(s: float, role: String) -> void:
 	mi.rotation.y = track.heading_at(i)
 	mi.visibility_range_end = 135
 	add_child(mi)
+	_hinge(mi, xy, track.nrm[i] * side, 0.35)
 	scenery.fixed_supports.append(Vector3(xy.x,xy.y,1.55))
 
 

@@ -23,6 +23,9 @@ var rest := 0.25
 var min_bounce: float
 
 const SUB_HZ := 120.0
+## Scenery and trackside pop-ups run this much slower than the stiff paper-flap spring (which finishes in about 0.2 s, a flash at
+## speed): at 0.45 the rise takes about half a second, slow enough to read as unfolding.
+const SCENERY_TIME_SCALE := 0.45
 
 
 func _init(size := 0.4, jitter := 0.0) -> void:

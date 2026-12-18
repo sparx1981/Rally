@@ -1430,7 +1430,7 @@ func update(center: Vector2, radius: float, dt: float) -> void:
 			_active.erase(i)
 			continue
 		var sp: FlapSpring = _springs[i]
-		var p := sp.step(dt)
+		var p := sp.step(dt * FlapSpring.SCENERY_TIME_SCALE)
 		var pv: Node3D = _pivots[i]
 		pv.rotation.x = (1.0 - p) * PI * 0.5
 		pv.visible = p > 0.01 and not broken.has(i)

@@ -112,6 +112,11 @@ func build(region: String, course: Track, mat: Material) -> bool:
 	return true
 
 
+## Where the landmark stands (ground plan).
+func origin() -> Vector2:
+	return _origin
+
+
 func blocks_view(p: Vector2, radius: float) -> bool:
 	if p.distance_squared_to(_origin)>pow(60.0+radius,2):
 		return false
