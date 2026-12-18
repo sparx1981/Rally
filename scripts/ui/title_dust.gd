@@ -6,8 +6,8 @@ extends Control
 ## and dust, and the puffs are faint so they blend with the dust that is already painted there.
 
 const ART := Vector2(1280.0, 627.0)
-const SAND_LIGHT := Color(0.86, 0.72, 0.52)   # the painted dust, a touch deeper so it shows on the pale sand
-const SAND_SHADE := Color(0.78, 0.60, 0.41)   # dust in the wheel tracks, a little darker
+const SAND_LIGHT := Color(0.95, 0.85, 0.70)   # the pale haze of the painted dust, lighter than the tracks it rises from
+const SAND_SHADE := Color(0.88, 0.72, 0.53)   # dust in the wheel tracks, a little deeper
 const FRONT_WHEEL := Vector2(852.0, 586.0)
 const REAR_WHEEL := Vector2(1040.0, 530.0)
 const TRAIL := Vector2(1105.0, 522.0)
@@ -23,9 +23,9 @@ func _ready() -> void:
 	_soft = _disc(64, 0.0)
 	_grain = _disc(16, 0.55)
 	var n := 1.0 if Settings.fx_level() >= 1 else 0.5   # Low graphics: half the puffs, same animation
-	_puff(FRONT_WHEEL, Vector2(1.0, -0.3), 0.27, SAND_SHADE, int(12 * n), 3.0, 0.9)
-	_puff(REAR_WHEEL, Vector2(1.0, -0.35), 0.26, SAND_LIGHT, int(14 * n), 3.4, 1.0)
-	_puff(TRAIL, Vector2(1.0, -0.22), 0.18, SAND_LIGHT, int(9 * n), 4.2, 1.5)
+	_puff(FRONT_WHEEL, Vector2(1.0, -0.3), 0.7, SAND_SHADE, int(30 * n), 3.0, 2.0)
+	_puff(REAR_WHEEL, Vector2(1.0, -0.35), 0.7, SAND_LIGHT, int(34 * n), 3.4, 2.1)
+	_puff(TRAIL, Vector2(1.0, -0.22), 0.5, SAND_LIGHT, int(18 * n), 4.2, 2.8)
 	_grains(REAR_WHEEL + Vector2(6.0, -6.0), int(10 * n))
 
 
@@ -60,8 +60,8 @@ func _puff(at: Vector2, dir: Vector2, alpha: float, col: Color, amount: int, lif
 	p.direction = dir
 	p.spread = 24.0
 	p.gravity = Vector2(0.0, -4.0)
-	p.initial_velocity_min = 16.0
-	p.initial_velocity_max = 52.0
+	p.initial_velocity_min = 22.0
+	p.initial_velocity_max = 70.0
 	p.damping_min = 6.0
 	p.damping_max = 16.0
 	p.scale_amount_min = 0.3 * size_k
