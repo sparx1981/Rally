@@ -122,6 +122,47 @@ class RouteMap extends Control:
 		draw_circle(points[0], 4.0, PaperCraft.RED)
 
 
+## A small round padlock badge for anything that needs the full game.
+class LockBadge:
+	extends Control
+
+	func _init(px := 34.0) -> void:
+		custom_minimum_size = Vector2(px, px)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5
+		draw_circle(c + Vector2(0, 1.5), r, Color(0, 0, 0, 0.25))
+		draw_circle(c, r, PaperTheme.CREAM)
+		draw_arc(c, r - 1.0, 0.0, TAU, 32, PaperTheme.INK, 2.0, true)
+		var u := r / 17.0
+		# Shackle, then the body.
+		draw_arc(c + Vector2(0, -3 * u), 6 * u, PI, TAU, 16, PaperTheme.INK, 3.0 * u, true)
+		draw_line(c + Vector2(-6 * u, -3 * u), c + Vector2(-6 * u, 0), PaperTheme.INK, 3.0 * u)
+		draw_line(c + Vector2(6 * u, -3 * u), c + Vector2(6 * u, 0), PaperTheme.INK, 3.0 * u)
+		draw_rect(Rect2(c + Vector2(-9 * u, -1 * u), Vector2(18 * u, 13 * u)), Color("#e8b43a"))
+		draw_rect(Rect2(c + Vector2(-9 * u, -1 * u), Vector2(18 * u, 13 * u)), PaperTheme.INK, false, 2.0)
+		draw_circle(c + Vector2(0, 4.5 * u), 2.2 * u, PaperTheme.INK)
+
+
+## A small green "FREE" tag.
+static func free_tag(font_size := 16) -> Label:
+	var t := Label.new()
+	t.text = "FREE"
+	t.add_theme_font_size_override("font_size", font_size)
+	t.add_theme_font_override("font", PaperCraft.font("cond", 800))
+	t.add_theme_color_override("font_color", Color("#2f6b34"))
+	var st := PaperCraft.rounded(Color("#cfe8c0"), 4, Color("#2f6b34"), 2, 0)
+	st.content_margin_left = 7
+	st.content_margin_right = 7
+	st.content_margin_top = 0
+	st.content_margin_bottom = 1
+	t.add_theme_stylebox_override("normal", st)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
 ## A big paper card (button). opts: title, desc, image (Texture2D), badge, best, size, title_size, desc_size.
 class Card:
 	extends Button
@@ -195,6 +236,27 @@ class Card:
 			var tapes := TapedCorners.new()
 			tapes.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			frame.add_child(tapes)
+			# Locked cards: dimmed picture and a padlock. Free ones (only while the game is not unlocked): a FREE tag.
+			var mark := Control.new()   # the frame is a container, so the marks sit on a plain overlay
+			mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			frame.add_child(mark)
+			if bool(o.get("locked", false)):
+				frame.modulate = Color(0.8, 0.78, 0.76)
+				var lk := LockBadge.new(40.0)
+				lk.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+				lk.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+				lk.offset_right = -8
+				lk.offset_top = 8
+				lk.offset_bottom = 48
+				lk.offset_left = -48
+				mark.add_child(lk)
+			elif bool(o.get("free", false)):
+				var ft := MenuCards.free_tag(18)
+				ft.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+				ft.grow_vertical = Control.GROW_DIRECTION_BEGIN
+				ft.offset_left = 8
+				ft.offset_bottom = -8
+				mark.add_child(ft)
 			if bool(o.get("reverse_plate", false)):
 				# Circuits run the other way round: a small paper plate in the corner, the same style as the page title.
 				var overlay := Control.new()

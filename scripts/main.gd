@@ -997,11 +997,34 @@ func _car_select() -> void:
 	var name_wrap := PanelContainer.new()
 	name_wrap.add_theme_stylebox_override("panel", PaperBox.make(PaperTheme.CREAM, PaperTheme.EDGE, {"radius": 3.0, "shadow": 0.5, "margins": Vector4(16, 4, 16, 6)}))
 	iv.add_child(name_wrap)
+	var name_row := HBoxContainer.new()
+	name_wrap.add_child(name_row)
 	var name_l := Label.new()
 	name_l.add_theme_font_override("font", PaperCraft.font("cond", 900))
 	name_l.add_theme_font_size_override("font_size", 34)
 	name_l.add_theme_color_override("font_color", PaperTheme.INK)
-	name_wrap.add_child(name_l)
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_l.clip_text = true
+	name_row.add_child(name_l)
+	# Padlock (locked) or FREE tag (free) at the end of the name plate; nothing once the game is unlocked.
+	var name_badge := HBoxContainer.new()
+	name_badge.alignment = BoxContainer.ALIGNMENT_CENTER
+	name_row.add_child(name_badge)
+	var ribbon := Label.new()
+	ribbon.text = "FULL GAME"
+	ribbon.add_theme_font_override("font", PaperCraft.font("cond", 900))
+	ribbon.add_theme_font_size_override("font_size", 26)
+	ribbon.add_theme_color_override("font_color", PaperTheme.INK)
+	var rib_style := PaperCraft.rounded(Color("#f0cf6a"), 3, PaperTheme.INK, 3, 0)
+	rib_style.content_margin_left = 16
+	rib_style.content_margin_right = 16
+	rib_style.content_margin_top = 2
+	rib_style.content_margin_bottom = 4
+	ribbon.add_theme_stylebox_override("normal", rib_style)
+	ribbon.position = Vector2(40, 40)
+	ribbon.rotation = deg_to_rad(-8.0)
+	ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview.add_child(ribbon)
 	var desc_wrap := PanelContainer.new()
 	desc_wrap.add_theme_stylebox_override("panel", PaperBox.make(Color("#efe2bd"), PaperCraft.KRAFT_LIGHT, {"radius": 2.0, "shadow": 0.6, "margins": Vector4(12, 4, 12, 6)}))
 	iv.add_child(desc_wrap)
@@ -1022,11 +1045,25 @@ func _car_select() -> void:
 		iv.add_child(pb)
 		bars[stat[1]] = pb
 	var go_ref: Array = [null]
+	var strip_ref: Array = [null]
+	var cls_f := [-1]
 	var refresh := func():
 		var c: Dictionary = Catalog.livery(Catalog.cars()[Game.car_index], Game.livery)
-		name_l.text = String(c["name"]).to_upper() + ("" if Unlock.car_open(Game.car_index) else "  ·  FULL GAME")
+		var open_car := Unlock.car_open(Game.car_index)
+		name_l.text = String(c["name"]).to_upper()
+		for b in name_badge.get_children():
+			b.queue_free()
+		if not open_car:
+			name_badge.add_child(MenuCards.LockBadge.new(34.0))
+		elif not Unlock.is_full():
+			name_badge.add_child(MenuCards.free_tag(20))
+		ribbon.visible = not open_car
+		preview.modulate = Color.WHITE if open_car else Color(0.82, 0.8, 0.78)
 		if go_ref[0] != null:
-			(go_ref[0] as Button).text = "Select" if Unlock.car_open(Game.car_index) else "Unlock"
+			(go_ref[0] as Button).text = "Select" if open_car else "Unlock"
+			(go_ref[0] as Button).text = (go_ref[0] as Button).text.to_upper()
+		if strip_ref[0] != null:
+			(strip_ref[0] as Callable).call()
 		desc.text = "%s  ·  %s class  -  %s drive\n%s" % [c["class"], Catalog.class_name_of_id(String(c["id"])), {"rwd": "Rear", "fwd": "Front", "awd": "Four-wheel"}[c["drive"]], c["desc"]]
 		for k in bars.keys():
 			bars[k].value = clampf((float(c[k]) - 0.8) / 0.38, 0.05, 1.0)
@@ -1038,14 +1075,16 @@ func _car_select() -> void:
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 12)
 	iv.add_child(nav)
-	# Class filter: -1 shows every car, otherwise only that class is stepped through.
-	var cls_f := [-1]
+	# Filter: -2 shows only the free cars, -1 every car, otherwise only that class is stepped through.
+	var in_filter := func(i: int) -> bool:
+		var f: int = cls_f[0]
+		return f == -1 or (f == -2 and Unlock.car_open(i)) or (f >= 0 and Catalog.car_class(i) == f)
 	var step_car := func(dir: int):
 		var n := Catalog.cars().size()
 		var i := Game.car_index
 		for _k in n:
 			i = (i + dir + n) % n
-			if int(cls_f[0]) < 0 or Catalog.car_class(i) == int(cls_f[0]):
+			if in_filter.call(i):
 				break
 		Game.car_index = i
 		refresh.call()
@@ -1058,19 +1097,24 @@ func _car_select() -> void:
 	chips.add_theme_constant_override("separation", 8)
 	chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var chip_btns: Array = []
-	var chip_names: Array = ["All cars"]
+	var chip_names: Array = []
+	if not Unlock.is_full():
+		chip_names.append("Free")
+	chip_names.append("All cars")
 	chip_names.append_array(Catalog.CLASS_NAMES)
+	# Chip 0 is "Free" while the game is locked, so every chip's filter value is its position minus the offset.
+	var chip_off := 2 if not Unlock.is_full() else 1
 	var paint_chips := func():
 		for ci in chip_btns.size():
-			var on: bool = (ci - 1) == int(cls_f[0])
+			var on: bool = (ci - chip_off) == int(cls_f[0])
 			(chip_btns[ci] as Button).add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI) if on else PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 12, 6))
 	for ci in chip_names.size():
 		var cidx := ci
 		var chip := _button(str(chip_names[ci]), func():
-			cls_f[0] = cidx - 1
+			cls_f[0] = cidx - chip_off
 			paint_chips.call()
-			# Land on a car of that class if the current one isn't.
-			if int(cls_f[0]) >= 0 and Catalog.car_class(Game.car_index) != int(cls_f[0]):
+			# Land on a car in that filter if the current one isn't in it.
+			if not in_filter.call(Game.car_index):
 				step_car.call(1)
 			else:
 				refresh.call(), 150)
@@ -1079,6 +1123,59 @@ func _car_select() -> void:
 	content.add_child(chips)
 	content.move_child(chips, 0)
 	paint_chips.call()
+	# A strip of nearby cars along the bottom, each with a padlock or a FREE tag, so free cars are easy to spot.
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 8)
+	pg.bar.add_child(strip)
+	pg.bar.move_child(strip, 1)
+	strip_ref[0] = func():
+		for t in strip.get_children():
+			t.queue_free()
+		var cars := Catalog.cars()
+		var matching: Array[int] = []
+		for i in cars.size():
+			if in_filter.call(i):
+				matching.append(i)
+		var cur := matching.find(Game.car_index)
+		var first := clampi(cur - 3, 0, maxi(0, matching.size() - 7))
+		for k in range(first, mini(first + 7, matching.size())):
+			var ci: int = matching[k]
+			var tile := Button.new()
+			tile.text = String(cars[ci]["name"]).to_upper()
+			tile.focus_mode = Control.FOCUS_NONE
+			tile.custom_minimum_size = Vector2(108, 54)
+			tile.clip_text = true
+			tile.add_theme_font_override("font", PaperCraft.font("cond", 800))
+			tile.add_theme_font_size_override("font_size", 15)
+			tile.add_theme_color_override("font_color", PaperTheme.INK)
+			var tile_box: StyleBox = PaperTheme.box(PaperTheme.CREAM_HI, PaperCraft.RED, 3, 8, 4) if ci == Game.car_index else PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 8, 4)
+			tile_box.content_margin_bottom = 22   # room for the padlock / FREE tag under the name
+			tile_box.content_margin_left = 6
+			tile_box.content_margin_right = 6
+			tile.add_theme_stylebox_override("normal", tile_box)
+			tile.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			if not Unlock.car_open(ci):
+				tile.modulate = Color(0.85, 0.83, 0.8)
+				var lk := MenuCards.LockBadge.new(22.0)
+				lk.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+				lk.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+				lk.grow_vertical = Control.GROW_DIRECTION_BEGIN
+				lk.offset_right = -3
+				lk.offset_bottom = -2
+				tile.add_child(lk)
+			elif not Unlock.is_full():
+				var ft := MenuCards.free_tag(11)
+				ft.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+				ft.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+				ft.grow_vertical = Control.GROW_DIRECTION_BEGIN
+				ft.offset_right = -3
+				ft.offset_bottom = -2
+				tile.add_child(ft)
+			tile.pressed.connect(func():
+				Sfx.click()
+				Game.car_index = ci
+				refresh.call())
+			strip.add_child(tile)
 	var liv := _button("Livery: %s" % Catalog.LIVERY_NAMES[Game.livery], func(): pass, 0)
 	liv.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	liv.pressed.connect(func():
@@ -1319,7 +1416,8 @@ func _event_type() -> void:
 	]
 	var cards: Array = []
 	for d in defs:
-		var card := MenuCards.Card.new().setup({"title": d.title, "sub": d.sub, "image": d.image, "size": Vector2(500, 400), "title_size": 56, "sub_size": 22})
+		var card := MenuCards.Card.new().setup({"title": d.title, "sub": d.sub, "image": d.image, "size": Vector2(500, 400), "title_size": 56, "sub_size": 22,
+			"locked": bool(d.circuits) and not Unlock.is_full(), "free": not bool(d.circuits) and not Unlock.is_full()})
 		var circuits: bool = d.circuits
 		card.pressed.connect(func():
 			Sfx.click()
@@ -2285,10 +2383,9 @@ func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> voi
 		var stickers: Array[String] = []
 		if bool(e.reverse) and not circuits:
 			stickers.append("Reverse")
-		if not Unlock.location_open(str(e.loc_id)) or (bool(e.reverse) and not Unlock.is_full()):
-			stickers.append("Full game")
+		var stage_locked: bool = not Unlock.location_open(str(e.loc_id)) or (bool(e.reverse) and not Unlock.is_full())
 		var item := {"title": str(sd.name), "title_size": 25, "size": Vector2(260, 280), "badge": " · ".join(stickers),
-			"image": Catalog.stage_preview(e.preview)}
+			"image": Catalog.stage_preview(e.preview), "locked": stage_locked, "free": not stage_locked and not Unlock.is_full()}
 		if circuits:
 			item["route"] = sd
 			item["reverse_plate"] = bool(e.reverse)
