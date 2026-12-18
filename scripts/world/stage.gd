@@ -573,7 +573,7 @@ func _budget_fixture_lights(focus: Vector3) -> void:
 	for l: Light3D in live:
 		var d := l.global_position.distance_squared_to(focus)
 		# Lamps already dark (dusk not yet fallen, switched off) must not use up the budget.
-		ranked.append([d if l.is_visible_in_tree() and l.light_energy > 0.01 else 1.0e12, l])
+		ranked.append([d if l.is_visible_in_tree() and (l.light_energy > 0.01 or _lamp_fades.has(l)) else 1.0e12, l])
 	# Lamps already lit keep their slot unless another is clearly closer, so the lit set does not flip back and forth at the
 	# same spots on every lap (each change makes the renderer rebuild the light lists of the surfaces nearby).
 	for r: Array in ranked:
@@ -584,8 +584,52 @@ func _budget_fixture_lights(focus: Vector3) -> void:
 		var l: Light3D = ranked[k][1]
 		# A lamp outside the budget stays in the scene but lights no surface (an empty cull mask is not paired with any mesh).
 		var want: int = lit_mask if k < FIXTURE_BUDGET else 0
-		if l.light_cull_mask != want:
+		var fading: Array = _lamp_fades.get(l, [])
+		var is_new := not l.has_meta("budgeted")
+		l.set_meta("budgeted", true)
+		if l.light_cull_mask == want:
+			if want != 0 and not fading.is_empty() and not bool(fading[2]):
+				l.light_energy = float(fading[0])   # chosen again while dimming: keep it lit
+				_lamp_fades.erase(l)
+			continue
+		if is_new or l.light_energy <= 0.01:
+			l.light_cull_mask = want   # nothing visible to fade: a lamp's first sort, or a lamp that is off anyway
+		elif want == 0:
+			if fading.is_empty():
+				_lamp_fades[l] = [l.light_energy, 0.0, false]
+			elif bool(fading[2]):
+				# Still brightening when it dropped out of the budget: turn round from where it is.
+				fading[1] = 1.0 - clampf(float(fading[1]), 0.0, 1.0)
+				fading[2] = false
+		else:
 			l.light_cull_mask = want
+			_lamp_fades[l] = [l.light_energy, 0.0, true]
+			l.light_energy = 0.0
+
+
+## Lamps change in and out of the budget over a short fade, so the light on the road and props does not snap on or off as the car
+## passes. The cull mask only changes once a dimming lamp is fully dark.
+static var _lamp_fades := {}   # Light3D -> [rated energy, progress 0..1, brightening]
+const LAMP_FADE_TIME := 0.4
+
+
+func _lamp_fade_step(dt: float) -> void:
+	if _lamp_fades.is_empty():
+		return
+	for l: Light3D in _lamp_fades.keys():
+		if not is_instance_valid(l):
+			_lamp_fades.erase(l)
+			continue
+		var f: Array = _lamp_fades[l]
+		f[1] = float(f[1]) + dt / LAMP_FADE_TIME
+		var k := clampf(float(f[1]), 0.0, 1.0)
+		var up := bool(f[2])
+		l.light_energy = float(f[0]) * (k if up else 1.0 - k)
+		if k >= 1.0:
+			if not up:
+				l.light_cull_mask = 0
+				l.light_energy = float(f[0])
+			_lamp_fades.erase(l)
 
 
 ## Fixed local lights fade out beyond the racing camera. Only nearby lights
@@ -4544,6 +4588,7 @@ func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Came
 	if scenery:
 		scenery.update(Vector2(focus.x, focus.z), radius, dt)
 	_hinged_step(focus, radius, dt)
+	_lamp_fade_step(dt)
 	if leaf_litter:
 		leaf_litter.advance(dt)
 	weather_fx.position = focus
