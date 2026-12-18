@@ -1,0 +1,106 @@
+--- ../car_model.orig.gd	2026-12-17 15:59:47.842577155 +0000
++++ scripts/car/car_model.gd	2026-12-17 16:09:47.140235803 +0000
+@@ -327,6 +327,44 @@
+ ## with the vertex/normal/colour layout the generator produces. This flattens a glb mesh to exactly that.
+ ## detail_cell >= 0 keeps the glb's TEXCOORD_0 and tags the vertices (UV2.x = 2 + cell) so paper.gdshader looks up that cell of the
+ ## shared detail atlas (assets/cars/detail_atlas.png: wear, mud, dust and scratch masks baked in SubCraft, tools/subcraft).
++## The Blender wheels carry the brake caliper as a red box baked into the wheel mesh. Pull its triangles out so it can stay still while the
++## wheel turns. Returns [the wheel without the caliper, the caliper alone (null when there is none)].
++static func _split_caliper(source: Mesh) -> Array:
++	var wheel := ArrayMesh.new()
++	var cal := ArrayMesh.new()
++	for s in source.get_surface_count():
++		var a := source.surface_get_arrays(s)
++		var mat := source.surface_get_material(s)
++		var pc = a[Mesh.ARRAY_COLOR]
++		var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
++		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(pv.size()))
++		var keep := PackedInt32Array()
++		var take := PackedInt32Array()
++		for t in range(0, idx.size(), 3):
++			var red := pc != null
++			if red:
++				for j in 3:
++					var c: Color = pc[idx[t + j]]
++					if not (c.r >= 0.5 and c.g <= 0.3 and c.b <= 0.2 and c.r - c.g >= 0.35):
++						red = false
++			var dst := take if red else keep
++			dst.append(idx[t]); dst.append(idx[t + 1]); dst.append(idx[t + 2])
++		var ak := a.duplicate()
++		ak[Mesh.ARRAY_INDEX] = keep
++		wheel.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ak)
++		wheel.surface_set_material(wheel.get_surface_count() - 1, mat)
++		if take.size() > 0 and take.size() <= 36:   # one small box, not a whole painted part
++			var at := a.duplicate()
++			at[Mesh.ARRAY_INDEX] = take
++			cal.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, at)
++			cal.surface_set_material(cal.get_surface_count() - 1, mat)
++		elif take.size() > 0:
++			return [source, null]
++	if cal.get_surface_count() == 0:
++		return [source, null]
++	return [wheel, cal]
++
++
+ static func _flat_mesh(source: Mesh, coachwork: bool, detail_cell := -1,
+ 		palette := PackedColorArray(), extras: Array[ArrayMesh] = []) -> ArrayMesh:
+ 	var v := PackedVector3Array()
+@@ -479,7 +517,9 @@
+ 		flaps.append(fmi)
+ 	if shell_lod != null:
+ 		body.add_child(shell_lod)   # after the full mesh and the detachable parts: the game reads body.get_child(0) as the shell
+-	var wheel_mesh := _flat_mesh((src.find_child("Wheel_0", true, false) as MeshInstance3D).mesh, true, cell)
++	var wheel_split := _split_caliper((src.find_child("Wheel_0", true, false) as MeshInstance3D).mesh)
++	var wheel_mesh := _flat_mesh(wheel_split[0], true, cell)
++	var caliper_mesh: ArrayMesh = _flat_mesh(wheel_split[1], true, cell) if wheel_split[1] != null else null
+ 	var wheel_lod_src := src.find_child("Wheel_LOD1_0", true, false) as MeshInstance3D
+ 	var wheel_lod_mesh: ArrayMesh = _flat_mesh(wheel_lod_src.mesh, true) if wheel_lod_src != null else null
+ 	var open_wheels := has_open_wheels(String(car["style"]))
+@@ -495,6 +535,12 @@
+ 		if meta["wheel_flip"][i]:
+ 			wmi.rotation.y = PI
+ 		spin.add_child(wmi)
++		if caliper_mesh != null:   # fixed to the hub carrier: it does not turn with the wheel
++			var gmi := MeshInstance3D.new()
++			gmi.mesh = caliper_mesh
++			gmi.material_override = mat
++			gmi.rotation = wmi.rotation
++			steer.add_child(gmi)
+ 		if _has_tyre_text(car):
+ 			var wb := wheel_mesh.get_aabb()
+ 			_tyre_logo(spin, signf(steer.position.x), maxf(absf(wb.position.x), absf(wb.end.x)), float(meta["wheel_r"]))
+@@ -1029,6 +1075,11 @@
+ 		if p.x < 0.0:
+ 			wmi.rotation.y = PI
+ 		spin.add_child(wmi)
++		var cmi := MeshInstance3D.new()
++		cmi.mesh = _caliper_mesh(wr, float(P.get("ww", 0.42 if style in ["buggy", "truck", "suv"] else 0.3)))
++		cmi.material_override = mat
++		cmi.rotation.y = wmi.rotation.y
++		steer.add_child(cmi)
+ 		if _has_tyre_text(car):
+ 			_tyre_logo(spin, signf(p.x), (float(P.get("ww", 0.42 if style in ["buggy", "truck", "suv"] else 0.3))) * 0.51, wr)
+ 		if wheel_lod_mesh != null:
+@@ -1544,6 +1595,14 @@
+ static var tyre_kind := "tarmac"
+ 
+ 
++## The brake caliper is fixed to the hub carrier, so it must not turn with the wheel: it is its own mesh, a child of the steering node.
++static func _caliper_mesh(r: float, width: float) -> ArrayMesh:
++	var cb := PaperKit.Builder.new(5)
++	var cface := Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO).translated_local(Vector3.BACK * (width * 0.5 + 0.008))
++	cb.card(PaperKit.rrect(r * 0.2, r * 0.46, 0.02, r * 0.4, r * 0.12), cface.translated_local(Vector3.FORWARD * 0.045), Color("#c8553d"), {"thick": 0.03, "edge": 0.0, "lip": 0.0})
++	return cb.mesh()
++
++
+ static func _wheel_mesh(hub: Color, r: float, width: float, style: String) -> ArrayMesh:
+ 	var b := PaperKit.Builder.new(5)
+ 	# Fold a rounded shoulder into each sidewall. The centre tread and the
+@@ -1589,7 +1648,6 @@
+ 	var disc_face := face.translated_local(Vector3.FORWARD * 0.075)
+ 	b.card(PaperKit.circle(r * 0.52, 0, 0, 18), disc_face, Color("#8d9298"), {"thick": 0.012, "lip": 0.0})
+ 	b.card(PaperKit.circle(r * 0.40, 0, 0, 16), disc_face.translated_local(Vector3.BACK * 0.014), Color("#5a5d62"), {"thick": 0.006, "edge": 0.0, "lip": 0.0})
+-	b.card(PaperKit.rrect(r * 0.2, r * 0.46, 0.02, r * 0.4, r * 0.12), face.translated_local(Vector3.FORWARD * 0.045), Color("#c8553d"), {"thick": 0.03, "edge": 0.0, "lip": 0.0})
+ 	if style=="classic":
+ 		for k in 20:
+ 			var dir := Vector2.from_angle(TAU*k/20.)
