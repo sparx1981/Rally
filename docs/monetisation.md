@@ -55,6 +55,7 @@ All other cars, all other locations, Classic / Long / Marathon lengths, reverse 
 - Release AAB measured 1.0.180: 278 MB (a 64-bit phone downloads about 250 MB).
 - 1.0.181: colour textures and UI images are imported as lossy WebP (quality 0.8) instead of lossless. AAB 235 MB, a 64-bit phone downloads about 208 MB.
 - 1.0.182: the four 2048 px Sandhopper-exterior Ultra maps are imported at 1024 px (`process/size_limit`; sources untouched). AAB 221 MB, a 64-bit phone downloads about 195 MB.
+- Export filter now excludes `build/*`. Local preview images and old test APKs in `build/` were being packed into the game (about 33 MB). With that fixed the release AAB is 188 MB and a 64-bit phone downloads about 162 MB.
 - Tried and dropped: re-encoding the co-driver audio to 22 kHz / 48 kbps saved only 4 MB (each short clip carries about 4 KB of Ogg header), so the voices stay as recorded.
 - Kept lossless on purpose: `*_detail`, `*_finish`, `relief_*`, `surf_*` and anything with "normal" in the name. These are packed data maps, and lossy
   compression smears their saturated colour edges. Do not switch them to lossy.
