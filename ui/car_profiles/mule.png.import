@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/mule.png-49c094ce2d5d1e2c40ca28b98cef5d20.cte
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

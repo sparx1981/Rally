@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/cormorant.png-8de566f9ec91288d137f5df1f2a2312
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

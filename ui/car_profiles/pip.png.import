@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/pip.png-f0d5256bba77f2db5b3ec60e0b2635b2.ctex
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

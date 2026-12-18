@@ -49,3 +49,11 @@ All other cars, all other locations, Classic / Long / Marathon lengths, reverse 
    textures. Check the real AAB size first.
 2. Store listing: say clearly what the free game contains and that one purchase unlocks the rest. Content rating, data safety
    (no personal data collected), privacy policy.
+
+## Download size (Google Play limit: 200 MB base download)
+
+- Release AAB measured 1.0.180: 278 MB (a 64-bit phone downloads about 250 MB).
+- 1.0.181: colour textures and UI images are imported as lossy WebP (quality 0.8) instead of lossless. AAB 235 MB, a 64-bit phone downloads about 208 MB.
+- Kept lossless on purpose: `*_detail`, `*_finish`, `relief_*`, `surf_*` and anything with "normal" in the name. These are packed data maps, and lossy
+  compression smears their saturated colour edges. Do not switch them to lossy.
+- Next options if still over: lower the voice-pack bitrate (44 MB of ogg), halve the `ultra` data maps, or Play Asset Delivery.

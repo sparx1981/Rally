@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/bauxite.jpg-77b2eb2793dab8d259b836a2d19b3c0a.
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/meadow_marathon.jpg-ac89c0b79406145c195724489
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

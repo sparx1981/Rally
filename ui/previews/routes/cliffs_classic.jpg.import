@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/cliffs_classic.jpg-c07a9f684e478610fe569c0b89
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
