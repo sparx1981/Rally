@@ -1985,7 +1985,6 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var concept := style.begins_with("concept_")
 	var dash_z := minf(head.z + 0.55, float(P["cab_f"]) - 0.20)
 	var trip_display: Label3D
-	var mirror_at := Vector3(INF, INF, INF)   # where the interior mirror glass sits (the Real rear-view picture goes here)
 	var flick_pivot: Node3D
 	var dash_shade := Color("#3a3430")
 	var dash: Array = [0.0, 0, "#13232b", "#262c32"] if style.begins_with("concept_") else DASHBOARDS.get(style, DASHBOARDS["evo"])
@@ -2093,7 +2092,6 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		b.box(mirror + Vector3.UP * 0.035, Vector3(0.022, 0.075, 0.026), I, dark)
 		b.box(mirror, Vector3(0.21, 0.056, 0.03), I, dark)
 		b.box(mirror + Vector3.FORWARD * 0.018, Vector3(0.19, 0.042, 0.007), I, Color("#8498a1"))
-		mirror_at = mirror + Vector3.FORWARD * 0.0225
 		for vside: float in [-0.36, 0.36]:
 			var vent := Vector3(W * vside, top_y + 0.035, dash_z - 0.136)
 			b.box(vent, Vector3(0.115, 0.065, 0.018), I, dark.darkened(0.4))
@@ -2651,4 +2649,4 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var st: Vector2 = _cabin_outline(P, top_y)[2]
 		var hxs: float = (W * 0.84) * 0.5 - 0.015
 		screen = {"sides": side_panes, "canopy": concept, "o": Vector3(-hxs, sb.y, sb.x), "ex": Vector3(2.0 * hxs, 0, 0), "ey": Vector3(0, st.y - sb.y, st.x - sb.x), "head": head}
-	return {"displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "glow_cols": glow_cols, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "flick": flick_pivot, "flick_at": Vector3(-0.15, top_y + 0.02, dash_z - 0.155), "light_at": Vector3(0.06, top_y + 0.03, dash_z - 0.155), "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout, "mirror_at": mirror_at}
+	return {"displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "glow_cols": glow_cols, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "flick": flick_pivot, "flick_at": Vector3(-0.15, top_y + 0.02, dash_z - 0.155), "light_at": Vector3(0.06, top_y + 0.03, dash_z - 0.155), "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}

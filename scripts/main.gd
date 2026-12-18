@@ -3846,9 +3846,6 @@ func _settings() -> void:
 			list.add_child(_choice("Mini map (circuits only)", ["Off", "Full", "Close"], Settings.minimap_mode(), func(i): Settings.set_value("hud_minimap", i)))
 			list.add_child(_note("Full shows the whole circuit. Close zooms in on the stretch of track around you."))
 			list.add_child(_choice("Stage progress (stages only)", ["Off", "On"], 1 if Settings.g("hud_progress") else 0, func(i): Settings.set_value("hud_progress", i == 1)))
-			list.add_child(_choice("Rear view mirror", RearMirror.VIEW_NAMES, int(Settings.g("mirror_view")), func(i): Settings.set_value("mirror_view", i)))
-			list.add_child(_note("Virtual is a small mirror panel on screen (cockpit and bonnet). Real shows the rear view in the car's own interior mirror (cockpit view only; the bonnet view uses the panel)."))
-			list.add_child(_choice("Rear view mirror quality", RearMirror.NAMES, int(Settings.g("mirror")) - 1, func(i): Settings.set_value("mirror", i + 1)))
 			list.add_child(_aligned_button("Replay the Joker explainer", func(): _joker_intro(func(): _settings())))
 		3:
 			list.add_child(_choice("Haptics", ["Off", "On"], 1 if Settings.g("haptics") else 0, func(i): Settings.set_value("haptics", i == 1)))
@@ -4387,8 +4384,6 @@ func _parse_args() -> void:
 			Settings.data["glow"] = a.substr(7) == "1"
 		elif a.begins_with("--popups="):
 			Settings.data["popups"] = a.substr(9) == "1"
-		elif a.begins_with("--mirror="):
-			Settings.data["mirror_view"] = int(a.substr(9))
 		elif a.begins_with("--camera="):
 			Settings.data["camera"] = int(a.substr(9))
 		elif a == "--notilt":

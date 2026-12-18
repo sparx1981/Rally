@@ -42,9 +42,9 @@ Read only the part of a big file you need (search first, then read a line range)
 
 - GL Compatibility on Android: positional light shadows are off on phones; the player's headlamp is the only
   shadowed local light (short 26 m reach). Fixed lamps: at most `Stage.FIXTURE_BUDGET` light the world at once.
-- Extra cameras (rear mirror, drone screens) re-draw the scene: give them a cull mask (`RearMirror.MIRROR_MASK`)
-  and no shadows. Layers: bit 16 ground, 17 small props/particles, 18 sun, 19 video screens, 20 skid depth,
-  22 mirror sun. Bits above 19 are invisible to normal cameras.
+- Extra cameras (the drone screens) re-draw the scene: give them a cull mask and no shadows. There is no rear-view mirror:
+  it was removed because its second render cost frame time; do not add it back. Layers (`RenderLayers`): bit 16 ground,
+  17 small props/particles, 18 sun, 19 video screens, 20 skid depth. Bits above 19 are invisible to normal cameras.
 - Prefer MultiMesh / one draw for repeated things, `visibility_range` for distance, glow quads instead of lights,
   and simplified shadow proxies for heavy shapes.
 - Heat throttles the phone after a few minutes (about 39-40 C battery): compare performance only with the

@@ -219,7 +219,7 @@ const CATALOG := [
 	{"key": "menus", "preset_pick": true, "group": "4 Performance", "name": "Menus and screens", "desc": "Measures frame rate on the title screen, car select (the turning 3D car), event type, stage list and settings. Every other test also reports how long the loading screen took and how smooth it was."},
 	{"key": "sweep", "staged": true, "preset_pick": true, "group": "4 Performance", "name": "Feature sweep (pick a stage or all)", "desc": "The same 30 seconds at the start of the stage, repeated at the chosen preset with one feature changed each time (shadows, draw distance, glows, bloom, depth effects, particles, scenery and more). The fps change on each line shows where the big wins are. Choosing all stages runs a shorter list on every forward stage."},
 	{"key": "long", "staged": true, "group": "4 Performance", "name": "Long run (pick a stage or all)", "desc": "One long drive with the time of day and weather changing, logging fps, memory, graphics memory and node counts every 30 seconds. Shows memory that is not released and slowdowns that build up. A single stage runs 10 minutes (or until the stage ends); all stages runs 2.5 minutes on each forward stage."},
-	{"key": "cockpit", "staged": true, "preset_pick": true, "group": "4 Performance", "name": "Cockpit view cost (pick a stage or all)", "desc": "The cockpit camera with one cockpit feature switched off at a time (rear view mirror, windscreen effects, shadows, depth effects and more), plus the same scene in chase view. Shows what makes cockpit view slower."},
+	{"key": "cockpit", "staged": true, "preset_pick": true, "group": "4 Performance", "name": "Cockpit view cost (pick a stage or all)", "desc": "The cockpit camera with one cockpit feature switched off at a time (windscreen effects, shadows, depth effects and more), plus the same scene in chase view. Shows what makes cockpit view slower."},
 	{"key": "soak", "group": "4 Performance", "name": "Endurance: 4 long runs", "desc": "Four runs of three minutes each in cockpit and night views, to show memory growth, heat and slow leaks."},
 ]
 
@@ -446,8 +446,6 @@ const SWEEP_SHORT := [0, 1, 4, 5, 6, 7, 17, 23, 27, 28, 29, 30, 31, 32]
 const COCKPIT_CASES := [
 	["BASELINE cockpit", {}, 4],
 	["same scene, chase camera", {}, 0],
-	["no rear view mirror", {"mirror_view": 0}, 4],
-	["rear mirror Low quality", {"mirror": 1}, 4],
 	["no windscreen rain and dust", {"glass_fx": false}, 4],
 	["no shadows", {"shadows": 0}, 4],
 	["shadows Medium (one cascade)", {"shadows": 1}, 4],

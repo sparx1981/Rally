@@ -60,7 +60,6 @@ var _joker_state := {}   # car -> {run, prev}
 var _joker_hint_t := 0.0
 const JOKER_PENALTY := 15.0   # seconds added for finishing without taking the Joker (the lane itself costs about 2-10 s)
 var _hud_layer: CanvasLayer
-var _mirror: RearMirror
 var _clock := 0.0
 var _entrants: Array = []
 var sim_dt := 0.0        # test mode: fixed simulated frame time
@@ -284,8 +283,6 @@ func _make_hud() -> void:
 	_rain_lens = RainLens.new()
 	_rain_lens.visible = false
 	_hud_layer.add_child(_rain_lens)
-	_mirror = RearMirror.new()
-	_hud_layer.add_child(_mirror)
 	touch = TouchControls.new()
 	_hud_layer.add_child(touch)
 	touch.visible = touch.should_show()
@@ -492,9 +489,6 @@ func _process(delta: float) -> void:
 	stage.set_bonnet(ChaseCamera.is_ground_level(vi))
 	player.set_ground_view(ChaseCamera.is_ground_level(vi))
 	player.mounted_view = ChaseCamera.is_mounted(vi)
-	if _mirror:
-		_mirror.car = player
-		_mirror.set_active(ChaseCamera.is_mounted(vi) and _intro_t < 0.0 and state != State.DONE, vi == ChaseCamera.COCKPIT)
 	if _cracks:
 		_cracks.visible = ChaseCamera.is_mounted(vi) and _intro_t < 0.0 and player.damage_level() >= 3
 		_cracks.set_level(player.damage_level())

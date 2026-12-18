@@ -751,7 +751,7 @@ func _pop_cards() -> void:
 		var side := 1.0 if (k + rng.randi() % 2) % 2 == 0 else -1.0
 		var kind := rng.randi() % 4
 		var pt := _at(s, side, rng.randf_range(2.6, 4.8))
-		if _in_keepout(pt.p):
+		if pt.blocked or _in_keepout(pt.p):
 			continue
 		var c: Color = palette[rng.randi() % palette.size()]
 		var c2: Color = palette[rng.randi() % palette.size()]
@@ -809,6 +809,17 @@ func _at(s: float, side: float, offset: float) -> Dictionary:
 			if not is_nan(bk.x):
 				reach = maxf(reach, bk.y if side > 0.0 else -bk.x)
 	var p: Vector2 = track.pts[i] + track.nrm[i] * side * (reach + offset)
+	var blocked := false
+	if offset < 3.0:
+		# Close trackside spots can fall on another stretch of road (the inside of a tight bend, or where the circuit crosses over
+		# itself). Use the other side if that is clear, otherwise flag the spot so the caller skips it.
+		var want := reach + offset * 0.5
+		if _in_keepout(p) or track.clearance(p) < want:
+			var q: Vector2 = track.pts[i] + track.nrm[i] * -side * (reach + offset)
+			if not _in_keepout(q) and track.clearance(q) >= want:
+				p = q
+			else:
+				blocked = true
 	if offset >= 3.0:
 		# Switchbacks put other stretches of road close by: move out until clear of every road and lane,
 		# trying the other side of the road as well; keep the clearest spot found.
@@ -829,7 +840,7 @@ func _at(s: float, side: float, offset: float) -> Dictionary:
 		p = best_p
 	# The ground now meets the road edge, so trackside props stand on it (a hair above the sunk terrain).
 	var y := (track.terrain.height(p) + 0.1) if track.terrain else track.elev[i]
-	return {"p": p, "y": y, "heading": track.heading_at(i), "i": i, "n": track.nrm[i]}
+	return {"p": p, "y": y, "heading": track.heading_at(i), "i": i, "n": track.nrm[i], "blocked": blocked}
 
 
 ## Circles that make a prop solid: along its local z axis, so the car hits it instead of driving through.
@@ -1126,6 +1137,8 @@ func _braking_boards_and_booths(b: PaperKit.Builder) -> void:
 				if s < 8.0:
 					continue
 				var pt := _at(s, outer, 1.6)
+				if pt.blocked:
+					continue
 				_pop(pt, PI, 0.8, 0.3, func(pb: PaperKit.Builder, xf: Transform3D) -> void:
 					pb.box(Vector3(0, 0.6, 0), Vector3(0.07, 1.2, 0.07), xf, Color("#6a4a32"))
 					pb.box(Vector3(0, 1.25, 0), Vector3(1.0, 0.6, 0.06), xf, Color("#f2f2ee"))
@@ -1144,6 +1157,8 @@ func _braking_boards_and_booths(b: PaperKit.Builder) -> void:
 		# Marshal booth with an LED flag panel at the exit of the bigger corners.
 		if absf(float(c.s1) - float(c.s0)) > 14.0 and booths < 9:
 			var pt := _at(float(c.s1) + 8.0, outer, 4.5)
+			if pt.blocked:
+				continue
 			var xf := _frame(pt)
 			var yellow_flag := booths % 2 == 0
 			var pv := _pop(pt, 0.0, 1.6, 0.55, func(pb: PaperKit.Builder, bx: Transform3D) -> void:
