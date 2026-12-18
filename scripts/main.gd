@@ -852,6 +852,10 @@ func _title() -> void:
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu.add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dust := TitleDust.new()   # faint dust at the car's wheels; follows the stretched backdrop
+	backdrop.add_child(dust)
+	backdrop.resized.connect(func(): TitleDust.fit(dust, backdrop.size))
+	TitleDust.fit(dust, backdrop.size)
 	var mc := MarginContainer.new()
 	mc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mc.add_theme_constant_override("margin_left", 48)

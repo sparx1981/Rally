@@ -1,0 +1,108 @@
+class_name TitleDust
+extends Control
+## A little life for the painted title screen: soft sand-coloured dust drifting up from both wheels and trailing behind the car, plus a
+## few grains flicking off the rear wheel. Laid out in the picture's own pixel space (1280 x 627, a downscale of ui/title_desert.jpg)
+## and stretched with the backdrop, so it stays on the wheels at any screen shape. The colours are sampled from the painting's own sand
+## and dust, and the puffs are faint so they blend with the dust that is already painted there.
+
+const ART := Vector2(1280.0, 627.0)
+const SAND_LIGHT := Color(0.86, 0.72, 0.52)   # the painted dust, a touch deeper so it shows on the pale sand
+const SAND_SHADE := Color(0.78, 0.60, 0.41)   # dust in the wheel tracks, a little darker
+const FRONT_WHEEL := Vector2(852.0, 586.0)
+const REAR_WHEEL := Vector2(1040.0, 530.0)
+const TRAIL := Vector2(1105.0, 522.0)
+
+var _soft: Texture2D
+var _grain: Texture2D
+
+
+func _ready() -> void:
+	size = ART
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pivot_offset = Vector2.ZERO
+	_soft = _disc(64, 0.0)
+	_grain = _disc(16, 0.55)
+	var n := 1.0 if Settings.fx_level() >= 1 else 0.5   # Low graphics: half the puffs, same animation
+	_puff(FRONT_WHEEL, Vector2(1.0, -0.3), 0.27, SAND_SHADE, int(12 * n), 3.0, 0.9)
+	_puff(REAR_WHEEL, Vector2(1.0, -0.35), 0.26, SAND_LIGHT, int(14 * n), 3.4, 1.0)
+	_puff(TRAIL, Vector2(1.0, -0.22), 0.18, SAND_LIGHT, int(9 * n), 4.2, 1.5)
+	_grains(REAR_WHEEL + Vector2(6.0, -6.0), int(10 * n))
+
+
+## A round brush: solid to `hard` of the radius, then fading to nothing at the edge.
+func _disc(px: int, hard: float) -> Texture2D:
+	var gt := GradientTexture2D.new()
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = px
+	gt.height = px
+	var gr := Gradient.new()
+	gr.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+	gr.offsets = PackedFloat32Array([0.0, hard, 1.0])
+	gt.gradient = gr
+	return gt
+
+
+## Soft puffs that rise, widen and fade as they drift back from the car.
+func _puff(at: Vector2, dir: Vector2, alpha: float, col: Color, amount: int, life: float, size_k: float) -> void:
+	if amount <= 0:
+		return
+	var p := CPUParticles2D.new()
+	p.position = at
+	p.texture = _soft
+	p.amount = amount
+	p.lifetime = life
+	p.preprocess = life   # already in full swing when the screen appears
+	p.randomness = 0.6
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 10.0
+	p.direction = dir
+	p.spread = 24.0
+	p.gravity = Vector2(0.0, -4.0)
+	p.initial_velocity_min = 16.0
+	p.initial_velocity_max = 52.0
+	p.damping_min = 6.0
+	p.damping_max = 16.0
+	p.scale_amount_min = 0.3 * size_k
+	p.scale_amount_max = 0.62 * size_k
+	var grow := Curve.new()
+	grow.add_point(Vector2(0.0, 0.5))
+	grow.add_point(Vector2(1.0, 2.4))
+	p.scale_amount_curve = grow
+	var ramp := Gradient.new()
+	ramp.colors = PackedColorArray([Color(col, 0.0), Color(col, alpha), Color(col, alpha * 0.5), Color(col, 0.0)])
+	ramp.offsets = PackedFloat32Array([0.0, 0.2, 0.62, 1.0])
+	p.color_ramp = ramp
+	add_child(p)
+
+
+## A few small grains thrown off the rear wheel that arc and fall back.
+func _grains(at: Vector2, amount: int) -> void:
+	if amount <= 0:
+		return
+	var p := CPUParticles2D.new()
+	p.position = at
+	p.texture = _grain
+	p.amount = amount
+	p.lifetime = 1.3
+	p.preprocess = 1.3
+	p.randomness = 0.8
+	p.direction = Vector2(1.0, -0.8)
+	p.spread = 35.0
+	p.gravity = Vector2(0.0, 150.0)
+	p.initial_velocity_min = 40.0
+	p.initial_velocity_max = 110.0
+	p.scale_amount_min = 0.09
+	p.scale_amount_max = 0.2
+	var ramp := Gradient.new()
+	ramp.colors = PackedColorArray([Color(SAND_LIGHT, 0.0), Color(SAND_SHADE, 0.75), Color(SAND_SHADE, 0.6), Color(SAND_SHADE, 0.0)])
+	ramp.offsets = PackedFloat32Array([0.0, 0.1, 0.7, 1.0])
+	p.color_ramp = ramp
+	add_child(p)
+
+
+## Stretch the art-space layer over the backdrop the way the backdrop picture itself is stretched.
+static func fit(layer: Control, over: Vector2) -> void:
+	layer.scale = Vector2(over.x / ART.x, over.y / ART.y)
+	layer.position = Vector2.ZERO
