@@ -60,3 +60,10 @@ All other cars, all other locations, Classic / Long / Marathon lengths, reverse 
 - Kept lossless on purpose: `*_detail`, `*_finish`, `relief_*`, `surf_*` and anything with "normal" in the name. These are packed data maps, and lossy
   compression smears their saturated colour edges. Do not switch them to lossy.
 - Next options if still over: lower the voice-pack bitrate (44 MB of ogg), halve the `ultra` data maps, or Play Asset Delivery.
+
+## Release signing and the bundle
+
+- Play wants a signed `.aab`. Build it with `tools/export_release_aab.sh` (needs the three `GODOT_ANDROID_KEYSTORE_RELEASE_*` variables; see the script header).
+- The upload key (`paperrally-upload.keystore`, alias `paperrally-upload`) lives outside the repo. The owner keeps the file and its password in their own safe place. Never commit it.
+- Play App Signing keeps the real app key. If the upload key is lost, Play support can reset it.
+- Debug test APKs still use the debug key and are not for Play.
