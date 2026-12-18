@@ -209,7 +209,20 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 				full.append_array(cone)
 				for q in range(cone_l.size() - 2, 0, -1):
 					full.append(cone_l[q])
-				b.card(full, xf, pal["f_dark"] if not snow else pal["f_mid"], {"thick": 0.06, "edge": 0.0, "lip": 0.0})
+				b.card(full, xf, pal["f_dark"], {"thick": 0.06, "edge": 0.0, "lip": 0.0})
+				# The same lit layers (and snow caps) as the full-detail pine, as plain triangles: without them the tree changed
+				# colour, and lost its snow, at the moment it swapped to the full mesh.
+				for t in 3:
+					var y0 := h * (0.2 + t * 0.24)
+					var tw := w * (1.0 - t * 0.24)
+					var th := h * (0.4 - t * 0.04)
+					var lit := PackedVector2Array([Vector2(-tw * 0.4, y0 + th * 0.1), Vector2(tw * 0.28, y0 + th * 0.1), Vector2(-tw * 0.06, y0 + th * 0.8)])
+					for side in [1.0, -1.0]:
+						b.card(lit, xf * Transform3D(Basis(), Vector3(0, 0, 0.105 * side)), pal["f_mid"], {"thick": 0.03, "edge": 0.0, "lip": 0.0})
+					if snow:
+						var cap := PackedVector2Array([Vector2(-tw * 0.26, y0 + th * 0.58), Vector2(tw * 0.26, y0 + th * 0.58), Vector2(0, y0 + th)])
+						for side in [1.0, -1.0]:
+							b.card(cap, xf * Transform3D(Basis(), Vector3(0, 0, 0.14 * side)), Color("#f3f4f7"), {"thick": 0.03, "edge": 0.0, "lip": 0.0})
 			"tree", "birch":
 				b.card(PaperKit.rect(r * 0.16, h * 0.55), xf, pal["trunk"], {"thick": 0.06, "edge": 0.0, "lip": 0.0})
 				b.card(PaperKit.circle(r * 0.95, 0.0, h * 0.72, 9), xf, pal["f_mid"], {"thick": 0.06, "edge": 0.0, "lip": 0.0})
