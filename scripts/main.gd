@@ -1645,7 +1645,75 @@ func _autotest_shot(label: String) -> void:
 	img.save_jpg("user://autotest_shots/%s.jpg" % nm, 0.82)
 
 
+## A menu screen instead of a race: build it, let it settle, then watch frame times for sc.secs seconds.
+func _autotest_menu_scenario(sc: Dictionary) -> Dictionary:
+	Game.mode = Game.Mode.TIME_TRIAL
+	Game.stage_index = 0
+	Game.car_index = int(sc.get("car", 0))
+	Settings.data.merge({"fps": 0, "supersample": 1.0, "render_scale": 1.0, "season": 0, "show_fps": false, "debug_hud": false}, true)
+	Settings.apply_preset(str(sc.get("tier", "medium")))
+	Settings.scale_override = 1.0
+	Settings.apply()
+	match str(sc["screen"]):
+		"title": _title()
+		"car": _car_select()
+		"event": _event_type()
+		"stages": _stage_carousel(false)
+		"settings": _settings()
+	GameLog.event("TEST", "scenario: %s" % str(sc["label"]))
+	var res := {"label": sc["label"], "stage": 0, "result": "OK", "comparison": true}
+	var mem0 := Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
+	var temp0 := AutoTest.device_temp()
+	await get_tree().create_timer(3.0).timeout   # settle: shaders, fonts and the 3D preview
+	var frames: Array = []
+	var t_end := Time.get_ticks_msec() + int(sc["secs"]) * 1000
+	var prev := Time.get_ticks_usec()
+	var worst := 0.0
+	var hitches := 0
+	var draws := 0
+	var vram := 0.0
+	while Time.get_ticks_msec() < t_end and not _at_cancel:
+		await get_tree().process_frame
+		var cur := Time.get_ticks_usec()
+		var ms := float(cur - prev) / 1000.0
+		prev = cur
+		frames.append(ms)
+		worst = maxf(worst, ms)
+		if ms > 50.0:
+			hitches += 1
+		draws = maxi(draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+		vram = maxf(vram, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)
+	if frames.is_empty():
+		res["result"] = "STOPPED"
+		return res
+	var sorted := frames.duplicate()
+	sorted.sort()
+	var mean := 0.0
+	for m in frames:
+		mean += float(m)
+	mean /= float(frames.size())
+	res["fps"] = 1000.0 / maxf(mean, 0.001)
+	res["low1"] = 1000.0 / maxf(AutoTest.percentile(sorted, 0.99), 0.001)
+	res["worst"] = worst
+	res["hitches"] = hitches
+	res["mem0"] = mem0
+	res["mem1"] = Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
+	res["t0"] = temp0
+	res["t1"] = AutoTest.device_temp()
+	res["vram"] = vram
+	res["draws"] = draws
+	res["s"] = 0.0
+	res["flags"] = []
+	res["counts"] = GameLog.counts.duplicate()
+	GameLog.note("TEST", "menu done: %s fps=%d low1=%d worst=%dms" % [str(sc["label"]), int(res["fps"]), int(res["low1"]), int(worst)])
+	_title()
+	await get_tree().process_frame
+	return res
+
+
 func _autotest_scenario(sc: Dictionary) -> Dictionary:
+	if sc.has("screen"):
+		return await _autotest_menu_scenario(sc)
 	Game.mode = Game.Mode.RACE if int(sc.get("mode", 0)) == 2 else Game.Mode.TIME_TRIAL
 	Game.stage_index = int(sc["stage"])
 	Game.time_of_day = int(sc["tod"])
@@ -1671,7 +1739,23 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	if sc.has("opp"):
 		Settings.set_value("opponents", int(sc["opp"]))
 	_shot["autopilot"] = true
+	# Loading screen: how long it takes and how smooth it is (frame times sampled while _start_race runs).
+	var load_t0 := Time.get_ticks_msec()
+	var load_frames: Array = []
+	var load_prev := [Time.get_ticks_usec()]
+	var load_sampler := func():
+		var cur := Time.get_ticks_usec()
+		load_frames.append(float(cur - load_prev[0]) / 1000.0)
+		load_prev[0] = cur
+	get_tree().process_frame.connect(load_sampler)
 	await _start_race()
+	get_tree().process_frame.disconnect(load_sampler)
+	var load_ms := Time.get_ticks_msec() - load_t0
+	var load_sum := 0.0
+	var load_worst := 0.0
+	for lf in load_frames:
+		load_sum += float(lf)
+		load_worst = maxf(load_worst, float(lf))
 	_shot.erase("autopilot")
 	GameLog.event("TEST", "scenario: %s" % str(sc["label"]))
 	if sc.has("at"):
@@ -1689,7 +1773,10 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	var next_bump := float(sc.get("bump", 0))
 	var stuck_events := 0
 	GameLog.note("TEST", "scenario start: %s (stage %d, %d s)" % [str(sc["label"]), int(sc["stage"]), int(sc["secs"])])
-	var res := {"label": sc["label"], "stage": sc["stage"], "result": "OK"}
+	var res := {"label": sc["label"], "stage": sc["stage"], "result": "OK", "load_ms": load_ms,
+		"load_fps": 1000.0 * float(load_frames.size()) / maxf(load_sum, 1.0), "load_worst": load_worst,
+		"cap_asked": int(Settings.g("fps")), "pace_drops": 0}
+	var pace0: int = governor.pace_drops if governor != null else 0
 	var comparison := bool(sc.get("comparison", false))
 	if comparison:
 		res.merge({"stage_id": race.stage.def.id, "weather": race.stage.def.weather, "camera": race.camera.view_index(),
@@ -1803,6 +1890,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		mean += float(m)
 	mean = mean / maxf(1.0, float(frames.size()))
 	res["fps"] = 1000.0 / maxf(mean, 0.001)
+	res["pace_drops"] = (governor.pace_drops - pace0) if governor != null else 0
 	if comparison:
 		if sc.get("damage_test",false):
 			res.damage_hits = damage_samples
@@ -3674,6 +3762,7 @@ func _settings() -> void:
 			list.add_child(_choice("Tilt-shift lens blur", ["Off", "Low", "High"], int(Settings.g("tilt_shift")), func(i): Settings.set_value("tilt_shift", i)))
 			list.add_child(_choice("Anti-aliasing (MSAA)", ["Off", "2x", "4x"], int(Settings.g("msaa")), func(i): Settings.set_value("msaa", i)))
 			list.add_child(_slider("Scenery density", 0.3, 1.0, 0.05, float(Settings.g("density")), func(v): Settings.set_value("density", v), "%d%%", 100.0))
+			_next_race_note(list)
 			list.add_child(_slider("Draw distance", 60.0, 160.0, 10.0, float(Settings.g("draw_distance")), func(v): Settings.set_value("draw_distance", v), "%d m", 1.0))
 			list.add_child(_slider("Weather particles", 0.2, 1.0, 0.1, float(Settings.g("particles")), func(v): Settings.set_value("particles", v), "%d%%", 100.0))
 			list.add_child(_choice("Paper fibre & grain detail", ["Off", "On"], 1 if Settings.g("paper_detail") else 0, func(i): Settings.set_value("paper_detail", i == 1)))
@@ -3687,12 +3776,15 @@ func _settings() -> void:
 			list.add_child(_choice("Film colour look", ["Off", "On"], 1 if Settings.g("film_look") else 0, func(i): Settings.set_value("film_look", i == 1)))
 			list.add_child(_choice("Car paint gloss (clear coat)", ["Off", "Subtle", "Full"], 0 if float(Settings.g("car_gloss")) < 0.2 else (1 if float(Settings.g("car_gloss")) < 0.75 else 2), func(i): Settings.set_value("car_gloss", [0.0, 0.5, 1.0][i])))
 			list.add_child(_choice("Season (foliage)", ["Stage default", "Green summer", "Autumn", "Winter (snow)", "Spring (blossom)"], int(Settings.g("season")), func(i): Settings.set_value("season", i)))
+			_next_race_note(list)
 			list.add_child(_slider("Cockpit field of view", 58, 90, 1, float(Settings.g("cockpit_fov")), func(v): Settings.set_value("cockpit_fov", v), "%d°", 1.0))
 			list.add_child(_choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
 			list.add_child(_choice("Visual car damage (bodywork)", ["Off", "On"], 1 if Settings.g("visual_damage") else 0, func(i): Settings.set_value("visual_damage", i == 1)))
 			list.add_child(_choice("Windscreen rain & dust", ["Off", "On"], 1 if Settings.g("glass_fx") else 0, func(i): Settings.set_value("glass_fx", i == 1)))
+			_next_race_note(list)
 			list.add_child(_choice("Backlit paper", ["Off", "On"], 1 if Settings.g("backlit") else 0, func(i): Settings.set_value("backlit", i == 1)))
 			list.add_child(_choice("Drifting dust and pollen", ["Off", "On"], 1 if Settings.g("motes") else 0, func(i): Settings.set_value("motes", i == 1)))
+			_next_race_note(list)
 			list.add_child(_choice("Light glow (night)", ["Off", "On"], 1 if Settings.g("light_halos") else 0, func(i): Settings.set_value("light_halos", i == 1)))
 			list.add_child(_choice("Drone camera on video screens", ["Off", "On"], 1 if Settings.g("drone_screen") else 0, func(i): Settings.set_value("drone_screen", i == 1)))
 			list.add_child(_aligned_button("Default (reset graphics)", func():
@@ -3852,6 +3944,16 @@ func _section(t: String) -> Label:
 	l.custom_minimum_size.y = 52
 	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	return l
+
+
+## A small line under a setting that only takes effect when the next stage or race loads.
+func _next_race_note(list: Control) -> void:
+	var l := Label.new()
+	l.text = "Applies from the next race."
+	l.add_theme_font_override("font", PaperCraft.font("body", 500, true))
+	l.add_theme_font_size_override("font_size", 16)
+	l.add_theme_color_override("font_color", Color("#7a6248"))
+	list.add_child(l)
 
 
 func _note(t: String) -> Label:

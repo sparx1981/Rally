@@ -7,7 +7,7 @@ extends RefCounted
 const STATE_PATH := "user://autotest.json"
 const REPORT_PATH := "user://autotest_report.txt"
 
-# stage: index into Catalog.stages(); cam: 0 chase, 1 low, 2 far, 3 bonnet, 4 cockpit; tod: -1 stage default;
+# stage: index into Catalog.stages(); cam: 0 chase, 1 low, 2 far, 3 bonnet, 4 cockpit, 5 close chase; tod: -1 stage default;
 # wx: -1 stage weather, 0..2 override; moves: time-of-day journey; secs: seconds of driving.
 const FULL := [
 	{"label": "Meadow Run, chase", "stage": 0, "cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 25},
@@ -24,6 +24,7 @@ const FULL := [
 	{"label": "Baltic Concrete, tyre chicane", "stage": 53, "cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 30, "at": 120.0},
 	{"label": "Meadow Run, weather turns to rain", "stage": 0, "cam": 4, "tod": -1, "wx": 0, "moves": false, "secs": 60, "turn": true},
 	{"label": "Harbour coast, dusk, time moves", "stage": 20, "cam": 0, "tod": -1, "wx": -1, "moves": true, "secs": 35},
+	{"label": "Meadow Run, close chase", "stage": 0, "cam": 5, "tod": -1, "wx": -1, "moves": false, "secs": 25},
 ]
 
 const QUICK := [0, 4, 8, 9]   # indices into FULL
@@ -99,7 +100,7 @@ static func variety(count: int, only := "") -> Array:
 		var rx: bool = sd.has("rx")
 		var sc := {
 			"stage": int(stages[k % s_i]), "car": int(cars[k % c_i]),
-			"cam": (k * 2 + 1) % 5, "tod": int(tods[(k * 3 + 1) % tods.size()]), "wx": int(wxs[(k + k / 4) % wxs.size()]),
+			"cam": (k * 5 + 1) % 6, "tod": int(tods[(k * 3 + 1) % tods.size()]), "wx": int(wxs[(k + k / 4) % wxs.size()]),
 			"moves": k % 4 == 3, "secs": 45, "glass": true,
 			"mode": 2 if (rx or k % 3 == 0) else 0, "opp": 3 if (rx or k % 3 == 0) else 0,
 			"bump": 9 if k % 2 == 0 else 0, "hazard": k % 3 == 1, "turn": k % 5 == 2,
@@ -203,7 +204,7 @@ static func hunt3() -> Array:
 
 const CATALOG := [
 	{"key": "quick", "hidden": true, "group": "1 Quick checks", "name": "Quick check (4 runs)", "desc": "Four short runs: a chase-view dash, the rainy covered bridge, a rallycross circuit and a tyre chicane. A fast check after an update."},
-	{"key": "full", "hidden": true, "group": "1 Quick checks", "name": "Full check (13 runs)", "desc": "Thirteen fixed scenarios across dry, rain, snow, night, cockpit and bonnet views, the gorge bridges and both tyre chicanes."},
+	{"key": "full", "hidden": true, "group": "1 Quick checks", "name": "Full check (14 runs)", "desc": "Fourteen fixed scenarios across dry, rain, snow, night, and all six camera views (including close chase), the gorge bridges and both tyre chicanes."},
 	{"key": "mixrev", "hidden": true, "group": "2 Stability: run these", "name": "Stability: reverse stages (57)", "desc": "Every reversed stage and circuit once, each with a different car, weather, time of day and camera, with rivals and knocks. About 50 minutes."},
 	{"key": "mixfwd", "hidden": true, "group": "2 Stability: run these", "name": "Stability: forward stages (57)", "desc": "The same kind of mix as the reverse one but with forward stages only. Run both and compare the direction line at the end of the report."},
 	{"key": "mix", "hidden": true, "group": "2 Stability: run these", "name": "Stability: mixed 30", "desc": "Thirty runs that mix every stage, car, weather, time of day and camera, forward and reversed, with rivals, forced knocks against walls and hazard starts."},
@@ -214,6 +215,8 @@ const CATALOG := [
 	{"key": "tiers", "group": "4 Performance", "name": "Compare Low, Medium, High, Ultra", "desc": "Seven scenarios (including the dusk snow forest cockpit stage) plus matched body damage off/on runs at every preset. Includes dry and wet runs on the same route, night snow and stadium racing. Send the exported log from each device."},
 	{"key": "cost", "group": "4 Performance", "name": "Where does the time go? (rain scene)", "desc": "The slow dusk rain cockpit scene at High, thirteen runs, each with one thing switched off (shadows, windscreen rain, glows, scenery, particles, anti-aliasing and more). Shows which one costs the most frame rate."},
 	{"key": "resscale", "preset_pick": true, "group": "4 Performance", "name": "Resolution scale test", "desc": "Day chase (dry) and dusk cockpit (rain), each at 100, 90, 80, 70, 60 and 50% resolution scale on the chosen preset. Shows how much speed each step buys on this device. If the game crashes at a low scale, reopen it: the line is marked CRASH and the test carries on."},
+	{"key": "fpscap", "preset_pick": true, "group": "4 Performance", "name": "Frame rate cap test (60, 90, 120, match display)", "desc": "Day chase and dusk cockpit (rain) at each frame-rate cap on the chosen preset. Shows the frame rate actually reached at each cap, and how many times the game dropped your cap to 60 because it could not keep up. Run it on a 90 or 120 Hz screen."},
+	{"key": "menus", "preset_pick": true, "group": "4 Performance", "name": "Menus and screens", "desc": "Measures frame rate on the title screen, car select (the turning 3D car), event type, stage list and settings. Every other test also reports how long the loading screen took and how smooth it was."},
 	{"key": "sweep", "staged": true, "preset_pick": true, "group": "4 Performance", "name": "Feature sweep (pick a stage or all)", "desc": "The same 30 seconds at the start of the stage, repeated at the chosen preset with one feature changed each time (shadows, draw distance, glows, bloom, depth effects, particles, scenery and more). The fps change on each line shows where the big wins are. Choosing all stages runs a shorter list on every forward stage."},
 	{"key": "long", "staged": true, "group": "4 Performance", "name": "Long run (pick a stage or all)", "desc": "One long drive with the time of day and weather changing, logging fps, memory, graphics memory and node counts every 30 seconds. Shows memory that is not released and slowdowns that build up. A single stage runs 10 minutes (or until the stage ends); all stages runs 2.5 minutes on each forward stage."},
 	{"key": "cockpit", "staged": true, "preset_pick": true, "group": "4 Performance", "name": "Cockpit view cost (pick a stage or all)", "desc": "The cockpit camera with one cockpit feature switched off at a time (rear view mirror, windscreen effects, shadows, depth effects and more), plus the same scene in chase view. Shows what makes cockpit view slower."},
@@ -511,6 +514,42 @@ static func resscale(tier: String) -> Array:
 	return out
 
 
+## Frame-rate caps: each cap on the same two scenes. The "cap" in the label is what the player asked for.
+static func fpscap(tier: String) -> Array:
+	var n := Catalog.stages().size()
+	var scenes := [
+		["day chase, dry", 0, {"cam": 0, "tod": 0, "wx": 0}],
+		["dusk cockpit, rain", 17, {"cam": 4, "tod": 1, "wx": 1}],
+	]
+	var out: Array = []
+	for sc_def: Array in scenes:
+		var first := true
+		for cap: int in [60, 90, 120, 0]:
+			var sc := {"cam": 0, "tod": -1, "wx": -1, "moves": false, "secs": 30, "glass": true, "mode": 0, "opp": 0, "bump": 0, "hazard": false,
+				"car": 11, "tier": tier, "comparison": true, "cool": 30, "stage": mini(int(sc_def[1]), n - 1), "set": {"fps": cap}}
+			for k: String in (sc_def[2] as Dictionary):
+				sc[k] = (sc_def[2] as Dictionary)[k]
+			if first:
+				var warm := sc.duplicate(true)
+				warm["secs"] = 20
+				warm["cool"] = 10
+				warm["label"] = "WARM-UP %s | ignore this line" % sc_def[0]
+				out.append(warm)
+				first = false
+			sc["label"] = "CAP %-6s %-13s | %s" % [tier.to_upper(), "match display" if cap == 0 else "%d fps" % cap, sc_def[0]]
+			out.append(sc)
+	return out
+
+
+## Menu screens (no race): "screen" picks which one is built and watched.
+static func menus(tier: String) -> Array:
+	var out: Array = []
+	for scr: Array in [["title", "Title screen"], ["car", "Car select (turning 3D car)"], ["event", "Event type"], ["stages", "Stage list"], ["settings", "Settings"]]:
+		out.append({"screen": scr[0], "secs": 12, "tier": tier, "comparison": true, "stage": 0, "cam": 0, "tod": -1, "wx": -1, "car": 11,
+			"label": "MENU %-6s | %s" % [tier.to_upper(), scr[1]]})
+	return out
+
+
 ## "sweep:17" runs one stage, "sweep:all" every forward stage with the shorter list; ":low" etc. picks the preset.
 static func staged(kind: String, which: String, tier := "ultra") -> Array:
 	var n := Catalog.stages().size()
@@ -551,6 +590,10 @@ static func suite(name: String) -> Array:
 		parts.remove_at(parts.size() - 1)
 	if parts[0] == "resscale":
 		return resscale(tier)
+	if parts[0] == "fpscap":
+		return fpscap(tier)
+	if parts[0] == "menus":
+		return menus(tier)
 	for kind in ["sweep", "long", "cockpit"]:
 		if parts[0] == kind:
 			return staged(kind, str(parts[1]) if parts.size() > 1 else "17", tier)
@@ -768,6 +811,10 @@ static func format_report(st: Dictionary) -> String:
 			lines.append("%-6s %-92s fps %3d  1%%low %3d  worst %4d ms  hitches %2d  mem %3d->%3d  vram %3d  draws %4d  s=%d  impacts=%d bumps=%d resets=%d stuck=%d" % [
 				str(r["result"]), str(r["label"]).left(92), int(r["fps"]), int(r["low1"]), int(r["worst"]), int(r["hitches"]), int(r["mem0"]), int(r["mem1"]), int(r["vram"]), int(r["draws"]), int(r["s"]),
 				int(counts.get("IMPACT", 0)), int(counts.get("BUMP", 0)), int(counts.get("RESET", 0)), int(r.get("stuck_events", 0))] + "  " + temp_text(r.get("t0", {}), r.get("t1", {})) + ("  cooled %ds" % int(r["cooled_s"]) if r.has("cooled_s") else ""))
+			if r.has("load_ms"):
+				lines.append("       loading screen: %.1f s, %d fps average while loading, worst frame %d ms" % [float(r["load_ms"]) / 1000.0, int(r.get("load_fps", 0)), int(r.get("load_worst", 0))])
+			if r.has("pace_drops") and (int(r["pace_drops"]) > 0 or str(r["label"]).begins_with("CAP ")):
+				lines.append("       frame cap asked: %s, running at %d fps; the game dropped it to 60 %d time(s)" % [("match display" if int(r["cap_asked"]) == 0 else str(r["cap_asked"])), int(r["fps"]), int(r["pace_drops"])])
 			for fl in r.get("flags", []):
 				lines.append("       ! " + str(fl))
 			var trend: Array = r.get("trend", [])

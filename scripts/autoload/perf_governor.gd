@@ -18,6 +18,10 @@ signal benchmark_progress(fraction: float)
 signal benchmark_done(result: Dictionary)
 
 
+## How many times the pace guard has dropped the cap to 60 this run (the automatic tests report it).
+var pace_drops := 0
+
+
 func is_benchmarking() -> bool:
 	return _bench_running
 
@@ -65,6 +69,7 @@ func _pace_guard(delta: float) -> void:
 		if _pace_n > 20 and float(_pace_bad) / float(_pace_n) > 0.12:
 			_pace_user_cap = cap
 			_pace_locked_until = now + 45.0
+			pace_drops += 1
 			Engine.max_fps = 60
 		_pace_n = 0
 		_pace_bad = 0
