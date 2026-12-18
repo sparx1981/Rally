@@ -66,11 +66,11 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 	_control_tower(b)
 	_floodlights(b)
 	if not d.has("rx"):
-		_arena_marshals(b)
+		_group(_arena_marshals)
 	else:
 		var rx: Dictionary = d.rx
 		_start_gantry(b)
-		_paddock(b)
+		_group(_paddock)
 		_braking_boards_and_booths(b)
 		_tyre_chicanes(b)
 		_flags()
@@ -85,15 +85,17 @@ func build(t: Track, d: Dictionary, mat: Material, is_dark: bool) -> void:
 			_stadium_bowl()
 		for band: Array in ([] if rx.get("stadium", false) else rx.get("bank", [])):
 			if float(band[2]) > 0.05:
-				_bleachers(b, (float(band[0]) + float(band[1])) * 0.5 * t.length)
+				var bleacher_s := (float(band[0]) + float(band[1])) * 0.5 * t.length
+				_group(func(gb: PaperKit.Builder): _bleachers(gb, bleacher_s))
 		match str(rx.kit):
 			"D":
-				_containers(b)
-				_monument_arch(b, float(rx.get("arch", 0.2)) * t.length)
+				_group(_containers)
+				var arch_s := float(rx.get("arch", 0.2)) * t.length
+				_group(func(gb: PaperKit.Builder): _monument_arch(gb, arch_s))
 			"A":
-				_campervans(b)
+				_group(_campervans)
 			"C":
-				_mining_relics(b)
+				_group(_mining_relics)
 	var mi := MeshInstance3D.new()
 	mi.mesh = b.mesh()
 	mi.material_override = material
@@ -625,6 +627,44 @@ func _pop(pt: Dictionary, yaw_extra: float, r: float, size: float, fn: Callable,
 	var holder := Node3D.new()
 	holder.add_child(mi)
 	return _pop_node(holder, xf, r, size, soft)
+
+
+## Draws a group of buildings with `fn(builder)` and, with pop-ups on, hinges it so it unfolds like the scenery as the car nears.
+## A group spread over a long stretch of track stays static, since one hinge could not unfold its far end in time.
+const GROUP_MAX := 60.0
+
+
+func _group(fn: Callable) -> void:
+	if not _use_popups:
+		fn.call(_main_b)
+		return
+	_pop_seed += 1
+	var pb := PaperKit.Builder.new(_pop_seed)
+	fn.call(pb)
+	if pb.v.is_empty():
+		return
+	var lo := Vector3(INF, INF, INF)
+	var hi := Vector3(-INF, -INF, -INF)
+	for q in pb.v:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	var mi := MeshInstance3D.new()
+	mi.mesh = pb.mesh()
+	mi.material_override = material
+	if hi.x - lo.x > GROUP_MAX or hi.z - lo.z > GROUP_MAX:
+		add_child(mi)
+		return
+	var at := Vector2((lo.x + hi.x) * 0.5, (lo.z + hi.z) * 0.5)
+	var near: Vector2 = track.pts[track.nearest_global(at)]
+	var out := (at - near).normalized()
+	if out == Vector2.ZERO:
+		out = Vector2.RIGHT
+	var yaw := atan2(out.x, out.y)
+	var holder := Node3D.new()
+	holder.add_child(mi)
+	mi.position = Vector3(-at.x, -lo.y, -at.y).rotated(Vector3.UP, -yaw)
+	mi.rotation.y = -yaw
+	_pop_node(holder, Transform3D(Basis(Vector3.UP, yaw), Vector3(at.x, lo.y, at.y)), 0.0, 0.7, false)
 
 
 ## Hinges an already-built node at `xf` so it unfolds like the pieces made by `_pop`.
