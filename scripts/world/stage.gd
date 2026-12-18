@@ -616,11 +616,12 @@ const LAMP_FADE_TIME := 0.4
 func _lamp_fade_step(dt: float) -> void:
 	if _lamp_fades.is_empty():
 		return
-	for l: Light3D in _lamp_fades.keys():
-		if not is_instance_valid(l):
-			_lamp_fades.erase(l)
+	for key: Variant in _lamp_fades.keys():
+		if not is_instance_valid(key):
+			_lamp_fades.erase(key)   # the stage was rebuilt and this lamp freed
 			continue
-		var f: Array = _lamp_fades[l]
+		var l := key as Light3D
+		var f: Array = _lamp_fades[key]
 		f[1] = float(f[1]) + dt / LAMP_FADE_TIME
 		var k := clampf(float(f[1]), 0.0, 1.0)
 		var up := bool(f[2])
@@ -629,7 +630,7 @@ func _lamp_fade_step(dt: float) -> void:
 			if not up:
 				l.light_cull_mask = 0
 				l.light_energy = float(f[0])
-			_lamp_fades.erase(l)
+			_lamp_fades.erase(key)
 
 
 ## Fixed local lights fade out beyond the racing camera. Only nearby lights
@@ -2972,8 +2973,8 @@ func _rail_fence(b: PaperKit.Builder, p0: Vector2, p1: Vector2, y0: float, y1: f
 		var lean := Basis(Vector3.FORWARD, rng.randf_range(-0.03, 0.03))
 		var pt := frame * Transform3D(lean, Vector3(0, 0.55, 0))
 		var wcol: Color = woods[rng.randi_range(0, 3)] if style != 2 else Color("#8a7458")
-		var pw: float = [0.16, 0.10, 0.08, 0.17, 0.13][style]
-		var ph: float = [1.30, 1.15, 1.12, 1.35, 1.2][style]
+		var pw: float = [0.16, 0.10, 0.08, 0.17, 0.13][mini(style, 4)]
+		var ph: float = [1.30, 1.15, 1.12, 1.35, 1.2][mini(style, 4)]
 		if style == 4:
 			pt = frame * Transform3D(Basis(Vector3.FORWARD, rng.randf_range(-0.10, 0.10)) * Basis(Vector3.UP, rng.randf_range(-0.2, 0.2)), Vector3(0, 0.55, 0))
 			ph += rng.randf_range(-0.12, 0.1)
