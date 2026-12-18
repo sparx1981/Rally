@@ -186,8 +186,9 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 		# Buildings keep their own walls, roof and colours: only the small trim is dropped, so the swap is hard to spot.
 		return area_lod(info["mesh"], 0.05)
 	if kind in ["rock", "logs"]:
-		# Keep the real shape (it was a plain box, which showed as a cube from the high camera); just drop the small detail.
-		return area_lod(info["mesh"], 0.04)
+		# Keep the real shape (it was a plain box, which showed as a cube from the high camera). The threshold is low enough to
+		# keep the dark cut edges of a rock and the ring on each log end, which is what the eye notices when it swaps.
+		return area_lod(info["mesh"], 0.006 if kind == "logs" else 0.004)
 	if not kind in ["pine", "pine_snow", "tree", "birch", "bush", "house", "barn", "cabin"]:
 		return null
 	var b := PaperKit.Builder.new(5)
@@ -230,8 +231,10 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 				var cy: float = float(info.get("crown_y", h * 0.7))
 				var bir := kind == "birch"
 				var sq := 1.35 if bir else 1.0
-				var c_base: Color = pal["f_mid"] if bir else (Color(pal["blossom"]).lightened(0.05) if pal.has("blossom") else pal["f_dark"])
-				var c_lit: Color = pal["f_light"] if bir else (pal["blossom"] if pal.has("blossom") else pal["f_mid"])
+				# Spring blossom is rolled per tree, so the far copy follows that roll instead of the season.
+				var in_bloom := not bir and bool(info.get("blossom", false))
+				var c_base: Color = pal["f_mid"] if bir else (Color(pal["blossom"]).lightened(0.05) if in_bloom else pal["f_dark"])
+				var c_lit: Color = pal["f_light"] if bir else (pal["blossom"] if in_bloom else pal["f_mid"])
 				b.card(PaperKit.rect(cr * (0.3 if bir else 0.28), cy + cr * (0.4 if bir else 0.2)), xf, pal["trunk"], {"thick": 0.06, "edge": 0.0, "lip": 0.0})
 				b.card(PaperKit.blob(cr, 0.0, cy, 6 if bir else 7, 0.11, 5 + k, 14, sq), xf, c_base, {"thick": 0.06, "edge": 0.0, "lip": 0.0})
 				var lit := PaperKit.blob(cr * 0.6, -cr * 0.18, cy + cr * (0.3 if bir else 0.2), 5, 0.12, 9 + k, 10, 1.3 if bir else 1.0)
@@ -396,6 +399,7 @@ static func tree(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var piece := _out(b, r * 0.25 + 0.3, true, h, 0.5)
 	piece["crown_r"] = r
 	piece["crown_y"] = cy
+	piece["blossom"] = blossom
 	if not blossom:
 		piece.fruit = dot_c
 	return piece
