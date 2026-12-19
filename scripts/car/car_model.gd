@@ -1831,10 +1831,43 @@ static func nose_builder(source: Array, scuttle: float) -> PaperKit.Builder:
 
 
 ## The skinned cockpit mesh is posed against wheel and lever targets in cockpit coordinates.
-static func _build_rig(root: Node3D, head: Vector3, rim_r: float, mat: Material) -> Dictionary:
+# Shared folded gauntlet. The raised binding covers the join between the skinned hand and sleeve.
+static func _driver_cuff() -> ArrayMesh:
+	var b := PaperKit.Builder.new(61)
+	var binding := Color("#243139")
+	var piping := Color("#e4d8b9")
+	var fabric := Color("#375152")
+	var colors := [binding, piping, binding, fabric, binding, piping, binding]
+	var profile := [Vector2(-.006, .025), Vector2(.001, .030), Vector2(.004, .030),
+		Vector2(.007, .031), Vector2(.024, .032), Vector2(.026, .033), Vector2(.028, .033), Vector2(.034, .025)]
+	for i in 14:
+		var u := Vector3.RIGHT.rotated(Vector3.BACK, TAU * i / 14.0)
+		var v := Vector3.RIGHT.rotated(Vector3.BACK, TAU * (i + 1) / 14.0)
+		for j in colors.size():
+			var a: Vector2 = profile[j]
+			var z: Vector2 = profile[j + 1]
+			Coachwork.panel(b, u * a.y + Vector3.BACK * a.x, v * a.y + Vector3.BACK * a.x,
+				v * z.y + Vector3.BACK * z.x, u * z.y + Vector3.BACK * z.x, u + v, colors[j])
+	return b.mesh()
+
+
+static func _build_rig(root: Node3D, head: Vector3, rim_r: float, thickness: float, mat: Material) -> Dictionary:
 	var arms := (load("res://assets/props/cockpit_arms.glb") as PackedScene).instantiate() as Node3D
 	root.add_child(arms)
 	var skeleton := arms.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	# Keep the imported weave and leather maps sharp when seen along the forearm.
+	for node: Node in arms.find_children("*", "MeshInstance3D", true, false):
+		var skin := node as MeshInstance3D
+		for surface in skin.mesh.get_surface_count():
+			var source := skin.mesh.surface_get_material(surface) as StandardMaterial3D
+			if source == null:
+				continue
+			var detail := source.duplicate() as StandardMaterial3D
+			detail.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			detail.normal_scale = 1.35
+			detail.roughness = maxf(0.55, source.roughness - 0.10)
+			skin.set_surface_override_material(surface, detail)
+	var cuff_mesh := _driver_cuff()
 	var sides: Array[Dictionary] = []
 	for suffix in ["_l", "_r"]:
 		var side := 1.0 if suffix == "_l" else -1.0
@@ -1852,11 +1885,21 @@ static func _build_rig(root: Node3D, head: Vector3, rim_r: float, mat: Material)
 			for joint in [1, 2, 3]:
 				var bone := skeleton.find_bone("%s_0%d%s" % [finger, joint, suffix])
 				var pose := skeleton.get_bone_global_rest(bone).basis
-				var axis := pose.inverse() * pose.y.normalized().cross(palm).normalized()
+				# The thumb opposes the fingers. Its tip turns back toward the index
+				# finger rather than extending across the wheel opening.
+				var target := palm
+				if finger == "thumb" and joint > 1:
+					target = forward if joint == 2 else (index - rest.origin).normalized()
+				var axis := pose.inverse() * pose.y.normalized().cross(target).normalized()
 				var angle := [0.62, 0.98, 0.58][joint - 1] as float
-				fingers.append({"bone": bone, "axis": axis, "angle": angle * (0.44 if finger == "thumb" else 1.0),
+				fingers.append({"bone": bone, "axis": axis, "angle": angle * (0.55 if finger == "thumb" else 1.0),
 					"rest": skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()})
-		sides.append({"side": side, "upper": upper, "fore": fore, "hand": hand, "fingers": fingers,
+		var cuff := MeshInstance3D.new()
+		cuff.mesh = cuff_mesh
+		cuff.material_override = mat
+		cuff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(cuff)
+		sides.append({"side": side, "cuff": cuff, "upper": upper, "fore": fore, "hand": hand, "fingers": fingers,
 			"hand_frame": _palm_frame(forward, palm).inverse() * rest.basis,
 			"shoulder": Vector3(head.x + side * 0.19, head.y - 0.31, head.z - 0.12)})
 	var lever_pos := Vector3(head.x - 0.34, head.y - 0.62, head.z + 0.3)
@@ -1871,7 +1914,7 @@ static func _build_rig(root: Node3D, head: Vector3, rim_r: float, mat: Material)
 	brake.material_override = mat
 	brake.position = lever_pos + Vector3(-0.09, 0, -0.09)
 	root.add_child(brake)
-	return {"skeleton": skeleton, "sides": sides, "radius": rim_r, "lever_pos": lever_pos}
+	return {"skeleton": skeleton, "sides": sides, "thickness": thickness, "radius": rim_r, "lever_pos": lever_pos}
 
 
 static func _palm_frame(forward: Vector3, inward: Vector3) -> Basis:
@@ -1911,11 +1954,14 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k :
 		return
 	var skeleton: Skeleton3D = rig.skeleton
 	var radius: float = rig.radius
+	var thickness: float = rig.thickness
+	# A slim wooden rim needs a tighter grip than a padded competition rim.
+	var grip := inverse_lerp(0.020, 0.009, thickness)
 	for arm: Dictionary in rig.sides:
 		var side: float = arm.side
 		var radial := Vector3(side * cos(0.24), sin(0.24), 0.0)
 		var palm := wheel.transform * Transform3D(_palm_frame(Vector3.BACK, -radial),
-			radial * (radius + 0.027) + Vector3.FORWARD * 0.069)
+			radial * (radius + 0.030 - 0.007 * grip) + Vector3.FORWARD * 0.069)
 		var shift := lever_k if side < 0.0 else 0.0
 		if shift > 0.0:
 			var knob: Vector3 = rig.lever_pos + Vector3.UP * 0.224
@@ -1928,14 +1974,22 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k :
 		var shoulder: Vector3 = arm.shoulder
 		var link := palm.origin - shoulder
 		var forward := link.normalized()
-		var hint := Vector3(side * 0.7, -1.0, -0.15)
+		# Let the elbow follow a raised hand instead of folding the wrist sharply at lock.
+		var lift := smoothstep(0.0, radius, palm.origin.y - wheel.position.y)
+		var hint := Vector3(side * (0.7 + 0.35 * lift), -1.0 + 0.4 * lift, -0.15)
 		var plane := (hint - forward * hint.dot(forward)).normalized()
 		var elbow := shoulder + link * 0.48 + plane * sqrt(maxf(0.25 * 0.25 - link.length_squared() * 0.24, 0.022 * 0.022))
 		_pose_arm_segment(skeleton, arm.upper, arm.fore, shoulder, elbow)
 		_pose_arm_segment(skeleton, arm.fore, arm.hand, elbow, palm.origin)
+		var sleeve_dir := (elbow - palm.origin).normalized()
+		(arm.cuff as MeshInstance3D).transform = Transform3D(Basis.looking_at(-sleeve_dir, Vector3.UP), palm.origin)
 		palm.basis *= arm.hand_frame
 		skeleton.set_bone_global_pose_override(arm.hand, palm, 1.0, true)
-		var curl := 1.0 - 0.48 * sin(PI * maxf(shift, flick_k if side < 0.0 else 0.0))
+		var release := maxf(shift, flick_k if side < 0.0 else 0.0)
+		var curl := lerpf(1.07 + 0.13 * grip, 1.0, release) - 0.48 * sin(PI * release)
+		if release == 0.0 and arm.get("gripping", false):
+			continue
+		arm["gripping"] = release == 0.0
 		for finger: Dictionary in arm.fingers:
 			skeleton.set_bone_pose_rotation(finger.bone, finger.rest * Quaternion(finger.axis, finger.angle * curl))
 
@@ -2579,7 +2633,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		if concept:
 			kit.mount("Screen", Vector3(head.x, dial_y - .021, dash_z - .06))
 	kit.setup(wheel, mat)
-	var rig := _build_rig(root, head, rim_r, mat)
+	var rig := _build_rig(root, head, rim_r, thickness, mat)
 	var needle := Node3D.new()
 	needle.position = dial_pos + Vector3(0, 0, -0.012)
 	needle.rotation.x = -0.5

@@ -1844,7 +1844,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		if bool(sc.get("shot", false)) and not shot_done and now - t0 > int(sc.get("shot_at", 9000)):
 			shot_done = true
 			_autotest_shot(str(sc["label"]))
-		if not comparison and now - last_probe > 1500:
+		if not comparison and now - last_probe > 1500 and DisplayServer.get_name() != "headless":
 			last_probe = now
 			for pf in _autotest_probe(float(now - t0) / 1000.0):
 				seen[pf] = int(seen.get(pf, 0)) + 1

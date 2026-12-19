@@ -179,8 +179,7 @@ static func _crown(b: PaperKit.Builder, r: float, y: float, col: Color, col2: Co
 	b.card(PaperKit.blob(r * 0.6, -r * 0.15, r * 0.12, 5, 0.14, seed_v + 1, 18), lay * Transform3D(Basis(), Vector3(0, 0, 0.04)), col2, {"thick": 0.02, "edge": 0.03, "lip": 0.0})
 
 
-## A very cheap stand-in used beyond the near range: two crossed flat cards with the piece's outline and main
-## colours (a pine is about 5,700 triangles close up and about 40 here). Returns null for pieces with no far form.
+## Keep a plant's silhouette and paint when switching to its distant mesh.
 static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 	if kind in ["house", "barn", "cabin"] or kind in BUILDINGS:
 		# Buildings keep their own walls, roof and colours: only the small trim is dropped, so the swap is hard to spot.
@@ -189,7 +188,9 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 		# Keep the real shape (it was a plain box, which showed as a cube from the high camera). The threshold is low enough to
 		# keep the dark cut edges of a rock and the ring on each log end, which is what the eye notices when it swaps.
 		return area_lod(info["mesh"], 0.006 if kind == "logs" else 0.004)
-	if not kind in ["pine", "pine_snow", "tree", "birch", "bush", "house", "barn", "cabin"]:
+	if kind in ["tree", "bush"] and info.has("species"):
+		return PropLib.indexed_plant(str(info.species))
+	if kind not in ["pine", "pine_snow", "tree", "birch", "bush"]:
 		return null
 	var b := PaperKit.Builder.new(5)
 	var h: float = float(info.get("h", 5.0))
@@ -199,7 +200,8 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 		var xf := _y(k * PI * 0.5)
 		match kind:
 			"pine", "pine_snow":
-				var w := h * 0.5
+				var w := float(info.get("pine_width", h * 0.5))
+				xf *= Transform3D(Basis(Vector3.BACK, float(info.get("lean", 0.0))), Vector3.ZERO)
 				b.card(PaperKit.rect(w * 0.15, h * 0.3), xf, pal["trunk"], {"thick": 0.06, "edge": 0.0, "lip": 0.0})
 				var cone := PackedVector2Array([Vector2(-w * 0.5, h * 0.2), Vector2(w * 0.5, h * 0.2), Vector2(w * 0.3, h * 0.55), Vector2(w * 0.38, h * 0.55),
 					Vector2(w * 0.16, h * 0.82), Vector2(0, h)])
@@ -230,6 +232,7 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 				var cr: float = float(info.get("crown_r", r))
 				var cy: float = float(info.get("crown_y", h * 0.7))
 				var bir := kind == "birch"
+				xf = _y(k * PI * 0.5 + (0.2 if bir else 0.3))
 				var sq := 1.35 if bir else 1.0
 				# Spring blossom is rolled per tree, so the far copy follows that roll instead of the season.
 				var in_bloom := not bir and bool(info.get("blossom", false))
@@ -248,6 +251,7 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 					b.card(PaperKit.blob(cr * 0.5, -cr * 0.1, cr * 0.1, 5, 0.14, 22, 10), lay * Transform3D(Basis(), Vector3(0, 0, 0.05)), pal["f_light"] if bir else pal["f_mid"], {"thick": 0.02, "edge": 0.0, "lip": 0.0})
 			"bush":
 				var br: float = float(info.get("crown_r", r))
+				xf = _y(info["angles"][k])
 				var base := PaperKit.blob(br, 0.0, br * 0.55, 5, 0.14, 5 + k, 12, 0.75)
 				for i in base.size():
 					base[i].y = maxf(base[i].y, 0.0)
@@ -255,18 +259,6 @@ static func far_mesh(kind: String, pal: Dictionary, info: Dictionary) -> Mesh:
 				var blit := PaperKit.blob(br * 0.6, -br * 0.15, br * 0.7, 4, 0.14, 9 + k, 10, 0.75)
 				for side in [1.0, -1.0]:
 					b.card(blit, xf * Transform3D(Basis(), Vector3(0, 0, 0.09 * side)), pal["f_mid"], {"thick": 0.03, "edge": 0.0, "lip": 0.0})
-			"rock":
-				if k == 0:
-					b.box(Vector3(0, h * 0.5, 0), Vector3(r * 1.7, h, r * 1.5), Transform3D(Basis(Vector3.UP, 0.4), Vector3.ZERO), pal.get("stone", Color("#8c867c")))
-			"logs":
-				if k == 0:
-					b.box(Vector3(0, h * 0.5, 0), Vector3(r * 1.8, maxf(h, 0.5), r * 1.0), Transform3D(), pal["trunk"])
-			"house", "barn", "cabin":
-				if k == 0:
-					var wall := Color("#d9c9a8") if kind == "house" else (Color("#a8452e") if kind == "barn" else Color("#8a6040"))
-					var hh := maxf(h * 0.62, 1.8)
-					b.box(Vector3(0, hh * 0.5, 0), Vector3(r * 1.7, hh, r * 1.3), Transform3D(), wall)
-					b.box(Vector3(0, hh + h * 0.12, 0), Vector3(r * 1.9, h * 0.28, r * 1.4), Transform3D(), Color("#7a4a3a"))
 	return b.mesh()
 
 
@@ -362,7 +354,10 @@ static func pine(pal: Dictionary, rng: RandomNumberGenerator, snow: bool) -> Dic
 					var dot := PaperKit.circle(w * 0.045, rng.randf_range(-tw * 0.25, tw * 0.25), y0 + th * rng.randf_range(0.15, 0.4), 9)
 					b.card(dot, xf * Transform3D(Basis(), Vector3(0, 0, 0.14)), pal["f_light"], {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 	_crown(b, w * 0.3, h * 0.62, pal["f_dark"], Color("#f3f4f7") if snow else pal["f_mid"], rng.randi())
-	return _out(b, w * 0.18 + 0.3, true, h, 0.5)
+	var piece := _out(b, w * 0.18 + 0.3, true, h, 0.5)
+	piece["pine_width"] = w
+	piece["lean"] = lean
+	return piece
 
 
 static func tree(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
@@ -440,8 +435,10 @@ static func bush(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	for i in base.size():
 		base[i].y = maxf(base[i].y, 0.0)
 	var lay := PaperKit.blob(r * 0.6, -r * 0.15, r * 0.7, 4, 0.14, rng.randi(), 18, 0.75)
+	var angles := PackedFloat32Array()
 	for k in 2:
-		var xf := _y(k * PI * 0.5 + rng.randf())
+		angles.append(k * PI * 0.5 + rng.randf())
+		var xf := _y(angles[k])
 		b.card(base, xf, pal["f_dark"], {"thick": 0.12})
 		for side in [1.0, -1.0]:
 			b.card(lay, xf * Transform3D(Basis(), Vector3(0, 0, 0.09 * side)), pal["f_mid"], {"thick": 0.03})
@@ -450,6 +447,7 @@ static func bush(pal: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 				b.card(dot, xf * Transform3D(Basis(), Vector3(0, 0, 0.12 * side)), pal["flower"], {"thick": 0.02, "edge": 0.02, "lip": 0.0})
 	_crown(b, r * 0.7, r * 0.75, pal["f_dark"], pal["f_mid"], rng.randi())
 	var piece := _out(b, r * 0.6, false, r * 1.1, 0.3)
+	piece["angles"] = angles
 	piece["crown_r"] = r
 	return piece
 

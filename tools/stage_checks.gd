@@ -4,8 +4,13 @@ var _failures := 0
 
 
 func _ready() -> void:
-	_check_brake()
+	_check_fixture_budget()
 	_check_lighting()
+	if OS.get_cmdline_user_args().has("--lighting-only"):
+		print("Lighting checks: %d failures" % _failures)
+		get_tree().quit(1 if _failures > 0 else 0)
+		return
+	_check_brake()
 	_check_engine_audio()
 	_check_surface_audio()
 	_check_cockpits()
@@ -96,12 +101,23 @@ func _check_surface_audio() -> void:
 
 
 func _check_cockpits() -> void:
-	var material := StandardMaterial3D.new()
+	# The Sandhopper steering kit requires the same shader material as the game.
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://shaders/paper.gdshader")
 	for stats: Dictionary in Catalog.cars():
 		var model := CarModel.build(stats, 7, material)
 		var cockpit := CarModel.build_cockpit(stats, model, material)
+		var wheel: Node3D = cockpit.wheel
+		for steer: float in [-1.6, 0.0, 1.6]:
+			wheel.rotation.z = steer
+			for shift: float in [0.0, 0.5, 1.0, 0.0]:
+				CarModel.update_rig(cockpit.rig, wheel, shift)
+				for arm: Dictionary in cockpit.rig.sides:
+					var cuff: Node3D = arm.cuff
+					_expect(cuff.transform.is_finite() and is_equal_approx(cuff.basis.determinant(), 1.0),
+						"%s cuff stays aligned through steering and shifting" % stats.style)
 		var nose := cockpit.nose as MeshInstance3D
-		if stats.style == "buggy":
+		if stats.style in ["buggy", "scorpion", "sandrail"]:
 			_expect(nose == null, "The open buggy uses its full exterior mesh")
 		else:
 			var shell := (model.body as Node3D).get_child(0) as MeshInstance3D
@@ -194,21 +210,49 @@ func _check_brake() -> void:
 	Settings.data["controller_trigger_mode"] = original_mode
 
 
+func _check_fixture_budget() -> void:
+	var stage := Stage.new()
+	add_child(stage)
+	var saved: bool = Settings.g("scene_lights")
+	Settings.data["scene_lights"] = true
+	var lamps: Array[OmniLight3D] = []
+	for i in Stage.FIXTURE_BUDGET + 1:
+		var lamp := OmniLight3D.new()
+		lamp.position.x = float(i) * 10.0
+		stage.add_child(lamp)
+		Stage.configure_local_light(lamp)
+		lamps.append(lamp)
+	stage._budget_fixture_lights(Vector3.ZERO)
+	_expect(lamps.back().light_cull_mask == 0, "The furthest fixture is outside the lighting budget")
+	stage._budget_fixture_lights(Vector3.RIGHT * 40.0)
+	stage._lamp_fade_step(Stage.LAMP_FADE_TIME * 0.5)
+	var first := lamps[0]
+	_expect(is_equal_approx(first.light_energy, 0.5), "Outgoing fixture dims gradually")
+	Stage.set_fixture_energy(first, 1.2)
+	_expect(is_equal_approx(first.light_energy, 0.5), "Lamp flicker does not overwrite an active fade")
+	lamps.pop_back().free()
+	stage._budget_fixture_lights(Vector3.ZERO)
+	stage._lamp_fade_step(Stage.LAMP_FADE_TIME)
+	_expect(first.light_cull_mask != 0 and is_equal_approx(first.light_energy, 1.2), "Streaming restores the selected lamp at its updated energy")
+	stage.free()
+	Settings.data["scene_lights"] = saved
+
+
 func _check_lighting() -> void:
-	for mode: int in [Catalog.SUNSET, Catalog.SUNRISE]:
+	for mode: int in [1, 2]:  # Dusk to night and night to dawn.
 		var stage := Stage.new()
 		add_child(stage)
-		stage.build(Catalog.stages()[0], mode)
-		var starts_dark := mode == Catalog.SUNRISE
+		stage.build(Catalog.stages()[0], mode, true)
+		var starts_dark := mode == 2
 		var track := stage.track
 		var start := stage.headlight_level
-		_expect(is_equal_approx(start, float(starts_dark)), "Light level matches the start of the transition")
+		_expect(is_equal_approx(start, 1.0 if starts_dark else 0.34), "Light level matches the start of the transition")
 		stage.advance_lighting(lerpf(track.start_s, track.finish_s, 0.475))
 		var midway := stage.headlight_level
-		_expect(midway > 0.2 and midway < 0.8, "Dusk or dawn blends the endpoints")
+		_expect(midway > 0.34 and midway < 1.0, "Dusk or dawn blends the endpoints")
 		_expect(not stage.advance_lighting(track.start_s) and stage.headlight_level == midway, "Reversing does not rewind sunset")
 		stage.advance_lighting(lerpf(track.start_s, track.finish_s, 0.96))
-		_expect(is_equal_approx(stage.headlight_level, float(not starts_dark)), "Transition completes before the finish")
+		_expect(is_equal_approx(stage.headlight_level, 0.34 if starts_dark else 1.0), "Transition completes before the finish")
 		stage.free()
 
 

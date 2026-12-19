@@ -318,8 +318,8 @@ void fragment() {
 		float puddle = 0.40 + 0.35 * smoothstep(0.35, 0.6, texture(noise, wpos.xz * 0.05 + vec2(0.7, 0.3)).r) + 1.1 * puddle_m;
 		rv.xz += (texture(noise, wpos.xz * 1.3 + vec2(TIME * 0.06, 0.0)).r - 0.5) * 0.10 * puddle_m;   // the water shivers
 		rv = normalize(rv);
-		vec3 sp = vec3(0.0);
-		vec3 sk = vec3(0.0);
+		float sp = 0.0;
+		float sk = 0.0;
 		vec2 vg = wpos.xz - cam.xz;
 		float vgl = max(length(vg), 0.001);
 		vg /= vgl;
@@ -327,21 +327,24 @@ void fragment() {
 		for (int i = 0; i < 8; i++) {
 			if (i >= lamp_n) break;
 			vec3 d = lamp_pts[i] - wpos;
-			float dist = max(length(d),0.001);
+			// Outside the existing fade the contribution is exactly zero.
+			float d2 = dot(d, d);
+			if (d2 >= 1444.0 || d.y <= 0.0) continue;
+			float dist = max(sqrt(d2), 0.001);
 			float lamp_fade = (1.0 - smoothstep(14.0, 38.0, dist)) * smoothstep(0.0, 2.0, d.y);
-			sp += lamp_tint * lamp_fade * pow(max(dot(rv, d / dist), 0.0), 38.0) / (1.0 + dist * 0.02);
+			sp += lamp_fade * pow(max(dot(rv, d / dist), 0.0), 38.0) / (1.0 + dist * 0.02);
 			if (streak > 0.0) {
 				// A lamp's image on wet tarmac is stretched along the line of sight: narrow across, long toward the viewer.
-				vec2 g = lamp_pts[i].xz - wpos.xz;
+				vec2 g = d.xz;
 				float along = dot(g, vg);                         // > 0: the fragment lies between the viewer and the lamp
 				float across = abs(g.x * vg.y - g.y * vg.x);
 				float wd = 0.35 + 0.012 * vgl;
 				float reach = 2.5 + max(d.y, 0.0) * 2.6 + 0.05 * vgl;
-				float sh = exp(-(across * across) / (wd * wd)) * smoothstep(-0.4, 0.5, along) * exp(-max(along, 0.0) * 1.8 / reach);
-				sk += lamp_tint * lamp_fade * sh / (1.0 + dist * 0.015);
+				float sh = exp(-(across * across) / (wd * wd) - max(along, 0.0) * 1.8 / reach) * smoothstep(-0.4, 0.5, along);
+				sk += lamp_fade * sh / (1.0 + dist * 0.015);
 			}
 		}
-		EMISSION += mix(sp, sk * graze * 2.4 + sp * 0.35, streak) * refl * puddle * wet * 1.5;
+		EMISSION += lamp_tint * mix(sp, sk * graze * 2.4 + sp * 0.35, streak) * refl * puddle * wet * 1.5;
 	}
 #ifdef SSR
 	// Screen-space reflection (Ultra, rain): where the road is wet, mirror the picture already drawn. With no depth to march, the

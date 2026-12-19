@@ -581,6 +581,12 @@ static func staged(kind: String, which: String, tier := "ultra") -> Array:
 
 
 static func suite(name: String) -> Array:
+	if name == "lighting":
+		return [
+			{"label": "Night cockpit, wet reflections", "stage": 20, "cam": 4, "tod": 2, "wx": 1, "moves": false, "secs": 12},
+			{"label": "Night snow, bonnet", "stage": 26, "cam": 3, "tod": 2, "wx": 2, "moves": false, "secs": 12},
+			{"label": "Dusk rallycross", "stage": 44, "cam": 0, "tod": 1, "wx": 0, "moves": false, "secs": 12, "mode": 2},
+		]
 	var parts := name.split(":")
 	var tier := "ultra"
 	if parts.size() > 1 and str(parts[parts.size() - 1]) in TEST_PRESETS:

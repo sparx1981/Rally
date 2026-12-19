@@ -552,47 +552,69 @@ const ALL_LAYERS := 0xFFFFF
 const GROUND_LAYER := 1 << 16   # road and terrain: with "lamps_road_only" the fixed lamps light only these (one extra pass each, not one per prop)
 
 
+# Distances stay sorted and bounded. Return the same insertion index for the
+# paired fixture or reflection position, or -1 when it would fall outside the budget.
+static func _nearest_slot(distances: PackedFloat64Array, d: float, limit: int) -> int:
+	var slot := distances.size()
+	while slot > 0 and distances[slot - 1] > d:
+		slot -= 1
+	if slot >= limit:
+		return -1
+	if distances.size() == limit:
+		distances.resize(limit - 1)
+	distances.insert(slot, d)
+	return slot
+
+
 func _budget_fixture_lights(focus: Vector3) -> void:
-	var live: Array = []
-	for l in _fixture_lights:
-		if is_instance_valid(l) and (l as Light3D).is_inside_tree():
-			live.append(l)
-	_fixture_lights = live
-	if not bool(Settings.g("scene_lights")):
-		for l: Light3D in live:   # test switch: no scenery lamps at all
+	# Compact streamed-out fixtures in place. Keep just the four best distances instead
+	# of allocating and sorting a pair for every lamp around the circuit.
+	var count := 0
+	var enabled := bool(Settings.g("scene_lights"))
+	var lit_mask := GROUND_LAYER if bool(Settings.g("lamps_road_only")) else ALL_LAYERS
+	var nearest: Array[Light3D] = []
+	var distances := PackedFloat64Array()
+	for item: Variant in _fixture_lights:
+		if not is_instance_valid(item):
+			continue
+		var lamp := item as Light3D
+		if not lamp.is_inside_tree():
+			continue
+		_fixture_lights[count] = lamp
+		count += 1
+		if not enabled or not lamp.is_visible_in_tree() or (lamp.light_energy <= 0.01 and not _lamp_fades.has(lamp)):
+			continue
+		var d := lamp.global_position.distance_squared_to(focus)
+		if lamp.light_cull_mask != 0:
+			d *= 0.6 # Keep incumbents until another lamp is clearly closer.
+		var slot := _nearest_slot(distances, d, FIXTURE_BUDGET)
+		if slot >= 0:
+			if nearest.size() == FIXTURE_BUDGET:
+				nearest.pop_back()
+			nearest.insert(slot, lamp)
+	_fixture_lights.resize(count)
+	for l: Light3D in _fixture_lights:
+		var want := lit_mask if nearest.has(l) else 0
+		if not enabled:
 			l.visible = false
 			l.light_cull_mask = 0
-		return
-	var lit_mask: int = GROUND_LAYER if bool(Settings.g("lamps_road_only")) else ALL_LAYERS
-	if live.size() <= FIXTURE_BUDGET:
-		for l: Light3D in live:
-			if l.light_cull_mask != lit_mask:
-				l.light_cull_mask = lit_mask
-		return
-	var ranked: Array = []
-	for l: Light3D in live:
-		var d := l.global_position.distance_squared_to(focus)
-		# Lamps already dark (dusk not yet fallen, switched off) must not use up the budget.
-		ranked.append([d if l.is_visible_in_tree() and (l.light_energy > 0.01 or _lamp_fades.has(l)) else 1.0e12, l])
-	# Lamps already lit keep their slot unless another is clearly closer, so the lit set does not flip back and forth at the
-	# same spots on every lap (each change makes the renderer rebuild the light lists of the surfaces nearby).
-	for r: Array in ranked:
-		if (r[1] as Light3D).light_cull_mask != 0 and float(r[0]) < 1.0e11:
-			r[0] = float(r[0]) * 0.6
-	ranked.sort_custom(func(a, b): return a[0] < b[0])
-	for k in ranked.size():
-		var l: Light3D = ranked[k][1]
-		# A lamp outside the budget stays in the scene but lights no surface (an empty cull mask is not paired with any mesh).
-		var want: int = lit_mask if k < FIXTURE_BUDGET else 0
-		var fading: Array = _lamp_fades.get(l, [])
-		var is_new := not l.has_meta("budgeted")
-		l.set_meta("budgeted", true)
-		if l.light_cull_mask == want:
-			if want != 0 and not fading.is_empty() and not bool(fading[2]):
-				l.light_energy = float(fading[0])   # chosen again while dimming: keep it lit
+			if _lamp_fades.has(l):
+				l.light_energy = float(_lamp_fades[l][0])
 				_lamp_fades.erase(l)
 			continue
-		if is_new or l.light_energy <= 0.01:
+		var is_new := not l.has_meta("budgeted")
+		if is_new:
+			l.set_meta("budgeted", true)
+		if l.light_cull_mask == want:
+			if want != 0 and _lamp_fades.has(l):
+				var fade: Array = _lamp_fades[l]
+				if not bool(fade[2]):
+					# Reverse from the current brightness, including when the last chunk unloads.
+					fade[1] = 1.0 - float(fade[1])
+					fade[2] = true
+			continue
+		var fading: Array = _lamp_fades.get(l, [])
+		if is_new or (l.light_energy <= 0.01 and fading.is_empty()):
 			l.light_cull_mask = want   # nothing visible to fade: a lamp's first sort, or a lamp that is off anyway
 		elif want == 0:
 			if fading.is_empty():
@@ -611,6 +633,14 @@ func _budget_fixture_lights(focus: Vector3) -> void:
 ## passes. The cull mask only changes once a dimming lamp is fully dark.
 static var _lamp_fades := {}   # Light3D -> [rated energy, progress 0..1, brightening]
 const LAMP_FADE_TIME := 0.4
+
+
+# Daylight and flicker change the target energy, not the current point in a fade.
+static func set_fixture_energy(lamp: Light3D, energy: float) -> void:
+	if _lamp_fades.has(lamp):
+		_lamp_fades[lamp][0] = energy
+	else:
+		lamp.light_energy = energy
 
 
 func _lamp_fade_step(dt: float) -> void:
@@ -661,15 +691,17 @@ func _update_wet_reflections(focus: Vector3) -> void:
 		road_mat.set_shader_parameter("refl", 0.0)
 		return
 	_cache_lamp_heads()
-	var near: Array = []
+	var distances := PackedFloat64Array()
+	var pts := PackedVector3Array()
 	for h in _head_cache:
 		var d := Vector2(h.x - focus.x, h.z - focus.z).length_squared()
-		if d < 90000.0:
-			near.append([d, h])
-	near.sort_custom(func(a, b): return a[0] < b[0])
-	var pts := PackedVector3Array()
-	for k in mini(8, near.size()):
-		pts.append(near[k][1])
+		if d >= 90000.0:
+			continue
+		var slot := _nearest_slot(distances, d, 8)
+		if slot >= 0:
+			if pts.size() == 8:
+				pts.resize(7)
+			pts.insert(slot, h)
 	if OS.get_cmdline_user_args().has("--lamptest"):   # dev: eight invented lamps around the car, to see the wet-road streaks
 		pts.clear()
 		for k in 8:

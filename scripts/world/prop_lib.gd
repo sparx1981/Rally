@@ -7,6 +7,13 @@ extends RefCounted
 const DIR := "res://assets/props/"
 static var enabled := true
 static var _cache := {}
+static var _indexed := {}
+
+
+## Keep the imported index buffer and Godot-generated LODs for distant plants.
+## The flattened copy is still used for close-up paper effects and collisions.
+static func indexed_plant(prop: String) -> Mesh:
+	return _indexed.get(prop)
 
 
 ## The prop's mesh as one unindexed surface (vertex colour = paint, alpha 0 = lit lamp pane), or null.
@@ -23,6 +30,8 @@ static func mesh(prop: String) -> ArrayMesh:
 			var root := scene.instantiate()
 			var src := _first_mesh(root)
 			if src != null:
+				if src.mesh.get_surface_count() == 1 and (prop.begins_with("tree_") or prop.begins_with("bush_")):
+					_indexed[prop] = src.mesh
 				out = _flat(src.mesh)
 			root.free()
 	_cache[prop] = out

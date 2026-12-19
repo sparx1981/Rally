@@ -180,7 +180,7 @@ func set_lamp_level(level: float) -> void:
 			if n is Light3D:
 				if not n.has_meta("rated"):
 					n.set_meta("rated",n.light_energy)
-				n.light_energy = float(n.get_meta("rated")) * level
+				Stage.set_fixture_energy(n, float(n.get_meta("rated")) * level)
 				n.visible = level > .001
 			else:
 				n.visible = on

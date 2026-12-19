@@ -766,7 +766,7 @@ func props_near(p: Vector2) -> Array:
 # --- breaking small props -------------------------------------------------------------------------
 
 var _tumblers: Array = []
-var _mm_map := {}   # placement index -> [MultiMesh, instance]
+var _mm_map := {}   # placement index -> [near batch, slot, optional far batch, optional contact pool]
 
 
 ## Knock a small prop over: hide it and send a copy tumbling away from the car.
@@ -783,8 +783,11 @@ func break_piece(idx: int, car_vel: Vector2) -> void:
 		_up.erase(idx)
 		_active.erase(idx)
 	elif _mm_map.has(idx):
-		var mm: MultiMesh = _mm_map[idx][0]
-		mm.set_instance_transform(_mm_map[idx][1], Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3(0, -50, 0)))
+		var entry: Array = _mm_map[idx]
+		var hidden := Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3(0, -50, 0))
+		(entry[0] as MultiMesh).set_instance_transform(entry[1], hidden)
+		for j in range(2, entry.size()):
+			(entry[j] as MultiMesh).set_instance_transform(entry[1], hidden)
 	var mi := MeshInstance3D.new()
 	mi.mesh = _piece_mesh(pl)
 	mi.material_override = material
@@ -1049,6 +1052,10 @@ func _build_chunk(cid: int) -> void:
 				fmi.visibility_range_end = reach()
 				fmi.set_meta("vr", "far")
 				fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				# Visibility ranges use the transformed bounds centre. Different centres
+				# can make both copies draw together, or neither draw at all.
+				mi.custom_aabb = mi.mesh.get_aabb().merge(fmi.mesh.get_aabb())
+				fmi.custom_aabb = mi.custom_aabb
 				pivot.add_child(fmi)
 			if far_info.has("mid"):
 				var md := mid_distance()
@@ -1068,6 +1075,7 @@ func _build_chunk(cid: int) -> void:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				var smi := MeshInstance3D.new()
 				smi.mesh = far_info["shadow"]
+				smi.custom_aabb = mi.custom_aabb
 				smi.material_override = _mat_for(str(pl["kind"]))
 				smi.rotation.y = mi.rotation.y
 				smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
@@ -1133,13 +1141,10 @@ func _build_chunk(cid: int) -> void:
 				var fmm := MultiMesh.new()
 				fmm.transform_format = MultiMesh.TRANSFORM_3D
 				fmm.mesh = group_info["far"]
-				fmm.use_colors = true
 				fmm.instance_count = arr.size()
 				for fk in arr.size():
 					fmm.set_instance_transform(fk, mm.get_instance_transform(fk))
-					var tone := 0.86 + 0.28 * float((arr[fk] * 2654435761) % 1000) / 1000.0
-					var warm := float((arr[fk] * 40503) % 1000) / 1000.0 - 0.5
-					fmm.set_instance_color(fk, Color(tone + warm * 0.1, tone, tone - warm * 0.1, 1.0))
+					_mm_map[int(arr[fk])].append(fmm)
 				var fmi2 := MultiMeshInstance3D.new()
 				fmi2.multimesh = fmm
 				fmi2.material_override = _mat_for(str(placements[arr[0]]["kind"]))
@@ -1149,6 +1154,8 @@ func _build_chunk(cid: int) -> void:
 				fmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				if float(group_info.get("h", 9.0)) < SMALL_H:
 					fmi2.layers = RenderLayers.SMALL_LAYER
+				mmi.custom_aabb = mm.get_aabb().merge(fmm.get_aabb())
+				fmi2.custom_aabb = mmi.custom_aabb
 				node.add_child(fmi2)
 			if float(group_info.get("h", 9.0)) < SMALL_H:
 				_mark_small(mmi)
@@ -1161,6 +1168,7 @@ func _build_chunk(cid: int) -> void:
 				cmm.mesh = _contact_mesh
 				cmm.instance_count = arr.size()
 				for ck in arr.size():
+					_mm_map[int(arr[ck])].append(cmm)
 					var tb := mm.get_instance_transform(ck)
 					var cb := tb.basis * Basis.from_scale(Vector3(grect.z, 1.0, grect.w))
 					cmm.set_instance_transform(ck, Transform3D(cb, tb.origin + tb.basis * Vector3(grect.x, -0.008, grect.y)))
@@ -1342,7 +1350,10 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 
 ## Chimneys only smoke near the camera (and only once their house has unfolded).
 func update_chimneys(center: Vector2, radius: float) -> void:
-	for fx in _chunk_fx.values():
+	var tt := float(Time.get_ticks_msec()) * 0.001
+	var lit := lamp_level > 0.01 and bool(Settings.g("scene_lights"))
+	for cid: Variant in _chunk_fx:
+		var fx: Array = _chunk_fx[cid]
 		for c in fx:
 			if not is_instance_valid(c[0]):
 				continue
@@ -1352,13 +1363,13 @@ func update_chimneys(center: Vector2, radius: float) -> void:
 				# Lighthouse lamp: the beams turn, and the whole lamp shows only while it is dark enough and the tower is in range.
 				var bn := c[0] as Node3D
 				bn.visible = dd < draw_distance + 260.0 and lamp_level > 0.01
-				(bn.get_meta("sweep") as Node3D).rotation.y = float(Time.get_ticks_msec()) * 0.001 * 0.7 + float(bn.get_meta("phase", 0.0))
+				(bn.get_meta("sweep") as Node3D).rotation.y = tt * 0.7 + float(bn.get_meta("phase", 0.0))
 				continue
 			if c[0] is MeshInstance3D:
 				# Windmill sails turn slowly while the mill is near enough to see.
 				var sm := c[0] as MeshInstance3D
 				if dd < draw_distance + 40.0:
-					var ang := float(Time.get_ticks_msec()) * 0.001 * 0.7 + float(sm.get_meta("phase", 0.0))
+					var ang := tt * 0.7 + float(sm.get_meta("phase", 0.0))
 					var spin := Basis(Vector3.BACK, ang)
 					sm.basis = spin if sm.get_meta("local", false) else Basis(Vector3.UP, float(sm.get_meta("yaw", 0.0))) * spin
 			elif c[0] is CPUParticles3D:
@@ -1367,14 +1378,18 @@ func update_chimneys(center: Vector2, radius: float) -> void:
 			else:
 				var lamp := c[0] as OmniLight3D
 				# Lamps are always on while their chunk exists (the chunk edge is past the draw distance): no lights switching on as you approach.
-				lamp.visible = dd < draw_distance + 60.0 and lamp_level > 0.01 and bool(Settings.g("scene_lights"))
-				var tt := float(Time.get_ticks_msec()) * 0.001
+				lamp.visible = lit and dd < draw_distance + 60.0
+				if not lamp.visible:
+					continue
 				var hum := 1.0 + 0.03 * sin(tt * 4.0 + float(lamp.get_meta("phase", 0.0)))
-				if lamp.get_meta("faulty", false):
+				var faulty := bool(lamp.get_meta("faulty", false))
+				if faulty:
 					# a tired lamp: stutters out for a moment every few seconds
 					var cyc := fmod(tt * 0.35 + float(lamp.get_meta("phase", 0.0)), 1.0)
 					hum *= 0.25 if (cyc > 0.86 and int(tt * 18.0) % 3 != 0) else 1.0
-				lamp.light_energy = 1.2 * lamp_level * hum
+				Stage.set_fixture_energy(lamp, 1.2 * lamp_level * hum)
+				if not faulty:
+					continue
 				for ch in lamp.get_children():
 					if ch is Node3D:
 						(ch as Node3D).visible = hum > 0.5
