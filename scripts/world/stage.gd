@@ -4242,6 +4242,7 @@ func _sync_car_mat() -> void:
 		_cockpit_mat.set_shader_parameter("rim", 0.3 if Settings.fx_level() >= 1 else 0.0)   # edge light barely lifts the interior
 		if _cockpit_mat.has_meta("hopper_finish"):
 			_copy_params(_cockpit_mat.get_meta("hopper_finish"), _cockpit_mat)
+			_copy_params(_cockpit_mat.get_meta("wheel_finish"), _cockpit_mat)
 	# The level only changes when lighting is reapplied. Keep this exterior
 	# parameter off the cockpit material copied above.
 	var lift := clampf(headlight_level, 0.0, 1.0) * 0.32
