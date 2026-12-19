@@ -8,6 +8,10 @@ render_mode diffuse_lambert, cull_back;
 uniform sampler2D hopper_color : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D hopper_detail : filter_linear_mipmap, repeat_disable;
 uniform float hopper_relief = 0.0;
+#ifndef HOPPER_EXTERIOR
+uniform float wheel_span = 0.0;
+varying vec3 cockpit_map;
+#endif
 #endif
 
 uniform vec3 leak : source_color = vec3(0.627, 0.376, 0.172);
@@ -96,6 +100,16 @@ void vertex() {
 	detail_mix = smoothstep(end_m - detail_range.y + 0.1, end_m - 0.1, distance(anchor, INV_VIEW_MATRIX[3].xyz));
 #endif
 #endif
+#ifdef HOPPER
+#ifndef HOPPER_EXTERIOR
+	cockpit_map = vec3(UV, 0.78);
+	if (wheel_span > 0.0) {
+		// Preserve the cast sides of the boss and the paddles behind the buttons.
+		float face = smoothstep(0.05, 0.5, -NORMAL.z);
+		cockpit_map = vec3(vec2(0.5) - VERTEX.xy / wheel_span, VERTEX.z > 0.021 ? 0.0 : face);
+	}
+#endif
+#endif
 	obj_pos = VERTEX;
 	obj_n = NORMAL;
 	wp3 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -167,8 +181,8 @@ void fragment() {
 #endif
 	vec3 c = COLOR.rgb;
 #ifdef HOPPER
-	vec4 finish_color = texture(hopper_color, UV);
 #ifdef HOPPER_EXTERIOR
+	vec4 finish_color = texture(hopper_color, UV);
 	// Compatibility samples source_color in sRGB. The car pass expects linear
 	// vertex colours and applies its own display lift later in fragment().
 	if (OUTPUT_IS_SRGB) {
@@ -183,8 +197,8 @@ void fragment() {
 	}
 	float mud_mask = part == 5.0 ? 0.36 : 0.19;
 #else
-	// Keep the steering index stripe sharp when tiny islands reach the last mips.
-	c = mix(c, finish_color.rgb, 0.78);
+	vec4 finish_color = texture(hopper_color, cockpit_map.xy);
+	c = mix(c, finish_color.rgb, cockpit_map.z);
 #endif
 	float metal_mask = 0.0;
 	if (hopper_relief > 0.0) {
