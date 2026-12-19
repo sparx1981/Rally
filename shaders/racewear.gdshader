@@ -33,6 +33,12 @@ void fragment() {
 		float stripe = min(abs(bib - 0.010) - 0.002, abs(seam) - 0.0015);
 		base = mix(base * vec3(0.68, 0.88, 1.06), team, 0.91 * smoothstep(-aa, aa, seam));
 		base = mix(base, piping, 0.92 * (1.0 - smoothstep(-aa, aa, stripe)));
+		// Rib knit follows the sleeve skin through wrist rotation. Fade the
+		// fine ribs out at distance to avoid shimmer.
+		float cuff = 1.0 - smoothstep(0.028, 0.032, u);
+		float ribs = cos(UV2.y * 1450.0) * (1.0 - smoothstep(0.001, 0.003, aa));
+		float stitch = 1.0 - smoothstep(0.0005, 0.0005 + aa, abs(u - 0.028));
+		base = mix(base, team * (0.62 + 0.09 * ribs + 0.22 * stitch), cuff);
 		base *= 1.0 + 0.24 * crease;
 		ROUGHNESS = 0.86;
 	} else {

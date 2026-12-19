@@ -4,6 +4,7 @@ extends Node3D
 ## grip (so cars slide and drift when demand exceeds grip), handbrake turns, auto gearbox.
 ## Car forward is +Z in local space; heading h rotates +Z toward +X.
 
+signal headlights_changed(on: bool)
 signal gear_changed(gear: int, previous: int)
 signal impact(strength: float)
 signal landed(strength: float)
@@ -60,7 +61,6 @@ var _flick_t := -1.0       # seconds into the driver's switch flick, or -1 when 
 var _flick_next := 1.0 if OS.get_cmdline_user_args().has("--flick") else 20.0
 var _flick_up := false
 var _flick_kind := 0       # 0 random console flick, 1 the lights switch
-var _light_prev := -1      # lamps on/off last frame in the cockpit (-1 = not seen yet)
 var _lights_override := -1 # -1 follow the stage, 0 forced off, 1 forced on (the lights button)
 var _flick_done := false
 var _lever_t := 0.0   # seconds left of the hand-to-gear-lever reach
@@ -1456,24 +1456,25 @@ func _build_beam_dust(lamp: Vector3, night: bool, count: int) -> CPUParticles3D:
 	return p
 
 
-## What the driver has set: while a press is under way this is the lamps' coming state, so the on-screen button follows at once.
+## The HUD follows the actual lamps, including during a reach.
 func lights_on() -> bool:
-	return _pending_on if _has_pending else _last_level > 0.12
+	return _last_level > 0.0
 
 
 ## The on-screen lights button: flips the headlamps against what they are doing now. Daylight stages have no lamps built, so
 ## they are made on demand. In the cockpit the driver reaches for the switch and the lamps change as the hand lands on it.
 func toggle_headlights() -> bool:
-	var turn_on := not lights_on()
+	var turn_on := not (_pending_raw >= 0.12 if _has_pending else lights_on())
 	_lights_override = 1 if turn_on else 0
 	if turn_on and _lights.is_empty() and stage != null:
 		enable_lights(false, stage.tod == 2)
+		# Newly built lights default to visible. Keep them dark until contact.
+		_apply_headlight_level(0.0)
 	set_headlight_level(stage.car_lamp_level() if stage != null else 0.0)
 	return turn_on
 
 
 var _has_pending := false      # lamps waiting for the driver's hand to reach the switch
-var _pending_on := false
 var _pending_raw := 0.0
 
 
@@ -1484,12 +1485,15 @@ func set_headlight_level(raw_level: float) -> void:
 		# Forced on in daylight. Lamps built for night run hard, so a daytime switch-on is a modest 30 percent of that.
 		raw_level = maxf(raw_level, 0.3 if _lamps_night else 1.0)
 	var want_on := raw_level >= 0.12
-	if want_on != (_last_level > 0.12) and _light_prev >= 0 and not _cockpit.is_empty() and _cockpit["root"].visible:
-		# Cockpit view: hold the change until the hand has pressed the switch (see the cockpit block in _process).
+	if want_on != lights_on() and not _cockpit.is_empty() and _cockpit["root"].visible:
+		# Cockpit view: hold the change until the hand has pressed the switch (see _update_driver).
 		_has_pending = true
-		_pending_on = want_on
 		_pending_raw = raw_level
 		return
+	if _has_pending and _flick_kind == 1 and not _flick_done and _flick_t >= 0.0:
+		# A second tap before contact withdraws along the same path.
+		_flick_t = PRESS_END - _flick_t
+		_flick_done = true
 	_has_pending = false
 	_apply_headlight_level(raw_level)
 
@@ -1510,10 +1514,13 @@ func _apply_headlight_level(raw_level: float) -> void:
 			light.set_meta("full_energy", light.light_energy)
 		light.visible = level > 0.004 and not light.get_meta("broken", false) and bool(Settings.g("car_real_lights"))
 		light.light_energy = float(light.get_meta("full_energy")) * level * (_lamp_power(light) if light is SpotLight3D else 1.)
+	var was_on := lights_on()
 	_last_level = level
 	_apply_test_switches()
 	_update_beam_cones(level)
 	_apply_halos()
+	if was_on != lights_on():
+		headlights_changed.emit(lights_on())
 
 
 var _last_level := 0.0
@@ -1532,15 +1539,15 @@ func set_ground_view(on: bool) -> void:
 func _apply_halos() -> void:
 	var k := smoothstep(0.12, 0.7, _last_level)
 	if _wash_tail:
-		_wash_tail.visible = _last_level > 0.12
+		_wash_tail.visible = lights_on()
 		_wash_tail.scale = Vector3(1.0, 1.0, lerpf(0.5, 1.0, k))
 	if _wash_head:
-		_wash_head.visible = _last_level > 0.12 and not _ground_view
+		_wash_head.visible = lights_on() and not _ground_view
 	for i in _halos.size():
 		var h := _halos[i] as Node3D
 		var own_headlight := h.has_meta("head") and _ground_view
 		var power := _lamp_power(h) if h.has_meta("head") else 1.
-		h.visible = power>.12 and _last_level > 0.12 and not own_headlight and not h.get_meta("broken", false)
+		h.visible = power>.12 and lights_on() and not own_headlight and not h.get_meta("broken", false)
 		h.scale = Vector3.ONE * lerpf(0.35, 1.0, k) * maxf(.001,power)
 
 
@@ -2254,10 +2261,16 @@ func cockpit(show: bool) -> void:
 				_screen_weather.cold = wx_kind == "snow" or (stage != null and float(stage._winter) > 0.5)
 				_screen_weather.setup(_cockpit["screen"], rain_amt, dust_amt, dcol)
 				(_cockpit["root"] as Node3D).add_child(_screen_weather)
-	if _has_pending:
+	if not show and _has_pending:
 		_has_pending = false   # leaving the cockpit mid-reach: just let the lamps change
 		_apply_headlight_level(_pending_raw)
-	_light_prev = -1
+	if not show:
+		_flick_t = -1.0
+		_flick_kind = 0
+		_lever_t = 0.0
+		_arm_gear = gear
+		if not _cockpit.is_empty():
+			_cockpit.light_button.position = _cockpit.light_at
 	if not _cockpit.is_empty():
 		_cockpit["root"].visible = show
 		if show and bool(Settings.g("interior_simple")):
@@ -2846,6 +2859,68 @@ func _advance_open_steering(delta: float) -> void:
 	_wheel_vis_rate = (_wheel_vis_rate - RATE * slope * delta) * decay
 
 
+# The index lands first, then follows the cap through its six millimetres
+# of travel. Always show the bottom of the stroke for at least one frame.
+const CONTACT := 0.42
+const CLICK := 0.49
+const RELEASE := 0.56
+const RETRACT := 0.63
+const PRESS_END := RETRACT + CONTACT
+
+
+func _update_driver(delta: float) -> void:
+	var flick: Node3D = _cockpit.flick
+	var reach := 0.0
+	var stroke := 0.0
+	var commit := false
+	# One right hand. A shift that starts during a reach waits for the return.
+	if _flick_t < 0.0 and gear != _arm_gear:
+		_arm_gear = gear
+		_lever_t = 0.5
+	_lever_t = maxf(_lever_t - delta, 0.0)
+	_flick_next -= delta
+	if _flick_t < 0.0 and _lever_t <= 0.0:
+		if _has_pending:
+			_flick_kind = 1
+			_flick_t = 0.0
+		elif flick != null and _flick_next <= 0.0 and absf(steer) < 0.12 and v_long > 8.0:
+			_flick_kind = 0
+			_flick_t = 0.0
+		_flick_done = false
+	if _flick_t >= 0.0:
+		_flick_t += delta
+		var pressing := _flick_kind == 1
+		var duration := PRESS_END if pressing else 1.3
+		if pressing:
+			if not _flick_done and _flick_t >= CLICK:
+				_flick_t = CLICK
+				_flick_done = true
+				commit = _has_pending
+			reach = clampf(minf(_flick_t, PRESS_END - _flick_t) / CONTACT, 0.0, 1.0)
+			stroke = smoothstep(CONTACT, CLICK, _flick_t) - smoothstep(RELEASE, RETRACT, _flick_t)
+		else:
+			reach = sin(PI * clampf(_flick_t / duration, 0.0, 1.0))
+			if _flick_t >= 0.65 and not _flick_done:
+				_flick_done = true
+				_flick_up = not _flick_up
+		if _flick_t >= duration:
+			_flick_t = -1.0
+			_flick_kind = 0
+			reach = 0.0
+			_flick_next = 0.8 if OS.get_cmdline_user_args().has("--flick") else randf_range(18.0, 40.0)
+	if flick != null:
+		flick.rotation.x = lerpf(flick.rotation.x, 0.5 if _flick_up else -0.5, 1.0 - exp(-delta * 18.0))
+	var cap: MeshInstance3D = _cockpit.light_button
+	var target: Vector3 = _cockpit.light_at + Vector3.BACK * (stroke * CarModel.BUTTON_TRAVEL)
+	if cap.position != target:
+		cap.position = target
+	var shift := sin(PI * (1.0 - _lever_t / 0.5)) if _lever_t > 0.0 else 0.0
+	CarModel.update_rig(_cockpit.rig, _cockpit.wheel, shift, reach, target if _flick_kind == 1 else _cockpit.flick_at, _flick_kind == 1)
+	if commit:
+		_has_pending = false
+		_apply_headlight_level(_pending_raw)
+
+
 func _sync_visual(delta: float) -> void:
 	if not _dirt_nodes.is_empty() or _body != null:
 		_update_dirt(delta)
@@ -2897,45 +2972,7 @@ func _sync_visual(delta: float) -> void:
 		if not _open_steering:
 			_wheel_vis = lerpf(_wheel_vis, steer, 1.0 - exp(-delta * 7.5))
 		(_cockpit["wheel"] as Node3D).rotation.z = _wheel_vis * 1.6
-		if gear != _arm_gear:
-			_arm_gear = gear
-			_lever_t = 0.5
-		_lever_t = maxf(_lever_t - delta, 0.0)
-		var flick: Node3D = _cockpit.get("flick")
-		var flick_k := 0.0
-		# Switching the headlamps on or off (the button, or dusk coming down) makes the driver press the red lights switch.
-		if _light_prev < 0:
-			_light_prev = 1 if _last_level > 0.12 else 0
-		elif _has_pending and _flick_t < 0.0 and _lever_t <= 0.0:
-			_flick_kind = 1
-			_flick_t = 0.0
-			_flick_done = false
-		if flick != null or _flick_kind == 1:
-			# Now and then, on an easy stretch, the driver lets go of the shifter and flicks a console switch.
-			_flick_next -= delta
-			if flick != null and _flick_t < 0.0 and _flick_next <= 0.0 and _lever_t <= 0.0 and absf(steer) < 0.12 and v_long > 8.0:
-				_flick_kind = 0
-				_flick_t = 0.0
-				_flick_done = false
-			if _flick_t >= 0.0:
-				_flick_t += delta
-				var fp := _flick_t / 1.3
-				flick_k = sin(PI * clampf(fp, 0.0, 1.0))
-				if fp >= 0.5 and not _flick_done:
-					_flick_done = true
-					if _flick_kind == 0:
-						_flick_up = not _flick_up
-					elif _has_pending:
-						# The fingertip is on the switch: the lamps change now.
-						_has_pending = false
-						_apply_headlight_level(_pending_raw)
-				if fp >= 1.0:
-					_flick_t = -1.0
-					_flick_kind = 0
-					_flick_next = 0.8 if OS.get_cmdline_user_args().has("--flick") else randf_range(18.0, 40.0)
-			if flick != null:
-				flick.rotation.x = lerpf(flick.rotation.x, 0.5 if _flick_up else -0.5, 1.0 - exp(-delta * 18.0))
-		CarModel.update_rig(_cockpit["rig"], _cockpit["wheel"], sin(PI * clampf(1.0 - _lever_t / 0.5, 0.0, 1.0)) if _lever_t > 0.0 else 0.0, flick_k, _cockpit.get("light_at" if _flick_kind == 1 else "flick_at", Vector3.ZERO))
+		_update_driver(delta)
 		(_cockpit["needle"] as Node3D).rotation.z = lerpf(-2.2, 1.8, clampf(acoustic_rpm / 7500.0, 0.0, 1.0))
 		# Dial and map lights come up as the light fades (not in daylight, so they never wash out the dials).
 		var dark_k := smoothstep(0.25, 0.8, _last_level) if _last_level > 0.0 else smoothstep(0.0, 1.0, 1.0 - (stage.wx["exposure"] as float) if stage != null and stage.tod == 2 else 0.0)
@@ -2949,7 +2986,7 @@ func _sync_visual(delta: float) -> void:
 			flags |= 4
 		if service_brake > 0.85 and speed() > 12.0 and now % 180 < 90:
 			flags |= 8
-		if _last_level > 0.45:
+		if lights_on():
 			flags |= 16
 		CarModel.update_instruments(_cockpit, dark_k, lit, blink, flags)
 		var gear_readout: Label3D = _cockpit["gear_readout"]

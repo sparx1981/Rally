@@ -5,6 +5,7 @@ var _failures := 0
 
 func _ready() -> void:
 	_check_fixture_budget()
+	_check_headlight_press()
 	_check_lighting()
 	if OS.get_cmdline_user_args().has("--lighting-only"):
 		print("Lighting checks: %d failures" % _failures)
@@ -118,10 +119,7 @@ func _check_cockpits() -> void:
 			wheel.rotation.z = steer
 			for shift: float in [0.0, 0.5, 1.0, 0.0]:
 				CarModel.update_rig(cockpit.rig, wheel, shift)
-				for arm: Dictionary in cockpit.rig.sides:
-					var cuff: Node3D = arm.cuff
-					_expect(cuff.transform.is_finite() and is_equal_approx(cuff.basis.determinant(), 1.0),
-						"%s cuff stays aligned through steering and shifting" % stats.style)
+				_expect(cockpit.rig.bend.is_finite(), "%s sleeve deformation stays finite" % stats.style)
 		var nose := cockpit.nose as MeshInstance3D
 		if stats.style in ["buggy", "scorpion", "sandrail"]:
 			_expect(nose == null, "The open buggy uses its full exterior mesh")
@@ -214,6 +212,70 @@ func _check_brake() -> void:
 	Settings.data["controller_trigger_mode"] = PlayerInput.TriggerMode.BUTTON_BRAKE
 	_expect(reader.controller_brake(PackedInt32Array([7])) == 0.0, "X-only option ignores LT")
 	Settings.data["controller_trigger_mode"] = original_mode
+
+
+func _check_headlight_press() -> void:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://shaders/paper.gdshader")
+	var stats: Dictionary = Catalog.cars()[0]
+	var model := CarModel.build(stats, 7, material)
+	var cockpit := CarModel.build_cockpit(stats, model, material)
+	add_child(cockpit.root)
+	var cap: MeshInstance3D = cockpit.light_button
+	var bottom: Vector3 = cockpit.light_at + Vector3.BACK * CarModel.BUTTON_TRAVEL
+	for night: bool in [false, true]:
+		var stage := Stage.new()
+		stage.tod = 2 if night else 0
+		stage.wx = {"kind": "dry", "headlights": night}
+		var car := Car.new()
+		car.stage = stage
+		car.stats = stats
+		car._model = model
+		car._body = Node3D.new()
+		car.add_child(car._body)
+		car.process_mode = Node.PROCESS_MODE_DISABLED
+		add_child(car)
+		if night:
+			car.enable_lights(false, true)
+		car.set_headlight_level(stage.car_lamp_level())
+		car._cockpit = cockpit
+		car._update_driver(0.01)
+		_expect(car.lights_on() == night and car._flick_t < 0.0, "No startup press")
+		var changes: Array[bool] = []
+		car.headlights_changed.connect(func(on: bool): changes.append(on))
+		car.toggle_headlights()
+		var count := car._lights.size()
+		_expect(count > 0 and car.lights_on() == night, "New lamps wait for contact")
+		if not night:
+			for lamp: Light3D in car._lights:
+				_expect(not lamp.visible and lamp.light_energy == 0.0, "No daylight flash")
+		car._update_driver(0.24)
+		car.toggle_headlights()
+		car._update_driver(0.4)
+		_expect(changes.is_empty() and car.lights_on() == night, "Cancelled press leaves lights unchanged")
+		for fps: int in [15, 30, 60, 120]:
+			var before := car.lights_on()
+			changes.clear()
+			car.toggle_headlights()
+			for frame in fps * 2:
+				if frame == 2:
+					car.gear += 1
+				car.set_headlight_level(stage.car_lamp_level())
+				var previous := car.lights_on()
+				car._update_driver(1.0 / float(fps))
+				if car.lights_on() != previous:
+					_expect(cap.position.is_equal_approx(bottom) and car._lever_t == 0.0, "Headlights change at full depression")
+			_expect(changes == [not before] and car._lights.size() == count, "One change per press, no duplicate lamps")
+		car._lights_override = -1
+		changes.clear()
+		for frame in 90:
+			car.set_headlight_level(0.119 if night else 0.12)
+			car._update_driver(1.0 / 60.0)
+		_expect(changes == [not night] and car._flick_t < 0.0, "One press at the automatic lighting threshold")
+		car.free()
+		stage.free()
+	cockpit.root.free()
+	model.root.free()
 
 
 func _check_fixture_budget() -> void:

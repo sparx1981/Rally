@@ -1815,25 +1815,26 @@ static func nose_builder(source: Array, scuttle: float) -> PaperKit.Builder:
 	return result
 
 
-## The skinned cockpit mesh is posed against wheel and lever targets in cockpit coordinates.
-# A narrow binding tapers into the glove and sleeve at the wrist.
-static func _driver_cuff() -> ArrayMesh:
+# The front face is the contact plane. The cap slides along its local Z axis.
+const BUTTON_TRAVEL := 0.006
+# Furthest vertex of the straight right index finger in the palm-down pose,
+# measured on the skinned cockpit_arms glove relative to the wrist.
+const INDEX_TIP := Vector3(0.040802, -0.013915, 0.163952)
+
+
+static func _light_button(root: Node3D, mat: Material, face: Vector3) -> MeshInstance3D:
 	var b := PaperKit.Builder.new(61)
-	var binding := Color("#243139")
-	var piping := Color("#e4d8b9")
-	var fabric := Color("#375152")
-	var colors := [binding, piping, fabric, binding]
-	var profile := [Vector2(-.004, .022), Vector2(.001, .026), Vector2(.0025, .026),
-		Vector2(.013, .027), Vector2(.018, .022)]
-	for i in 14:
-		var u := Vector3.RIGHT.rotated(Vector3.BACK, TAU * i / 14.0)
-		var v := Vector3.RIGHT.rotated(Vector3.BACK, TAU * (i + 1) / 14.0)
-		for j in colors.size():
-			var a: Vector2 = profile[j]
-			var z: Vector2 = profile[j + 1]
-			Coachwork.panel(b, u * a.y + Vector3.BACK * a.x, v * a.y + Vector3.BACK * a.x,
-				v * z.y + Vector3.BACK * z.x, u * z.y + Vector3.BACK * z.x, u + v, colors[j])
-	return b.mesh()
+	var frame := Transform3D.IDENTITY
+	b.box(Vector3(0, 0, .008), Vector3(.025, .021, .012), frame, Color("#243139"))
+	b.box(Vector3(0, 0, .001), Vector3(.022, .018, .002), frame, Color("#267b93"))
+	var cap := MeshInstance3D.new()
+	cap.name = "HeadlightButton"
+	cap.mesh = b.mesh()
+	cap.material_override = mat
+	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cap.position = face
+	root.add_child(cap)
+	return cap
 
 
 # Build the extra seam coordinates once, before skinning. No mesh reads or
@@ -1899,7 +1900,6 @@ static func _build_rig(root: Node3D, head: Vector3, rim_r: float, thickness: flo
 	root.add_child(arms)
 	var skeleton := arms.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	var cloth := _dress_driver(arms, skeleton)
-	var cuff_mesh := _driver_cuff()
 	var sides: Array[Dictionary] = []
 	for suffix in ["_l", "_r"]:
 		var side := 1.0 if suffix == "_l" else -1.0
@@ -1924,14 +1924,9 @@ static func _build_rig(root: Node3D, head: Vector3, rim_r: float, thickness: flo
 					target = forward if joint == 2 else (index - rest.origin).normalized()
 				var axis := pose.inverse() * pose.y.normalized().cross(target).normalized()
 				var angle := [0.62, 0.98, 0.58][joint - 1] as float
-				fingers.append({"bone": bone, "axis": axis, "angle": angle * (0.55 if finger == "thumb" else 1.0),
+				fingers.append({"bone": bone, "index": finger == "index", "axis": axis, "angle": angle * (0.55 if finger == "thumb" else 1.0),
 					"rest": skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()})
-		var cuff := MeshInstance3D.new()
-		cuff.mesh = cuff_mesh
-		cuff.material_override = mat
-		cuff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(cuff)
-		sides.append({"side": side, "cuff": cuff, "upper": upper, "fore": fore, "hand": hand, "fingers": fingers,
+		sides.append({"side": side, "upper": upper, "fore": fore, "hand": hand, "fingers": fingers,
 			"hand_frame": _palm_frame(forward, palm).inverse() * rest.basis,
 			"shoulder": Vector3(head.x + side * 0.19, head.y - 0.31, head.z - 0.12)})
 	var lever_pos := Vector3(head.x - 0.34, head.y - 0.62, head.z + 0.3)
@@ -1981,7 +1976,7 @@ static func _pose_arm_segment(skeleton: Skeleton3D, bone: int, child: int, start
 
 
 ## Pose the hands on the wheel (or on the gear lever for lever_k > 0) and bend both arms to meet them.
-static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k := 0.0, flick_at := Vector3.ZERO) -> void:
+static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k := 0.0, flick_at := Vector3.ZERO, pointing := false) -> void:
 	if rig.is_empty():
 		return
 	var skeleton: Skeleton3D = rig.skeleton
@@ -2003,7 +1998,16 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k :
 		elif flick_k > 0.0 and side < 0.0:
 			# The right hand lets go of the shifter and flicks a switch on the centre console.
 			var press := Transform3D(_palm_frame(Vector3.BACK, Vector3.DOWN), flick_at + Vector3(0, 0.03, -0.15))
-			palm = palm.interpolate_with(press, flick_k)
+			if pointing:
+				press.origin = flick_at - INDEX_TIP
+				# Pull the glove clear of the rim before extending the index.
+				# Finish perpendicular to the button, independent of wheel lock.
+				var approach := press.translated(Vector3.FORWARD * 0.065)
+				palm = palm.interpolate_with(approach, smoothstep(0.0, 0.8, flick_k))
+				palm.origin += Vector3.FORWARD * (0.054 * sin(PI * minf(flick_k / 0.8, 1.0)))
+				palm.origin = palm.origin.lerp(press.origin, smoothstep(0.8, 1.0, flick_k))
+			else:
+				palm = palm.interpolate_with(press, flick_k)
 		var shoulder: Vector3 = arm.shoulder
 		var link := palm.origin - shoulder
 		var forward := link.normalized()
@@ -2014,9 +2018,7 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k :
 		var elbow := shoulder + link * 0.48 + plane * sqrt(maxf(0.25 * 0.25 - link.length_squared() * 0.24, 0.022 * 0.022))
 		_pose_arm_segment(skeleton, arm.upper, arm.fore, shoulder, elbow)
 		_pose_arm_segment(skeleton, arm.fore, arm.hand, elbow, palm.origin)
-		var sleeve_dir := (elbow - palm.origin).normalized()
 		bend[0 if side > 0.0 else 1] = 0.74 * (1.0 - smoothstep(0.30, 0.60, link.length())) + 0.26 * lift
-		(arm.cuff as MeshInstance3D).transform = Transform3D(Basis.looking_at(-sleeve_dir, Vector3.UP), palm.origin)
 		palm.basis *= arm.hand_frame
 		skeleton.set_bone_global_pose_override(arm.hand, palm, 1.0, true)
 		var release := maxf(shift, flick_k if side < 0.0 else 0.0)
@@ -2025,7 +2027,10 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k :
 			continue
 		arm["gripping"] = release == 0.0
 		for finger: Dictionary in arm.fingers:
-			skeleton.set_bone_pose_rotation(finger.bone, finger.rest * Quaternion(finger.axis, finger.angle * curl))
+			var flex := curl
+			if pointing and side < 0.0 and finger.index:
+				flex *= 1.0 - smoothstep(0.20, 0.78, flick_k)
+			skeleton.set_bone_pose_rotation(finger.bone, finger.rest * Quaternion(finger.axis, finger.angle * flex))
 	if bend != rig.bend:
 		rig.bend = bend
 		(rig.cloth as ShaderMaterial).set_shader_parameter("bend", bend)
@@ -2162,6 +2167,12 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var dash_z := minf(head.z + 0.55, float(P["cab_f"]) - 0.20)
 	var trip_display: Label3D
 	var flick_pivot: Node3D
+	# Fourth console control, on the driver side of the centre toggle.
+	var light_at := Vector3(.053, top_y + .045, dash_z - .222)
+	if style in ["buggy", "scorpion", "sandrail"]:
+		# Open cars have no console strip. Mount the button on a short stalk.
+		light_at = head + Vector3(-.32, -.23, .37)
+		b.box(light_at + Vector3(0, 0, .075), Vector3(.033, .03, .13), I, dark)
 	var dash_shade := Color("#3a3430")
 	var dash: Array = [0.0, 0, "#13232b", "#262c32"] if style.begins_with("concept_") else DASHBOARDS.get(style, DASHBOARDS["evo"])
 	var cluster_x := head.x + float(dash[0])
@@ -2494,6 +2505,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 			var tick := dial_face * Transform3D(Basis(Vector3.BACK, angle), Vector3.ZERO)
 			b.box(Vector3(0, 0.065, 0.007), Vector3(0.008, 0.018, 0.003), tick, Color("#c8553d") if k >= 7 else dark)
 	var root := Node3D.new()
+	var light_button := _light_button(root, mat, light_at)
 	if gear_readout:
 		root.add_child(gear_readout)
 		root.add_child(speed_readout)
@@ -2829,4 +2841,4 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var st: Vector2 = _cabin_outline(P, top_y)[2]
 		var hxs: float = (W * 0.84) * 0.5 - 0.015
 		screen = {"sides": side_panes, "canopy": concept, "o": Vector3(-hxs, sb.y, sb.x), "ex": Vector3(2.0 * hxs, 0, 0), "ey": Vector3(0, st.y - sb.y, st.x - sb.x), "head": head}
-	return {"last_gear": -1, "last_speed": -1, "pools": pools, "bar": -1, "flags": -1, "darkness": -1.0, "displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "glow_cols": glow_cols, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "flick": flick_pivot, "flick_at": Vector3(-0.15, top_y + 0.02, dash_z - 0.155), "light_at": Vector3(0.06, top_y + 0.03, dash_z - 0.155), "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}
+	return {"last_gear": -1, "last_speed": -1, "pools": pools, "bar": -1, "flags": -1, "darkness": -1.0, "displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "glow_cols": glow_cols, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "flick": flick_pivot, "flick_at": Vector3(-0.15, top_y + 0.02, dash_z - 0.155), "light_at": light_at, "light_button": light_button, "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}
