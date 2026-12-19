@@ -3921,7 +3921,6 @@ func _make_fog_banks() -> void:
 			box.size = radius * 2.0
 			var m := ShaderMaterial.new()
 			m.shader = preload("res://shaders/mist.gdshader")
-			m.set_shader_parameter("noise", noise_tex())
 			m.set_shader_parameter("col", col)
 			m.set_shader_parameter("radius", radius)
 			m.set_shader_parameter("seed", rng.randf())
