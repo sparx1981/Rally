@@ -53,17 +53,9 @@ float hashCell(vec2 id) {
 	h += dot(h, h.yzx + 33.33);
 	return fract((h.x + h.y) * h.z);
 }
-float dropletLayer(vec2 p, float density, float travel, float wet, bool moving) {
-	vec2 grid = p * density;
-	float column = floor(grid.x);
-	grid.y += hashCell(vec2(column, 1.0)) * 8.0;
-	grid.y += travel * mix(0.65, 1.35, hashCell(vec2(column, 3.0)));
-	vec2 cell = floor(grid);
-	float seed = hashCell(cell + 7.3);
-	float coverage = smoothstep(seed, seed + 0.12, wet * (moving ? 0.74 : 0.94));
-	float radius = mix(0.065, 0.17, hashCell(cell + 19.0));
-	vec2 center = vec2(mix(0.24, 0.76, hashCell(cell + 2.6)), moving ? 0.28 : 0.52);
-	vec2 local = fract(grid) - center;
+const float DROP_STEP = 1.0 / 1100.0;
+
+float dropProfile(vec2 local, float seed, float radius, bool moving) {
 	if (moving) local.x += 0.024 * sin(8.0 * local.y + seed * 6.28);
 	vec2 head = local / vec2(radius, radius * (moving ? 1.23 : 1.0));
 	float height = pow(max(0.0, 1.0 - dot(head, head)), 1.45);
@@ -73,12 +65,45 @@ float dropletLayer(vec2 p, float density, float travel, float wet, bool moving) 
 		float thread = 1.0 - smoothstep(0.0, width, abs(local.x));
 		height = max(height, 0.24 * thread * smoothstep(0.0, 0.08, local.y) * (1.0 - along));
 	}
-	return coverage * height;
+	return height;
 }
-float dropHeight(vec2 p, float wet) {
-	float dir = mix(1.0, -0.3, smoothstep(0.45, 0.95, spd01));   // gravity pulls runners down; only at real speed does airflow push them back up, gently
-	float beads = dropletLayer(p, 38.0, 0.0, wet, false);
-	float runners = dropletLayer(p + vec2(0.13, 0.21), 14.0, phase * 0.35 * dir, wet * 0.55, true);
+
+// The largest tap moves 38/1100 of a cell. Both bead and runner profiles
+// leave at least 0.046 clear at the boundary, so all five taps can share
+// the centre cell's random parameters even when a tap crosses its edge.
+float dropletLayer(vec2 p, float density, float travel, float wet, bool moving, out vec4 taps) {
+	taps = vec4(0.0);
+	vec2 grid = p * density;
+	float column = floor(grid.x);
+	grid.y += hashCell(vec2(column, 1.0)) * 8.0;
+	grid.y += travel * mix(0.65, 1.35, hashCell(vec2(column, 3.0)));
+	vec2 cell = floor(grid);
+	float seed = hashCell(cell + 7.3);
+	float coverage = smoothstep(seed, seed + 0.12, wet * (moving ? 0.74 : 0.94));
+	if (coverage == 0.0) return 0.0;
+	float radius = mix(0.065, 0.17, hashCell(cell + 19.0));
+	vec2 center = vec2(mix(0.24, 0.76, hashCell(cell + 2.6)), moving ? 0.28 : 0.52);
+	vec2 local = fract(grid) - center;
+	float delta = DROP_STEP * density;
+	if (abs(local.x) > radius + delta + (moving ? 0.024 : 0.0)) return 0.0;
+	vec2 dx = vec2(delta, 0.0);
+	vec2 dy = dx.yx;
+	taps = coverage * vec4(
+		dropProfile(local + dx, seed, radius, moving),
+		dropProfile(local - dx, seed, radius, moving),
+		dropProfile(local + dy, seed, radius, moving),
+		dropProfile(local - dy, seed, radius, moving));
+	return coverage * dropProfile(local, seed, radius, moving);
+}
+
+float dropHeight(vec2 p, float wet, out vec2 gradient) {
+	float dir = mix(1.0, -0.3, smoothstep(0.45, 0.95, spd01));
+	vec4 bead_taps;
+	vec4 runner_taps;
+	float beads = dropletLayer(p, 38.0, 0.0, wet, false, bead_taps);
+	float runners = dropletLayer(p + vec2(0.13, 0.21), 14.0, phase * 0.35 * dir, wet * 0.55, true, runner_taps);
+	vec4 taps = max(0.65 * bead_taps, runner_taps);
+	gradient = (taps.xz - taps.yw) / (2.0 * DROP_STEP);
 	return max(0.65 * beads, runners);
 }
 
@@ -155,11 +180,9 @@ void fragment() {
 		float ar = clamp(rel.x * 0.55, -0.3, 0.3) * spd01;   // a slight fan, not a sweep
 		vec2 pg = vec2(cos(ar) * rel.x - sin(ar) * rel.y, sin(ar) * rel.x + cos(ar) * rel.y) + vec2(cxp, -0.2);
 		if (side) { pg = vec2(P.x - P.y * spd01 * .6, P.y) * 1.8; }
-		float stp = 1.0 / 1100.0;
 		float wet = clamp(rain, 0.0, 1.0) * 0.62;
-		float hgt = dropHeight(pg, wet);
-		vec2 grad = vec2(dropHeight(pg + vec2(stp, 0.0), wet) - dropHeight(pg - vec2(stp, 0.0), wet),
-			dropHeight(pg + vec2(0.0, stp), wet) - dropHeight(pg - vec2(0.0, stp), wet)) / (2.0 * stp);
+		vec2 grad;
+		float hgt = dropHeight(pg, wet, grad);
 		vec2 shift = -(ex_s * grad.x + ey_s * grad.y) * (glass.y * 0.0011);
 		vec3 rc = texture(screen_tex, SCREEN_UV + shift).rgb;
 		float glint = max(0.0, dot(normalize(grad + vec2(0.0001)), vec2(-0.6, 0.8))) * smoothstep(0.0, 0.3, hgt) * 0.22;
