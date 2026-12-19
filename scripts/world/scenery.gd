@@ -858,6 +858,12 @@ var _chunk_members := {}    # chunk id -> Array of placement indices
 var _chunk_center := {}     # chunk id -> Vector2
 var _live := {}             # chunk id -> Node3D
 var _chunk_fx := {}         # chunk id -> Array of [emitter or light, world position, piece index or -1]
+# Popup chunks can contain hundreds of pivots. Prepare them while still
+# outside draw range, with a synchronous path for starts and camera cuts.
+const STREAM_BATCH := 16
+var stream_us := 0
+var _pending_chunks: Array[int] = []
+var _next_member: Dictionary = {}
 var _stream_t := 0.0
 var _last_center := Vector2.INF
 
@@ -895,6 +901,8 @@ func rebuild_visuals(use_popups: bool) -> void:
 	add_child(_content)
 	_pool_mmi = null
 	_pool_rect.clear()
+	_pending_chunks.clear()
+	_next_member.clear()
 	_live.clear()
 	_chunk_fx.clear()
 	_rocking.clear()
@@ -920,7 +928,15 @@ func _stream(center: Vector2, all_now := false) -> void:
 		if d < STREAM_R and not _live.has(cid):
 			if built >= 2 and not all_now:
 				continue   # spread the work over frames
-			_build_chunk(cid)
+			var node := Node3D.new()
+			_content.add_child(node)
+			_live[cid] = node
+			_chunk_fx[cid] = []
+			if popups and not all_now and d > reach() + CHUNK * 0.5:
+				_pending_chunks.append(cid)
+				_next_member[cid] = 0
+			else:
+				_build_chunk(cid)
 			built += 1
 		elif d > STREAM_R + 140.0 and _live.has(cid):
 			_free_chunk(cid)
@@ -1076,13 +1092,27 @@ func _mark_small(n: Node) -> void:
 		(c as GeometryInstance3D).layers = RenderLayers.SMALL_LAYER
 
 
-func _build_chunk(cid: int) -> void:
-	var node := Node3D.new()
-	_content.add_child(node)
-	_live[cid] = node
+func _advance_stream(center: Vector2) -> void:
+	if _pending_chunks.is_empty():
+		return
+	var nearest := _pending_chunks[0]
+	var distance := INF
+	for cid in _pending_chunks:
+		var d := center.distance_to(_chunk_center[cid])
+		if d < distance:
+			nearest = cid
+			distance = d
+	var urgent := distance <= reach() + CHUNK * 0.5
+	_build_chunk(nearest, _next_member[nearest], not urgent)
+
+
+func _build_chunk(cid: int, start := 0, incremental := false) -> void:
+	var node: Node3D = _live[cid]
 	var members: Array = _chunk_members[cid]
 	if popups:
-		for i in members:
+		var end := mini(start + STREAM_BATCH, members.size()) if incremental else members.size()
+		for index in range(start, end):
+			var i: int = members[index]
 			var pl: Dictionary = placements[i]
 			var pivot := Node3D.new()
 			var p: Vector2 = pl["pos"]
@@ -1148,6 +1178,12 @@ func _build_chunk(cid: int) -> void:
 			sp.reset(0.0)
 			_pivots[i] = pivot
 			_springs[i] = sp
+		_make_fx(members, node, _chunk_fx[cid], start, end)
+		if end < members.size():
+			_next_member[cid] = end
+			return
+		_pending_chunks.erase(cid)
+		_next_member.erase(cid)
 	else:
 		var groups := {}
 		for i in members:
@@ -1243,7 +1279,7 @@ func _build_chunk(cid: int) -> void:
 				cmi.visibility_range_end = 90.0
 				cmi.layers = RenderLayers.SMALL_LAYER
 				node.add_child(cmi)
-	_chunk_fx[cid] = _make_fx(members, node)
+		_make_fx(members, node, _chunk_fx[cid], 0, members.size())
 
 
 ## One draw call for every contact pool in view: the pools follow the standing pieces near the player.
@@ -1292,6 +1328,8 @@ func _pool_step(center: Vector2) -> void:
 
 
 func _free_chunk(cid: int) -> void:
+	_pending_chunks.erase(cid)
+	_next_member.erase(cid)
 	for i in _chunk_members[cid]:
 		_pivots[i] = null
 		_springs[i] = null
@@ -1306,9 +1344,9 @@ func _free_chunk(cid: int) -> void:
 
 
 ## Chimney smoke for houses and working lamps (at dusk and night) in a chunk.
-func _make_fx(members: Array, node: Node3D) -> Array:
-	var out: Array = []
-	for i in members:
+func _make_fx(members: Array, node: Node3D, out: Array, start: int, end: int) -> void:
+	for index in range(start, end):
+		var i: int = members[index]
 		var pl: Dictionary = placements[i]
 		var info: Dictionary = lib[pl["kind"]][pl["var"]]
 		if lights_on and pl["kind"] == "lamp":
@@ -1408,7 +1446,6 @@ func _make_fx(members: Array, node: Node3D) -> Array:
 			node.add_child(em)
 			em.position = world
 			out.append([em, world, -1])
-	return out
 
 
 ## Chimneys only smoke near the camera (and only once their house has unfolded).
@@ -1473,9 +1510,14 @@ func _piece_mesh(pl: Dictionary) -> Mesh:
 func update(center: Vector2, radius: float, dt: float) -> void:
 	_shake_step(dt)
 	_stream_t -= dt
-	if _stream_t <= 0.0:
-		_stream_t = 0.25
-		_stream(center)
+	stream_us = 0
+	if _stream_t <= 0.0 or not _pending_chunks.is_empty():
+		var begin := Time.get_ticks_usec()
+		if _stream_t <= 0.0:
+			_stream_t = 0.25
+			_stream(center)
+		_advance_stream(center)
+		stream_us = Time.get_ticks_usec() - begin
 	update_chimneys(center, radius)
 	if not popups:
 		return
