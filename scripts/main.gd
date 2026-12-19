@@ -1810,6 +1810,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	_probe_prev = -1.0
 	_probe_same = 0
 	_probe_proc = 0
+	var stream_peak_us := 0
 	var previous_us := Time.get_ticks_usec()
 	var unwedge0 := int(GameLog.counts.get("UNWEDGE", 0))
 	var err0 := int(GameLog.counts.get("ERROR", 0))
@@ -1829,6 +1830,8 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 			ms = (current_us - previous_us) / 1000.0
 		previous_us = current_us
 		if now - t0 > (5000 if comparison else 1500):
+			var stream_us := race.stage.scenery.stream_us if race.stage.scenery else 0
+			stream_peak_us = maxi(stream_peak_us, stream_us)
 			frames.append(ms)
 			trend_ms += ms
 			trend_n += 1
@@ -1837,7 +1840,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 				hitches += 1
 			if ms > 400.0:
 				stalls += 1
-				GameLog.event("STALL", "one frame took %d ms at t=%.1fs (s=%.0f)" % [int(ms), float(now - t0) / 1000.0, race.player.s])
+				GameLog.event("STALL", "one frame took %d ms at t=%.1fs (s=%.0f stream_us=%d brake=%.2f)" % [int(ms), float(now - t0) / 1000.0, race.player.s, stream_us, race.player.service_brake])
 		if bool(sc.get("shots", false)) and now - t0 > 2000 and (now - t0) / 700 != int(sc.get("_last_shot", -1)):
 			sc["_last_shot"] = (now - t0) / 700
 			_autotest_shot("%s_s%04d" % [str(sc["label"]), int(race.player.s)])
@@ -1935,6 +1938,7 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		res.last_third_fps = 1000. * window / maxf(last_ms,.001)
 	res["low1"] = 1000.0 / maxf(AutoTest.percentile(sorted, 0.99), 0.001)
 	res["worst"] = worst
+	res["stream_peak_us"] = stream_peak_us
 	res["hitches"] = hitches
 	res["mem0"] = mem0
 	res["t0"] = temp0
