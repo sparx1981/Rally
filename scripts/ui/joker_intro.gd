@@ -176,19 +176,88 @@ func _finish() -> void:
 
 
 func _process(delta: float) -> void:
-	_t += delta
-	if _t > END_T:
-		_t = float(STEPS[STEPS.size() - 1]["t"]) + 0.5   # hold on the last step until the player continues
+	if _t >= END_T:
+		return
+	_t = minf(_t + delta, END_T)
 	var i := _step_index()
 	if i != _shown:
 		_set_step(i)
+	queue_redraw()
 
-
-# --- drawing: the paper model on the left -----------------------------------------------------------------
 
 const CIRCUIT_DIAGRAM := preload("res://ui/joker_step_1.jpg")
+const MOTION := preload("res://ui/joker_motion.png")
+enum CarSprite { RED, BLUE, WHITE, YELLOW }
+enum Stamp { CLEAN, PENALTY, MISSED }
+
+var _main_lane := Curve2D.new()
+var _joker_lane := Curve2D.new()
+
+
+# Points in the illustration's pixel coordinates. Both paths start and end off screen.
+func _init() -> void:
+	_main_lane.add_point(Vector2(1510, 1405))
+	_main_lane.add_point(Vector2(552, 337), Vector2.ZERO, Vector2(-131, -137))
+	_main_lane.add_point(Vector2(272, 492), Vector2(-27, -178))
+	_main_lane.add_point(Vector2(395, 1550))
+	_joker_lane.add_point(Vector2(1510, 1405), Vector2.ZERO, Vector2(-220, -245))
+	_joker_lane.add_point(Vector2(1175, 765), Vector2(185, 192))
+	_joker_lane.add_point(Vector2(936, 519), Vector2.ZERO, Vector2(-38, -39))
+	_joker_lane.add_point(Vector2(787, 394), Vector2(61, 44))
+	_joker_lane.add_point(Vector2(485, 178), Vector2.ZERO, Vector2(-34, -30))
+	_joker_lane.add_point(Vector2(370, 157), Vector2(43, -16))
+	_joker_lane.add_point(Vector2(260, 199), Vector2.ZERO, Vector2(-30, 9))
+	_joker_lane.add_point(Vector2(203, 266), Vector2(8, -35))
+	_joker_lane.add_point(Vector2(163, 415), Vector2.ZERO, Vector2(-12, 41))
+	_joker_lane.add_point(Vector2(222, 584), Vector2(-51, -71), Vector2(53, 80))
+	_joker_lane.add_point(Vector2(312, 836), Vector2(-7, -88))
+	_joker_lane.add_point(Vector2(395, 1550))
+
+
+func _car(lane: Curve2D, distance: float, car: CarSprite, offset := 0.0) -> void:
+	if distance <= 0.0 or distance >= lane.get_baked_length():
+		return
+	var centre := lane.sample_baked(distance)
+	var heading := lane.sample_baked(distance + 12.0) - lane.sample_baked(distance - 12.0)
+	var pose := Transform2D(heading.angle(), centre).translated_local(Vector2(0, offset))
+	draw_set_transform_matrix(_diagram_transform() * pose)
+	draw_texture_rect_region(MOTION, Rect2(-64, -48, 128, 96), Rect2(car * 128, 0, 128, 96))
+
+
+func _stamp(stamp: Stamp, centre: Vector2, age: float) -> void:
+	if age <= 0.0:
+		return
+	var scale_in := minf(age * 6.0, 1.0)
+	draw_set_transform_matrix(_diagram_transform() * Transform2D(0, centre).scaled_local(Vector2.ONE * scale_in))
+	draw_texture_rect_region(MOTION, Rect2(-256, -56, 512, 112), Rect2(0, 96 + stamp * 112, 512, 112))
+
+
+func _diagram_transform() -> Transform2D:
+	return Transform2D.IDENTITY.scaled(size * Vector2(0.53, 1.0) / CIRCUIT_DIAGRAM.get_size())
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#ba9b75"))
 	draw_texture_rect(CIRCUIT_DIAGRAM, Rect2(Vector2.ZERO, Vector2(size.x * 0.53, size.y)), false)
+	var elapsed := _t - float(STEPS[_shown]["t"])
+	var travel := elapsed * 492.0
+	match _shown:
+		0:
+			_car(_main_lane, travel + 280, CarSprite.BLUE)
+			_car(_joker_lane, travel + 85, CarSprite.RED)
+			_car(_main_lane, travel - 135, CarSprite.WHITE)
+		1:
+			_car(_main_lane, travel + 310, CarSprite.WHITE, 26)
+			_car(_main_lane, travel + 208, CarSprite.BLUE, -30)
+			_car(_main_lane, travel + 65, CarSprite.YELLOW, 20)
+			_car(_joker_lane, travel + 125, CarSprite.RED)
+			_stamp(Stamp.CLEAN, Vector2(815, 1150), elapsed - 2.2)
+		2:
+			const SPEED := 438.0
+			const CROSSING := (1135.0 - 90.0) / SPEED
+			_car(_main_lane, elapsed * SPEED + 90, CarSprite.RED)
+			_car(_main_lane, elapsed * SPEED - 160, CarSprite.BLUE)
+			_stamp(Stamp.PENALTY, Vector2(833, 1030), elapsed - CROSSING)
+			_stamp(Stamp.MISSED, Vector2(833, 1120), elapsed - CROSSING - 0.27)
+	# Mask the approach beyond the right edge of the illustration.
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	draw_rect(Rect2(size.x * 0.53, 0, size.x * 0.47, size.y), Color("#ba9b75"))
