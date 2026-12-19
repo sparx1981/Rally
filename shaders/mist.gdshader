@@ -6,6 +6,7 @@ render_mode unshaded, fog_disabled, cull_front, depth_test_disabled, depth_draw_
 uniform sampler2D scene_depth : hint_depth_texture, filter_nearest;
 uniform vec3 col : source_color = vec3(0.83, 0.85, 0.86);
 uniform vec3 radius = vec3(25.0, 6.0, 25.0);
+uniform bool road_mist = false;
 uniform float seed = 0.0;
 varying vec3 local_point;
 varying flat vec3 local_eye;
@@ -49,11 +50,18 @@ void fragment() {
 	vec3 scale = vec3(seed < 0.5 ? -1.0 : 1.0, 1.0, fract(seed * 7.0) < 0.5 ? -1.0 : 1.0) / radius;
 	vec3 eye = local_eye * scale;
 	vec3 ray = direction * scale;
-	float fog = pocket(eye, ray, limit, vec3(0.0, -0.32, 0.0), vec3(1.0, 0.62, 0.98));
-	fog += 0.66 * pocket(eye, ray, limit, vec3(-0.32, -0.04, 0.15), vec3(0.65, 0.56, 0.62));
-	fog += 0.55 * pocket(eye, ray, limit, vec3(0.28, 0.04, -0.23), vec3(0.56, 0.47 + seed * 0.22, 0.68));
-	fog += 0.48 * pocket(eye, ray, limit, vec3(0.34, -0.17, 0.43), vec3(0.62, 0.46, 0.51));
-	fog += 0.35 * pocket(eye, ray, limit, vec3(-0.49, -0.21, -0.46), vec3(0.46, 0.36, 0.51));
+	float opacity;
+	if (road_mist) {
+		// One broad profile per road section keeps the overlapping layers cheap.
+		opacity = pocket(eye, ray, limit, vec3(0.0), vec3(1.0)) * 0.008;
+	} else {
+		float fog = pocket(eye, ray, limit, vec3(0.0, -0.32, 0.0), vec3(1.0, 0.62, 0.98));
+		fog += 0.66 * pocket(eye, ray, limit, vec3(-0.32, -0.04, 0.15), vec3(0.65, 0.56, 0.62));
+		fog += 0.55 * pocket(eye, ray, limit, vec3(0.28, 0.04, -0.23), vec3(0.56, 0.47 + seed * 0.22, 0.68));
+		fog += 0.48 * pocket(eye, ray, limit, vec3(0.34, -0.17, 0.43), vec3(0.62, 0.46, 0.51));
+		fog += 0.35 * pocket(eye, ray, limit, vec3(-0.49, -0.21, -0.46), vec3(0.46, 0.36, 0.51));
+		opacity = fog * 0.039;
+	}
 	ALBEDO = col;
-	ALPHA = (1.0 - exp(-fog * 0.039)) * (1.0 - smoothstep(205.0, 259.0, length(local_eye)));
+	ALPHA = (1.0 - exp(-opacity)) * (1.0 - smoothstep(205.0, 259.0, length(local_eye)));
 }

@@ -3917,25 +3917,43 @@ func _make_fog_banks() -> void:
 			ground = other_ground
 		if track.bridge_at(s, 12.0).is_empty():
 			var radius := Vector3(rng.randf_range(18.0, 33.0), rng.randf_range(4.8, 7.0), rng.randf_range(18.0, 33.0))
-			var box := BoxMesh.new()
-			box.size = radius * 2.0
-			var m := ShaderMaterial.new()
-			m.shader = preload("res://shaders/mist.gdshader")
-			m.set_shader_parameter("col", col)
-			m.set_shader_parameter("radius", radius)
-			m.set_shader_parameter("seed", rng.randf())
-			m.render_priority = -20
-			var mi := MeshInstance3D.new()
-			mi.name = "ValleyFogBank%d" % roundi(s)
-			mi.mesh = box
-			mi.material_override = m
-			mi.position = Vector3(p.x, ground + radius.y * 0.48, p.y)
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 260.0
-			add_child(mi)
+			var centre := Vector3(p.x, ground + radius.y * 0.48, p.y)
+			_add_mist(s, centre, radius, col, rng.randf(), false)
+			# Overlap the softer road volumes around bends and over crests.
+			# Keep the seeded roadside banks in their original locations.
+			var count := 5 if def.loc_id == "moor" else 3
+			for j in count:
+				var station := s + 55.0 * j
+				if station > track.finish_s - 65.0:
+					break
+				if track.tunnel_at(station, 40.0) or not track.bridge_at(station, 12.0).is_empty():
+					continue
+				var road := track.point_at(station)
+				var origin := Vector3(road.x, track.road_h(station) + 1.2, road.y)
+				_add_mist(station, origin, Vector3(54, 11, 54), col, 0.0, true)
 			s += rng.randf_range(740.0, 1080.0)
 		else:
 			s += 95.0
+
+
+func _add_mist(station: float, centre: Vector3, radius: Vector3, col: Color, variation: float, road_mist: bool) -> void:
+	var box := BoxMesh.new()
+	box.size = radius * 2.0
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/mist.gdshader")
+	m.set_shader_parameter("col", col)
+	m.set_shader_parameter("radius", radius)
+	m.set_shader_parameter("seed", variation)
+	m.set_shader_parameter("road_mist", road_mist)
+	m.render_priority = -20
+	var mi := MeshInstance3D.new()
+	mi.name = ("RoadMist%d" if road_mist else "ValleyFogBank%d") % roundi(station)
+	mi.mesh = box
+	mi.material_override = m
+	mi.position = centre
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 260.0
+	add_child(mi)
 
 
 func _make_birds() -> void:
