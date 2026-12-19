@@ -1816,15 +1816,15 @@ static func nose_builder(source: Array, scuttle: float) -> PaperKit.Builder:
 
 
 ## The skinned cockpit mesh is posed against wheel and lever targets in cockpit coordinates.
-# Shared folded gauntlet. The raised binding covers the join between the skinned hand and sleeve.
+# A narrow binding tapers into the glove and sleeve at the wrist.
 static func _driver_cuff() -> ArrayMesh:
 	var b := PaperKit.Builder.new(61)
 	var binding := Color("#243139")
 	var piping := Color("#e4d8b9")
 	var fabric := Color("#375152")
-	var colors := [binding, piping, binding, fabric, binding, piping, binding]
-	var profile := [Vector2(-.006, .025), Vector2(.001, .030), Vector2(.004, .030),
-		Vector2(.007, .031), Vector2(.024, .032), Vector2(.026, .033), Vector2(.028, .033), Vector2(.034, .025)]
+	var colors := [binding, piping, fabric, binding]
+	var profile := [Vector2(-.004, .022), Vector2(.001, .026), Vector2(.0025, .026),
+		Vector2(.013, .027), Vector2(.018, .022)]
 	for i in 14:
 		var u := Vector3.RIGHT.rotated(Vector3.BACK, TAU * i / 14.0)
 		var v := Vector3.RIGHT.rotated(Vector3.BACK, TAU * (i + 1) / 14.0)
