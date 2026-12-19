@@ -81,7 +81,21 @@ varying vec3 obj_pos;
 varying vec3 obj_n;
 varying vec3 wp3;
 
+#ifdef DETAIL_BLEND
+// Signed end distance (positive for full detail), overlap and batch flag.
+uniform vec3 detail_range;
+varying float detail_mix;
+#endif
+
 void vertex() {
+#ifdef DETAIL_BLEND
+	detail_mix = 0.0;
+#ifndef MODE_RENDER_DEPTH
+	vec3 anchor = MODEL_MATRIX[3].xyz - INSTANCE_CUSTOM.xyz * detail_range.z;
+	float end_m = abs(detail_range.x);
+	detail_mix = smoothstep(end_m - detail_range.y + 0.1, end_m - 0.1, distance(anchor, INV_VIEW_MATRIX[3].xyz));
+#endif
+#endif
 	obj_pos = VERTEX;
 	obj_n = NORMAL;
 	wp3 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -144,6 +158,13 @@ void vertex() {
 }
 
 void fragment() {
+#ifdef DETAIL_BLEND
+#ifndef MODE_RENDER_DEPTH
+	// Both meshes use the same pixel mask, with complementary coverage.
+	float cutoff = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	if ((detail_mix > cutoff) == (detail_range.x > 0.0)) { discard; }
+#endif
+#endif
 	vec3 c = COLOR.rgb;
 #ifdef HOPPER
 	vec4 finish_color = texture(hopper_color, UV);

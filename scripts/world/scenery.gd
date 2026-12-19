@@ -107,7 +107,7 @@ func _build_library() -> void:
 		for i in nv:
 			var made: Dictionary = Pieces.make(k, pal, seed_base * 31 + hash(k) % 1000 + i * 101, i, stage_def["loc_id"])
 			var far_m: Mesh = Pieces.far_mesh(k, pal, made)
-			if far_m != null:
+			if far_m != null and far_m != made.mesh:
 				made["far"] = far_m
 			if k in MID_KINDS and not Pieces.VEHICLES.has(k):
 				# Mid-distance form: the same shape without the cut-edge bevels and corrugated flutes (about a third of the triangles).
@@ -941,6 +941,58 @@ func reach() -> float:
 	return draw_distance * view_reach
 
 
+# Compatibility does not implement visibility-range fades. Only paired meshes
+# use the discard variant. Keep the full mesh's existing shadow cutoff.
+const OVERLAP := 6.0
+var _blend_shader: Shader
+var _pairs: Dictionary = {}
+var _push_materials: Array[ShaderMaterial] = []
+
+
+func _detail_material(base: Material, meters: float, batch: bool) -> Material:
+	var source := base as ShaderMaterial
+	if source == null or source.shader == null or (not _pairs.has(source) and not source.shader.code.contains("#ifdef DETAIL_BLEND")):
+		return base
+	if _blend_shader == null:
+		_blend_shader = Shader.new()
+		_blend_shader.code = source.shader.code.replace("shader_type spatial;", "shader_type spatial;\n#define DETAIL_BLEND")
+	if not _pairs.has(source):
+		_pairs[source] = {}
+	var variants: Dictionary = _pairs[source]
+	var key := Vector2(meters, float(batch))
+	if not variants.has(key):
+		var mat := source.duplicate() as ShaderMaterial
+		mat.shader = _blend_shader
+		mat.set_shader_parameter("detail_range", Vector3(meters, OVERLAP, key.y))
+		variants[key] = mat
+		if source == sway_material:
+			_push_materials.append(mat)
+	return variants[key]
+
+
+func update_detail(name_key: StringName, value: Variant) -> void:
+	for source: ShaderMaterial in _pairs:
+		for mat: ShaderMaterial in _pairs[source].values():
+			mat.set_shader_parameter(name_key, value)
+
+
+func push_detail(v: Vector4) -> void:
+	for mat in _push_materials:
+		mat.set_shader_parameter("car_push", v)
+
+
+func set_detail_pair(full: GeometryInstance3D, lite: GeometryInstance3D, bounds: AABB, meters: float, batch := false) -> void:
+	var base := full.material_override
+	full.material_override = _detail_material(base, meters, batch)
+	lite.material_override = _detail_material(base, -meters, batch)
+	lite.visibility_range_begin = meters - OVERLAP if base != full.material_override else meters
+	# Godot culls by bounds centre. Anchor both ranges at the same origin
+	# used by the shader even when the simplified canopy is asymmetric.
+	var ext := bounds.position.abs().max(bounds.end.abs())
+	full.custom_aabb = AABB(-ext, ext * 2.0)
+	lite.custom_aabb = full.custom_aabb
+
+
 func set_view_scale(reach_scale: float, lod_scale: float) -> void:
 	if is_equal_approx(reach_scale, view_reach) and is_equal_approx(lod_scale, view_lod):
 		return
@@ -963,8 +1015,12 @@ func set_view_scale(reach_scale: float, lod_scale: float) -> void:
 			match str(mi.get_meta("vr", "")):
 				"full", "shadow":
 					mi.visibility_range_end = fd if has_far else reach()
+					if has_far and mi.get_meta("vr") == "full":
+						mi.material_override = _detail_material(_mat_for(kind), fd, false)
 				"far":
-					mi.visibility_range_begin = fd
+					var base := _mat_for(kind)
+					mi.material_override = _detail_material(base, -fd, false)
+					mi.visibility_range_begin = fd - OVERLAP if base != mi.material_override else fd
 					mi.visibility_range_end = reach()
 
 
@@ -1052,10 +1108,7 @@ func _build_chunk(cid: int) -> void:
 				fmi.visibility_range_end = reach()
 				fmi.set_meta("vr", "far")
 				fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				# Visibility ranges use the transformed bounds centre. Different centres
-				# can make both copies draw together, or neither draw at all.
-				mi.custom_aabb = mi.mesh.get_aabb().merge(fmi.mesh.get_aabb())
-				fmi.custom_aabb = mi.custom_aabb
+				set_detail_pair(mi, fmi, mi.mesh.get_aabb().merge(fmi.mesh.get_aabb()), fd)
 				pivot.add_child(fmi)
 			if far_info.has("mid"):
 				var md := mid_distance()
@@ -1110,6 +1163,11 @@ func _build_chunk(cid: int) -> void:
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.mesh = _piece_mesh(placements[arr[0]])
+			var group_info: Dictionary = lib[placements[arr[0]]["kind"]][placements[arr[0]]["var"]]
+			mm.use_custom_data = group_info.has("far")
+			# Compatibility can multiply vertex colours by black if a custom
+			# instance stream is present without an explicit colour stream.
+			mm.use_colors = mm.use_custom_data
 			mm.instance_count = arr.size()
 			var center := Vector3.ZERO
 			for i in arr:
@@ -1121,6 +1179,9 @@ func _build_chunk(cid: int) -> void:
 				var p: Vector2 = pl["pos"]
 				var t := Transform3D(Basis(Vector3.UP, float(pl["yaw"])), Vector3(p.x, _ground(p) + 0.02, p.y) - center)
 				mm.set_instance_transform(k, t)
+				if mm.use_custom_data:
+					mm.set_instance_color(k, Color.WHITE)
+					mm.set_instance_custom_data(k, Color(t.origin.x, t.origin.y, t.origin.z))
 				_mm_map[int(arr[k])] = [mm, k]
 				if lib[pl["kind"]][pl["var"]].has("labels"):
 					var holder := Node3D.new()
@@ -1132,7 +1193,6 @@ func _build_chunk(cid: int) -> void:
 			mmi.material_override = _mat_for(str(placements[arr[0]]["kind"]))
 			mmi.position = center
 			mmi.visibility_range_end = draw_distance + CHUNK * 0.5
-			var group_info: Dictionary = lib[placements[arr[0]]["kind"]][placements[arr[0]]["var"]]
 			if float(group_info.get("h", 9.0)) < shadow_min_h:
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var gfd := far_distance(group_info, str(placements[arr[0]]["kind"]))
@@ -1141,9 +1201,13 @@ func _build_chunk(cid: int) -> void:
 				var fmm := MultiMesh.new()
 				fmm.transform_format = MultiMesh.TRANSFORM_3D
 				fmm.mesh = group_info["far"]
+				fmm.use_custom_data = true
+				fmm.use_colors = true
 				fmm.instance_count = arr.size()
 				for fk in arr.size():
 					fmm.set_instance_transform(fk, mm.get_instance_transform(fk))
+					fmm.set_instance_color(fk, Color.WHITE)
+					fmm.set_instance_custom_data(fk, mm.get_instance_custom_data(fk))
 					_mm_map[int(arr[fk])].append(fmm)
 				var fmi2 := MultiMeshInstance3D.new()
 				fmi2.multimesh = fmm
@@ -1154,8 +1218,7 @@ func _build_chunk(cid: int) -> void:
 				fmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				if float(group_info.get("h", 9.0)) < SMALL_H:
 					fmi2.layers = RenderLayers.SMALL_LAYER
-				mmi.custom_aabb = mm.get_aabb().merge(fmm.get_aabb())
-				fmi2.custom_aabb = mmi.custom_aabb
+				set_detail_pair(mmi, fmi2, mm.get_aabb().merge(fmm.get_aabb()), gfd, true)
 				node.add_child(fmi2)
 			if float(group_info.get("h", 9.0)) < SMALL_H:
 				_mark_small(mmi)

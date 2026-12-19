@@ -4,6 +4,7 @@ extends Node3D
 ## boards, braking boards, marshal booths, apex bollards, race control tower, paddock, bleachers,
 ## floodlight masts, shipping containers, monument arch, and a broadcast drone.
 
+var scenery: Scenery
 var track: Track
 var def: Dictionary
 var material: Material
@@ -1521,6 +1522,8 @@ func _add_far(near: MeshInstance3D, min_area: float, dist: float) -> void:
 	far.material_override = near.material_override
 	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	far.visibility_range_begin = dist
+	if scenery:
+		scenery.set_detail_pair(near, far, near.mesh.get_aabb().merge(lite.get_aabb()), dist)
 	near.get_parent().add_child(far)
 	far.transform = near.transform
 

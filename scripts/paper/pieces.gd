@@ -281,8 +281,8 @@ static func area_lod(m: Mesh, min_area: float) -> Mesh:
 	var keep := PackedInt32Array()
 	for t in range(0, order.size(), 3):
 		var i0 := order[t]
-		var area := (pv[order[t + 1]] - pv[i0]).cross(pv[order[t + 2]] - pv[i0]).length() * 0.5
-		if area >= min_area or (pc != null and (pc as PackedColorArray)[i0].a < 0.5):
+		var area_sq := (pv[order[t + 1]] - pv[i0]).cross(pv[order[t + 2]] - pv[i0]).length_squared()
+		if area_sq >= 4.0 * min_area * min_area or (pc != null and (pc as PackedColorArray)[i0].a < 0.5):
 			keep.append(order[t])
 			keep.append(order[t + 1])
 			keep.append(order[t + 2])
@@ -292,7 +292,7 @@ static func area_lod(m: Mesh, min_area: float) -> Mesh:
 	out.resize(Mesh.ARRAY_MAX)
 	for slot in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
 		var src = a[slot]
-		if src == null or (src as Array).size() == 0:
+		if src == null or src.is_empty():
 			continue
 		var dst = src.duplicate()
 		dst.resize(keep.size())

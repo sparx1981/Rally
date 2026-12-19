@@ -272,6 +272,7 @@ func build(stage_def: Dictionary, time_of_day := -1, moves := false) -> void:
 		_make_verge_detail()
 	if track.circuit:
 		rx_props = RxProps.new()
+		rx_props.scenery = scenery
 		rx_props.name = "RallycrossProps"
 		add_child(rx_props)
 		rx_props.brick_material = worn_material("brick")
@@ -582,6 +583,9 @@ func _budget_fixture_lights(focus: Vector3) -> void:
 			continue
 		_fixture_lights[count] = lamp
 		count += 1
+		if enabled and lamp.has_meta("budget_hidden"):
+			lamp.visible = true
+			lamp.remove_meta("budget_hidden")
 		if not enabled or not lamp.is_visible_in_tree() or (lamp.light_energy <= 0.01 and not _lamp_fades.has(lamp)):
 			continue
 		var d := lamp.global_position.distance_squared_to(focus)
@@ -596,7 +600,9 @@ func _budget_fixture_lights(focus: Vector3) -> void:
 	for l: Light3D in _fixture_lights:
 		var want := lit_mask if nearest.has(l) else 0
 		if not enabled:
-			l.visible = false
+			if l.visible:
+				l.set_meta("budget_hidden", true)
+				l.visible = false
 			l.light_cull_mask = 0
 			if _lamp_fades.has(l):
 				l.light_energy = float(_lamp_fades[l][0])
@@ -922,6 +928,10 @@ func _apply_relief() -> void:
 		vm.set_shader_parameter("relief", on)
 		vm.set_shader_parameter("roof_lin", paper_mat.get_shader_parameter("roof_lin"))
 		vm.set_shader_parameter("wall_lin", paper_mat.get_shader_parameter("wall_lin"))
+	if scenery:
+		scenery.update_detail("relief", on)
+		scenery.update_detail("roof_lin", paper_mat.get_shader_parameter("roof_lin"))
+		scenery.update_detail("wall_lin", paper_mat.get_shader_parameter("wall_lin"))
 	var paint := float(Settings.g("car_gloss"))   # clear-coat sheen on car paint: 0 off, 0.5 subtle, 1 full (Ultra default); dev flag --carpaint=<n>
 	paper_mat.set_shader_parameter("car_paint", paint)
 	paper_mat.set_shader_parameter("edge_sheen", 1.0 if bool(Settings.g("edge_sheen")) and Settings.fx_level() >= 2 else 0.0)
@@ -931,12 +941,18 @@ func _apply_relief() -> void:
 		_car_mat.set_shader_parameter("car_paint", paint)
 
 
+var _reflecting_tails := false
+
+
 ## The player's tail lamps for the wet-road reflection (only used on rain stages in low light).
 func set_tails(car: Car, brake: float) -> void:
 	var dark := maxf(_lamp_level, 0.35 if tod > 0 else 0.0)
 	if kind() != "rain" or dark < 0.05 or Settings.fx_level() < 1 or car == null:
-		road_mat.set_shader_parameter("tail_k", 0.0)
+		if _reflecting_tails:
+			road_mat.set_shader_parameter("tail_k", 0.0)
+			_reflecting_tails = false
 		return
+	_reflecting_tails = true
 	var f3 := car.fwd3()
 	var r3 := Vector3(f3.z, 0.0, -f3.x)
 	var base := car.global_position - f3 * car.half_len + Vector3(0.0, 0.85, 0.0)
@@ -1072,6 +1088,15 @@ func _apply_lighting(phase: float) -> void:
 	_lamp_level = smoothstep(0.45, 1.26, phase)
 	if scenery:
 		scenery.lamp_level = _lamp_level
+		scenery.update_detail("leak", wx.leak)
+		scenery.update_detail("wrap", wx.wrap)
+		scenery.update_detail("glow", wx.glow)
+		scenery.update_detail("glass_night", darkness)
+	for vm: ShaderMaterial in _variants.values():
+		vm.set_shader_parameter("leak", wx.leak)
+		vm.set_shader_parameter("wrap", wx.wrap)
+		vm.set_shader_parameter("glow", wx.glow)
+		vm.set_shader_parameter("glass_night", darkness)
 	_sync_car_mat()
 	if rx_props:
 		rx_props.set_lamp_level(_lamp_level)
@@ -4091,8 +4116,10 @@ var _variants := {}
 ## Android: the plant push from the car travels as a plain uniform on the paper materials (the global uniform crashes Adreno).
 func set_push(v: Vector4) -> void:
 	paper_mat.set_shader_parameter("car_push", v)
-	for m: ShaderMaterial in _variants.values():
-		m.set_shader_parameter("car_push", v)
+	for key: String in _variants:
+		_variants[key].set_shader_parameter("car_push", v)
+	if scenery:
+		scenery.push_detail(v)
 
 
 func variant_material(swaying: bool, edge: float, cloth := false, building := false) -> ShaderMaterial:
@@ -4198,6 +4225,12 @@ func _sync_car_mat() -> void:
 		_cockpit_mat.set_shader_parameter("rim", 0.3 if Settings.fx_level() >= 1 else 0.0)   # edge light barely lifts the interior
 		if _cockpit_mat.has_meta("hopper_finish"):
 			_copy_params(_cockpit_mat.get_meta("hopper_finish"), _cockpit_mat)
+	# The level only changes when lighting is reapplied. Keep this exterior
+	# parameter off the cockpit material copied above.
+	var lift := clampf(headlight_level, 0.0, 1.0) * 0.32
+	_car_mat.set_shader_parameter("night_lift", lift)
+	for rival in _rival_materials:
+		rival.set_shader_parameter("night_lift", lift)
 
 
 ## Crowds near the action jump and wave for a couple of seconds (jumps, splashes).
@@ -4608,11 +4641,6 @@ func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Came
 			cn.scale.y = 1.0 + 0.012 * cheer * boost
 		else:
 			cn.position.y = float(c[1]) + 0.07 * cheer * boost
-	if _car_mat != null:
-		var lift := clampf(headlight_level, 0.0, 1.0) * 0.32
-		_car_mat.set_shader_parameter("night_lift", lift)
-		for rival in _rival_materials:
-			rival.set_shader_parameter("night_lift", lift)
 	_reflect_t -= dt
 	if _reflect_t <= 0.0:
 		_reflect_t = 0.25

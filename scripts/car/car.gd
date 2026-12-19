@@ -218,6 +218,7 @@ func _update_contact() -> void:
 ## Brake lights (bright red) and reversing lights (white): glowing lamp faces on the tail plus a
 ## small light that washes the road behind.
 var _brake_lamps: Array = []
+var _rear_state := -1
 var _exterior_cabin: MeshInstance3D
 var _exterior_meshes: Array[MeshInstance3D] = []
 var _halos: Array = []
@@ -304,6 +305,10 @@ func _make_rear_lamps() -> void:
 func _update_rear_lamps() -> void:
 	var braking := service_brake > 0.08 and not frozen
 	var reversing := gear == 0 and not frozen
+	var state := int(braking) | (int(reversing) << 1) | (int(_hopper_running) << 2)
+	if state == _rear_state:
+		return
+	_rear_state = state
 	var rear_ok := false
 	for b in _brake_lamps:
 		var ok: bool = not b.get_meta("broken", false)
@@ -857,7 +862,7 @@ var _bf_cd := 0.0
 ## (motes already in the air fade out over 1.6 s).
 func _update_beam_dust() -> void:
 	if _beam_dust_extra:
-		_beam_dust_extra.emitting = absf(v_long) > 5.0 and not frozen
+		_beam_dust_extra.emitting = _beam_dust_extra.visible and absf(v_long) > 5.0 and not frozen
 
 
 func _make_backfire() -> void:
@@ -1241,6 +1246,7 @@ func enable_lights(shadows: bool, night := false) -> void:
 		_wash_head.position = Vector3(0, 0.03, half_len + 11.0)
 		_body.add_child(_wash_head)
 		_wash_wet = wet
+		_rear_state = -1
 	if LightHalo.enabled():
 		_make_beam_cones(mounts)
 		_update_beam_cones(1.0 if night else 0.0)
@@ -1495,6 +1501,7 @@ func _apply_headlight_level(raw_level: float) -> void:
 	_hopper_running = _hopper_tail and level > 0.0
 	if _beam_dust:
 		_beam_dust.visible = level > 0.05
+		_beam_dust.emitting = _beam_dust.visible
 		_beam_dust_extra.visible = level > 0.05
 		_beam_dust_mat.albedo_color = Color(1.0, 0.95, 0.82, clampf(level, 0.0, 1.0) * 0.9)
 	for node in _lights:
@@ -1505,8 +1512,6 @@ func _apply_headlight_level(raw_level: float) -> void:
 		light.light_energy = float(light.get_meta("full_energy")) * level * (_lamp_power(light) if light is SpotLight3D else 1.)
 	_last_level = level
 	_apply_test_switches()
-	for cone in _beam_cones:
-		cone.visible = _lamp_power(cone)>.36
 	_update_beam_cones(level)
 	_apply_halos()
 
@@ -2101,6 +2106,7 @@ func _apply_hit(zone: String, state: Dictionary, x: float, z: float, side_hit: b
 		off.y *= 1.55
 		if off.length() < radius * 0.62:
 			light.set_meta("broken", true)
+			_rear_state = -1
 			light.visible = false
 	if _cockpit.get("nose"):
 		_job.scuttle = _cockpit["nose_clip"]
@@ -2931,49 +2937,40 @@ func _sync_visual(delta: float) -> void:
 				flick.rotation.x = lerpf(flick.rotation.x, 0.5 if _flick_up else -0.5, 1.0 - exp(-delta * 18.0))
 		CarModel.update_rig(_cockpit["rig"], _cockpit["wheel"], sin(PI * clampf(1.0 - _lever_t / 0.5, 0.0, 1.0)) if _lever_t > 0.0 else 0.0, flick_k, _cockpit.get("light_at" if _flick_kind == 1 else "flick_at", Vector3.ZERO))
 		(_cockpit["needle"] as Node3D).rotation.z = lerpf(-2.2, 1.8, clampf(acoustic_rpm / 7500.0, 0.0, 1.0))
-		var leds: MultiMesh = _cockpit["shift_leds"]
 		# Dial and map lights come up as the light fades (not in daylight, so they never wash out the dials).
 		var dark_k := smoothstep(0.25, 0.8, _last_level) if _last_level > 0.0 else smoothstep(0.0, 1.0, 1.0 - (stage.wx["exposure"] as float) if stage != null and stage.tod == 2 else 0.0)
 		if stage != null and stage.tod == 2:
 			dark_k = maxf(dark_k, 0.9)
-		var dg: MultiMesh = _cockpit["dial_glow"]
-		var gcols: Array = _cockpit.get("glow_cols", [])
-		for di in int(_cockpit["dial_n"]):
-			var gc: Color = gcols[di] if di < gcols.size() else Color(1.0, 0.72, 0.38)
-			dg.set_instance_color(di, Color(gc.r, gc.g, gc.b, 1.0) * (0.55 * dark_k))
-		(_cockpit["map_glow"] as StandardMaterial3D).albedo_color = Color(1.0, 0.82, 0.5, 1.0) * (0.45 * dark_k)
 		var lit := clampi(1 + floori((acoustic_rpm - 4200.0) / 525.0), 0, 5) if gear > 0 else 0
-		leds.visible_instance_count = lit
-		# At the limit the whole bar blinks, as a real shift light does.
-		var blink := lit < 5 or int(Time.get_ticks_msec() / 70) % 2 == 0
-		var halos: MultiMesh = _cockpit["shift_halos"]
-		halos.visible_instance_count = lit if blink else 0
-		# Warning lamps: oil and battery stay on until the engine runs, the handbrake lamp follows the lever, the blue lamp is the
-		# high beam, and the amber check lamp flickers when the brakes bite hard.
-		var warns: MultiMesh = _cockpit["warn_leds"]
-		var wh: MultiMesh = _cockpit["warn_halos"]
-		var wcols: Array = _cockpit["warn_cols"]
-		var states := [frozen, frozen, handbrake > 0.3, service_brake > 0.85 and speed() > 12.0 and int(Time.get_ticks_msec() / 90) % 2 == 0, _last_level > 0.45, false]
-		for i in 6:
-			var on: bool = states[i]
-			var c: Color = wcols[i]
-			warns.set_instance_color(i, c * (1.0 if on else 0.10))
-			wh.set_instance_color(i, Color(c.r, c.g, c.b, 0.9) * (0.65 if on else 0.0))
+		var now := Time.get_ticks_msec()
+		var blink := lit < 5 or now % 140 < 70
+		var flags := 3 if frozen else 0
+		if handbrake > 0.3:
+			flags |= 4
+		if service_brake > 0.85 and speed() > 12.0 and now % 180 < 90:
+			flags |= 8
+		if _last_level > 0.45:
+			flags |= 16
+		CarModel.update_instruments(_cockpit, dark_k, lit, blink, flags)
 		var gear_readout: Label3D = _cockpit["gear_readout"]
 		if gear_readout:
-			gear_readout.text = str(gear) if gear > 0 else "R"
+			if gear != _cockpit.last_gear:
+				_cockpit.last_gear = gear
+				gear_readout.text = str(gear) if gear > 0 else "R"
 			var speed_readout: Label3D = _cockpit["speed_readout"]
 			var mph := int(Settings.g("units")) == 1
 			var reading := roundi(speed() * (DISPLAY_MPH if mph else DISPLAY_KPH))
-			speed_readout.text = str(reading)
+			if reading != _cockpit.last_speed:
+				_cockpit.last_speed = reading
+				speed_readout.text = str(reading)
+				for display: ShaderMaterial in _cockpit.displays:
+					display.set_shader_parameter("speed", reading)
 			var rpm_readout: Label3D = _cockpit.get("rpm_readout")
 			if rpm_readout:
 				rpm_readout.text = "%s    %04d RPM" % ["MPH" if mph else "KM/H", roundi(acoustic_rpm)]
 				var dash: ShaderMaterial = _cockpit.displays[0]
 				dash.set_shader_parameter("speed_fraction", speed() * DISPLAY_KPH / 320.0)
 				dash.set_shader_parameter("rpm", acoustic_rpm)
-				for display: ShaderMaterial in _cockpit.displays:
-					display.set_shader_parameter("speed", reading)
 		var trip_display: Label3D = _cockpit["trip_display"]
 		var distance := floori(maxf(s, 0.0) / 10.0)
 		if trip_display and distance != _trip_centikm:

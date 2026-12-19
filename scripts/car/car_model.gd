@@ -148,36 +148,16 @@ const LOD_WHEEL_MIN_AREA := 0.0006   # wheels are all small facets: a far lower 
 static func _lod_mesh(source: ArrayMesh, min_area := LOD_MIN_AREA) -> ArrayMesh:
 	if source == null or source.get_surface_count() == 0:
 		return null
-	var a := source.surface_get_arrays(0)
-	var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-	if pv.size() < 600:
+	if source.surface_get_array_len(0) < 600:
 		return null
-	var pn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
-	var pc: PackedColorArray = a[Mesh.ARRAY_COLOR]
-	var wv := PackedVector3Array()
-	var wn := PackedVector3Array()
-	var wc := PackedColorArray()
-	for i in range(0, pv.size(), 3):
-		var area := (pv[i + 1] - pv[i]).cross(pv[i + 2] - pv[i]).length() * 0.5
-		if area >= min_area or pc[i].a < 0.5:
-			for k in 3:
-				wv.append(pv[i + k])
-				wn.append(pn[i + k])
-				wc.append(pc[i + k])
-	if wv.size() >= pv.size() or wv.is_empty():
-		return null
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = wv
-	arr[Mesh.ARRAY_NORMAL] = wn
-	arr[Mesh.ARRAY_COLOR] = wc
-	var uv2 := PackedVector2Array()
-	uv2.resize(wv.size())
-	uv2.fill(Vector2.RIGHT)
-	arr[Mesh.ARRAY_TEX_UV2] = uv2
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return m
+	# Keep the paint atlas and material classification on surviving triangles.
+	var lite := Pieces.area_lod(source, min_area)
+	return null if lite == source else lite as ArrayMesh
+
+
+static func _match_bounds(full: MeshInstance3D, lite: MeshInstance3D) -> void:
+	full.custom_aabb = full.mesh.get_aabb().merge(lite.mesh.get_aabb())
+	lite.custom_aabb = full.custom_aabb
 
 
 static func _lod_node(source: ArrayMesh, mat: Material) -> MeshInstance3D:
@@ -475,9 +455,11 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 	elif lod_enabled and not keep_detail and shell_lod_src != null:
 		mi.visibility_range_end = LOD_DISTANCE
 		shell_lod = MeshInstance3D.new()
-		shell_lod.mesh = _flat_mesh(shell_lod_src.mesh, true)
+		shell_lod.mesh = _flat_mesh(shell_lod_src.mesh, true, cell, palette)
 		shell_lod.material_override = mat
 		shell_lod.visibility_range_begin = LOD_DISTANCE
+	if shell_lod != null:
+		_match_bounds(mi, shell_lod)
 	var panes: MeshInstance3D
 	var glass_src := src.find_child("Glazing", true, false) as MeshInstance3D
 	if glass_src != null:
@@ -517,7 +499,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 	var wheel_mesh := _flat_mesh(wheel_split[0], true, cell)
 	var caliper_mesh: ArrayMesh = _flat_mesh(wheel_split[1], true, cell) if wheel_split[1] != null else null
 	var wheel_lod_src := src.find_child("Wheel_LOD1_0", true, false) as MeshInstance3D
-	var wheel_lod_mesh: ArrayMesh = _flat_mesh(wheel_lod_src.mesh, true) if wheel_lod_src != null else null
+	var wheel_lod_mesh: ArrayMesh = _flat_mesh(wheel_lod_src.mesh, true, cell) if wheel_lod_src != null else null
 	var open_wheels := has_open_wheels(String(car["style"]))
 	var wheels: Array = []
 	for i in 4:
@@ -547,6 +529,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 			wlod.material_override = mat
 			wlod.rotation = wmi.rotation
 			wlod.visibility_range_begin = LOD_DISTANCE
+			_match_bounds(wmi, wlod)
 			spin.add_child(wlod)
 		if open_wheels:
 			var bound := wheel_mesh.get_aabb()
@@ -1043,6 +1026,7 @@ static func _assemble(car: Dictionary, number: int, mat: Material, keep_detail: 
 		var body_lod := _lod_node(mi.mesh as ArrayMesh, mat)
 		if body_lod != null:
 			mi.visibility_range_end = LOD_DISTANCE
+			_match_bounds(mi, body_lod)
 			body.add_child(body_lod)   # after the full mesh and detachables: the game reads body.get_child(0) as the shell
 	var flap_nodes: Array = []
 	for f in flaps:
@@ -1085,6 +1069,7 @@ static func _assemble(car: Dictionary, number: int, mat: Material, keep_detail: 
 			wlod.material_override = mat
 			wlod.rotation = wmi.rotation
 			wlod.visibility_range_begin = LOD_DISTANCE
+			_match_bounds(wmi, wlod)
 			spin.add_child(wlod)
 		if open_wheels:
 			var bound := wheel_mesh.get_aabb()
@@ -1851,22 +1836,69 @@ static func _driver_cuff() -> ArrayMesh:
 	return b.mesh()
 
 
+# Build the extra seam coordinates once, before skinning. No mesh reads or
+# vertex uploads are needed when a driver moves or changes car.
+static var _tailored_mesh: ArrayMesh
+
+
+static func _tailor(source: Mesh, skeleton: Skeleton3D) -> ArrayMesh:
+	var frames: Array[Transform3D] = []
+	for suffix: String in ["_l", "_r"]:
+		var wrist := skeleton.get_bone_global_rest(skeleton.find_bone("hand" + suffix)).origin
+		var elbow := skeleton.get_bone_global_rest(skeleton.find_bone("lowerarm" + suffix)).origin
+		var index := skeleton.get_bone_global_rest(skeleton.find_bone("index_01" + suffix)).origin
+		var pinky := skeleton.get_bone_global_rest(skeleton.find_bone("pinky_01" + suffix)).origin
+		var axis := ((index + pinky) * 0.5 - wrist).normalized()
+		var across := (index - pinky).slide(axis).normalized()
+		var palm := axis.cross(across) * (1.0 if suffix == "_l" else -1.0)
+		frames.append(Transform3D(Basis(axis, across, -palm), wrist).affine_inverse())
+		axis = (elbow - wrist).normalized()
+		across = across.slide(axis).normalized()
+		frames.append(Transform3D(Basis(axis, across, axis.cross(across)), wrist).affine_inverse())
+	var result := ArrayMesh.new()
+	for surface in source.get_surface_count():
+		var arrays := source.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var coords := PackedVector2Array()
+		var tags := PackedColorArray()
+		coords.resize(vertices.size())
+		tags.resize(vertices.size())
+		for i in vertices.size():
+			var right := vertices[i].x < 0.0
+			var local := frames[surface + (2 if right else 0)] * vertices[i]
+			coords[i] = Vector2(local.x, local.y)
+			tags[i] = Color(float(right), clampf(0.5 + local.z * 42.0, 0.0, 1.0), 0.0)
+		arrays[Mesh.ARRAY_TEX_UV2] = coords
+		arrays[Mesh.ARRAY_COLOR] = tags
+		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return result
+
+
+static func _dress_driver(arms: Node3D, skeleton: Skeleton3D) -> ShaderMaterial:
+	var skin := arms.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var original := skin.mesh
+	if _tailored_mesh == null:
+		_tailored_mesh = _tailor(original, skeleton)
+	skin.mesh = _tailored_mesh
+	var cloth: ShaderMaterial
+	for i in original.get_surface_count():
+		var src := original.surface_get_material(i) as StandardMaterial3D
+		var detail := ShaderMaterial.new()
+		detail.shader = preload("res://shaders/racewear.gdshader")
+		detail.set_shader_parameter("fabric", src.albedo_texture)
+		detail.set_shader_parameter("weave", src.normal_texture)
+		detail.set_shader_parameter("sleeve", i == 1)
+		skin.set_surface_override_material(i, detail)
+		if i == 1:
+			cloth = detail
+	return cloth
+
+
 static func _build_rig(root: Node3D, head: Vector3, rim_r: float, thickness: float, mat: Material) -> Dictionary:
 	var arms := (load("res://assets/props/cockpit_arms.glb") as PackedScene).instantiate() as Node3D
 	root.add_child(arms)
 	var skeleton := arms.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	# Keep the imported weave and leather maps sharp when seen along the forearm.
-	for node: Node in arms.find_children("*", "MeshInstance3D", true, false):
-		var skin := node as MeshInstance3D
-		for surface in skin.mesh.get_surface_count():
-			var source := skin.mesh.surface_get_material(surface) as StandardMaterial3D
-			if source == null:
-				continue
-			var detail := source.duplicate() as StandardMaterial3D
-			detail.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-			detail.normal_scale = 1.35
-			detail.roughness = maxf(0.55, source.roughness - 0.10)
-			skin.set_surface_override_material(surface, detail)
+	var cloth := _dress_driver(arms, skeleton)
 	var cuff_mesh := _driver_cuff()
 	var sides: Array[Dictionary] = []
 	for suffix in ["_l", "_r"]:
@@ -1914,7 +1946,7 @@ static func _build_rig(root: Node3D, head: Vector3, rim_r: float, thickness: flo
 	brake.material_override = mat
 	brake.position = lever_pos + Vector3(-0.09, 0, -0.09)
 	root.add_child(brake)
-	return {"skeleton": skeleton, "sides": sides, "thickness": thickness, "radius": rim_r, "lever_pos": lever_pos}
+	return {"cloth": cloth, "bend": Vector2.INF, "skeleton": skeleton, "sides": sides, "thickness": thickness, "radius": rim_r, "lever_pos": lever_pos}
 
 
 static func _palm_frame(forward: Vector3, inward: Vector3) -> Basis:
@@ -1957,6 +1989,7 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k :
 	var thickness: float = rig.thickness
 	# A slim wooden rim needs a tighter grip than a padded competition rim.
 	var grip := inverse_lerp(0.020, 0.009, thickness)
+	var bend := Vector2.ZERO
 	for arm: Dictionary in rig.sides:
 		var side: float = arm.side
 		var radial := Vector3(side * cos(0.24), sin(0.24), 0.0)
@@ -1982,6 +2015,7 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k :
 		_pose_arm_segment(skeleton, arm.upper, arm.fore, shoulder, elbow)
 		_pose_arm_segment(skeleton, arm.fore, arm.hand, elbow, palm.origin)
 		var sleeve_dir := (elbow - palm.origin).normalized()
+		bend[0 if side > 0.0 else 1] = 0.74 * (1.0 - smoothstep(0.30, 0.60, link.length())) + 0.26 * lift
 		(arm.cuff as MeshInstance3D).transform = Transform3D(Basis.looking_at(-sleeve_dir, Vector3.UP), palm.origin)
 		palm.basis *= arm.hand_frame
 		skeleton.set_bone_global_pose_override(arm.hand, palm, 1.0, true)
@@ -1992,6 +2026,9 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k :
 		arm["gripping"] = release == 0.0
 		for finger: Dictionary in arm.fingers:
 			skeleton.set_bone_pose_rotation(finger.bone, finger.rest * Quaternion(finger.axis, finger.angle * curl))
+	if bend != rig.bend:
+		rig.bend = bend
+		(rig.cloth as ShaderMaterial).set_shader_parameter("bend", bend)
 
 
 ## A closed loop of points in the xy plane swept into a seamless tube of the given radius (mitred sections, 8 sides).
@@ -2017,6 +2054,91 @@ static func _tube_loop(b: PaperKit.Builder, pts: Array[Vector3], radius: float, 
 			var mid: Vector3 = (r0[j] + r0[j2] + r1[j] + r1[j2]) * 0.25
 			var centre: Vector3 = (pts[i] + pts[(i + 1) % n]) * 0.5
 			b.quad(r0[j], r0[j2], r1[j2], r1[j], (mid - centre).normalized(), col)
+
+
+# One additive batch across the dashboard. Each source has a short reflection
+# on the shelf and a softer one on the vertical lip facing the driver.
+static func _dash_pools(root: Node3D, halo: StandardMaterial3D, spots: Array, warnings: MultiMesh,
+		rev: MultiMesh, shelf: Vector3, half_width: float, has_leds: bool) -> MultiMesh:
+	var ink := halo.duplicate() as StandardMaterial3D
+	ink.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	ink.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	quad.material = ink
+	var pools := MultiMesh.new()
+	pools.transform_format = MultiMesh.TRANSFORM_3D
+	pools.use_colors = true
+	pools.mesh = quad
+	var count := spots.size() + (warnings.instance_count + rev.instance_count if has_leds else 0)
+	pools.instance_count = count * 2
+	for i in count:
+		var x: float
+		var width := 0.085
+		var slot := i - spots.size()
+		if slot < 0:
+			x = spots[i][0].x
+			width = float(spots[i][1]) * 0.81
+		elif slot < warnings.instance_count:
+			x = warnings.get_instance_transform(slot).origin.x
+		else:
+			x = rev.get_instance_transform(slot - warnings.instance_count).origin.x
+		width = minf(width, 2.0 * maxf(half_width - absf(x), 0.001))
+		var depth := 0.19 if slot < 0 else 0.11
+		var top := Vector3(x, shelf.y + 0.001, shelf.z + depth * 0.5)
+		var face := Vector3(x, shelf.y - 0.054, shelf.z - 0.001)
+		pools.set_instance_transform(i * 2, Transform3D(Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3(width, depth, 1)), top))
+		pools.set_instance_transform(i * 2 + 1, Transform3D(Basis(Vector3.UP, PI) * Basis.from_scale(Vector3(width, 0.108, 1)), face))
+		pools.set_instance_color(i * 2, Color.TRANSPARENT)
+		pools.set_instance_color(i * 2 + 1, Color.TRANSPARENT)
+	var node := MultiMeshInstance3D.new()
+	node.name = "InstrumentSpill"
+	node.multimesh = pools
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(node)
+	return pools
+
+
+static func _pool_color(pools: MultiMesh, index: int, tint: Color, strength: float) -> void:
+	if pools == null or index * 2 >= pools.instance_count:
+		return
+	tint.a = strength
+	pools.set_instance_color(index * 2, tint)
+	tint.a *= 0.62
+	pools.set_instance_color(index * 2 + 1, tint)
+
+
+# Only submit changes. The six warning states are bits in a single integer.
+static func update_instruments(ck: Dictionary, darkness: float, lit: int, blink: bool, flags: int) -> void:
+	var pools: MultiMesh = ck.pools
+	var dials: int = ck.dial_n
+	var changed: bool = darkness != ck.darkness
+	if changed:
+		ck.darkness = darkness
+		if pools != null:
+			pools.visible_instance_count = -1 if darkness > 0.0 else 0
+		for i in dials:
+			var c: Color = ck.glow_cols[i]
+			ck.dial_glow.set_instance_color(i, c * (0.55 * darkness))
+			_pool_color(pools, i, c, 0.28 * darkness)
+		ck.map_glow.albedo_color = Color(1.0, 0.82, 0.5, 1.0) * (0.45 * darkness)
+	var bar := lit if blink else 0
+	if bar != ck.bar or changed:
+		ck.bar = bar
+		ck.shift_leds.visible_instance_count = bar
+		ck.shift_halos.visible_instance_count = bar
+		for i in 5:
+			_pool_color(pools, dials + 6 + i, ck.shift_leds.get_instance_color(i), 0.23 * darkness if i < bar else 0.0)
+	if flags != ck.flags or changed:
+		for i in 6:
+			if not changed and ((flags ^ int(ck.flags)) & (1 << i)) == 0:
+				continue
+			var on := (flags & (1 << i)) != 0
+			var c: Color = ck.warn_cols[i]
+			ck.warn_leds.set_instance_color(i, c * (1.0 if on else 0.10))
+			ck.warn_halos.set_instance_color(i, Color(c.r, c.g, c.b, 0.9) * (0.65 if on else 0.0))
+			_pool_color(pools, dials + i, c, 0.36 * darkness if on else 0.0)
+		ck.flags = flags
 
 
 static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> Dictionary:
@@ -2479,6 +2601,10 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		spots.append([digital_screen + Vector3.FORWARD * 0.02, 0.24 * dial_scale, Color(0.80, 1.0, 0.60) if style != "groups" else amber])
 	if concept:
 		spots.append([Vector3(head.x, dial_y - .001, dash_z - .09), 0.62, Color(0.55, 0.85, 1.0)])
+	var pools: MultiMesh
+	# The open buggies have no horizontal dash under the lamps.
+	if not hopper and not open_buggy:
+		pools = _dash_pools(root, halo_mat, spots, warns, leds, Vector3(0, top_y + 0.09, dash_z - 0.13), W * 0.43, lights_on and not concept)
 	var dial_glow := MultiMesh.new()
 	dial_glow.transform_format = MultiMesh.TRANSFORM_3D
 	dial_glow.use_colors = true
@@ -2703,4 +2829,4 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var st: Vector2 = _cabin_outline(P, top_y)[2]
 		var hxs: float = (W * 0.84) * 0.5 - 0.015
 		screen = {"sides": side_panes, "canopy": concept, "o": Vector3(-hxs, sb.y, sb.x), "ex": Vector3(2.0 * hxs, 0, 0), "ey": Vector3(0, st.y - sb.y, st.x - sb.x), "head": head}
-	return {"displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "glow_cols": glow_cols, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "flick": flick_pivot, "flick_at": Vector3(-0.15, top_y + 0.02, dash_z - 0.155), "light_at": Vector3(0.06, top_y + 0.03, dash_z - 0.155), "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}
+	return {"last_gear": -1, "last_speed": -1, "pools": pools, "bar": -1, "flags": -1, "darkness": -1.0, "displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "glow_cols": glow_cols, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "flick": flick_pivot, "flick_at": Vector3(-0.15, top_y + 0.02, dash_z - 0.155), "light_at": Vector3(0.06, top_y + 0.03, dash_z - 0.155), "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}

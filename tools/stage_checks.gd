@@ -107,6 +107,12 @@ func _check_cockpits() -> void:
 	for stats: Dictionary in Catalog.cars():
 		var model := CarModel.build(stats, 7, material)
 		var cockpit := CarModel.build_cockpit(stats, model, material)
+		CarModel.update_instruments(cockpit, 1.0, 5, true, 31)
+		_expect(cockpit.shift_leds.visible_instance_count == 5, "Full shift bar")
+		CarModel.update_instruments(cockpit, 0.0, 5, false, 0)
+		_expect(cockpit.shift_leds.visible_instance_count == 0 and cockpit.shift_halos.visible_instance_count == 0, "Shift bar and glow blink together")
+		if cockpit.pools != null:
+			_expect(cockpit.pools.visible_instance_count == 0, "No daylight spill draw")
 		var wheel: Node3D = cockpit.wheel
 		for steer: float in [-1.6, 0.0, 1.6]:
 			wheel.rotation.z = steer
@@ -234,6 +240,12 @@ func _check_fixture_budget() -> void:
 	stage._budget_fixture_lights(Vector3.ZERO)
 	stage._lamp_fade_step(Stage.LAMP_FADE_TIME)
 	_expect(first.light_cull_mask != 0 and is_equal_approx(first.light_energy, 1.2), "Streaming restores the selected lamp at its updated energy")
+	lamps[1].visible = false
+	Settings.data["scene_lights"] = false
+	stage._budget_fixture_lights(Vector3.ZERO)
+	Settings.data["scene_lights"] = true
+	stage._budget_fixture_lights(Vector3.ZERO)
+	_expect(first.visible and not lamps[1].visible, "Restore only lamps hidden by the lighting toggle")
 	stage.free()
 	Settings.data["scene_lights"] = saved
 
