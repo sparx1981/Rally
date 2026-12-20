@@ -120,6 +120,11 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 	era = CarEraProfile.for_stats(car_stats)
 	var compliant: bool = stg.def.loc_id in ["moor","canyon","gorge","pinewood","meadow","lakes","taiga"]
 	suspension_travel = ((0.16 if compliant else 0.10) + 0.06*float(stats.offroad)) * float(era.travel_scale)
+	_arch_room = (ARCH_ROOM.get(String(stats.get("id", "")), [0.06, 0.06]) as Array).duplicate()
+	if String(stats["style"]) == "buggy":
+		_arch_room = [INF, INF]
+	elif CarModel.has_open_wheels(String(stats["style"])):
+		_arch_room[0] = INF   # concept cars: the front wheels stand clear of the body, the rears sit in arches
 	var m := CarModel.build(stats, num, mat, is_player)
 	add_child(m["root"])
 	_body = m["body"]
@@ -2394,6 +2399,13 @@ var _roll := 0.0
 var rear_lock := 0.0
 var traction_yaw := 0.0
 var suspension_travel := 0.15
+var _arch_room := [0.06, 0.06]   # front, rear: how far a tyre may rise above its rest height before it shows through the arch
+# Most bodies leave 7.5 cm above the tyre, so the tyre may rise 6 cm. These cars have tighter arches, rear skirts over the tyre or
+# fender flares, measured per axle (rest gap minus a 1.5 cm margin). INF = open wheel, nothing to hide behind.
+const ARCH_ROOM := {
+	"mirage": [0.006, 0.006], "summit": [0.009, 0.011], "strega": [0.06, 0.027], "stiletto": [0.027, 0.02],
+	"wraith": [0.039, 0.02], "halcyon": [0.048, 0.042], "badger": [0.03, 0.03], "mule": [0.03, 0.03],
+}
 var era: Dictionary = CarEraProfile.resolve(CarEraProfile.WRC)   # chassis, tyre and drivetrain tuning for the car's era (see car_era_profile.gd)
 var _roll_ang := 0.0   # body roll (rad) on its springs and anti-roll bar; positive = the +x side is loaded
 var _roll_vel := 0.0
@@ -3024,7 +3036,11 @@ func _sync_visual(delta: float) -> void:
 		var travel := clampf(-wheel_gap[i], -suspension_travel, suspension_travel * 0.62) if i < 4 else clampf(wheel_height[i] - y - contact_pitch * _wheel_base[i].z, -suspension_travel, suspension_travel * 0.62)
 		if i < 4:
 			travel += wheel_lift[i] * 0.12
-		wnode.position.y = lerpf(wnode.position.y, float(_wheel_base[i].y) + travel, clampf(delta * 12.0, 0.0, 1.0))
+		var wheel_y := lerpf(wnode.position.y, float(_wheel_base[i].y) + travel, clampf(delta * 12.0, 0.0, 1.0))
+		# The tyre never rises past the top of its arch: the body's own roll, pitch and heave bring the arch down towards the
+		# wheel as well, so the limit is measured from where the arch is now, not from where it sits at rest.
+		var arch := _body.transform * _wheel_base[i]
+		wnode.position.y = minf(wheel_y, arch.y + float(_arch_room[0 if i < 2 else 1]))
 		if i < 2:
 			wnode.rotation.y = -(_wheel_vis if _open_steering else steer) * 0.45
 		wnode.get_child(0).rotation.x = _wheel_spin[i] if i < 4 else _spin
