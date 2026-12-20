@@ -306,6 +306,8 @@ func _photographers_at_start() -> void:
 	for k in 7:
 		var s := 14.0 + float(k) * 11.0
 		var pt := _at(s, 1.0 if k % 2 == 0 else -1.0, 2.4)
+		if pt.blocked:
+			continue
 		var flash := LightHalo.make(Color("#fff6e0"), 2.6, 1.0)
 		add_child(flash)
 		flash.global_position = Vector3(pt.p.x, pt.y + 1.4, pt.p.y)
@@ -319,6 +321,8 @@ func _flags() -> void:
 	for k in 8:
 		var s := track.length * (float(k) / 8.0) + 6.0
 		var pt := _at(s, 1.0 if k % 2 == 0 else -1.0, 3.0)
+		if pt.blocked:
+			continue
 		var pole := Node3D.new()
 		var pb := PaperKit.Builder.new(200 + k)
 		pb.box(Vector3(0, 3.5, 0), Vector3(0.1, 7.0, 0.1), Transform3D(), Color("#6a6e75"))
@@ -839,6 +843,10 @@ func _at(s: float, side: float, offset: float) -> Dictionary:
 			if best_c >= need:
 				break
 		p = best_p
+	# Whichever branch chose the spot, nothing may end up on ANY stretch of road: where the circuit runs close to itself
+	# the far leg's tarmac can be right beside the near leg's verge.
+	if not blocked and track.near_road(p, 1.2, 0.0):
+		blocked = true
 	# The ground now meets the road edge, so trackside props stand on it (a hair above the sunk terrain).
 	var y := (track.terrain.height(p) + 0.1) if track.terrain else track.elev[i]
 	return {"p": p, "y": y, "heading": track.heading_at(i), "i": i, "n": track.nrm[i], "blocked": blocked}
@@ -1186,7 +1194,19 @@ func _joker_signage(b: PaperKit.Builder) -> void:
 	var black := Color("#232326")
 	# Warning board 50 m before the split and a merge board 30 m before the rejoin.
 	for entry in [[float(jk.s0) - 50.0, "JOKER", true], [float(jk.s1) - 30.0, "MERGE", false]]:
-		var pt := _at(entry[0], -side if entry[2] else side, 1.8)
+		# The usual spot is the verge just outside the road; if another stretch of the circuit runs there, try wider spots and
+		# the other side, and leave the sign out rather than stand it on tarmac.
+		var pt := {}
+		for off: float in [1.8, 3.2, 5.0]:
+			for sd: float in [-side if entry[2] else side, side if entry[2] else -side]:
+				var cand := _at(entry[0], sd, off)
+				if not cand.blocked:
+					pt = cand
+					break
+			if not pt.is_empty():
+				break
+		if pt.is_empty():
+			continue
 		var xf := _frame(pt, PI)
 		var pv := _pop(pt, PI, 1.1, 0.4, func(pb: PaperKit.Builder, bx: Transform3D) -> void:
 			pb.box(Vector3(0, 0.9, 0), Vector3(0.08, 1.8, 0.08), bx, Color("#5a5f66"))
