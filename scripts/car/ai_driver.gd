@@ -96,18 +96,18 @@ func update(dt: float, others: Array, t: float) -> void:
 		var dp := _pass_car.s - car.s
 		if tr.circuit:
 			dp = wrapf(dp, -tr.length * 0.5, tr.length * 0.5)
-		if dp < -6.0 or dp > FOLLOW_REACH or not is_nan(lane) or absf(_pass_car.lat + _pass_side * 2.8) > lim_pass + 0.5:
+		if dp < -6.0 or dp > FOLLOW_REACH or not is_nan(lane) or absf(_pass_car.lat + _pass_side * 2.5) > lim_pass + 0.5:
 			_pass_car = null
 			_pass_side = 0.0
-	if _pass_car == null and lead != null and is_nan(lane) and (gap < 9.0 or _held > lerpf(1.5, 0.4, _aggr)):
+	if _pass_car == null and lead != null and is_nan(lane) and (gap < 10.0 or _held > lerpf(0.8, 0.2, _aggr)):
 		var inside := -signf(kav) if absf(kav) > 0.002 else (1.0 if lead.lat < 0.0 else -1.0)
 		for side: float in [inside, -inside]:
-			if absf(lead.lat + side * 2.8) < lim_pass:
+			if absf(lead.lat + side * 2.5) < lim_pass:
 				_pass_side = side
 				_pass_car = lead
 				break
 	if _pass_car != null:
-		want = _pass_car.lat + _pass_side * 2.8
+		want = _pass_car.lat + _pass_side * 2.5
 	want += sin(t * 0.3 + _wobble_seed) * 0.6
 	if not is_nan(lane):
 		want = lane + _chicane_lat
@@ -185,21 +185,23 @@ func update(dt: float, others: Array, t: float) -> void:
 	# Following: keep a gap that grows with speed and match the car ahead when it slows (a ford's drag, a chicane), so a
 	# queue forms instead of a pile-up. Once this car has moved out beside the other one, the car ahead no longer counts.
 	if lead != null:
-		var keep := 5.5 + 0.35 * maxf(vl, 0.0) * (1.15 - 0.3 * _aggr)
+		var keep := 5.0 + 0.24 * maxf(vl, 0.0) * (1.15 - 0.3 * _aggr)
 		var v_follow := maxf(lead.v_long + (gap - keep) * 0.9, 0.0)
 		_held = _held + dt if v_follow < vt - 0.3 else maxf(_held - dt, 0.0)   # the car ahead is what sets this car's pace
 		vt = minf(vt, v_follow)
 	else:
 		_held = 0.0
 		if _pass_car != null:
-			vt *= 1.03   # alongside: push a little harder to complete the move
+			vt *= 1.04   # alongside: push a little harder to complete the move
 	if _human:
 		_press = move_toward(_press, 1.0 if player_behind < 25.0 else 0.0, dt * 0.5)
 		# A clear lead (a car in sight behind but well back, nobody close ahead) is managed, not extended. A rival running
 		# alone on a staggered start sees nobody either side and keeps pushing.
 		var managing := behind > 150.0 and behind < 400.0 and ahead_any > 150.0 and stop_at_s < 0.0
 		_ease = move_toward(_ease, 1.0 if managing else 0.0, dt * 0.2)
-		vt *= 1.0 + 0.012 * _press - 0.015 * _ease
+		# The 1 % makes up the time a rival now gives away by queuing and passing cleanly instead of shoving through, so the
+		# field stays as quick against the player as before.
+		vt *= 1.01 + 0.015 * _press - 0.006 * _ease
 		_update_mistake(dt, vt - vl, lane, taking_joker)
 	var dv := vt - vl
 	var thr := 0.0
