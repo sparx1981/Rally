@@ -15,7 +15,7 @@ unzip -q "$ZIP" -d android/build
 echo "$GODOT_VERSION" > android/.build_version
 touch android/build/.gdignore
 # Google Play Billing 9 and Play's target-API rule need a newer toolchain than Godot 4.4.1's template ships with.
-sed -i "s/androidGradlePlugin: '[0-9.]*'/androidGradlePlugin: '8.13.2'/; s/compileSdk         : [0-9]*/compileSdk         : 36/; s/targetSdk          : [0-9]*/targetSdk          : 35/; s/buildTools         : '[0-9.]*'/buildTools         : '35.0.0'/; s/kotlinVersion      : '[0-9.]*'/kotlinVersion      : '2.2.21'/" android/build/config.gradle
+sed -i "s/androidGradlePlugin: '[0-9.]*'/androidGradlePlugin: '8.13.2'/; s/compileSdk         : [0-9]*/compileSdk         : 36/; s/targetSdk          : [0-9]*/targetSdk          : 36/; s/buildTools         : '[0-9.]*'/buildTools         : '35.0.0'/; s/kotlinVersion      : '[0-9.]*'/kotlinVersion      : '2.2.21'/" android/build/config.gradle
 # The template insists on JDK 17; a newer JDK builds the same Java 17 code, so the check is switched off.
 sed -i 's/if (JavaVersion.current() != versions.javaVersion) {/if (false) {/' android/build/build.gradle
 sed -i 's/gradle-8.2-bin.zip/gradle-8.14.3-bin.zip/' android/build/gradle/wrapper/gradle-wrapper.properties
