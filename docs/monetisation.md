@@ -17,7 +17,7 @@ All other cars, all other locations, Classic / Long / Marathon lengths, reverse 
 - Menus show "FULL GAME" markers and open `Main._unlock_card()` instead of continuing. `Main._start_race()` is the final guard.
 - One gentle offer is shown after the first finished race of the free game (`unlock_prompt_seen` setting).
 - Automatic tests and dev screenshots set `Unlock.force_full`, so they always have every car and stage.
-- Debug menu (see `docs/debug-menu.md`) > "Version for testing" switches between Free game and Full game.
+- Debug menu (see `docs/debug-menu.md`) > "Version for testing" switches between Free game and Full game. This switch exists only in debug-exported test builds (`Unlock.test_switch_allowed()`); the release bundle for Google Play never shows it and ignores any saved debug unlock.
 
 ## Google Play Billing (connected in 1.0.179)
 - Plugin: `addons/GodotGooglePlayBilling/` (Godot's official plugin v3.3.0, Play Billing Library 9.1.0). The Play Billing AARs

@@ -17,3 +17,7 @@ Notes for developers:
 - An automatic test that is already running carries on after a crash or restart without the menu being unlocked,
   and its results page still opens at the end.
 - Dev screenshots with `--tab=` unlock the menu automatically.
+
+**Release builds:** the "Version for testing" switch (Settings > Debug) and the unlock card's "Test unlock" button are shown only in
+debug-exported test builds (`Unlock.test_switch_allowed()` = `OS.is_debug_build()`). The release `.aab` for Google Play never shows them,
+so the hidden menu cannot unlock the full game for free. The Debug log and Automatic test remain available.

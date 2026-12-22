@@ -37,8 +37,17 @@ func _ready() -> void:
 	if cf.load(PATH) == OK:
 		_full = bool(cf.get_value("store", "full_game", false))
 		_source = str(cf.get_value("store", "source", "purchase" if _full else ""))
+	if _full and _source == "debug" and not test_switch_allowed():
+		_full = false      # a release build never honours the old debug switch
+		_source = ""
 	if OS.has_feature("android") and Engine.has_singleton("GodotGooglePlayBilling"):
 		_start_billing()
+
+
+## The free full-game test switch exists only in developer and test (debug-exported) builds, never in the release
+## bundle that goes to Google Play, so nobody can unlock the game for free through the hidden debug menu.
+func test_switch_allowed() -> bool:
+	return OS.is_debug_build()
 
 
 func is_full() -> bool:

@@ -965,7 +965,7 @@ func _unlock_card(back: Callable, reason := "") -> void:
 	v.add_child(buy)
 	v.add_child(msg)
 	v.add_child(_button("Restore purchase", func(): say.call(Unlock.restore()), 420))
-	if _debug_unlocked:
+	if _debug_unlocked and Unlock.test_switch_allowed():
 		v.add_child(_button("Test unlock (debug menu only)", func(): Unlock.set_full(true, "debug"), 420))
 	v.add_child(_button("Not now", back, 420))
 	var paint := func():
@@ -3894,8 +3894,9 @@ func _settings() -> void:
 				_settings()))
 		4:
 			list.add_child(_note("Tools for finding and reporting problems."))
-			list.add_child(_choice("Version for testing", ["Free game", "Full game"], 1 if Unlock.is_full() else 0, func(i): Unlock.set_full(i == 1, "debug")))
-			list.add_child(_note("Switches the locks on or off without a purchase, to test the free game."))
+			if Unlock.test_switch_allowed():
+				list.add_child(_choice("Version for testing", ["Free game", "Full game"], 1 if Unlock.is_full() else 0, func(i): Unlock.set_full(i == 1, "debug")))
+				list.add_child(_note("Switches the locks on or off without a purchase, to test the free game."))
 			list.add_child(_button("Automatic test (benchmark, crash hunt and more)", func(): _autotest_view(func(): _settings()), 520))
 			list.add_child(_button("Debug log (copy for bug reports)", func(): _log_view(func(): _settings()), 460))
 			list.add_child(_choice("Show FPS counter", ["Off", "On"], 1 if Settings.g("show_fps") else 0, func(i): Settings.set_value("show_fps", i == 1)))
