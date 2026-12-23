@@ -275,7 +275,6 @@ static func _add_patch(track: Track, s0: float, s1: float, lat0: float, lat1: fl
 		"drag": float(surface.drag) * 0.3, "rx": true})   # graded and packed: half the free-gravel drag
 
 
-## First place the line crosses itself: the second pass becomes the upper deck.
 ## A corkscrew: the road spirals several stacked turns round a centre point. The stretch of road inside `R` of the centre is one
 ## block of samples; its turns lie over one another, so the track resolves them by height (Track.project).
 static func _register_helix(track: Track, cs: Dictionary, scale: float) -> void:
@@ -301,6 +300,7 @@ static func _register_helix(track: Track, cs: Dictionary, scale: float) -> void:
 	track.helix = {"center": center, "R": radius, "i0": first, "i1": last, "s0": track.dist[first], "s1": track.dist[last]}
 
 
+## First place the line crosses itself: the second pass becomes the upper deck.
 static func _find_crossing(track: Track, upper_first := -1) -> void:
 	var n := track.pts.size()
 	var skip := 60
@@ -410,7 +410,6 @@ static func _build_joker(track: Track, jk: Dictionary) -> void:
 	track.patches[-1]["cap"] = float(jk.get("cap", 0.0))
 
 
-## A shallow water crossing: the road dips a little and water runs over it (a splash for the pace notes).
 ## A tyre-wall chicane on the straightest clear stretch of the main road: a block of tyre stacks from one
 ## edge, then another from the other edge 16 m on (see RxProps).
 static func _add_tyre_chicane(track: Track) -> void:
@@ -442,6 +441,7 @@ static func _add_tyre_chicane(track: Track) -> void:
 	track.notes.append({"s0": best_s - 2.0, "s1": best_s + 18.0, "kind": "chicane", "dir": 0.0, "sev": 0, "hairpin": false})
 
 
+## A shallow water crossing: the road dips a little and water runs over it (a splash for the pace notes).
 static func _add_splash(track: Track, station: float) -> void:
 	var ci := track.index_at(station)
 	track.flatten_at(station, 12.0, 20.0)
@@ -556,11 +556,11 @@ static func _build_barriers(track: Track, rx: Dictionary) -> void:
 	track.index_barriers()
 
 
-## True while index i is on the entry half of the lane (before its midpoint).
 static var _dv_in := 0.8
 static var _dv_out := 0.5
 
 
+## True while index i is on the entry half of the lane (before its midpoint).
 static func dist_from_start_ok(track: Track, i: int, jk: Dictionary) -> bool:
 	return track.dist[i] < (float(jk.s0) + float(jk.s1)) * 0.5
 

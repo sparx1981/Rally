@@ -166,72 +166,6 @@ const TIPS := [
 ]
 
 
-## Bring the hero art to life: drifting clouds (shader on the picture) and the HeroFx layer (dust, beam motes, brake
-## glow, windscreen reflection).
-func _hero_life(sky: TextureRect, startup: bool) -> void:
-	var sm := ShaderMaterial.new()
-	sm.shader = preload("res://shaders/hero_sky.gdshader")
-	var nt := NoiseTexture2D.new()
-	var fnl := FastNoiseLite.new()
-	fnl.frequency = 0.012
-	fnl.seed = 5
-	nt.noise = fnl
-	nt.seamless = true
-	nt.width = 256
-	nt.height = 256
-	sm.set_shader_parameter("drift_noise", nt)
-	if startup:
-		sm.set_shader_parameter("protect", Vector4(0.07, 0.17, 0.72, 0.42))   # the title painted into boot.png
-	sky.material = sm
-	var fx := HeroFx.new()
-	fx.layout = 0 if startup else 1
-	sky.add_child(fx)
-	var fit := func():
-		HeroFx.fit_cover(fx, sky.size)
-	sky.resized.connect(fit)
-	fit.call()
-
-
-## The graphics the Ultra preset switches on, listed down the right edge of the boot screen; the tags land one by one.
-func _boot_features(parent: Control) -> void:
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 6)
-	col.anchor_left = 1.0
-	col.anchor_right = 1.0
-	col.anchor_top = 1.0
-	col.anchor_bottom = 1.0
-	col.offset_right = -40
-	col.offset_bottom = -14
-	col.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	col.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(col)
-	var head := Label.new()
-	head.text = "ULTRA GRAPHICS"
-	head.add_theme_font_override("font", PaperTheme.font())
-	head.add_theme_font_size_override("font_size", 19)
-	head.add_theme_color_override("font_color", Color("#ffe9c4"))
-	head.add_theme_color_override("font_outline_color", Color(0.18, 0.06, 0.1, 0.85))
-	head.add_theme_constant_override("outline_size", 6)
-	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	col.add_child(head)
-	var flow := HFlowContainer.new()
-	flow.alignment = FlowContainer.ALIGNMENT_END
-	flow.custom_minimum_size.x = 880
-	flow.add_theme_constant_override("h_separation", 8)
-	flow.add_theme_constant_override("v_separation", 7)
-	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(flow)
-	var items := ["Depth of field + haze", "Ink outlines + layer shadows", "Film grade + bloom", "Paper relief + edge sheen",
-		"Clear-coat gloss", "Headlight beams in dust", "Heat haze + brake glow", "Live weather + time of day"]
-	var t := create_tween().set_parallel(true)
-	for i in items.size():
-		var tg := PaperTheme.tag(items[i], 17)
-		tg.modulate.a = 0.0
-		flow.add_child(tg)
-		t.tween_property(tg, "modulate:a", 1.0, 0.45).set_delay(0.5 + 0.22 * i)
-
-
 ## Keep a loading screen on show for a while so its motion is seen before the (blocking) stage build starts. Any
 ## tap, key or button press skips the wait.
 func _hero_hold(seconds: float) -> void:
@@ -1417,11 +1351,6 @@ func _process(delta: float) -> void:
 
 # --- stage / series select --------------------------------------------------------------------------
 
-func _weather_style(kind: String) -> StyleBoxFlat:
-	var col: Color = {"dry": Color("#f3dfb0"), "rain": Color("#cfd8dc"), "snow": Color("#e4e4f2")}[kind]
-	return PaperTheme.box(col)
-
-
 func _navigation_tip(noun: String) -> String:
 	if MenuCards.controller_present():
 		return "Tip: Use your controller or arrow keys to navigate."
@@ -2599,48 +2528,6 @@ func _arrow_button(glyph: String, shoulder: String) -> VBoxContainer:
 	return box
 
 
-func _stage_select(focus_location := -1) -> void:
-	var pg := _page("Choose a location", _car_select)
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pg.content.add_child(grid)
-	var entries: Array = _stage_entries(true, Game.mode == Game.Mode.RACE)
-	var cur_stage: Dictionary = Catalog.stages()[Game.stage_index]
-	var selected := 0
-	var rows: Array = []
-	var cards: Array[Control] = []
-	for ei in entries.size():
-		var e: Dictionary = entries[ei]
-		var sd: Dictionary = e.sd
-		var circuit: bool = e.circuit
-		var wx := Catalog.weather(sd.weather)
-		var b := _button("%s\n%s" % [e.title, "Rallycross" if circuit else wx.label], _stage_details.bind(int(e.param), bool(e.reverse)))
-		b.icon = Catalog.stage_preview(e.preview)
-		b.expand_icon = true
-		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.custom_minimum_size = Vector2(210, 165)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 19)
-		b.add_theme_constant_override("icon_max_width", 230)
-		b.add_theme_stylebox_override("normal", _weather_style(wx.kind))
-		grid.add_child(b)
-		if ei % grid.columns == 0:
-			rows.append([])
-		rows[-1].append(b)
-		cards.append(b)
-		var match_cur: bool = bool(e.reverse) == bool(cur_stage.get("reverse", false)) and ((circuit and int(e.record_stage) == Game.stage_index) or ((not circuit) and int(e.param) == int(cur_stage.get("loc", -1))))
-		if focus_location >= 0:
-			match_cur = int(e.param) == focus_location and not bool(e.reverse)
-		if match_cur:
-			selected = ei
-	rows.append(_focus_controls(pg.bar))
-	_focus_rows(rows, cards[clampi(selected, 0, cards.size() - 1)])
-
-
 ## A "< value >" control with real arrow buttons at each end. The middle is the focusable part: tap or
 ## accept steps forward, left / right (keys, pad) step either way. Returns the row; the middle button is its child 1.
 func _stepper(options: Array, current: int, on_change: Callable) -> HBoxContainer:
@@ -3126,25 +3013,6 @@ func _stage_details(location: int, reverse := false) -> void:
 		fn.hero.call()
 
 
-func _stage_options(parent: VBoxContainer, title: String, options: Array, active: int, on_change: Callable) -> Array:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 9)
-	parent.add_child(row)
-	row.add_child(_label(title, 150))
-	var group := ButtonGroup.new()
-	var buttons: Array = []
-	for index in options.size():
-		var button := _button(options[index], on_change.bind(index))
-		button.toggle_mode = true
-		button.button_group = group
-		button.button_pressed = index == active
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_size_override("font_size", 19)
-		row.add_child(button)
-		buttons.append(button)
-	return buttons
-
-
 ## Link physical rows in display order. Vertical movement crosses to the nearest
 ## column and a short final row stays reachable from every column above it.
 func _focus_rows(rows: Array, initial: Control, loop_first := false) -> void:
@@ -3541,34 +3409,6 @@ func _champ_intro() -> void:
 		hide.tween_property(art, "self_modulate:a", 0.0, 0.7)
 
 
-func _standings_table(parent: Control) -> void:
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 30)
-	var panel := PanelContainer.new()
-	panel.add_child(grid)
-	parent.add_child(panel)
-	for h in ["Pos", "Driver", "Car", "Points"]:
-		grid.add_child(_cell(h, true))
-	var rows := Game.standings()
-	for i in rows.size():
-		var r: Dictionary = rows[i]
-		var you: bool = r["name"] == "You"
-		grid.add_child(_cell("%d" % (i + 1), you))
-		grid.add_child(_cell(r["name"], you))
-		grid.add_child(_cell(Catalog.cars()[int(r["car"])]["name"], you))
-		grid.add_child(_cell(str(r["points"]), you))
-
-
-func _cell(t: String, bold: bool) -> Label:
-	var l := Label.new()
-	l.text = t
-	l.add_theme_font_size_override("font_size", 22 if not bold else 23)
-	if bold:
-		l.add_theme_color_override("font_color", PaperTheme.ACCENT)
-	return l
-
-
 # --- pause ----------------------------------------------------------------------------------------
 
 func _pause() -> void:
@@ -3958,32 +3798,6 @@ func _label(t: String, w := 420.0) -> Label:
 	return l
 
 
-var _audio_test_label: Label
-
-
-## Dev/test: record the current engine set through the real audio path and save it as a WAV (Downloads if the OS allows, else app storage).
-func _record_audio_test() -> void:
-	if get_node_or_null("AudioTest") != null:
-		return
-	var scene: Node = load("res://tools/audio_scene.gd").new()
-	scene.name = "AudioTest"
-	scene.quit_when_done = false
-	scene.record = true
-	scene.scenes = ["idle", "pull", "lift"]
-	scene.style = "gt4"
-	scene.label = ["original", "celica", "ds3"][clampi(int(Settings.g("engine_set")), 0, 2)]
-	scene.finished.connect(func(path: String) -> void:
-		var shown := path
-		if path != "":
-			var dl := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
-			if dl != "" and DirAccess.copy_absolute(path, dl.path_join(path.get_file())) == OK:
-				shown = dl.path_join(path.get_file())
-		if is_instance_valid(_audio_test_label):
-			_audio_test_label.text = ("Saved: " + shown) if shown != "" else "Recording failed (no audio captured)."
-		)
-	add_child(scene)
-	if is_instance_valid(_audio_test_label):
-		_audio_test_label.text = "Recording... keep this screen open (about 38 s)."
 
 
 ## A heading that splits a settings page into sections.
@@ -4023,46 +3837,6 @@ func _note(t: String) -> Label:
 	tape.content_margin_bottom = 8
 	l.add_theme_stylebox_override("normal", tape)
 	return l
-
-
-## A cycling choice: press (or left / right on a controller) to change.
-## AI difficulty and number of opponents, shown on the confirmation screens of Race and Championship events.
-func _ai_rows(parent: Control, opponents_locked := false) -> Array:
-	var rows: Array = []
-	var line := HBoxContainer.new()
-	line.add_theme_constant_override("separation", 12)
-	parent.add_child(line)
-	var diff := _choice("AI difficulty", ["Easy", "Medium", "Hard"], int(Settings.g("ai_difficulty")), func(i): Settings.set_value("ai_difficulty", i))
-	(diff.get_child(0) as Control).custom_minimum_size.x = 150
-	(diff.get_child(1) as Control).custom_minimum_size.x = 200
-	line.add_child(diff)
-	rows.append(_focus_controls(diff))
-	if opponents_locked:
-		var fixed := _note("Opponents: %d · %s (fixed for this championship)" % [Game.champ_entrants.size() - 1,
-			"%s class only" % Catalog.class_name_of(Game.car_index) if bool(Settings.g("same_class")) else "any class"])
-		fixed.custom_minimum_size.x = 0.0
-		line.add_child(fixed)
-	else:
-		var opp := _choice("Opponents", OPP_LABELS, _opp_index(), func(i):
-			Settings.set_value("opponents", OPP_CHOICES[i])
-			if Game.mode == Game.Mode.CHAMPIONSHIP:
-				Game.reset_champ_entrants()
-				_champ_intro.call_deferred())
-		(opp.get_child(0) as Control).custom_minimum_size.x = 112
-		(opp.get_child(1) as Control).custom_minimum_size.x = 110
-		line.add_child(opp)
-		rows[0].append_array(_focus_controls(opp))
-		var grid := _choice("Cars", ["Any class", "%s only" % Catalog.class_name_of(Game.car_index)], 1 if bool(Settings.g("same_class")) else 0, func(i):
-			Settings.set_value("same_class", i == 1)
-			if Game.mode == Game.Mode.CHAMPIONSHIP:
-				Game.reset_champ_entrants()
-				_champ_intro.call_deferred())
-		(grid.get_child(0) as Control).custom_minimum_size.x = 64
-		(grid.get_child(1) as Control).custom_minimum_size.x = 240
-		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(grid)
-		rows[0].append_array(_focus_controls(grid))
-	return rows
 
 
 func _choice(label: String, options: Array, current: int, on_change: Callable) -> HBoxContainer:
@@ -4302,31 +4076,6 @@ func _tt_results(r: Dictionary) -> void:
 		tickets.insert(2, ["Unlock all stages", func(): _unlock_card(func(): _tt_results(r)), Color("#2f7a3a"), 304])
 	var first := _ticket_bar(pc, tickets)
 	_focus_rows([_focus_controls(pc.bar)], first)
-
-
-func _results_table(parent: Control, rows: Array, with_points: bool) -> void:
-	var grid := GridContainer.new()
-	grid.columns = 5 if with_points else 4
-	grid.add_theme_constant_override("h_separation", 30)
-	var panel := PanelContainer.new()
-	panel.add_child(grid)
-	parent.add_child(panel)
-	var heads := ["Pos", "Driver", "Car", "Time"]
-	if with_points:
-		heads.append("Pts")
-	for h in heads:
-		grid.add_child(_cell(h, true))
-	var lead: float = rows[0]["time"]
-	for i in rows.size():
-		var r: Dictionary = rows[i]
-		var you: bool = r["player"]
-		grid.add_child(_cell(str(i + 1), you))
-		grid.add_child(_cell(r["name"], you))
-		grid.add_child(_cell(Catalog.cars()[maxi(int(r["car"]), 0)]["name"], you))
-		var t: float = r["time"]
-		grid.add_child(_cell(Game.fmt_time(t) if i == 0 else "+%.2f" % (t - lead), you))
-		if with_points:
-			grid.add_child(_cell(str(Catalog.POINTS[i] if i < Catalog.POINTS.size() else 0), you))
 
 
 ## Your finishing place on the race pages: a rosette on the car photo (a number in the middle).

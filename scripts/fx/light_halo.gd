@@ -48,10 +48,6 @@ static func _material(tex: Texture2D, color: Color, strength: float, billboard: 
 	return m
 
 
-## A round glow that always faces the camera (vehicle lamps, floodlights).
-static var _window_mat: StandardMaterial3D
-
-
 ## Window glow: a handful of shared materials, one per kind of light behind the glass (warm lamp, orange firelight,
 ## cool tube, television blue), each flickering on its own beat so a street of houses never pulses in step.
 static var _window_mats: Array = []
@@ -96,6 +92,7 @@ static func road_wash(color: Color, width: float, length: float, strength: float
 	return mi
 
 
+## A round glow that always faces the camera (vehicle lamps, floodlights).
 static func make(color: Color, size: float, strength := 1.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var q := QuadMesh.new()

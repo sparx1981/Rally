@@ -2036,31 +2036,6 @@ static func update_rig(rig: Dictionary, wheel: Node3D, lever_k: float, flick_k :
 		(rig.cloth as ShaderMaterial).set_shader_parameter("bend", bend)
 
 
-## A closed loop of points in the xy plane swept into a seamless tube of the given radius (mitred sections, 8 sides).
-static func _tube_loop(b: PaperKit.Builder, pts: Array[Vector3], radius: float, color: Color) -> void:
-	var n := pts.size()
-	var sides := 8
-	var rings: Array = []
-	for i in n:
-		var tangent := (pts[(i + 1) % n] - pts[(i - 1 + n) % n]).normalized()
-		var side := Vector3.BACK
-		var inplane := tangent.cross(side).normalized()
-		var ring: Array[Vector3] = []
-		for j in sides:
-			var ang := TAU * j / sides
-			ring.append(pts[i] + (inplane * cos(ang) + side * sin(ang)) * radius)
-		rings.append(ring)
-	var col := PaperKit.lin(color)
-	for i in n:
-		var r0: Array = rings[i]
-		var r1: Array = rings[(i + 1) % n]
-		for j in sides:
-			var j2 := (j + 1) % sides
-			var mid: Vector3 = (r0[j] + r0[j2] + r1[j] + r1[j2]) * 0.25
-			var centre: Vector3 = (pts[i] + pts[(i + 1) % n]) * 0.5
-			b.quad(r0[j], r0[j2], r1[j2], r1[j], (mid - centre).normalized(), col)
-
-
 # One additive batch across the dashboard. Each source has a short reflection
 # on the shelf and a softer one on the vertical lip facing the driver.
 static func _dash_pools(root: Node3D, halo: StandardMaterial3D, spots: Array, warnings: MultiMesh,

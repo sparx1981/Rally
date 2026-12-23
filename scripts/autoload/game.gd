@@ -32,12 +32,12 @@ func _ready() -> void:
 	_load()
 
 
-## Time of day for the next race: championship night series forces night.
 ## "Time moves on": the chosen time of day drifts one step forward over the event.
 func race_moves() -> bool:
 	return bool(Settings.g("time_moves"))
 
 
+## Time of day for the next race: a championship night series forces night.
 func race_tod() -> int:
 	if mode == Mode.CHAMPIONSHIP:
 		return 2 if bool(current_series().get("night", false)) else -1

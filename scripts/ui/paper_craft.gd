@@ -202,15 +202,6 @@ static func _edge_pts(pts: PackedVector2Array, rng: RandomNumberGenerator, a: Ve
 		_push(pts, a.lerp(b, float(k) / n) + nrm * off)
 
 
-static func _corner_pts(pts: PackedVector2Array, c: Vector2, r: float, a0: float, a1: float) -> void:
-	if r < 1.0:
-		_push(pts, c)
-		return
-	for i in 6:
-		var a: float = lerpf(a0, a1, float(i) / 5.0)
-		_push(pts, c + Vector2(cos(a), sin(a)) * r)
-
-
 ## The outline of a paper piece: softly rounded corners, a hand-cut wobble along the edges and, with `fold` > 0,
 ## the bottom-right corner cut away (where a folded flap goes).
 static func paper_outline(rect: Rect2, seed_v: int, radius: float, amp: float, step: float, fold: float) -> PackedVector2Array:

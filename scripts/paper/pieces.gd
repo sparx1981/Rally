@@ -316,10 +316,6 @@ static func _y(a: float) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, a), Vector3.ZERO)
 
 
-static func _xy(a: float, z: float) -> Transform3D:
-	return Transform3D(Basis(Vector3.UP, a), Vector3.ZERO) * Transform3D(Basis(), Vector3(0, 0, z))
-
-
 # --- trees -------------------------------------------------------------------------------------------
 
 static func pine(pal: Dictionary, rng: RandomNumberGenerator, snow: bool) -> Dictionary:
@@ -1188,5 +1184,3 @@ static func puddle(rng: RandomNumberGenerator) -> ArrayMesh:
 	b.card(PaperKit.blob(r * 0.62, r * 0.1, 0.05, 4, 0.12, rng.randi(), 16, 0.6), lay * Transform3D(Basis(), Vector3(0, 0, 0.015)), Color("#7f93a0"), {"thick": 0.01, "edge": 0.0, "lip": 0.0})
 	b.card(PaperKit.rrect(r * 0.5, 0.08, 0.04, -r * 0.2, -0.1), lay * Transform3D(Basis(), Vector3(0, 0, 0.025)), Color("#d8dde0"), {"thick": 0.01, "edge": 0.0, "lip": 0.0})
 	return b.mesh()
-
-

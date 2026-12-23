@@ -617,16 +617,6 @@ func start_hero() -> void:
 var _hero_side := 1.0
 
 
-## True when no solid prop (tree, rock, house) stands within r metres of p.
-func _hero_free(p: Vector2, r: float) -> bool:
-	if stage.scenery == null:
-		return true
-	for o in stage.scenery.props_near(p):
-		if float(o[2]) > 0.0 and Vector2(float(o[0]), float(o[1])).distance_to(p) < float(o[2]) + r:
-			return false
-	return true
-
-
 ## Pick the verge side and distance for this loop's low camera so no tree or rock stands in the way.
 func _hero_pick_side(_shot: int) -> void:
 	_hero_side = 1.0 if (_hero_loop / 3) % 2 == 0 else -1.0

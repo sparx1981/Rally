@@ -37,7 +37,7 @@ All other cars, all other locations, Classic / Long / Marathon lengths, reverse 
 ## Play Console steps (you do these, I cannot)
 1. Create a Google Play developer account (one-off 25 USD) and finish identity verification.
 2. Create the app "Paper Rally", package name **com.paperrally.game** (must match the export), free app.
-3. Set up Play App Signing and an upload key (release keystore). The export currently signs with the debug key, which Play rejects.
+3. Set up Play App Signing. The bundle is signed with the upload key (see "Release signing and the bundle" below).
 4. Monetise > Products > In-app products > Create: product ID **paper_rally_full_game** (cannot be changed later), name
    "Full game", description, price (GBP 1.49 or similar; other countries can be set automatically), Activate.
 5. Release > Testing > Internal testing: upload an app bundle, add yourself as a tester, and add your Google account under
@@ -45,10 +45,7 @@ All other cars, all other locations, Classic / Long / Marathon lengths, reverse 
 6. Install from the internal-testing link and test: Unlock, cancel, restore after reinstall, refund.
 
 ## Still to do before release
-1. Release signing: create the upload keystore and export a **release AAB** (`gradle_build/export_format=1`). The debug APK is
-   about 400 MB; Play's limit for the base bundle is 200 MB, so assets will probably need Play Asset Delivery or smaller audio/
-   textures. Check the real AAB size first.
-2. Store listing: say clearly what the free game contains and that one purchase unlocks the rest. Content rating, data safety
+1. Store listing: say clearly what the free game contains and that one purchase unlocks the rest. Content rating, data safety
    (no personal data collected), privacy policy.
 
 ## Download size (Google Play limit: 200 MB base download)

@@ -381,7 +381,7 @@ func apply_settings() -> void:
 	var sh := int(Settings.g("shadows"))
 	_sync_key_shadow()
 	key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if sh <= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	key_light.directional_shadow_max_distance = 48.0 if sh <= 1 else 75.0
+	_apply_shadow_reach()
 	if scenery:
 		scenery.shadow_min_h = _shadow_min_h()   # applies to chunks built from now on
 	apply_haze()
@@ -475,7 +475,17 @@ func set_cockpit_view(on: bool) -> void:
 
 
 var _shadow_far_base := 70.0
+var _low_sun := 0.0   # 1 when the sun is near the horizon
 const EYE_SHADOW_FAR := 35.0   # m: sun shadow reach in cockpit, bonnet and low views with "eye_shadow_short"
+
+
+## How far and how softly the sun's shadows fall: a low sun throws longer, softer ones, and the views from the car pull them in.
+func _apply_shadow_reach() -> void:
+	var soft := Settings.fx_level() >= 1
+	key_light.shadow_blur = lerpf(1.6, 3.4, _low_sun) if soft else 1.6
+	var shade_far := 48.0 if int(Settings.g("shadows")) <= 1 else 75.0
+	_shadow_far_base = lerpf(shade_far, shade_far * 1.6, _low_sun) if soft else shade_far
+	_apply_cockpit_shadow_focus()
 
 
 func _apply_cockpit_shadow_focus() -> void:
@@ -729,6 +739,8 @@ signal weather_turning
 var turn_enabled := false
 var weather_t := 0.0                # 0 dry .. 1 raining
 var _turn_len := 0.0
+var _turn_wait := 0.0
+const TURN_EVERY := 0.1             # seconds between steps of the change
 var _dry_presets: Array = []
 var _rain_presets: Array = []
 var _rain_built := false
@@ -784,6 +796,11 @@ func _update_turn(dt: float) -> void:
 	if _turn_len <= 0.0 or weather_t >= 1.0:
 		return
 	weather_t = minf(1.0, weather_t + dt / _turn_len)
+	# The sky takes half a minute to turn, and each step copies the light to every car and prop material: ten steps a second is plenty.
+	_turn_wait -= dt
+	if _turn_wait > 0.0 and weather_t < 1.0:
+		return
+	_turn_wait = TURN_EVERY
 	for i in 3:
 		_light_presets[i] = _blend_preset(_dry_presets[i], _rain_presets[i], weather_t)
 	rain_amount = weather_t if _to_rain else 1.0 - weather_t
@@ -808,8 +825,8 @@ func _update_turn(dt: float) -> void:
 		_rain_amt_step = -1
 	elif not want_rain and _rain_built and not _to_rain:
 		_rain_built = false
-		_make_weather(true)       # the rain has stopped: take the streaks away
 		_particles = null
+		_make_weather(true)       # the rain has stopped: take the streaks away
 	if _particles != null:
 		var step := int(clampf(rain_amount, 0.1, 1.0) * 8.0)
 		if step != _rain_amt_step:
@@ -822,11 +839,10 @@ func dev_turn(t: float) -> void:
 	enable_turn()
 	_turn_len = 1.0e9   # held there: the change does not carry on
 	weather_t = clampf(t, 0.0, 0.999)
+	_turn_wait = 0.0
 	_update_turn(0.0)
 
 
-## Fixed-pattern surface relief (roof tiles, brick, plank edges, tarmac grain, gravel, plough lines, rock strata). A prototype
-## switch while we compare it with and without.
 ## Weathering (rust, moss, grime streaks baked into the props) takes a tint from the stage: warm and orange in the desert,
 ## cold and blue-grey in snow, green and damp in forest and moor, salty and pale on the coast, and darker when it rains.
 func _apply_wear_tint() -> void:
@@ -847,13 +863,13 @@ func _apply_wear_tint() -> void:
 	paper_mat.set_shader_parameter("wear_tint", t)
 
 
-## Baked relief maps (tools/blender/make_relief.py): lit bumps on the road and the ground, Medium effects and up; parallax on High and Ultra.
 func _uses_tarmac_base() -> bool:
 	var rx: Dictionary = def.get("rx", {})
 	return str(def.get("loc_id", "")) in ["harbour", "alpine", "cliffs"] or (
 		track.rx and (bool(rx.get("stadium", false)) or rx.get("surface", "") == "tarmac"))
 
 
+## Baked relief maps (tools/blender/make_relief.py): lit bumps on the road and the ground, Medium effects and up; parallax on High and Ultra.
 func _apply_road_relief(on: float) -> void:
 	var tar: bool = _uses_tarmac_base()
 	var rtex := "res://assets/textures/subcraft_fine_tarmac.png" if tar else "res://assets/textures/relief_gravel.png"
@@ -897,6 +913,7 @@ func _apply_road_relief(on: float) -> void:
 	_sync_patch_mats()
 
 
+## Fixed-pattern surface relief: roof tiles, brick, plank edges, tarmac grain, gravel, plough lines, rock strata.
 func _apply_relief() -> void:
 	var on := 1.0 if bool(Settings.g("relief")) and Settings.fx_level() >= 1 else 0.0
 	if paper_mat == null or road_mat == null or ground_mat == null:
@@ -1070,13 +1087,8 @@ func _apply_lighting(phase: float) -> void:
 	paper_mat.set_shader_parameter("sun_tint", Color(wx.key).lerp(Color("#ff9a50"), glow * 0.5))
 	key_light.light_color = wx.key
 	key_light.light_energy = float(wx.key_e) * 0.6
-	# Low sun: longer, softer, stronger shadows.
-	var low_sun := 1.0 - smoothstep(10.0, 40.0, altitude)
-	key_light.shadow_blur = lerpf(1.6, 3.4, low_sun) if Settings.fx_level() >= 1 else 1.6
-	var shade_far := 48.0 if int(Settings.g("shadows")) <= 1 else 75.0
-	_shadow_far_base = lerpf(shade_far, shade_far * 1.6, low_sun) if Settings.fx_level() >= 1 else shade_far
-	key_light.directional_shadow_max_distance = _shadow_far_base
-	_apply_cockpit_shadow_focus()
+	_low_sun = 1.0 - smoothstep(10.0, 40.0, altitude)
+	_apply_shadow_reach()
 	fill_light.light_color = wx.fill
 	fill_light.light_energy = float(wx.fill_e) * 1.7
 	for material in [paper_mat, ground_mat, road_mat]:
@@ -1583,8 +1595,6 @@ func refresh_snow_banks() -> void:
 	_dirty_snow_banks.clear()
 
 
-## Sponsor arches spanning the road (like the slot-car track arches): a black tyre-band arch with yellow side
-## trim and the sponsor's name across the front. A few per stage, on straight clear stretches.
 ## Solid footings for an arch or gantry: the legs stop the car like any other solid prop.
 func _arch_leg_solids(base: Vector2, nrm: Vector2, leg_offset: float, r: float, kind := "arch") -> void:
 	for sx: float in [-1.0, 1.0]:
@@ -1595,6 +1605,8 @@ func _arch_leg_solids(base: Vector2, nrm: Vector2, leg_offset: float, r: float, 
 		scenery.obstacles[cell].append([q.x, q.y, r, -1, false, kind])
 
 
+## Sponsor arches spanning the road (like the slot-car track arches): a black tyre-band arch with yellow side
+## trim and the sponsor's name across the front. A few per stage, on straight clear stretches.
 func _make_sponsor_arches() -> void:
 	var want := 3
 	var picked: Array = []
@@ -1778,7 +1790,6 @@ func _make_sponsor_arches() -> void:
 	add_child(mi)
 
 
-## Circuits: a chequered start line, painted grid boxes, and white dashes and direction arrows on tarmac straights.
 func _rp(st: float, lat: float, lift: float) -> Vector3:
 	var i := track.index_at(st)
 	var p := track.point_at(st) + track.nrm[i] * lat
@@ -1807,6 +1818,7 @@ func _paint(b: PaperKit.Builder, s0: float, s1: float, l0: float, l1: float, col
 			b.quad(_rp(a0, m0, lift), _rp(a1, m0, lift), _rp(a1, m1, lift), _rp(a0, m1, lift), Vector3.UP, col.lerp(road_c, wear * 0.55))
 
 
+## Circuits: a chequered start line, painted grid boxes, and white dashes and direction arrows on tarmac straights.
 func _make_road_markings() -> void:
 	if not track.rx:
 		return
@@ -1878,6 +1890,7 @@ func _make_verge_detail() -> void:
 	var road := Color(def["pal"]["road"])
 	var grass := Color(def["pal"]["f_mid"]) if def["pal"].has("f_mid") else Color("#6f9a4e")
 	var s := track.start_s + 6.0
+	var piece_start := s
 	var count := 0
 	var b := PaperKit.Builder.new(505)
 	while s < track.finish_s - 6.0:
@@ -1908,7 +1921,9 @@ func _make_verge_detail() -> void:
 							b.box(Vector3(0.04, 0.34 + off * 0.05, 0), Vector3(0.06, 0.06, 0.06), xf, [Color("#e8d04a"), Color("#d56fa0"), Color("#f2efe4")][rng.randi() % 3])
 				count += 1
 		s += rng.randf_range(3.0, 6.0)
-		if count % 40 == 39:
+		# Kept short: a piece is hidden by the distance to its middle, so a long one vanished while the car was beside its end.
+		if s > piece_start + 90.0 and not b.v.is_empty():
+			piece_start = s
 			var mi := MeshInstance3D.new()
 			mi.mesh = b.mesh()
 			mi.material_override = paper_mat
@@ -1916,7 +1931,6 @@ func _make_verge_detail() -> void:
 			mi.visibility_range_end = 120.0
 			add_child(mi)
 			b = PaperKit.Builder.new(505 + count)
-			count += 1
 	var last := MeshInstance3D.new()
 	last.mesh = b.mesh()
 	last.material_override = paper_mat
@@ -1933,11 +1947,9 @@ func _make_markers() -> void:
 	var b := PaperKit.Builder.new(77)
 	var cream := Color("#efe8d6")
 	var red := Color("#c8553d")
-	var chunk_start := 0
 	var side := 1.0
 	var s := track.start_s + 14.0
 	var count := 0
-	var meshes: Array = []
 	while s < track.finish_s - 10.0:
 		var i := track.index_at(s)
 		if track.barriers_at(s, side).is_empty() and track.bridge_at(s, 10).is_empty() and not track.on_stacked_span(s):
@@ -1948,7 +1960,7 @@ func _make_markers() -> void:
 			b.box(Vector3(0, 0.78, 0), Vector3(0.12, 0.16, 0.12), xf, red)
 			b.box(Vector3(0, 0.9, 0), Vector3(0.09, 0.03, 0.09), xf, Color("#2b2b2e"))
 			count += 1
-			if count % 40 == 0:
+			if count % 10 == 0:   # about 200 m of road: longer runs vanished while the car was beside their ends
 				var mi := MeshInstance3D.new()
 				mi.mesh = b.mesh()
 				mi.material_override = paper_mat
@@ -2081,20 +2093,18 @@ func _surface_relief(s0: float, s1: float, col: Color, kind: String) -> void:
 			if track.on_stacked_span(sp, 8.0):
 				sp += 12.0
 				continue
-			var im := track.index_at(sp)
 			var lat_m := rng.randf_range(-0.6, 0.6) * (track.road_half_width(sp) - 1.0)
 			var len_m := rng.randf_range(3.0, 7.0)
 			var wid := rng.randf_range(1.0, 2.4)
 			var pud := PaperKit.lin(col.darkened(0.38), 0.85)
 			var rim := Color(pud.r, pud.g, pud.b, 0.0)
 			# A puddle is a ragged blob that is darkest at its heart, not a rectangle.
-			var heart := _road_point(im, lat_m, 0.05)
 			var ring: Array[Vector3] = []
 			for ang in 12:
 				var th := TAU * float(ang) / 12.0
 				var jit := 0.8 + 0.4 * fposmod(sin(float(ang) * 7.3 + sp) * 43.7, 1.0)
 				ring.append(_road_point(track.index_at(sp + len_m * 0.5 + sin(th) * len_m * 0.5 * jit), lat_m + cos(th) * wid * 0.5 * jit, 0.05))
-			heart = _road_point(track.index_at(sp + len_m * 0.5), lat_m, 0.05)
+			var heart := _road_point(track.index_at(sp + len_m * 0.5), lat_m, 0.05)
 			for ang in 12:
 				soft.tri3(heart, ring[ang], ring[(ang + 1) % 12], Vector3.UP, pud, rim, rim)
 			sp += rng.randf_range(10.0, 22.0)
@@ -2111,27 +2121,18 @@ func _surface_relief(s0: float, s1: float, col: Color, kind: String) -> void:
 	add_child(smi)
 
 
-## Tarmac wear: darker repair patches and thin cracks scattered round the lap (geometry only).
+## Tarmac wear: thin cracks scattered round the lap (geometry only).
 func _tarmac_wear() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(def.seed) * 13 + 5
 	var b := PaperKit.Builder.new(41)
-	var patch_col := PaperKit.lin(Color(Rallycross.SURFACES["tarmac"].color).darkened(0.05), 1.0)
 	var crack_col := PaperKit.lin(Color(Rallycross.SURFACES["tarmac"].color).darkened(0.38), 1.0)
 	var s := 24.0
 	while s < track.length - 24.0:
 		var pt: Dictionary = track.patch_at(s, 0.0)
 		var tarmac_here: bool = pt.is_empty() or str(pt.get("kind", "tarmac")) == "tarmac"
 		if tarmac_here and not track.on_stacked_span(s):
-			var i := track.index_at(s)
 			var hw := track.road_half_width(s) - 1.0
-			if false:
-				var lat := rng.randf_range(-0.7, 0.7) * hw
-				var len_p := rng.randf_range(2.5, 6.0)
-				var wid := rng.randf_range(1.6, 3.4)
-				var i2 := track.index_at(s + len_p)
-				b.quad(_road_point(i, lat - wid * 0.5, 0.036), _road_point(i2, lat - wid * 0.5, 0.036),
-					_road_point(i2, lat + wid * 0.5, 0.036), _road_point(i, lat + wid * 0.5, 0.036), Vector3.UP, patch_col)
 			if rng.randf() < 0.5:
 				# A crack: a short zig-zag of thin strips.
 				var lat_c := rng.randf_range(-0.8, 0.8) * hw
@@ -2481,7 +2482,6 @@ func patch_color(label: String) -> Color:
 func _make_hazards() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(def["seed"]) + 501
-	var lay := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3.ZERO)
 	for f in track.features:
 		var i: int = f.get("i", track.index_at(f["s"]))
 		var p := track.pts[i]
@@ -3600,8 +3600,6 @@ func _lighthouse(b: PaperKit.Builder, at: Vector3) -> void:
 			bm.set_shader_parameter("col", Vector3(1.0, 0.92, 0.65))
 			bm.set_shader_parameter("k", 0.55)
 			beam.material_override = bm
-			beam.rotation = Vector3(PI * 0.5, side, 0.0)
-			beam.position = Vector3(sin(side) * 0.0, 0, 0)
 			beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var arm := Node3D.new()
 			arm.rotation.y = side
@@ -3723,7 +3721,6 @@ func _flat_mat(c: Color) -> Material:
 	return _flat_mats[c]
 
 
-## Autumn: dry leaves gusting across the road around the camera, tumbling as they go.
 ## Gentle ambient life near the camera: dust and pollen motes in dry weather, light flurries on snowy stages that
 ## are not actually snowing. (Autumn already has falling leaves.)
 func _make_ambient() -> void:
@@ -3763,6 +3760,7 @@ func _make_ambient() -> void:
 	p.emitting = true
 
 
+## Autumn: dry leaves gusting across the road around the camera, tumbling as they go.
 func _make_leaves() -> void:
 	var lp := CPUParticles3D.new()
 	lp.local_coords = false
@@ -3833,9 +3831,9 @@ func _make_weather(rebuild := false) -> void:
 	elif amb_id in ["pinewood", "moor", "taiga", "lakes", "autumn"]:
 		amb_env = "forest"
 	Sfx.set_ambience(kind, amb_env)
+	if def.get("leaves", false):
+		_make_leaves()   # they blow about with the weather node, so a change of weather needs new ones
 	if (def.get("leaves", false) or (def.loc_id in ["autumn","pinewood"] and kind != "snow")) and not rebuild:
-		if def.get("leaves", false):
-			_make_leaves()
 		leaf_litter = LeafLitter.new()
 		leaf_litter.name = "LeafLitter"
 		add_child(leaf_litter)
@@ -3963,19 +3961,9 @@ func _make_birds() -> void:
 	birds.setup(track, paper_mat, int(def["seed"]), wx["kind"] == "rain", def["loc_id"])
 
 
-## Per-frame: keep weather and birds around the focus, aim the frontal fill along the camera.
 var _bonnet := false
 
 
-## Bonnet view looks at the horizon: give it a pale paper sky and a soft fog so the edge of the
-## printed ground never shows.
-func _ground_bg() -> Color:
-	var g: Color = sea_color() if is_coastal() else Color(def["pal"]["ground"])
-	return g if tod < 2 else g.darkened(0.85)
-
-
-## Distance haze: far hills fade toward the sky colour; at dawn a thicker low mist lies over the valleys.
-## The paper material for cars: identical to the stage's, with a thin rim of sky-tinted light on panel edges.
 ## The cockpit's own copy: the same, but with the sun's shadows mostly washed out so dial rings stop flickering.
 var _cockpit_mat: ShaderMaterial
 
@@ -3998,6 +3986,7 @@ func rival_material() -> ShaderMaterial:
 	return mat
 
 
+## The paper material for cars: identical to the stage's, with a thin rim of sky-tinted light on panel edges.
 func car_material() -> ShaderMaterial:
 	if _car_mat == null:
 		_car_mat = paper_mat.duplicate() as ShaderMaterial
@@ -4157,14 +4146,6 @@ func variant_material(swaying: bool, edge: float, cloth := false, building := fa
 	return vm
 
 
-func _sync_variants() -> void:
-	_sync_fades()
-	for key in _variants.keys():
-		var parts: PackedStringArray = str(key).split("|")
-		variant_material(parts[0] == "true", float(parts[1]), parts.size() > 2 and parts[2] == "true", parts.size() > 3 and parts[3] == "true")
-	_sync_car_mat()
-
-
 ## Old, weathered finishes baked in SubCraft (tools/subcraft/bake_worn.py): rusty concrete and sooty brick. They are the paper
 ## material with a world-space colour-ratio tile on top, kept in step with it like the tunnel lining.
 const WORN := {
@@ -4251,7 +4232,6 @@ func _sync_car_mat() -> void:
 		rival.set_shader_parameter("night_lift", lift)
 
 
-## Crowds near the action jump and wave for a couple of seconds (jumps, splashes).
 var _sea_mat: ShaderMaterial
 var _water_mats: Array = []     # river and ford sheets, so rain can start or stop on them
 var _beacons: Array = []        # lighthouse sweeps
@@ -4265,10 +4245,14 @@ var _base_key := 0.0
 
 ## Storm stages: now and then a flash lights the sky and the scene, and thunder rolls in a little later.
 func _update_storm(dt: float) -> void:
-	if kind() != "rain" or key_light == null or Settings.fx_level() < 1:
+	if key_light == null:
 		return
-	_storm_next -= dt
-	if _storm_next <= 0.0 and _flash <= 0.0:
+	var stormy := kind() == "rain" and Settings.fx_level() >= 1
+	if not stormy and _flash <= 0.0 and _thunder_in < 0.0:
+		return   # a flash already under way still fades out if the rain clears during it
+	if stormy:
+		_storm_next -= dt
+	if stormy and _storm_next <= 0.0 and _flash <= 0.0:
 		_storm_next = randf_range(9.0, 24.0)
 		_flash = 1.0
 		_thunder_in = randf_range(0.8, 3.2)
@@ -4560,10 +4544,12 @@ func _update_ripples(focus: Vector3) -> void:
 			(r.node as MeshInstance3D).scale = Vector3(0.001, 0.001, 0.001)
 
 
+## Crowds near the action jump and wave for a couple of seconds (jumps, splashes).
 func cheer_crowd() -> void:
 	_crowd_boost = 2.2
 
 
+## Distance haze: far hills fade toward the sky colour; at dawn a thicker low mist lies over the valleys.
 func apply_haze() -> void:
 	if _bonnet:
 		return
@@ -4628,6 +4614,7 @@ func set_bonnet(on: bool) -> void:
 		apply_haze()
 
 
+## Per-frame: keep weather and birds around the focus, aim the frontal fill along the camera.
 func update(dt: float, focus: Vector3, radius: float, player_s: float, cam: Camera3D, car_y := NAN) -> void:
 	_time += dt
 	_stones_step(dt)
@@ -5015,7 +5002,7 @@ func _avalanche_gallery() -> void:
 	mi.visibility_range_end = 220
 	add_child(mi)
 
-## Keep the bore open to the driving and photo cameras when viewed from above.
+
 ## 0..1: how much the road is covered at this station (tunnel, covered bridge, sponsor arch), for the camera's eye adaptation.
 func cover_at(station: float) -> float:
 	var c := 0.0
@@ -5031,6 +5018,7 @@ func cover_at(station: float) -> float:
 	return c
 
 
+## Keep the bore open to the driving and photo cameras when viewed from above.
 func update_tunnel_roof(cam: Camera3D, station: float, car_y := NAN) -> void:
 	# The cut-aways (corkscrew turns above the car, the upper bridge deck, tunnel roofs) exist so an outside camera can see the car.
 	# From the cockpit or the bonnet the driver looks along the road, so every deck, underside and roof stays in place.
@@ -5058,7 +5046,7 @@ func update_tunnel_roof(cam: Camera3D, station: float, car_y := NAN) -> void:
 			on_top = 1.0
 		var cut := near * high * (1.0 - on_top)
 		var keep := 1.0 - cut
-		_fade_sync_t -= 0.016
+		_fade_sync_t -= fdt
 		if _fade_sync_t <= 0.0:   # always, not only near the crossing: the copy would otherwise keep the look it was made with
 			_fade_sync_t = 0.4
 			_sync_fades()

@@ -92,7 +92,7 @@ func make_coast(track: Track, sea_level: float, edge: float, beach: bool, seed_v
 	min_h = 1e9
 	for k in total:
 		if sea[k] == 1:
-			h[k] = sea_y - 3.0 - minf(ds[k], 3) * 0.0
+			h[k] = sea_y - 3.0
 			far[k] = 0 if _mind[k] < track.width * 0.5 + 420.0 else 1
 		elif beach and ds[k] <= 4:
 			# Sand and grass ease down to the waterline (never above the land around them).
@@ -415,7 +415,6 @@ func build_meshes(parent: Node3D, mat: Material, chunk := 28, track: Track = nul
 			parent.add_child(mi)
 
 
-## Level the ground in a disc (the parc fermé lot), blending out over the rim.
 ## Rallycross circuits: make the ground meet the road surface exactly (banking, wide bowls, the Joker lane),
 ## with an embankment that eases out to the surrounding land, so no road is buried or left floating.
 ## ceiling: the ground never rises above this level to meet a road. Raised roads above it stand on piers (a viaduct) over a
@@ -557,6 +556,7 @@ func normal_at(p: Vector2) -> Vector3:
 	return Vector3(height(p - dx) - height(p + dx), cell * 2.0, height(p - dz) - height(p + dz)).normalized()
 
 
+## Level the ground in a disc (the parc fermé lot), blending out over the rim.
 func flatten_disc(c: Vector2, r: float, height: float, blend := 15.0) -> void:
 	var r2 := r + blend
 	var x0 := maxi(0, int((c.x - r2 - origin.x) / cell))

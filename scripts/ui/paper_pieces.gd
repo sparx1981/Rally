@@ -67,41 +67,6 @@ class Progress:
 		draw_string(f, Vector2((size.x - s.x) * 0.5, inner.end.y - 12.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, PaperCraft.INK)
 
 
-## A yellow sticky note in handwriting, tilted and taped on.
-static func sticky(title: String, body: String, signature := "", fs := 30) -> PanelContainer:
-	var p := PanelContainer.new()
-	var sb := PaperBox.make(Color("#f7e585"), Color("#d9bf4c"), {"radius": 2.0, "amp": 1.0, "step": 16.0, "shadow": 1.2, "light": 0.6, "fold": 26.0, "flap": Color("#e6cf5c"), "crumple": true, "margins": Vector4(22, 18, 22, 16)})
-	p.add_theme_stylebox_override("panel", sb)
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 2)
-	p.add_child(v)
-	var t := Label.new()
-	t.text = title.to_upper()
-	t.add_theme_font_override("font", PaperCraft.font("hand", 700))
-	t.add_theme_font_size_override("font_size", fs + 4)
-	t.add_theme_color_override("font_color", PaperCraft.INK)
-	v.add_child(t)
-	var b := Label.new()
-	b.text = "“%s”" % body
-	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	b.custom_minimum_size.x = 340
-	b.add_theme_font_override("font", PaperCraft.font("hand", 600))
-	b.add_theme_font_size_override("font_size", fs)
-	b.add_theme_color_override("font_color", PaperCraft.INK)
-	v.add_child(b)
-	if signature != "":
-		var s := Label.new()
-		s.text = "— " + signature
-		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		s.add_theme_font_override("font", PaperCraft.font("hand", 600))
-		s.add_theme_font_size_override("font_size", 28)
-		s.add_theme_color_override("font_color", PaperCraft.INK)
-		v.add_child(s)
-	p.rotation = deg_to_rad(-3.0)
-	return p
-
-
 ## A cut-paper rosette with two ribbon tails: the medal on the stage-complete screen. `tier` 0 gold, 1 silver, 2 bronze, 3 none.
 class Medal:
 	extends Control

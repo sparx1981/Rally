@@ -653,7 +653,7 @@ func _update_wheel_debris() -> void:
 
 
 ## Mud and wet-ground splatter along the lower flanks: grows while the car drives through muck, never washes off.
-var _stones: Array = []        # pooled thrown stones: {node, vel, bounces, live}
+var _stones: Array = []        # pooled thrown stones: {node, vel, life}
 var _stone_mesh: BoxMesh
 var _stone_t := 0.0
 var _sparks: CPUParticles3D
@@ -977,7 +977,7 @@ func _update_backfire(delta: float) -> void:
 	_bf_cd = maxf(0.0, _bf_cd - delta)
 	if DevArgs.has("--bfdemo") and is_player:
 		_flame_t = maxf(_flame_t, 0.3)   # hold the flame on for a still
-		_flame_ramp(float(DevArgs.all()[0].substr(0, 0).length()) + _bf_prog())
+		_flame_ramp(_bf_prog())
 		_flame.visible = true
 	if _flame_t > 0.0:
 		_flame_t -= delta

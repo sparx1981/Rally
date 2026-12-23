@@ -16,7 +16,7 @@ code at run time (paper cards, cars, stages); there are almost no imported meshe
 | Boot, menus, benchmark runner (large: split in progress) | `scripts/main.gd` |
 | Benchmark catalogue, scenarios, reports | `scripts/autotest.gd` |
 | Settings, presets, test switches | `scripts/autoload/settings.gd` |
-| Race flow, cameras, HUD hookup | `scripts/race/` (`race.gd`, `chase_camera.gd`, `rear_mirror.gd`) |
+| Race flow, cameras, HUD hookup | `scripts/race/` (`race.gd`, `chase_camera.gd`) |
 | Cars: physics and lights / body and cockpit build | `scripts/car/car.gd` / `scripts/car/car_model.gd`, `interior.gd` |
 | Stage: sky, lights, road, terrain, weather | `scripts/world/stage.gd` |
 | Pop-up scenery and props | `scripts/world/scenery.gd`, `scripts/world/rx_props.gd` (rallycross/stadium) |

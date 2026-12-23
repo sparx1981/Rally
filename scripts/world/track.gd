@@ -321,8 +321,6 @@ func _try(seed_v: int, target_len: float, twist: float) -> bool:
 		st = (cp["st"] as Dictionary).duplicate()
 		# Steer the retry back toward the general direction of travel.
 		st["base"] = float(st["base"]) + rng.randf_range(-0.6, 0.6)
-		checkpoints.append(cp)
-		checkpoints.pop_back()
 	return true
 
 
@@ -808,7 +806,6 @@ func build_elevation(params: Dictionary, seed_v: int) -> void:
 		elev[i] = raw[i] - base
 
 
-## Road surface (altitude + hazard ramps) at distance s.
 ## Cross-slope at station s, interpolated between samples (a stepped value makes invisible lumps off-centre).
 func bank_at(s: float) -> float:
 	if banks.is_empty():
@@ -818,6 +815,7 @@ func bank_at(s: float) -> float:
 	return lerpf(banks[i], banks[mini(i + 1, banks.size() - 1)], f - i)
 
 
+## Road surface (altitude + hazard ramps) at distance s.
 func road_h(s: float) -> float:
 	var f := _sample_at(s)
 	var i := int(f)
@@ -1133,8 +1131,6 @@ func build_barriers(seed_v: int, kinds: Array) -> void:
 
 # --- bridges -------------------------------------------------------------------------------------
 
-## Bridges over rivers that cross the road at right angles: English stone humpback arches and
-## covered wooden bridges. The deck has a parapet (or wall) each side that the cars bounce off.
 ## Authored crossing on an existing return leg. Keep its original grade and
 ## stop the cutting before it encounters another part of the route.
 func add_switchback_bridge(station: float) -> void:
@@ -1163,6 +1159,8 @@ func tunnel_at(station: float, margin := 0.0) -> bool:
 	return false
 
 
+## Bridges over rivers that cross the road at right angles: English stone humpback arches and
+## covered wooden bridges. The deck has a parapet (or wall) each side that the cars bounce off.
 func build_bridges(seed_v: int, kinds: Array) -> void:
 	bridges = []
 	if kinds.is_empty():

@@ -83,6 +83,7 @@ func setup(t: Track, sdef: Dictionary, mat: Material, density: float, ddist: flo
 	_build_library()
 	_measure_footprints()
 	_place(density)
+	_link_obstacles()
 	rebuild_visuals(use_popups)
 
 
@@ -238,8 +239,11 @@ func _place(density: float) -> void:
 			if track.heights[i] <= 0.0 and track.patch_at(ps, lat).is_empty():
 				puddles.append([pos, rng.randf_range(1.1, 1.9)])
 			ps += rng.randf_range(25.0, 70.0)
+
+
+## Puts the pieces in road order, then tells every obstacle which piece it belongs to, so a car hitting it can break or shake it.
+func _link_obstacles() -> void:
 	placements.sort_custom(func(a, b): return float(a["s"]) + float(a["delay"]) < float(b["s"]) + float(b["delay"]))
-	# Link obstacle entries to their placement index (after sorting).
 	var by_pos := {}
 	for i in placements.size():
 		var pp: Vector2 = placements[i]["pos"]
@@ -250,8 +254,6 @@ func _place(density: float) -> void:
 			o[3] = by_pos.get(Vector2(o[0], o[1]), -1)
 
 
-## Rally-game roadside: marker posts along the edges, rocks / logs / bales on the inside of tight
-## bends (punishing cut corners), hay-bale chicanes, and taped-off crowds at jumps and splashes.
 ## Forest locations: a thick wall of trees on both sides of the road, in bands that thin out with
 ## distance, broken by the odd clearing so the woods don't look stamped out.
 func _place_forest(rng: RandomNumberGenerator, density: float) -> void:
@@ -290,6 +292,8 @@ func _place_forest(rng: RandomNumberGenerator, density: float) -> void:
 		s += step * rng.randf_range(0.8, 1.2)
 
 
+## Rally-game roadside: marker posts along the edges, rocks / logs / bales on the inside of tight
+## bends (punishing cut corners), hay-bale chicanes, and taped-off crowds at jumps and splashes.
 func _place_hazard_props(rng: RandomNumberGenerator) -> void:
 	var w := track.width
 	var ps := 20.0
@@ -325,12 +329,10 @@ func _place_hazard_props(rng: RandomNumberGenerator) -> void:
 			var band := track.joker_band(track.dist[j])
 			if is_nan(band.x):
 				continue
-			var centre := (band.x + band.y) * 0.5
 			var half_w := absf(band.y - band.x) * 0.5
 			# Block from one edge to just past the middle, leaving a gap of about 3.5 m on the other side.
 			var from_edge := band.x if float(pair[1]) > 0.0 else band.y
-			var to_lat := centre + float(pair[1]) * (half_w - 3.5) - float(pair[1]) * half_w + float(pair[1]) * 0.0
-			to_lat = from_edge + float(pair[1]) * (half_w * 2.0 - 3.6)
+			var to_lat := from_edge + float(pair[1]) * (half_w * 2.0 - 3.6)
 			var lat := from_edge + float(pair[1]) * 0.7
 			while (lat - to_lat) * float(pair[1]) < 0.0:
 				var pos := track.pts[j] + track.nrm[j] * lat
@@ -385,9 +387,6 @@ func _try_add(kind: String, p: Vector2, rng: RandomNumberGenerator, s: float, bi
 	var vi := rng.randi() % vars.size()
 	var r: float = vars[vi]["r"]
 	var need := track.width * 0.5 + 1.6 + r + (2.5 if big else 0.0)
-	var hit0: Array = track.project(p, track.index_at(s))
-	if not track.barrier_at(float(hit0[1]), signf(float(hit0[2]))).is_empty():
-		need = maxf(need, track.width * 0.5 + 1.6 + r)
 	if track.clearance(p) < need:
 		return
 	# Keep pieces from cutting into each other.
@@ -396,7 +395,7 @@ func _try_add(kind: String, p: Vector2, rng: RandomNumberGenerator, s: float, bi
 	_add(kind, vi, p, rng.randf() * TAU, s, rng, bool(vars[vi]["solid"]))
 
 
-## Landmark buildings are rare in real life: no two of one kind within 70 m, and at most two within 300 m.
+## Landmark buildings are rare in real life: no two of one kind within 70 m, and at most two within 220 m.
 const LANDMARKS := ["windmill", "church", "silo", "lighthouse", "water_tower", "watchtower"]
 
 
@@ -701,6 +700,8 @@ func shake(p: Vector2, speed: float, y: float, snowy: bool, leaf: Color) -> void
 	var now := Time.get_ticks_msec() / 1000.0
 	for o in props_near(p):
 		var idx: int = o[3]
+		if idx < 0:
+			continue   # part of a building or a landmark, not a piece of scenery
 		var kind: String = placements[idx]["kind"]
 		if not (kind.begins_with("pine") or kind.begins_with("tree") or kind.begins_with("birch")):
 			continue
@@ -1081,10 +1082,10 @@ func _contact_resources() -> void:
 		_contact_mesh.size = Vector2(1, 1)
 
 
-const SMALL_H := 1.6   # props lower than this (bushes, flowers, small signs) are left out of the rear mirror
+const SMALL_H := 1.6   # props lower than this (bushes, flowers, small signs) go on their own layer so extra cameras can skip them
 
 
-## Puts a prop (and its labels, far and shadow forms) on the layer the rear mirror does not draw.
+## Puts a prop (and its labels, far and shadow forms) on the layer that the extra cameras (the video screens) do not draw.
 func _mark_small(n: Node) -> void:
 	if n is GeometryInstance3D:
 		(n as GeometryInstance3D).layers = RenderLayers.SMALL_LAYER
