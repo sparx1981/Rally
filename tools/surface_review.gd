@@ -29,7 +29,7 @@ func _ready() -> void:
 				targets[pt.kind] = t.index_at((pt.s0+pt.s1)*.5)
 		if id in [4,24]:
 			for i in range(t.index_at(t.start_s+50.),t.index_at(t.finish_s)):
-				if stage._bank_clear(t.dist[i],1) and stage._bank_row(i,1)[4].y-t.road_h(t.dist[i])>.21:
+				if stage.edge_banks._bank_clear(t.dist[i],1) and stage.edge_banks._bank_row(i,1)[4].y-t.road_h(t.dist[i])>.21:
 					targets.bank = i
 					break
 		var litter := stage.leaf_litter
@@ -49,14 +49,14 @@ func _ready() -> void:
 			cam.look_at(base)
 			match label:
 				"bank":
-					base = stage._bank_row(ix,1)[4]
+					base = stage.edge_banks._bank_row(ix,1)[4]
 					cam.position = base-side*2.-ahead*2.+Vector3.UP*.9
 					cam.look_at(base)
 					await shot(key)
 					for offset in range(-3,4):
-						stage.compact_snow_bank(s+offset,t.road_half_width(s)+.85,16.)
-					stage.refresh_snow_banks()
-					print(key," compression ",base.y-stage._bank_row(ix,1)[4].y)
+						stage.edge_banks.compact_snow_bank(s+offset,t.road_half_width(s)+.85,16.)
+					stage.edge_banks.refresh_snow_banks()
+					print(key," compression ",base.y-stage.edge_banks._bank_row(ix,1)[4].y)
 					await shot(key+"_cut")
 				"leaves":
 					var d = litter._cells.values()[0][0]

@@ -446,7 +446,7 @@ func _process(delta: float) -> void:
 			_update_recovery(FIXED)
 		if _laps > 0:
 			_check_finish()
-	stage.refresh_snow_banks()
+	stage.edge_banks.refresh_snow_banks()
 	for c: Car in cars:
 		c.render_fraction = clampf(_acc / FIXED, 0.0, 1.0)
 	if sim_dt > 0.0 and DevArgs.has("--trace") and Engine.get_process_frames() % 10 == 0:
@@ -524,7 +524,7 @@ func _process(delta: float) -> void:
 	var threats: Array = []
 	for c in cars:
 		threats.append(c.position)
-	stage.birds.update(dt, threats, vf[0])
+	stage.weather_parts.birds.update(dt, threats, vf[0])
 	if not attract:
 		_feedback(dt)
 		_update_hud()
@@ -757,7 +757,7 @@ func _check_finish() -> void:
 			if not drivers.has(c) or c == player:
 				drivers[c] = AIDriver.new(c, 0.7)
 			if _laps == 0:
-				var slot: Array = Stage.parc_bay(tr.length, _bays_used)
+				var slot: Array = StageRoadside.parc_bay(tr.length, _bays_used)
 				_bays_used += 1
 				drivers[c].stop_at_s = slot[0]
 				drivers[c].park_lat = slot[1]
@@ -1160,7 +1160,7 @@ func _collide() -> void:
 			var v0: Vector2 = c.vel
 			var hit := _apply_contact(c, n, closest, Vector2.ZERO, null)
 			if hit > 2.0 and o.size() > 5 and o[5] in ["tree","pine","pine_snow","birch"]:
-				stage.tree_impact(int(o[3]),op,-n)
+				stage.debris.tree_impact(int(o[3]),op,-n)
 			if o.size() > 5 and o[5] == "rxtyre":
 				# A stack of loose tyres gives way: the car keeps most of its speed and the tyres scatter.
 				c.vel = c.vel.lerp(v0, 0.6)
@@ -1188,7 +1188,7 @@ func _collide() -> void:
 				if pen > 0.0 and not c.airborne:
 					var tangent := wn.orthogonal()
 					var reach := c.half_len*absf(c.fwd().dot(tangent)) + c.half_wid*absf(c.right_axis().dot(tangent))
-					if stage.break_fence(bar,stage.track.route_station(c.s),reach,c.vel):
+					if stage.debris.break_fence(bar,stage.track.route_station(c.s),reach,c.vel):
 						c.vel *= .95
 						if c == player:
 							Sfx.hit("fence",.7)
@@ -1225,7 +1225,7 @@ func _collide() -> void:
 					c.spark(Vector3(cp.x, c.y + 0.35, cp.y), Vector3(-push.x, 0.0, -push.y))
 				if str(bar.kind) in ["wall", "parapet"] and hit > 3.5 and float(_tyre_cool.get(c, 0.0)) <= 0.0:
 					_tyre_cool[c] = 0.5
-					stage.knock_stones(cp, push, hit, c.y)   # stones come off the top of a dry-stone wall
+					stage.debris.knock_stones(cp, push, hit, c.y)   # stones come off the top of a dry-stone wall
 				if str(bar.kind) == "tyre" and stage.rx_props and hit > 4.0 and float(_tyre_cool.get(c, 0.0)) <= 0.0:
 					_tyre_cool[c] = 0.5
 					stage.rx_props.knock_tyres(cp, push, hit, c.y)
@@ -1370,7 +1370,7 @@ func _scuff(c: Car, bar: Dictionary, push: Vector2, strength: float) -> void:
 	var length := clampf(travelled+.24,.68,1.4) if travelled < 2. else .8
 	var tint: Color = {"armco":Color("#939997"),"jersey":Color("#dad3be"),"parapet":Color("#867d70")}.get(bar.kind,Color("#847361"))
 	c.scrape_paint(_corner_support(c,-push),push,c.vel,strength,tint)
-	stage.add_scuff(contact,push,maxf(strength,minf(slide*.14,3.)),Color(c.stats.body),c.y,length)
+	stage.debris.add_scuff(contact,push,maxf(strength,minf(slide*.14,3.)),Color(c.stats.body),c.y,length)
 
 
 func _on_landed(c: Car, v: float) -> void:

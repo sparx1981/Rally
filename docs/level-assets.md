@@ -23,7 +23,7 @@ chapters that don't name them (`Scenery._weighted_kinds`). Preview in situ: `LOC
 
 Previews: `tools/prop_render.tscn -- --props=grandstand`; in situ: `tools/scene_probe.tscn`.
 
-## Fences and walls (generated, in `stage.gd`)
+## Fences and walls (generated, in `stage_barriers.gd`)
 These follow the road's curve and banking, so they stay generator code rather than fixed Blender pieces.
 - `_stone_wall`: dry-stone with five uneven courses, stones standing proud by different amounts, shadowed joints, odd lichen
   stones, upright "cockscomb" or flat capstones (alternating by run), and a tall gate stoop with a hinge hole every ~110 m.
@@ -34,7 +34,7 @@ Preview: `LOC=meadow tools/scene_probe.tscn` (writes `<loc>_fence0..2.png`, `<lo
 ## Hay bales and fence styles (update)
 - `hay_bale_0..3` (`make_props.py`): rounded bales with ~1,300 hair-like straw blades, strap or wire ties; 2 = stacked pair,
   3 = small pyramid. `Pieces.bale` picks one at random and falls back to the old box bale if the glb is missing.
-- Fences now have five styles (`Stage._rail_fence`): 0 split rail, 1 pickets, 2 woven wattle, 3 round-log rails (with an
+- Fences now have five styles (`StageBarriers._rail_fence`): 0 split rail, 1 pickets, 2 woven wattle, 3 round-log rails (with an
   occasional loose diagonal log), 4 cartoon nailed planks (nail heads, one broken board now and then).
 
 ## Plants, hedges and extra buildings (tools/blender/make_flora.py)

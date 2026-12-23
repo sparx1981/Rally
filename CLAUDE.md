@@ -13,19 +13,27 @@ code at run time (paper cards, cars, stages); there are almost no imported meshe
 
 | Area | Files |
 |---|---|
-| Boot, menus, benchmark runner (large: split in progress) | `scripts/main.gd` |
+| Boot, starting a race, title, pause, colour grading (`class App`) | `scripts/main.gd` |
+| Menu pages: events, stages and championships / settings / results | `scripts/menu/event_pages.gd` / `settings_pages.gd` / `results_pages.gd` |
+| Menu building pieces (buttons, option rows, controller focus) | `scripts/menu/menu_parts.gd` |
+| Benchmark page and runner / development screenshots and circuit measurements | `scripts/menu/benchmark_pages.gd` / `dev_shots.gd`, `dev_rallycross.gd` |
 | Benchmark catalogue, scenarios, reports | `scripts/autotest.gd` |
 | Settings, presets, test switches | `scripts/autoload/settings.gd` |
 | Car choice page / card row for stages and series | `scripts/ui/car_page.gd` (its pictures: `tools/car_page_art.gd`; run it again with `THUMBS=1` after changing how a car looks) / `scripts/ui/menu_cards.gd` |
 | Race flow, cameras, HUD hookup | `scripts/race/` (`race.gd`, `chase_camera.gd`) |
 | Cars: physics and lights / body and cockpit build | `scripts/car/car.gd` / `scripts/car/car_model.gd`, `interior.gd` |
-| Stage: sky, lights, road, terrain, weather | `scripts/world/stage.gd` |
+| Stage: build order, materials, sky, lights, per-frame update | `scripts/world/stage.gd` |
+| Stage builders, one per subject | `scripts/world/stage_road.gd`, `stage_banks.gd` (snow and sand), `stage_barriers.gd`, `stage_bridges.gd`, `stage_tunnels.gd`, `stage_coast.gd`, `stage_roadside.gd` (arches, gantries, stands, service park), `stage_weather.gd`, `stage_debris.gd` |
 | Pop-up scenery and props | `scripts/world/scenery.gd`, `scripts/world/rx_props.gd` (rallycross/stadium) |
 | Data: cars, stages, circuits | `scripts/data/catalog.gd`, `scripts/data/rallycross.gd` |
 | Dev probes (not shipped in play) | `tools/` (`perf_probe`, `draw_probe`, `promo_capture`, `cockpit_render`, ...) |
 | Notes and plans | `docs/` |
 
-Read only the part of a big file you need (search first, then read a line range). Do not load whole 5,000-line files.
+Read only the part of a big file you need (search first, then read a line range).
+
+The menu and stage files above are helpers owned by `App` and `Stage`: each is a small object that keeps a reference to its owner
+(`app` or `stage`) and is reached through a field on it (`stage.edge_banks.bank_surface(...)`, `events._stage_carousel(...)`). Put new code
+in the helper it belongs to and keep state there unless several helpers need it. Do not grow `main.gd` or `stage.gd` again.
 
 ## 3. Code rules (Godot warnings are treated as errors)
 

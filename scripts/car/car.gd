@@ -451,7 +451,7 @@ func _surface_color(label: String) -> Color:
 	if label == "sand":
 		return Color(stage.def.pal.ground).lerp(Color("#e6b479"),.35)
 	if label in ["gravel","mud","ice","deep snow","bare road"]:
-		return stage.patch_color(label)
+		return stage.road_parts.patch_color(label)
 	return Color(stage.def.pal.road)
 
 
@@ -2456,7 +2456,7 @@ func _sample_wheels(dt: float) -> void:
 		var patch := track.patch_at(station, lateral)
 		var label: String = patch.get("kind", "verge" if loose else "road")
 		if label == "verge":
-			var bank := stage.bank_surface(station, lateral)
+			var bank := stage.edge_banks.bank_surface(station, lateral)
 			if not bank.is_empty():
 				label = bank
 				patch = {"kind": bank}
@@ -2467,7 +2467,7 @@ func _sample_wheels(dt: float) -> void:
 		if label == "mud":
 			wheel_height[i] += Track.rut_height(station,lateral)
 		if loose and not airborne and not in_water and not frozen and y - wheel_height[i] < 0.48:
-			stage.compact_snow_bank(station, lateral, vel.length())
+			stage.edge_banks.compact_snow_bank(station, lateral, vel.length())
 
 	var front_h := (wheel_height[0] + wheel_height[1]) * 0.5
 	var rear_h := (wheel_height[2] + wheel_height[3]) * 0.5

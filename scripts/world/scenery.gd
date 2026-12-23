@@ -375,7 +375,7 @@ func _in_joker(p: Vector2, s: float) -> bool:
 func _try_add(kind: String, p: Vector2, rng: RandomNumberGenerator, s: float, big: bool) -> void:
 	if _in_joker(p, s):
 		return
-	if p.distance_to(track.point_at(track.length - Stage.PARC_BACK)) < 34.0:
+	if p.distance_to(track.point_at(track.length - StageRoadside.PARC_BACK)) < 34.0:
 		return   # keep the parc fermé lot clear
 	if track.terrain.is_sea(p) or track.terrain.height(p) < track.terrain.sea_y + 1.0:
 		return

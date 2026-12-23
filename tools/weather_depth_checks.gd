@@ -73,7 +73,7 @@ func _check_shoulder_mesh(stage: Stage) -> void:
 		var vertices: PackedVector3Array = shoulder[Mesh.ARRAY_VERTEX]
 		var indices: PackedInt32Array = shoulder[Mesh.ARRAY_INDEX]
 		for index in indices:
-			var column := index % Stage.ROAD_VERTICES_PER_ROW
+			var column := index % StageRoad.ROAD_VERTICES_PER_ROW
 			var vertex := vertices[index]
 			if column == 6 or column == 9:
 				var road_edge := index - column + (0 if column == 6 else 1)
@@ -89,11 +89,11 @@ func _check_shoulder_mesh(stage: Stage) -> void:
 func _check_snow_stage() -> void:
 	var stage := _build_stage("lakes")
 	var track := stage.track
-	_expect(not stage._snow_banks.is_empty(), "Frozen Lakes has deformable banks")
-	if stage._snow_banks.is_empty():
+	_expect(not stage.edge_banks._snow_banks.is_empty(), "Frozen Lakes has deformable banks")
+	if stage.edge_banks._snow_banks.is_empty():
 		stage.free()
 		return
-	var i := stage._snow_bank_start + Stage.BANK_CHUNK
+	var i := stage.edge_banks._snow_bank_start + StageBanks.BANK_CHUNK
 	var s := track.dist[i]
 	var car := Car.new()
 	stage.add_child(car)
@@ -102,26 +102,26 @@ func _check_snow_stage() -> void:
 	car.place_at(s, 0.0)
 	car.vel = car.fwd() * 12.0
 	car._sample_wheels(1.0 / 120.0)
-	_expect(stage._snow_compaction.is_empty(), "Driving along the road leaves the banks intact")
+	_expect(stage.edge_banks._snow_compaction.is_empty(), "Driving along the road leaves the banks intact")
 	car.place_at(s, track.road_half_width(s) + 0.65)
 	car.vel = car.fwd() * 12.0
 	car.airborne = true
 	car._sample_wheels(1.0 / 120.0)
-	_expect(stage._snow_compaction.is_empty(), "Airborne car leaves the snow intact")
+	_expect(stage.edge_banks._snow_compaction.is_empty(), "Airborne car leaves the snow intact")
 	car.airborne = false
 	# The rounded bank peaks at the centre of its cross section.
-	var crest := stage._bank_row(i, 1).size() / 2
-	var before := stage._bank_row(i, 1)[crest]
-	var left_chunk := stage._snow_banks[0].mesh
-	var right_chunk := stage._snow_banks[1].mesh
+	var crest := stage.edge_banks._bank_row(i, 1).size() / 2
+	var before := stage.edge_banks._bank_row(i, 1)[crest]
+	var left_chunk := stage.edge_banks._snow_banks[0].mesh
+	var right_chunk := stage.edge_banks._snow_banks[1].mesh
 	car._sample_wheels(1.0 / 120.0)
-	stage.refresh_snow_banks()
-	var after := stage._bank_row(i, 1)[crest]
+	stage.edge_banks.refresh_snow_banks()
+	var after := stage.edge_banks._bank_row(i, 1)[crest]
 	_expect(before.y - after.y > 0.08, "Tyres lower the snowbank crest")
-	_expect(stage._snow_banks[0].mesh != left_chunk and stage._snow_banks[1].mesh != right_chunk,
+	_expect(stage.edge_banks._snow_banks[0].mesh != left_chunk and stage.edge_banks._snow_banks[1].mesh != right_chunk,
 		"Compaction rebuilds both sides of a chunk boundary")
 	car.place_at(s + 20.0, 0.0)
-	stage.refresh_snow_banks()
-	_expect(stage._bank_row(i, 1)[crest] == after, "The flattened bank persists after the car leaves")
-	_expect(not stage._snow_compaction.has(Vector2i(i, -1)), "The opposite bank stays intact")
+	stage.edge_banks.refresh_snow_banks()
+	_expect(stage.edge_banks._bank_row(i, 1)[crest] == after, "The flattened bank persists after the car leaves")
+	_expect(not stage.edge_banks._snow_compaction.has(Vector2i(i, -1)), "The opposite bank stays intact")
 	stage.free()

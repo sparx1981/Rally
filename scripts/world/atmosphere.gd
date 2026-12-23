@@ -6,4 +6,4 @@ extends RefCounted
 static func build(stage: Stage) -> void:
 	if Settings.fx_level() < 1:
 		return
-	stage._make_fog_banks()
+	stage.weather_parts._make_fog_banks()

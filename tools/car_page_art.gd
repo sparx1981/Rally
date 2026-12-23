@@ -44,7 +44,7 @@ func _park(out: String) -> void:
 	var st := Stage.new()
 	add_child(st)
 	st.build(Catalog.stages()[STAGE], 0)
-	var lot := st.parc_root.global_transform
+	var lot := st.roadside.parc_root.global_transform
 	var set_root := Node3D.new()
 	add_child(set_root)
 	set_root.global_transform = lot * Transform3D(Basis(), SPOT)
@@ -68,7 +68,7 @@ func _park(out: String) -> void:
 	cam.position = Vector3(0, 6.2 + LIFT, -9.8)
 	cam.look_at(set_root.global_transform * Vector3(0, 0.6 + LIFT, 0))
 	cam.current = true
-	st.update(0.016, cam.global_position, 200.0, st.track.length - Stage.PARC_BACK, cam)
+	st.update(0.016, cam.global_position, 200.0, st.track.length - StageRoadside.PARC_BACK, cam)
 	for shown: bool in [false, true]:
 		stand.visible = shown
 		for k in 5:

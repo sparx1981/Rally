@@ -132,7 +132,8 @@ permission, runs in immersive landscape (either way up) and uses the Compatibili
 ```
 project.godot, export_presets.cfg, icon.svg
 scenes/main.tscn            entry scene (everything else is built in code)
-scripts/main.gd             menus, pause, results, championship flow, post-process lens
+scripts/main.gd             boot, starting a race, title, pause, post-process lens
+scripts/menu/               the other menu pages: events, settings, results, benchmark, development tools
 scripts/autoload/           Settings (presets + input map), Game (state + saves), Haptics, Sfx (audio mixing)
 scripts/data/catalog.gd     cars, light/weather sets, stages, championship series
 scripts/paper/paper_kit.gd  card builder: thickness, cut edge, lit lip, kraft backs, folded boxes
@@ -140,7 +141,8 @@ scripts/paper/pieces.gd     scenery kit: pines, trees, birches, rocks, mesas, ca
 scripts/paper/flap_spring.gd  the papercraft skill's latched paper-flap spring (rise, overshoot, 4.5 Hz quiver, soft fall)
 scripts/world/track.gd      seeded stage generator, projection queries, pace notes, ideal-speed profile
 scripts/world/scenery.gd    clustered placement; pop-up (animated) vs batched (static) scenery
-scripts/world/stage.gd      lights, ground, road and ramps, gantries, hazards, puddles, rain/snow particles
+scripts/world/stage.gd      build order, materials, lights and sky
+scripts/world/stage_*.gd    road, banks, barriers, bridges, tunnels, coast, roadside, weather, debris
 scripts/world/birds.gd      world-anchored bird flocks (perch, scatter, circle, land)
 scripts/world/terrain.gd    landscape heightfield blended to the road's altitude
 scripts/world/puffs.gd      volumetric paper puff emitters (dust, smoke, spray, chimneys)

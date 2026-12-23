@@ -41,13 +41,13 @@ func _ready() -> void:
 		var zz: float = row[2]
 		var mesh: ArrayMesh = null
 		match row[0]:
-			"armco": mesh = st._bar_mesh("armco_seg")
-			"jersey": mesh = st._bar_mesh("jersey_seg", Color("#c8553d"))
-			"fence": mesh = st._bar_mesh("wire_fence_seg")
+			"armco": mesh = st.barrier_parts._bar_mesh("armco_seg")
+			"jersey": mesh = st.barrier_parts._bar_mesh("jersey_seg", Color("#c8553d"))
+			"fence": mesh = st.barrier_parts._bar_mesh("wire_fence_seg")
 		for k in 5:
 			var p0 := Vector2(-10.0 + k * L, zz)
 			var p1 := Vector2(-10.0 + (k + 1) * L, zz)
-			b.add_mesh(mesh, st._bar_xf(p0, p1, 0.0, 0.0, Vector2(0, 1), L))
+			b.add_mesh(mesh, st.barrier_parts._bar_xf(p0, p1, 0.0, 0.0, Vector2(0, 1), L))
 		var mi := MeshInstance3D.new()
 		mi.mesh = b.mesh()
 		mi.material_override = mat

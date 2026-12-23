@@ -1331,7 +1331,7 @@ func add_bridge_barriers() -> void:
 	for b in bridges:
 		var run := float(b.half) + (2.5 if b.kind == "stone" else 1.5)
 		for side: float in [-1.0, 1.0]:
-			barriers.append({"s0": b.s-run, "s1": b.s+run, "side": side, "kind": "parapet", "wall": road_half_width(b.s) + (0.0 if b.kind == "stone" else Stage.BARRIER_LAT)})
+			barriers.append({"s0": b.s-run, "s1": b.s+run, "side": side, "kind": "parapet", "wall": road_half_width(b.s) + (0.0 if b.kind == "stone" else StageBridges.BARRIER_LAT)})
 		# The approaches keep a wall at the road edge for a way past each end of the deck, so a car cannot
 		# slip off the embankment beside the bridge and down the riverbank.
 		for side2: float in [-1.0, 1.0]:
@@ -1482,7 +1482,7 @@ func barrier_wall(bar: Dictionary, s: float) -> float:
 		"lane_in":
 			var b := joker_band(s)
 			return (minf(absf(b.x), absf(b.y)) - float(bar.get("offset", 0.75)) if not is_nan(b.x) else road_half_width(s) + 0.75)
-	return float(bar.get("wall", width * 0.5 + Stage.BARRIER_LAT))
+	return float(bar.get("wall", width * 0.5 + StageBridges.BARRIER_LAT))
 
 
 func index_barriers() -> void:
