@@ -12,6 +12,8 @@ var sub2_tag: PanelContainer
 var speed_tag: PanelContainer
 var joker_tag: PanelContainer
 var _joker_pulse: Tween
+var _joker_shown := ""   # the Joker text on show: restyling a tag makes Godot lay it out again, so only when it changes
+var _speed_shown := Vector3i(-1, -1, -1)
 var pos_tag: PanelContainer
 var fps_label: Label
 var debug_panel: PanelContainer
@@ -206,8 +208,12 @@ func set_joker(present: bool, taken: bool, last_lap: bool) -> void:
 	joker_tag.visible = present
 	if not present:
 		return
+	var text := "JOKER: DONE" if taken else ("JOKER: NEEDED NOW" if last_lap else "JOKER: TO DO")
+	if text == _joker_shown:
+		return
+	_joker_shown = text
 	var label := joker_tag.get_child(0) as Label
-	label.text = "JOKER: DONE" if taken else ("JOKER: NEEDED NOW" if last_lap else "JOKER: TO DO")
+	label.text = text
 	label.add_theme_color_override("font_color", Color("#2f7a3a") if taken else (Color("#b3362a") if last_lap else Color("#9a6b12")))
 	# "Needed now" pulses to draw the eye; the other states sit still.
 	var pulse := last_lap and not taken
@@ -229,9 +235,11 @@ func set_position_text(text: String) -> void:
 
 func set_speed(v: float, gear: int) -> void:
 	var mph := int(Settings.g("units")) == 1
-	var k := v * (Car.DISPLAY_MPH if mph else Car.DISPLAY_KPH)
-	var g := "R" if gear == 0 else str(gear)
-	_txt(speed_tag, "%d %s   %s" % [int(absf(k)), "MPH" if mph else "KM/H", g])
+	var now := Vector3i(int(absf(v * (Car.DISPLAY_MPH if mph else Car.DISPLAY_KPH))), gear, int(mph))
+	if now == _speed_shown:
+		return
+	_speed_shown = now
+	_txt(speed_tag, "%d %s   %s" % [now.x, "MPH" if mph else "KM/H", "R" if gear == 0 else str(gear)])
 
 
 func show_center(text: String, dur := 1.0, size := 72) -> void:

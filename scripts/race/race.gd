@@ -1648,6 +1648,36 @@ func _update_timing(force: bool) -> void:
 	hud.set_sub2("Gold %s   Delta" % Game.fmt_time(medals[0]), gold_gap if gold_gap != "" else "--", gold_kind)
 
 
+## The clock, speed and pace note follow every frame. The rest changes slowly, and sorting the field, rebuilding the car lists and
+## redrawing the maps 120 times a second was wasted work: the maps move at 30 Hz and the place and Joker tags at 10 Hz.
+const HUD_MAP_EVERY := 1.0 / 30.0
+const HUD_TEXT_EVERY := 0.1
+var _hud_map_at := 0.0
+var _hud_text_at := 0.0
+
+
+func _update_hud_map() -> void:
+	var tr := stage.track
+	hud.strip.visible = bool(Settings.g("hud_progress")) and _laps == 0
+	if hud.strip.visible:
+		var marks: Array = []
+		for c in cars:
+			marks.append([1.0 if c.finished else clampf(_race_distance(c) / (tr.finish_s - tr.start_s), 0.0, 1.0), c.stats["body"], c == player])
+		hud.strip.marks = marks
+		hud.strip.queue_redraw()
+	var map_mode := Settings.minimap_mode()
+	hud.minimap.visible = map_mode > 0 and _laps > 0
+	if hud.minimap.visible:
+		hud.minimap.close = map_mode == 2
+		if not _minimap_ready:
+			_minimap_ready = true
+			hud.minimap.setup(tr)
+		var dots: Array = []
+		for c in cars:
+			dots.append([c.pos, c.stats["body"], c == player])
+		hud.minimap.set_cars(dots)
+
+
 func _update_hud() -> void:
 	hud.set_debug(_debug_text() if bool(Settings.g("debug_hud")) else "")
 	if _tt_circuit():
@@ -1662,33 +1692,18 @@ func _update_hud() -> void:
 	hud.set_speed(player.speed(), player.gear)
 	hud.pace.set_note(stage.track.next_note(player.s, 70.0), player.s)
 	var tr := stage.track
-	var marks: Array = []
-	for c in cars:
-		var col: Color = c.stats["body"]
-		var total := tr.length * _laps if _laps > 0 else tr.finish_s - tr.start_s
-		marks.append([1.0 if c.finished else clampf(_race_distance(c) / total, 0.0, 1.0), col, c == player])
-	hud.strip.marks = marks
-	hud.strip.visible = bool(Settings.g("hud_progress")) and _laps == 0
-	hud.strip.queue_redraw()
-	var map_mode := Settings.minimap_mode()
-	var show_map := map_mode > 0 and _laps > 0 and not attract
-	hud.minimap.visible = show_map
-	if show_map:
-		hud.minimap.close = map_mode == 2
-		if not _minimap_ready:
-			_minimap_ready = true
-			hud.minimap.setup(tr)
-		var dots: Array = []
-		for c in cars:
-			dots.append([c.pos, c.stats["body"], c == player])
-		hud.minimap.set_cars(dots)
-	if mode != Game.Mode.TIME_TRIAL:
-		var pos := _positions().find(player) + 1
-		var lap := mini(int(_circuit_progress[player].completed) + 1, _laps) if _laps > 0 else 0
-		var lap_text := "  ·  Lap %d/%d" % [lap, _laps] if _laps > 0 else ""
-		hud.set_position_text("P%d/%d%s" % [pos, cars.size(), lap_text])
-	hud.set_joker(not tr.joker.is_empty() and not attract and not _tt_circuit(), player.joker_taken, player.lap + 1 >= _laps)
-	stage.set_lap_wear(player.lap + 1)
+	if _clock >= _hud_map_at:
+		_hud_map_at = _clock + HUD_MAP_EVERY
+		_update_hud_map()
+	if _clock >= _hud_text_at:
+		_hud_text_at = _clock + HUD_TEXT_EVERY
+		if mode != Game.Mode.TIME_TRIAL:
+			var pos := _positions().find(player) + 1
+			var lap := mini(int(_circuit_progress[player].completed) + 1, _laps) if _laps > 0 else 0
+			var lap_text := "  ·  Lap %d/%d" % [lap, _laps] if _laps > 0 else ""
+			hud.set_position_text("P%d/%d%s" % [pos, cars.size(), lap_text])
+		hud.set_joker(not tr.joker.is_empty() and not _tt_circuit(), player.joker_taken, player.lap + 1 >= _laps)
+		stage.set_lap_wear(player.lap + 1)
 	var wrong := player.vel.length() > 3.0 and player.vel.normalized().dot(tr.tang[player.track_i]) < -0.4
 	var lost := _off_track_time >= RECOVERY_WARNING and state == State.RACING
 	var seconds := maxi(1, ceili(RECOVERY_LIMIT - _off_track_time))

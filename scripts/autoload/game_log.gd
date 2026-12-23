@@ -1,6 +1,6 @@
 extends Node
 ## A rolling log of the level being played, for bug reports. It starts afresh each time a level loads, keeps the
-## newest lines, and is saved to disk every couple of seconds. If the app dies, the saved log of that level is still
+## newest lines, and each line is added to the saved file as it happens. If the app dies, the saved log of that level is still
 ## there on the next launch (flagged as an unexpected ending). Settings > Debug log shows it and copies it.
 
 const MAX_LINES := 700
@@ -18,8 +18,9 @@ var prev_text := ""           # the log saved by the previous run (only kept whe
 var _header: Array[String] = []
 var _lines: Array[String] = []
 var _t0 := 0
-var _flush_in := 2.0
-var _dirty := false
+var _file: FileAccess         # SAVE_PATH, open while a level is in progress
+var _zones := PackedInt32Array()   # the heat sensors this phone lets the app read (most allow none)
+var _zones_known := false
 var _last_hitch := -10.0
 var _hitches := 0
 var _sess: FileAccess
@@ -66,6 +67,7 @@ func begin_level(title: String, info: Dictionary) -> void:
 	_header.clear()
 	counts = {}
 	_hitches = 0
+	_last_hitch = -10.0
 	_t0 = Time.get_ticks_msec()
 	active = true
 	var build_id := FileAccess.get_file_as_string("res://build_id.txt").strip_edges() if FileAccess.file_exists("res://build_id.txt") else "unknown"
@@ -83,9 +85,12 @@ func begin_level(title: String, info: Dictionary) -> void:
 		for h in _header:
 			_sess.store_line(h)
 		_sess.flush()
+	_file = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if _file != null:
+		for h in _header:
+			_file.store_line(h)
+		_file.flush()
 	_set_clean(false)
-	_dirty = true
-	_flush()
 
 
 ## One line of what happened. tag is a short word (SAMPLE, EVENT, RESET, STUCK, IMPACT, HITCH ...).
@@ -94,22 +99,24 @@ func event(tag: String, msg: String) -> void:
 		return
 	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
 	counts[tag] = int(counts.get(tag, 0)) + 1
-	_lines.append("[%7.1f] %-7s %s" % [t, tag, msg])
-	if _sess != null:
-		_sess.store_line("%s [%7.1f] %-7s %s" % [Time.get_time_string_from_system(), t, tag, msg])
-		_sess.flush()
+	var line := "[%7.1f] %-7s %s" % [t, tag, msg]
+	_lines.append(line)
 	if _lines.size() > MAX_LINES:
 		_lines.remove_at(0)
-	_dirty = true
-	if tag in ["RESET", "STUCK", "IMPACT", "ERROR", "DONE"]:
-		_flush()
+	# Only the new line is written, and at once: it survives a crash, and nothing is written again and again as the log grows.
+	if _file != null:
+		_file.store_line(line)
+		_file.flush()
+	if _sess != null:
+		_sess.store_line("%s %s" % [Time.get_time_string_from_system(), line])
+		_sess.flush()
 
 
 func end_level(reason: String) -> void:
 	if not active:
 		return
 	event("END", reason)
-	_flush()
+	_file = null   # closes it
 	active = false
 	_set_clean(true)
 
@@ -121,7 +128,6 @@ func _notification(what: int) -> void:
 		note("APP", "PAUSED (app went to the background)  %s" % power_text())
 		if active:
 			event("APP", "paused")
-			_flush()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_focus_lost_at = Time.get_ticks_msec()
 		note("APP", "focus lost")
@@ -134,7 +140,6 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if active:
 			event("APP", "closed by the player")
-			_flush()
 		_set_clean(true)
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		note("APP", "RESUMED  %s" % power_text())
@@ -152,19 +157,6 @@ func _process(delta: float) -> void:
 		if now - _last_hitch > 0.5:
 			event("HITCH", "frame took %d ms (hitch #%d)" % [int(delta * 1000.0), _hitches])
 		_last_hitch = now
-	_flush_in -= delta
-	if _flush_in <= 0.0:
-		_flush_in = 1.0
-		if _dirty:
-			_flush()
-
-
-func _flush() -> void:
-	_dirty = false
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(text())
-		f.close()
 
 
 func line_count() -> int:
@@ -260,17 +252,17 @@ func power_text() -> String:
 	var st := _read_text("/sys/class/power_supply/battery/status")
 	if st != "":
 		out += " " + st
+	if not _zones_known:
+		_zones_known = true
+		for z in range(0, 40):
+			if _read_num("/sys/class/thermal/thermal_zone%d/temp" % z) != "":
+				_zones.append(z)
 	var hot := 0.0
-	var zones := 0
-	for z in range(0, 40):
-		var t := _read_num("/sys/class/thermal/thermal_zone%d/temp" % z)
-		if t != "":
-			zones += 1
-			var v := float(t)
-			v = v / 1000.0 if v > 200.0 else v
-			hot = maxf(hot, v)
-	if zones > 0:
-		out += " hottest_zone=%.1fC(%d zones)" % [hot, zones]
+	for z in _zones:
+		var v := float(_read_num("/sys/class/thermal/thermal_zone%d/temp" % z))
+		hot = maxf(hot, v / 1000.0 if v > 200.0 else v)
+	if not _zones.is_empty():
+		out += " hottest_zone=%.1fC(%d zones)" % [hot, _zones.size()]
 	return out
 
 

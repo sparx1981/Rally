@@ -52,6 +52,7 @@ func _init() -> void:
 	bar.alignment = BoxContainer.ALIGNMENT_END
 	add_child(body)
 	add_child(bar)
+	bar.minimum_size_changed.connect(_layout)
 	resized.connect(_layout)
 
 
@@ -65,7 +66,7 @@ func _layout() -> void:
 	card = Rect2(Vector2((size.x - w) * 0.5, size.y * CARD_TOP), Vector2(w, h))
 	body.position = card.position + Vector2(card.size.x * BODY_L, card.size.y * BODY_TOP)
 	body.size = Vector2(card.size.x * (1.0 - BODY_L - BODY_R), card.size.y * (BODY_BOTTOM - BODY_TOP))
-	var bar_w := card.size.x * 0.66
+	var bar_w := maxf(card.size.x * 0.66, bar.get_combined_minimum_size().x)   # a long row grows to the left, never off the screen
 	bar.size = Vector2(bar_w, 84.0)
 	bar.position = Vector2(card.end.x - card.size.x * 0.035 - bar_w, card.end.y - 38.0)
 	if medal:

@@ -87,6 +87,7 @@ func _thaw_renderer() -> void:
 
 
 func _clear_race() -> void:
+	_race_open = false
 	_thaw_renderer()
 	if race:
 		race.queue_free()
@@ -510,6 +511,7 @@ func _start_race() -> void:
 		burn = _burn_start()   # the loading screen burns away to reveal the race
 	_clear_menu()
 	_back = Callable()
+	_race_open = true
 	if burn != null:
 		_burn_run(burn)
 
@@ -693,6 +695,7 @@ func _apply_post() -> void:
 
 # --- menu helpers -------------------------------------------------------------------------------
 
+var _race_open := false   # the race is on screen; while it still loads there is nothing to pause, and pausing would freeze the game
 var _menu_page := 0   # counts menu pages, so something started on one page can tell when the player has left it
 
 
@@ -730,7 +733,7 @@ func _notification(what: int) -> void:
 		elif race and not race.attract and not _paused:
 			_pause()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		if race and not race.attract and not _paused and race.state == Race.State.RACING:
+		if race and not race.attract and race.state != Race.State.DONE:
 			_pause()
 
 
@@ -956,8 +959,27 @@ func _choose_mode(m: int) -> void:
 	if not Unlock.mode_open(m):
 		_unlock_card(_title, "Championship is part of the full game.")
 		return
+	if m == Game.Mode.CHAMPIONSHIP and not Game.champ_saved.is_empty() and Game.resume_championship():
+		_champ_continue()
+		return
 	Game.mode = m
 	_car_select()
+
+
+## A championship was left part way through: carry on, or start another. The unfinished one is kept until the first round of
+## a new one has been driven, so changing your mind here loses nothing.
+func _champ_continue() -> void:
+	_clear_menu()
+	_back = _title
+	var v := _center_box()
+	v.add_child(PaperTheme.tag("Championship in progress", 40))
+	var place := Game.standings().map(func(r: Dictionary) -> String: return str(r["name"])).find("You") + 1
+	v.add_child(_note("%s  ·  Round %d of %d\nYou are P%d with %d points, driving the %s." % [Game.current_series()["name"], Game.champ_round + 1,
+		Game.champ_total_rounds(), place, int(Game.champ_points.get("You", 0)), Catalog.cars()[Game.car_index]["name"]]))
+	v.add_child(_button("Continue", _champ_intro, 420))
+	v.add_child(_button("Start new", _car_select, 420))
+	v.add_child(_button("Back", _title, 420))
+	_focus_first(v)
 
 
 ## The "Unlock the full game" card. `back` returns to the screen the player came from; `reason` says what they ran into.
@@ -3550,7 +3572,7 @@ func _cell(t: String, bold: bool) -> Label:
 # --- pause ----------------------------------------------------------------------------------------
 
 func _pause() -> void:
-	if _paused or race == null or race.attract:
+	if _paused or race == null or race.attract or not _race_open:
 		return
 	_paused = true
 	GameLog.event("PAUSE", "paused")
@@ -4170,7 +4192,8 @@ func _ticket_bar(pc: Postcard, entries: Array) -> Button:
 
 
 func _tt_results(r: Dictionary) -> void:
-	var record := Game.submit_time(int(r["stage"]), float(r["player_time"]))
+	if not r.has("record"):   # the page is built again on the way back from the unlock card: the time counts once
+		r["record"] = Game.submit_time(int(r["stage"]), float(r["player_time"]))
 	var stg: Dictionary = Catalog.stages()[int(r["stage"])]
 	var circuit := bool(stg.get("circuit", false))
 	var pc := _postcard_page("CIRCUIT COMPLETE" if circuit else "STAGE COMPLETE", "TIME TRIAL \u2022 " + str(stg.variant_name).to_upper(), Catalog.stage_preview(stg))
@@ -4239,7 +4262,7 @@ func _tt_results(r: Dictionary) -> void:
 	tl.add_theme_color_override("font_color", PaperCraft.INK)
 	tbox.add_child(tl)
 	trow.add_child(tbox)
-	if record:
+	if r["record"]:
 		trow.add_child(Postcard.InkStamp.new("NEW RECORD"))
 	col.add_child(trow)
 	var tiers: Array = ["GOLD", "SILVER", "BRONZE"]
@@ -4261,17 +4284,23 @@ func _tt_results(r: Dictionary) -> void:
 	pb.add_theme_font_size_override("font_size", 28)
 	pb.add_theme_color_override("font_color", PaperCraft.INK)
 	col.add_child(pb)
-	var first := _ticket_bar(pc, [
+	var tickets: Array = [
 		["Retry", _start_race, Color("#c9483a"), 160],
 		["Next stage", func():
-			Game.stage_index = (Game.stage_index + 1) % Catalog.stages().size()
+			Game.stage_index = Unlock.next_stage(Game.stage_index)
 			_start_race(), Color("#5b6b78"), 235],
 		["Stages", func():
 			await _start_attract(Game.stage_index)
 			_stage_carousel(bool(Catalog.stages()[Game.stage_index].get("circuit", false))), Color("#3f6a8a"), 185],
 		["Menu", func():
 			await _start_attract(Game.stage_index)
-			_title(), Color("#c9743a"), 150]])
+			_title(), Color("#c9743a"), 150]]
+	if not Unlock.is_full():
+		var narrower: Array = [140, 212, 160, 135]   # one ticket more to fit on the row
+		for i in tickets.size():
+			tickets[i][3] = narrower[i]
+		tickets.insert(2, ["Unlock all stages", func(): _unlock_card(func(): _tt_results(r)), Color("#2f7a3a"), 304])
+	var first := _ticket_bar(pc, tickets)
 	_focus_rows([_focus_controls(pc.bar)], first)
 
 

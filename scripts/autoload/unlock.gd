@@ -90,6 +90,16 @@ func stage_open(stage_index: int) -> bool:
 	return str(st.get("loc_id", "")) in FREE_LOCATIONS and int(st.get("variant", 0)) in FREE_VARIANTS
 
 
+## The stage "Next stage" leads to: the next one this player can drive (the free game skips the locked ones).
+func next_stage(stage_index: int) -> int:
+	var count := Catalog.stages().size()
+	for step in range(1, count):
+		var i := (stage_index + step) % count
+		if stage_open(i):
+			return i
+	return stage_index
+
+
 func location_open(location_id: String) -> bool:
 	return is_full() or location_id in FREE_LOCATIONS
 

@@ -20,7 +20,7 @@ var time_of_day := -1        # -1 = stage default, otherwise a lighting mode (Ca
 var champ_round := 0
 var champ_points := {}       # driver name -> points
 var champ_entrants: Array = []   # [{name, car, skill, player}]
-var champ_last_results: Array = []
+var champ_saved := {}        # a championship left part way through, as written by _champ_snapshot ({} = none)
 
 var no_save := false         # test / screenshot runs never touch the player's progress
 var records_version := 2
@@ -108,7 +108,6 @@ func start_championship(series_i: int) -> void:
 	champ_points = {}
 	for e in champ_entrants:
 		champ_points[e["name"]] = 0
-	champ_last_results = []
 	stage_index = current_series()["stages"][0]
 
 
@@ -132,7 +131,6 @@ func champ_total_rounds() -> int:
 
 ## results: Array of {name, time, finished} sorted by position.
 func record_champ_round(results: Array) -> void:
-	champ_last_results = results
 	for i in results.size():
 		var pts: int = Catalog.POINTS[i] if i < Catalog.POINTS.size() else 0
 		var n: String = results[i]["name"]
@@ -145,7 +143,53 @@ func record_champ_round(results: Array) -> void:
 		var sid: String = current_series()["id"]
 		if not cups.has(sid) or pos < int(cups[sid]):
 			cups[sid] = pos
-			save()
+	champ_saved = {} if champ_finished() else _champ_snapshot()
+	save()
+
+
+## What it takes to carry on after the app closes. Cars and the series are stored by id, not by their place in the lists,
+## so an update that adds a car does not change who is driving what.
+func _champ_snapshot() -> Dictionary:
+	var field: Array = []
+	for e: Dictionary in champ_entrants:
+		var saved := e.duplicate()
+		saved["car"] = str(Catalog.cars()[int(e["car"])]["id"])
+		field.append(saved)
+	return {"series": str(current_series()["id"]), "round": champ_round, "rounds": champ_total_rounds(),
+		"points": champ_points.duplicate(), "entrants": field, "livery": livery}
+
+
+## Puts the saved championship back, ready for its next round. False (and forgotten) if it no longer fits this version of the
+## game: a series or a car that is gone, or a different number of rounds.
+func resume_championship() -> bool:
+	var s := champ_saved
+	var series_i := Catalog.series().map(func(x: Dictionary) -> String: return str(x["id"])).find(str(s.get("series", "")))
+	var next_round := int(s.get("round", 0))
+	var car_ids := Catalog.cars().map(func(x: Dictionary) -> String: return str(x["id"]))
+	var field: Array = []
+	for e: Dictionary in s.get("entrants", []):
+		var entry := e.duplicate()
+		entry["car"] = car_ids.find(str(e.get("car", "")))
+		if int(entry["car"]) >= 0:
+			field.append(entry)
+	var fits: bool = series_i >= 0 and not field.is_empty() and field.size() == (s["entrants"] as Array).size()
+	if fits:
+		var rounds: int = Catalog.series()[series_i]["stages"].size()
+		fits = next_round > 0 and next_round < rounds and rounds == int(s.get("rounds", 0))
+	if not fits:
+		champ_saved = {}
+		save()
+		return false
+	mode = Mode.CHAMPIONSHIP
+	series_index = series_i
+	weather_override = -1
+	champ_round = next_round
+	champ_entrants = field
+	champ_points = (s["points"] as Dictionary).duplicate()
+	car_index = int(field[0]["car"])
+	livery = int(s.get("livery", 0))
+	stage_index = current_series()["stages"][champ_round]
+	return true
 
 
 func champ_finished() -> bool:
@@ -196,6 +240,7 @@ func save() -> void:
 	cf.set_value("progress", "cups", cups)
 	cf.set_value("progress", "car_index", car_index)
 	cf.set_value("progress", "livery", livery)
+	cf.set_value("progress", "championship", champ_saved)
 	# Write a copy and swap it in: an app killed half way through a write must not lose every record and cup.
 	if cf.save(SAVE_PATH + ".new") == OK:
 		DirAccess.rename_absolute(SAVE_PATH + ".new", SAVE_PATH)
@@ -214,6 +259,7 @@ func _load() -> void:
 				best_times.erase(Catalog.record_id(st))
 		migrated = true
 	cups = cf.get_value("progress", "cups", {})
+	champ_saved = cf.get_value("progress", "championship", {})
 	livery = int(cf.get_value("progress", "livery", 0))
 	car_index = clampi(int(cf.get_value("progress", "car_index", 11)), 0, Catalog.cars().size() - 1)
 	if migrated:
