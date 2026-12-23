@@ -2105,8 +2105,6 @@ func _chimney(b: PaperKit.Builder, p: Vector2, sc: float) -> void:
 	solids.append([p, 4.8 * sc])
 
 
-## Refresh the drone's picture quickly, but only while a screen is actually in view of the player's camera:
-## the shared feed costs a second scene render, so it idles whenever every screen is behind the camera or out of range.
 ## The picture on the big screens: a TV camera a little ahead of the player's car on its left or right, looking back at it, so the
 ## screen shows this car on this stretch of track (the drone prop still circles the first corner for show). It changes side every
 ## few seconds, like a director cutting between cameras, and glides to each new position instead of jumping.
@@ -2116,7 +2114,7 @@ var _tv_side := 1.0
 var _tv_cut := 7.0
 
 
-func _tv_shot(_viewer: Vector3) -> Transform3D:
+func _tv_shot() -> Transform3D:
 	var dt := 0.05
 	_tv_cut -= dt
 	if _tv_cut <= 0.0:
@@ -2139,6 +2137,8 @@ func _tv_shot(_viewer: Vector3) -> Transform3D:
 	return Transform3D(Basis.looking_at((look - _tv_pos).normalized(), Vector3.UP), _tv_pos)
 
 
+## Refresh the screens' picture quickly, but only while one is actually in view of the player's camera:
+## the shared feed costs a second scene render, so it idles whenever every screen is behind the camera or out of range.
 func _feed_step(delta: float) -> void:
 	if _feed_vp == null:
 		return
@@ -2158,7 +2158,7 @@ func _feed_step(delta: float) -> void:
 				break
 		if seen:
 			_feed_t = 0.05 if Settings.fx_level() >= 2 else 0.075   # about 20 or 13 pictures a second, up from 4.5
-			_feed_cam.global_transform = _tv_shot(cam.global_position)
+			_feed_cam.global_transform = _tv_shot()
 			_feed_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 			return
 	_feed_t = 0.1   # nothing in view: look again in a tenth of a second

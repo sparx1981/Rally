@@ -1,6 +1,12 @@
 class_name Changelog
 ## What's new, newest first. Each entry is a heading and a few short lines.
 const ENTRIES := [
+	{"title": "A new car park", "lines": [
+		"Choosing a car has a new page: a sharper car on a turntable, a row of car pictures, big arrows and a big Select button.",
+		"Stages, circuits and championships now follow your finger as you swipe, and a quick flick runs past several."]},
+	{"title": "Championships are saved", "lines": [
+		"Close the game partway through a championship and carry on from the same round next time.",
+		"The countdown now pauses if you switch to another app."]},
 	{"title": "Sunlight", "lines": [
 		"Sun shafts no longer blind you from the cockpit, bonnet or low view, and are gentler in the chase views.",
 		"The sky can no longer blow out to pure white."]},
@@ -18,7 +24,5 @@ const ENTRIES := [
 		"Splashes throw a crown of water, and a wake follows the path the car really took."]},
 	{"title": "Stuck? You can get out", "lines": [
 		"If you are pinned against a barrier, a Return to track button appears after a few seconds, and the car resets itself shortly after."]},
-	{"title": "Debug log", "lines": [
-		"Settings and the pause menu have a Debug log you can copy for bug reports. It restarts with every level and survives a crash."]},
 	{"title": "New icon", "lines": ["A crest with the loading-screen car breaking through the rim."]},
 ]

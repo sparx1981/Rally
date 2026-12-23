@@ -2132,7 +2132,6 @@ func _joker_intro(done: Callable) -> void:
 		done.call())
 
 
-## A sliding carousel of locations (or circuits) with previews, best times and page dots.
 ## The entries of the stage pickers, each stage directly followed by its reverse. Every entry says which stage-details page
 ## it opens: `param` is a location index (rally) or location count + circuit position, and `reverse` the direction.
 func _stage_entries(rally: bool, circuits: bool) -> Array:
@@ -2164,6 +2163,7 @@ func _stage_entries(rally: bool, circuits: bool) -> Array:
 	return out
 
 
+## A sliding carousel of locations (or circuits) with previews and page dots.
 func _stage_carousel(circuits: bool, focus := -1, focus_reverse := false) -> void:
 	var pg := _page(Game.mode_name(), _event_type)
 	var content: VBoxContainer = pg.content
@@ -2671,7 +2671,7 @@ func _stage_details(location: int, reverse := false) -> void:
 		tw.tween_property(drawer, "offset_right", 0.0 if open else DRAWER_W, 0.26)
 		tw.tween_property(scrim, "modulate:a", 1.0 if open else 0.0, 0.26)
 		if not open:
-			tw.chain().tween_callback(func(): scrim.visible = false)
+			tw.chain().tween_callback(func(): scrim.visible = bool(ui.open))   # it may have been opened again meanwhile
 	fn.open = func(tab: String):
 		ui.tab = tab
 		set_drawer.call(true)
@@ -3071,7 +3071,7 @@ func _champ_intro() -> void:
 		tw.tween_property(drawer, "offset_right", 0.0 if open else DRAWER_W, 0.26)
 		tw.tween_property(scrim, "modulate:a", 1.0 if open else 0.0, 0.26)
 		if not open:
-			tw.chain().tween_callback(func(): scrim.visible = false)
+			tw.chain().tween_callback(func(): scrim.visible = bool(ui.open))   # it may have been opened again meanwhile
 	fn.open = func(tab: String):
 		ui.tab = tab
 		set_drawer.call(true)
@@ -3209,9 +3209,7 @@ func _resume() -> void:
 		race.resume_input()
 
 
-# --- settings -------------------------------------------------------------------------------------
-
-## Dev preview: the topographic map of the current stage.
+## The topographic map of the current stage.
 func _topo_view(back: Callable = Callable()) -> void:
 	var pg := _page("Stage map", back if back.is_valid() else _title, true)
 	var tm := TopoMap.new()
@@ -3293,6 +3291,8 @@ func _log_view(back: Callable) -> void:
 	lbl.add_theme_font_override("font", mono)
 	scroll.add_child(lbl)
 
+
+# --- settings -------------------------------------------------------------------------------------
 
 func _settings() -> void:
 	var pg := _page("Settings", func(): _settings_return.call(), true, preload("res://ui/previews/pinewood.png"))
@@ -3562,6 +3562,9 @@ func _note(t: String) -> Label:
 	return l
 
 
+const TAP_SLOP := 16.0   # how far a finger may slide and still count as a tap
+
+
 func _choice(label: String, options: Array, current: int, on_change: Callable) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -3578,11 +3581,17 @@ func _choice(label: String, options: Array, current: int, on_change: Callable) -
 		Sfx.toggle()
 		on_change.call(state["i"])
 	# Touch / mouse: the "<" end steps back, the ">" end (and the middle) steps forward. Keys and pad: left / right
-	# step, accept steps forward. The press is handled directly so one tap is exactly one step.
+	# step, accept steps forward. The step waits for the finger to lift without having moved, so dragging the page
+	# to scroll it never changes the option the finger happened to land on.
 	b.gui_input.connect(func(ev: InputEvent):
-		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
-			b.grab_focus()
-			change.call(-1 if ev.position.x < b.size.x * 0.3 else 1)
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			if ev.pressed:
+				state["down"] = ev.global_position
+			elif state.has("down"):
+				if (state["down"] as Vector2).distance_to(ev.global_position) < TAP_SLOP:
+					b.grab_focus()
+					change.call(-1 if ev.position.x < b.size.x * 0.3 else 1)
+				state.erase("down")
 			b.accept_event()
 		elif ev is InputEventMouseButton and ev.pressed and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_LEFT]:
 			change.call(-1)

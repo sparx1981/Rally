@@ -127,16 +127,17 @@ func _save() -> void:
 	var name := "paper_rally_%d.png" % int(Time.get_unix_time_from_system())
 	DirAccess.make_dir_recursive_absolute("user://photos")
 	var path := "user://photos/" + name
-	img.save_png(path)
+	var saved := img.save_png(path) == OK
 	var pics := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
 	var shown := ProjectSettings.globalize_path(path)
 	if pics != "" and DirAccess.make_dir_recursive_absolute(pics + "/Paper Rally") == OK:
 		if img.save_png(pics + "/Paper Rally/" + name) == OK:
 			shown = pics + "/Paper Rally/" + name
+			saved = true
 	_bar.visible = true
 	if _roadside: _roadside.show()
 	(_bar.get_child(-1) as Button).grab_focus()
-	(_toast.get_child(0) as Label).text = "Saved: " + shown
+	(_toast.get_child(0) as Label).text = "Saved: " + shown if saved else "The photo could not be saved. Is the phone's storage full?"
 	_toast.visible = true
 	Sfx.click()
 

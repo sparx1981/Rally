@@ -121,7 +121,6 @@ static func _seat_z(P: Dictionary) -> float:
 	return maxf(float(P["cab_f"]) - float(P["rake"]) - 0.45, float(P["cab_r"]) + SEAT_BACK_CLEARANCE)
 
 
-## Style table with the derived values other code uses (cab_h, cab_l, cab_z).
 ## Optimised, Blender-processed cars (tools/blender/optimize_cars.py).
 ## Palette-ready assets share their geometry and baked texture coordinates across all liveries and race numbers.
 const GLB_DIR := "res://assets/cars/"
@@ -299,10 +298,6 @@ static func _rear_finish(tail: PaperKit.Builder, bumper: PaperKit.Builder, car: 
 			Transform3D.IDENTITY, rubber)
 
 
-## The game edits body meshes in place (dents, torn parts), so it needs ONE surface of plain, unindexed triangles
-## with the vertex/normal/colour layout the generator produces. This flattens a glb mesh to exactly that.
-## detail_cell >= 0 keeps the glb's TEXCOORD_0 and tags the vertices (UV2.x = 2 + cell) so paper.gdshader looks up that cell of the
-## shared detail atlas (assets/cars/detail_atlas.png: wear, mud, dust and scratch masks baked in SubCraft, tools/subcraft).
 ## The Blender wheels carry the brake caliper as a red box baked into the wheel mesh. Pull its triangles out so it can stay still while the
 ## wheel turns. Returns [the wheel without the caliper, the caliper alone (null when there is none)].
 static func _split_caliper(source: Mesh) -> Array:
@@ -341,6 +336,10 @@ static func _split_caliper(source: Mesh) -> Array:
 	return [wheel, cal]
 
 
+## The game edits body meshes in place (dents, torn parts), so it needs ONE surface of plain, unindexed triangles
+## with the vertex/normal/colour layout the generator produces. This flattens a glb mesh to exactly that.
+## detail_cell >= 0 keeps the glb's TEXCOORD_0 and tags the vertices (UV2.x = 2 + cell) so paper.gdshader looks up that cell of the
+## shared detail atlas (assets/cars/detail_atlas.png: wear, mud, dust and scratch masks baked in SubCraft, tools/subcraft).
 static func _flat_mesh(source: Mesh, coachwork: bool, detail_cell := -1,
 		palette := PackedColorArray(), extras: Array[ArrayMesh] = []) -> ArrayMesh:
 	var v := PackedVector3Array()
@@ -570,6 +569,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 		"beam_mounts": beams, "rear_lenses": rear_lenses, "detach": detach, "glazing": panes, "flaps": flaps, "fans": Concepts.fan_rotors(body, String(car["style"]), mat)}
 
 
+## Style table with the derived values other code uses (cab_h, cab_l, cab_z).
 static func shape(style: String) -> Dictionary:
 	var P: Dictionary = Concepts.profile(style) if Concepts.handles(style) else STYLES.get(style, STYLES["evo"]).duplicate()
 	P["cab_h"] = P["cab"]
@@ -897,7 +897,7 @@ static func _assemble(car: Dictionary, number: int, mat: Material, keep_detail: 
 		else:
 			b.slab(Vector3(-W * 0.5, y0 + 0.04, L * 0.5 + 0.16), Vector3(W * 0.5, y0 + 0.04, L * 0.5 + 0.16), Vector3(W * 0.5, y0 + 0.04, L * 0.5 - 0.1), Vector3(-W * 0.5, y0 + 0.04, L * 0.5 - 0.1), 0.04, ink)
 		if BULLS.has(style):
-			_bull_bar(b, W, y0, L, float(P["nose"]), ink)
+			_bull_bar(b, W, y0, L, float(P["nose"]))
 		if RACKS.has(style):
 			_roof_rack(b, String(RACKS[style]), P, top_y + cab_h, cw)
 		# Bonnet details: a centre stripe, a scoop, louvres.
@@ -1138,7 +1138,7 @@ static func _grille(b: PaperKit.Builder, kind: String, g: Transform3D, W: float,
 				b.box(Vector3(0, (slat - 1) * 0.030, 0.015), Vector3(W * 0.28, 0.009, 0.009), g, dim)
 
 
-static func _bull_bar(b: PaperKit.Builder, W: float, y0: float, L: float, nose: float, _ink: Color) -> void:
+static func _bull_bar(b: PaperKit.Builder, W: float, y0: float, L: float, nose: float) -> void:
 	var tube := Color("#2a2a2c")
 	var I := Transform3D()
 	var z := L * 0.5 + 0.20
@@ -1499,7 +1499,6 @@ static func _spare_wheel(b: PaperKit.Builder, mount: Transform3D, radius: float,
 		b.box(Vector3.ZERO, Vector3(0.05, radius * 1.94, 0.016), strap, PaperKit.KRAFT)
 
 
-## Some cars print "Polymorphic Studio" in cream lettering around their tyre sidewalls (Blender-baked ring texture).
 static func has_open_wheels(style: String) -> bool:
 	return style == "buggy" or Concepts.handles(style)
 
@@ -1543,6 +1542,7 @@ static func _add_inner_wheel(steer: Node3D, spin: Node3D, half_width: float, rad
 	steer.add_child(caliper)
 
 
+## The cars print "Polymorphic Studio" in cream lettering around their tyre sidewalls (Blender-baked ring texture).
 static func _has_tyre_text(car: Dictionary) -> bool:
 	return not str(car.get("id", "")).is_empty()
 
@@ -1620,7 +1620,6 @@ static func _wheel_mesh(hub: Color, r: float, width: float, style: String) -> Ar
 	var open := style in ["stratos","groups","gt4","evo","rally1","wrc","buggy"]
 	var face := side.translated_local(Vector3.BACK*(width*0.5+0.008))
 	var rim_color := Color("#b0aba3") if steel else hub.lerp(Color("#a3a3a0"),0.3)
-	var spoke_count := 6 if open else 10
 	var depth := 0.032 if steel else 0.016
 	var backplate := face.translated_local(Vector3.FORWARD*0.061 if open else Vector3.BACK*0.003)
 	# Behind the wheel face: a brake disc with a coloured caliper, seen through the openings in the wheel.
@@ -1655,15 +1654,13 @@ static func _wheel_mesh(hub: Color, r: float, width: float, style: String) -> Ar
 		var d := face*Vector3(v.x*r*0.54,v.y*r*0.54,0.009)
 		var e := face*Vector3(u.x*r*0.54,u.y*r*0.54,0.009)
 		b.quad(a,c,d,e,Vector3.RIGHT,PaperKit.lin(rim_color.lightened(0.15)))
-	for k in spoke_count:
-		var dir := Vector2.from_angle(k*TAU/spoke_count)
-		var tip := dir*r*0.55
-		if open:
+	if open:
+		for k in 6:
+			var dir := Vector2.from_angle(k*TAU/6)
+			var tip := dir*r*0.55
 			var tangent := dir.orthogonal()*r
 			var spoke := PackedVector2Array([dir*r*0.14-tangent*0.08,tip-tangent*0.04,tip+tangent*0.08,dir*r*0.14+tangent*0.08])
 			b.card(spoke,face.translated_local(Vector3.BACK*0.014),rim_color,{"thick":0.014,"edge":0.0,"lip":0.0})
-		else:
-			pass
 	b.card(PaperKit.circle(r*0.22,0,0,10),face.translated_local(Vector3.BACK*0.020),rim_color.lightened(0.12),{"thick":0.014,"lip":0.0})
 	for k in 5:
 		var lug := Vector2.from_angle(k*TAU/5)*r*0.15
@@ -1769,8 +1766,6 @@ static func _driver_mesh(origin: Vector3, buggy: bool, prototype: bool) -> Array
 	return b.mesh()
 
 
-## In-car view: dashboard, A-pillars, roof edge, steering wheel and a rev dial whose needle moves.
-## Returns {"root", "wheel" (rotates with steering), "needle" (rotates with rpm)}.
 ## Retain the real bodywork forward of the windscreen, including paint, vents and dents.
 static func cockpit_nose(shell: Mesh, scuttle: float) -> ArrayMesh:
 	return nose_builder(shell.surface_get_arrays(0),scuttle).mesh(true)
@@ -2121,6 +2116,8 @@ static func update_instruments(ck: Dictionary, darkness: float, lit: int, blink:
 		ck.flags = flags
 
 
+## In-car view: dashboard, A-pillars, roof edge, steering wheel and a rev dial whose needle moves.
+## Returns {"root", "wheel" (rotates with steering), "needle" (rotates with rpm)} and the other moving or lit parts.
 static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> Dictionary:
 	var style: String = car.get("style", "saloon")
 	var P := shape(style)
