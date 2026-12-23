@@ -549,10 +549,6 @@ static func class_pace(cls: int) -> float:
 	return sum / maxf(float(n), 1.0)
 
 
-static func class_name_of_id(car_id: String) -> String:
-	return CLASS_NAMES[int(CAR_CLASS.get(car_id, 1))]
-
-
 static func class_name_of(car_i: int) -> String:
 	return CLASS_NAMES[car_class(car_i)]
 

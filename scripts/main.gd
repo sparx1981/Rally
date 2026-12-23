@@ -636,6 +636,7 @@ var _menu_page := 0   # counts menu pages, so something started on one page can 
 func _clear_menu() -> void:
 	_menu_page += 1
 	_thaw_renderer()
+	_rest_stage(false)
 	_back = Callable()
 	if menu.has_meta("tabs"):
 		menu.remove_meta("tabs")
@@ -957,305 +958,28 @@ func _unlock_card(back: Callable, reason := "") -> void:
 # --- car select ----------------------------------------------------------------------------------
 
 func _car_select() -> void:
-	var pg := _page("Choose your car", _title)
-	var content: VBoxContainer = pg["content"]
-	var row := HBoxContainer.new()
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 20)
-	content.add_child(row)
-	var preview := CarPreview.new()
-	preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	preview.stretch = true
-	row.add_child(preview)
-	var info := PaperSheet.new(10)
-	info.deco = PaperSheet.Deco.CLIP
-	info.custom_minimum_size.x = 470
-	row.add_child(info)
-	var iv := VBoxContainer.new()
-	iv.add_theme_constant_override("separation", 2)
-	info.add_child(iv)
-	var name_wrap := PanelContainer.new()
-	name_wrap.add_theme_stylebox_override("panel", PaperBox.make(PaperTheme.CREAM, PaperTheme.EDGE, {"radius": 3.0, "shadow": 0.5, "margins": Vector4(16, 4, 16, 6)}))
-	iv.add_child(name_wrap)
-	var name_row := HBoxContainer.new()
-	name_wrap.add_child(name_row)
-	var name_l := Label.new()
-	name_l.add_theme_font_override("font", PaperCraft.font("cond", 900))
-	name_l.add_theme_font_size_override("font_size", 34)
-	name_l.add_theme_color_override("font_color", PaperTheme.INK)
-	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_l.clip_text = true
-	name_row.add_child(name_l)
-	# Padlock (locked) or FREE tag (free) at the end of the name plate; nothing once the game is unlocked.
-	var name_badge := HBoxContainer.new()
-	name_badge.alignment = BoxContainer.ALIGNMENT_CENTER
-	name_row.add_child(name_badge)
-	var ribbon := Label.new()
-	ribbon.text = "FULL GAME"
-	ribbon.add_theme_font_override("font", PaperCraft.font("cond", 900))
-	ribbon.add_theme_font_size_override("font_size", 26)
-	ribbon.add_theme_color_override("font_color", PaperTheme.INK)
-	var rib_style := PaperCraft.rounded(Color("#f0cf6a"), 3, PaperTheme.INK, 3, 0)
-	rib_style.content_margin_left = 16
-	rib_style.content_margin_right = 16
-	rib_style.content_margin_top = 2
-	rib_style.content_margin_bottom = 4
-	ribbon.add_theme_stylebox_override("normal", rib_style)
-	ribbon.position = Vector2(40, 40)
-	ribbon.rotation = deg_to_rad(-8.0)
-	ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	preview.add_child(ribbon)
-	var desc_wrap := PanelContainer.new()
-	desc_wrap.add_theme_stylebox_override("panel", PaperBox.make(Color("#efe2bd"), PaperCraft.KRAFT_LIGHT, {"radius": 2.0, "shadow": 0.6, "margins": Vector4(12, 4, 12, 6)}))
-	iv.add_child(desc_wrap)
-	var desc := Label.new()
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 16)
-	desc.custom_minimum_size.x = 380
-	desc_wrap.add_child(desc)
-	var bars := {}
-	for stat in [["Top speed", "top"], ["Acceleration", "accel"], ["Grip", "grip"], ["Handling", "steer"]]:
-		var l := Label.new()
-		l.text = String(stat[0]).to_upper()
-		l.add_theme_font_override("font", PaperCraft.font("cond", 800))
-		l.add_theme_font_size_override("font_size", 15)
-		iv.add_child(l)
-		var pb := StatBar.new()
-		pb.custom_minimum_size = Vector2(380, 12)
-		iv.add_child(pb)
-		bars[stat[1]] = pb
-	var go_ref: Array = [null]
-	var strip_ref: Array = [null]
-	var cls_f := [-1]
-	var refresh := func():
-		var c: Dictionary = Catalog.livery(Catalog.cars()[Game.car_index], Game.livery)
-		var open_car := Unlock.car_open(Game.car_index)
-		name_l.text = String(c["name"]).to_upper()
-		for b in name_badge.get_children():
-			b.queue_free()
-		if not open_car:
-			name_badge.add_child(MenuCards.LockBadge.new(34.0))
-		elif not Unlock.is_full():
-			name_badge.add_child(MenuCards.free_tag(20))
-		ribbon.visible = not open_car
-		preview.modulate = Color.WHITE if open_car else Color(0.82, 0.8, 0.78)
-		if go_ref[0] != null:
-			(go_ref[0] as Button).text = "Select" if open_car else "Unlock"
-			(go_ref[0] as Button).text = (go_ref[0] as Button).text.to_upper()
-		if strip_ref[0] != null:
-			(strip_ref[0] as Callable).call()
-		desc.text = "%s  ·  %s class  -  %s drive\n%s" % [c["class"], Catalog.class_name_of_id(String(c["id"])), {"rwd": "Rear", "fwd": "Front", "awd": "Four-wheel"}[c["drive"]], c["desc"]]
-		for k in bars.keys():
-			bars[k].value = clampf((float(c[k]) - 0.8) / 0.38, 0.05, 1.0)
-			bars[k].queue_redraw()
-		preview.show_car(c, Game.car_index + 1)
-	var nav_gap := Control.new()
-	nav_gap.custom_minimum_size.y = 8
-	iv.add_child(nav_gap)
-	var nav := HBoxContainer.new()
-	nav.add_theme_constant_override("separation", 12)
-	iv.add_child(nav)
-	# Filter: -2 shows only the free cars, -1 every car, otherwise only that class is stepped through.
-	var in_filter := func(i: int) -> bool:
-		var f: int = cls_f[0]
-		return f == -1 or (f == -2 and Unlock.car_open(i)) or (f >= 0 and Catalog.car_class(i) == f)
-	var step_car := func(dir: int):
-		var n := Catalog.cars().size()
-		var i := Game.car_index
-		for _k in n:
-			i = (i + dir + n) % n
-			if in_filter.call(i):
-				break
-		Game.car_index = i
-		refresh.call()
-	var prev := _button("<", func(): step_car.call(-1), 80)
-	var nxt := _button(">", func(): step_car.call(1), 80)
-	nav.add_child(prev)
-	nav.add_child(nxt)
-	# Class chips sit above the whole car screen, not inside the stats panel.
-	var chips := HBoxContainer.new()
-	chips.add_theme_constant_override("separation", 8)
-	chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var chip_btns: Array = []
-	var chip_names: Array = []
-	if not Unlock.is_full():
-		chip_names.append("Free")
-	chip_names.append("All cars")
-	chip_names.append_array(Catalog.CLASS_NAMES)
-	# Chip 0 is "Free" while the game is locked, so every chip's filter value is its position minus the offset.
-	var chip_off := 2 if not Unlock.is_full() else 1
-	var paint_chips := func():
-		for ci in chip_btns.size():
-			var on: bool = (ci - chip_off) == int(cls_f[0])
-			(chip_btns[ci] as Button).add_theme_stylebox_override("normal", PaperTheme.box(PaperTheme.CREAM_HI) if on else PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 12, 6))
-	for ci in chip_names.size():
-		var cidx := ci
-		var chip := _button(str(chip_names[ci]), func():
-			cls_f[0] = cidx - chip_off
-			paint_chips.call()
-			# Land on a car in that filter if the current one isn't in it.
-			if not in_filter.call(Game.car_index):
-				step_car.call(1)
-			else:
-				refresh.call(), 150)
-		chips.add_child(chip)
-		chip_btns.append(chip)
-	content.add_child(chips)
-	content.move_child(chips, 0)
-	paint_chips.call()
-	# A strip of nearby cars along the bottom, each with a padlock or a FREE tag, so free cars are easy to spot.
-	var strip := HBoxContainer.new()
-	strip.add_theme_constant_override("separation", 8)
-	pg.bar.add_child(strip)
-	pg.bar.move_child(strip, 1)
-	strip_ref[0] = func():
-		for t in strip.get_children():
-			t.queue_free()
-		var cars := Catalog.cars()
-		var matching: Array[int] = []
-		for i in cars.size():
-			if in_filter.call(i):
-				matching.append(i)
-		var cur := matching.find(Game.car_index)
-		var first := clampi(cur - 3, 0, maxi(0, matching.size() - 7))
-		for k in range(first, mini(first + 7, matching.size())):
-			var ci: int = matching[k]
-			var tile := Button.new()
-			tile.text = String(cars[ci]["name"]).to_upper()
-			tile.focus_mode = Control.FOCUS_NONE
-			tile.custom_minimum_size = Vector2(108, 54)
-			tile.clip_text = true
-			tile.add_theme_font_override("font", PaperCraft.font("cond", 800))
-			tile.add_theme_font_size_override("font_size", 15)
-			tile.add_theme_color_override("font_color", PaperTheme.INK)
-			var tile_box: StyleBox = PaperTheme.box(PaperTheme.CREAM_HI, PaperCraft.RED, 3, 8, 4) if ci == Game.car_index else PaperTheme.box(PaperTheme.CREAM, PaperTheme.EDGE, 3, 8, 4)
-			tile_box.content_margin_bottom = 22   # room for the padlock / FREE tag under the name
-			tile_box.content_margin_left = 6
-			tile_box.content_margin_right = 6
-			tile.add_theme_stylebox_override("normal", tile_box)
-			tile.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			if not Unlock.car_open(ci):
-				tile.modulate = Color(0.85, 0.83, 0.8)
-				var lk := MenuCards.LockBadge.new(22.0)
-				lk.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-				lk.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-				lk.grow_vertical = Control.GROW_DIRECTION_BEGIN
-				lk.offset_right = -3
-				lk.offset_bottom = -2
-				tile.add_child(lk)
-			elif not Unlock.is_full():
-				var ft := MenuCards.free_tag(11)
-				ft.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-				ft.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-				ft.grow_vertical = Control.GROW_DIRECTION_BEGIN
-				ft.offset_right = -3
-				ft.offset_bottom = -2
-				tile.add_child(ft)
-			tile.pressed.connect(func():
-				Sfx.click()
-				Game.car_index = ci
-				refresh.call())
-			strip.add_child(tile)
-	var liv := _button("Livery: %s" % Catalog.LIVERY_NAMES[Game.livery], func(): pass, 0)
-	liv.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	liv.pressed.connect(func():
-		Game.livery = (Game.livery + 1) % 3
-		liv.text = "Livery: %s" % Catalog.LIVERY_NAMES[Game.livery]
-		refresh.call())
-	iv.add_child(liv)
-	var go := _button("Select", func():
-		if not Unlock.car_open(Game.car_index):
-			_unlock_card(_car_select, "This car is part of the full game.")
-			return
+	_clear_menu()
+	_back = _title
+	_rest_stage(true)
+	var page := CarPage.new()
+	page.note = Game.mode_name()
+	page.left.connect(_title)
+	page.locked_picked.connect(func(): _unlock_card(_car_select, "This car is part of the full game."))
+	page.picked.connect(func():
 		Game.save()
 		if Game.mode == Game.Mode.CHAMPIONSHIP:
 			_series_select()
 		else:
-			_event_type(), 200)
-	nav.add_child(go)
-	go_ref[0] = go
-	refresh.call()
-	_focus_rows([chip_btns, [prev, nxt, go], [liv], _focus_controls(pg.bar)], go)
+			_event_type())
+	menu.add_child(page)
+	_focus_rows(page.focus_rows(), page.first_focus())
 
 
-class StatBar:
-	extends Control
-	var value := 0.5
-
-	func _draw() -> void:
-		# Five chamfered paper ticks: filled ones in red, the rest in pale kraft.
-		var n := 5
-		var gap := 6.0
-		var w := (size.x - gap * (n - 1)) / float(n)
-		var lit := clampi(int(ceil(value * float(n))), 1, n)
-		for k in n:
-			var r := Rect2(Vector2(k * (w + gap), 0), Vector2(w, size.y))
-			var o := PaperCraft.paper_outline(r, 0, 3.0, 0.0, 0.0, 0.0)
-			draw_colored_polygon(o, PaperCraft.RED if k < lit else Color("#e2d2b2"))
-			draw_polyline(o + PackedVector2Array([o[0]]), PaperCraft.INK, 2.0, true)
-
-
-class CarPreview:
-	extends SubViewportContainer
-	## A turntable of the paper car in its own little world.
-	var vp: SubViewport
-	var holder: Node3D
-	var mat: ShaderMaterial
-	var t := 0.0
-
-	func _ready() -> void:
-		vp = SubViewport.new()
-		vp.own_world_3d = true
-		vp.transparent_bg = true
-		vp.msaa_3d = Viewport.MSAA_4X
-		add_child(vp)
-		mat = ShaderMaterial.new()
-		mat.shader = Stage.paper_shader()
-		mat.set_shader_parameter("fibre", Stage.fibre_tex())
-		var env := Environment.new()
-		env.background_mode = Environment.BG_CLEAR_COLOR
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color("#f4eee4")
-		env.ambient_light_energy = 0.22
-		var we := WorldEnvironment.new()
-		we.environment = env
-		vp.add_child(we)
-		var key := DirectionalLight3D.new()
-		key.light_color = Color("#fbeedd")
-		key.light_energy = 0.5
-		key.rotation = Vector3(deg_to_rad(-50), deg_to_rad(35), 0)
-		key.shadow_enabled = not Settings.no_shadow_lights()
-		vp.add_child(key)
-		var fill := DirectionalLight3D.new()
-		fill.light_color = Color("#f2dcc2")
-		fill.light_energy = 0.3
-		fill.rotation = Vector3(deg_to_rad(-30), 0, 0)
-		vp.add_child(fill)
-		var cam := Camera3D.new()
-		cam.fov = 28
-		cam.position = Vector3(0, 6.2, 9.8)
-		vp.add_child(cam)
-		cam.look_at(Vector3(0, 0.6, 0))
-		var b := PaperKit.Builder.new(9)
-		b.card(PaperKit.blob(3.3, 0, 0, 7, 0.05, 3, 30, 0.85), Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0, -0.04, 0)), Color("#d9d2b4"), {"thick": 0.06, "edge": 0.06})
-		var disc := MeshInstance3D.new()
-		disc.mesh = b.mesh()
-		disc.material_override = mat
-		vp.add_child(disc)
-		holder = Node3D.new()
-		vp.add_child(holder)
-
-	func show_car(c: Dictionary, num: int) -> void:
-		for ch in holder.get_children():
-			ch.queue_free()
-		var m := CarModel.build(c, num, mat)
-		holder.add_child(m["root"])
-
-	func _process(delta: float) -> void:
-		t += delta
-		if holder:
-			holder.rotation.y = t * 0.6
+## Pages with a full picture of their own cover the live stage behind the menus: it need not be drawn or driven meanwhile.
+func _rest_stage(on: bool) -> void:
+	if race != null and race.attract:
+		race.visible = not on
+		race.process_mode = Node.PROCESS_MODE_DISABLED if on else Node.PROCESS_MODE_INHERIT
 
 
 var governor: PerfGovernor

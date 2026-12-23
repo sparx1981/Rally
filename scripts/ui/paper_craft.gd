@@ -20,6 +20,7 @@ const FONT_FILES := {
 	"body": "res://assets/fonts/Roboto.ttf",
 	"hand": "res://assets/fonts/Caveat.ttf",
 	"stencil": "res://assets/fonts/SairaStencilOne.ttf",
+	"big": "res://assets/fonts/Tomorrow-Black.ttf",
 }
 
 static var _fonts := {}
@@ -27,7 +28,7 @@ static var _tex := {}
 
 
 ## "cond" = Roboto Condensed (headings, buttons, labels), "body" = Roboto, "hand" = Caveat (co-driver notes),
-## "stencil" = Saira Stencil One (big card titles).
+## "stencil" = Saira Stencil One (big card titles), "big" = Tomorrow Black (the title-picture lettering, car choice page).
 static func font(face := "cond", weight := 700, italic := false) -> Font:
 	if face == "stencil":   # solid heavy condensed capitals read better than a stencil cut
 		face = "cond"
@@ -41,6 +42,10 @@ static func font(face := "cond", weight := 700, italic := false) -> Font:
 		var base := load(path) as Font
 		if face == "stencil":
 			f = base
+		elif face == "big":   # it has no letters beyond the Latin ones, so the other face stands in
+			f = FontVariation.new()
+			f.base_font = base
+			f.fallbacks = [font("cond", 900)]
 		else:
 			var fv := FontVariation.new()
 			fv.base_font = base
