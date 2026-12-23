@@ -240,7 +240,7 @@ static func build(track: Track, def: Dictionary) -> void:
 				track.elev[i] += gap * w
 	track.notes.sort_custom(func(a, b): return a.s0 < b.s0)
 	track.rx_info = {"racers": int(rx.racers), "laps": int(rx.get("laps", 5)), "joker": track.joker.duplicate(),
-		"delta": float(joker.get("delta", 0.0)), "pace": 0.0 if OS.get_cmdline_user_args().has("--nopace") else float(joker.get("pace", 0.0)), "kit": str(rx.kit)}
+		"delta": float(joker.get("delta", 0.0)), "pace": 0.0 if DevArgs.has("--nopace") else float(joker.get("pace", 0.0)), "kit": str(rx.kit)}
 
 
 ## Signed turning direction (+1 left, -1 right) smoothed over +-40 m, for banking into corners.
@@ -488,7 +488,7 @@ static func _add_covered_bridge(track: Track, station: float) -> void:
 ## Edge walls (tyre walls, jersey barriers, Armco) following the road width, with the Joker island and
 ## the lane's outer wall replacing the ordinary wall on the lane side while the lane runs.
 static func _build_barriers(track: Track, rx: Dictionary) -> void:
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with("--divin="):
 			_dv_in = float(a.substr(8))
 		elif a.begins_with("--divout="):

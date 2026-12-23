@@ -24,12 +24,15 @@ var force_full := false
 ## Text from Google Play for the unlock card: the local price ("" until Play has answered) and a short status line.
 var price_text := ""
 var status_text := ""
+const PENDING_TEXT := "Your purchase is pending. The game unlocks when Google Play confirms it."
 
 var _full := false
 var _source := ""        # "purchase" (confirmed by Google Play) or "debug" (the hidden test switch)
 var _billing: BillingClient
 var _product_ready := false
 var _buying := false
+var _restoring := false      # the player pressed Restore and is waiting for an answer
+var _may_revoke := false     # only the check at start-up may take a bought unlock away
 
 
 func _ready() -> void:
@@ -56,7 +59,7 @@ func is_full() -> bool:
 
 ## Grants or removes the full game and remembers why (a confirmed purchase, or the debug switch).
 func set_full(on: bool, source := "purchase") -> void:
-	if _full == on:
+	if _full == on and _source == (source if on else ""):
 		return
 	_full = on
 	_source = source if on else ""
@@ -101,16 +104,13 @@ func mode_open(mode: int) -> bool:
 
 # --- Google Play Billing -------------------------------------------------------------------------
 
-## True when this build can reach Google Play Billing (an Android build with the plugin).
-func can_purchase() -> bool:
-	return _billing != null
-
-
 func _start_billing() -> void:
 	_billing = BillingClient.new()
 	add_child(_billing)
 	_billing.connected.connect(_on_connected)
-	_billing.disconnected.connect(func(): _product_ready = false)
+	_billing.disconnected.connect(func() -> void:
+		_product_ready = false
+		_buying = false)
 	_billing.connect_error.connect(func(code: int, msg: String):
 		_say("Google Play isn't available right now.")
 		print("BILLING connect_error ", code, " ", msg))
@@ -121,7 +121,14 @@ func _start_billing() -> void:
 	_billing.start_connection()
 
 
+## Coming back to the game: a slow payment may have cleared, or a promo code been redeemed in the Play Store, meanwhile.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED and _billing != null and not _full and _billing.is_ready():
+		_billing.query_purchases(BillingClient.ProductType.INAPP)
+
+
 func _on_connected() -> void:
+	_may_revoke = true
 	_billing.query_product_details([PRODUCT_ID], BillingClient.ProductType.INAPP)
 	_billing.query_purchases(BillingClient.ProductType.INAPP)
 
@@ -143,14 +150,24 @@ func _on_product_details(r: Dictionary) -> void:
 ## Google Play's list of what this account owns. Owning the product (re)grants the full game, which is also how a
 ## reinstall or a new phone restores it. If Play answers and the product is gone (a refund), a bought unlock is removed.
 func _on_purchases(r: Dictionary) -> void:
+	var asked := _restoring
+	_restoring = false
 	if int(r.get("response_code", -1)) != BillingClient.BillingResponseCode.OK:
+		if asked:
+			_say("Google Play could not check your purchases. Please try again.")
 		return
 	var owned := false
+	var pending := false
 	for p: Dictionary in r.get("purchases", []):
 		if _process_purchase(p):
 			owned = true
-	if not owned and _full and _source == "purchase":
+		elif int(p.get("purchase_state", 0)) == BillingClient.PurchaseState.PENDING:
+			pending = true
+	if not owned and _may_revoke and _full and _source == "purchase":
 		set_full(false)
+	_may_revoke = false
+	if asked and not owned and not pending:
+		_say("No purchase was found on this Google account.")
 
 
 func _on_purchase_updated(r: Dictionary) -> void:
@@ -177,7 +194,7 @@ func _process_purchase(p: Dictionary) -> bool:
 		return false
 	var state := int(p.get("purchase_state", 0))
 	if state == BillingClient.PurchaseState.PENDING:
-		_say("Your purchase is pending. The game unlocks when Google Play confirms it.")
+		_say(PENDING_TEXT)
 		return false
 	if state != BillingClient.PurchaseState.PURCHASED:
 		return false
@@ -191,6 +208,12 @@ func _process_purchase(p: Dictionary) -> bool:
 func _say(text: String) -> void:
 	status_text = text
 	store_changed.emit()
+
+
+## The unlock card is being opened afresh: an old answer ("No purchase was found") no longer applies, a pending payment does.
+func forget_answer() -> void:
+	if status_text != PENDING_TEXT:
+		status_text = ""
 
 
 ## Starts the purchase. Returns a short message for the player when it could not start ("" when Google Play's own
@@ -221,5 +244,6 @@ func restore() -> String:
 	if not _billing.is_ready():
 		_billing.start_connection()
 		return "Connecting to Google Play. Try again in a moment."
+	_restoring = true
 	_billing.query_purchases(BillingClient.ProductType.INAPP)
 	return "Checking your purchases with Google Play."

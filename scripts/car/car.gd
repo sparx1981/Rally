@@ -58,7 +58,7 @@ var v_long := 0.0
 var gear := 1
 var _arm_gear := 1
 var _flick_t := -1.0       # seconds into the driver's switch flick, or -1 when idle
-var _flick_next := 1.0 if OS.get_cmdline_user_args().has("--flick") else 20.0
+var _flick_next := 1.0 if DevArgs.has("--flick") else 20.0
 var _flick_up := false
 var _flick_kind := 0       # 0 random console flick, 1 the lights switch
 var _lights_override := -1 # -1 follow the stage, 0 forced off, 1 forced on (the lights button)
@@ -512,7 +512,7 @@ func _update_plumes() -> void:
 		var intensity := smoothstep(1.,18.,spd) * (.52+.48*skid) + skid*.42*smoothstep(.5,5.,spd)
 		if kind == "smoke":
 			var spin := throttle > .85 and spd < 9. and (drive_split() > .2 if i < 2 else drive_split() < .8)
-			intensity *= 1. if spin or OS.get_cmdline_user_args().has("--smokedemo") else smoothstep(.22,.65,skid)
+			intensity *= 1. if spin or DevArgs.has("--smokedemo") else smoothstep(.22,.65,skid)
 		if label == "ice":
 			intensity *= .35
 		if label == "water":
@@ -783,7 +783,7 @@ func _update_brake_glow(delta: float) -> void:
 	if _disc_glow.is_empty():
 		return
 	_disc_heat = clampf(_disc_heat + service_brake * clampf(speed() / 22.0, 0.0, 1.6) * delta * 1.1 - delta * 0.34, 0.0, 1.0)   # heats quicker than it cools: gone ~3 s after you lift
-	if OS.get_cmdline_user_args().has("--heat"):
+	if DevArgs.has("--heat"):
 		_disc_heat = 1.0
 	var night := stage.tod > 0 or stage.changing_light()
 	var level := pow(_disc_heat, 1.4) * (0.8 if night else 0.6)
@@ -934,7 +934,7 @@ var _flame_t0 := 0.1
 
 
 func _bf_prog() -> float:
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with("--bfprog="):
 			return float(a.substr(9))
 	return 0.0
@@ -975,9 +975,9 @@ func _update_backfire(delta: float) -> void:
 	if _flame == null:
 		return
 	_bf_cd = maxf(0.0, _bf_cd - delta)
-	if OS.get_cmdline_user_args().has("--bfdemo") and is_player:
+	if DevArgs.has("--bfdemo") and is_player:
 		_flame_t = maxf(_flame_t, 0.3)   # hold the flame on for a still
-		_flame_ramp(float(OS.get_cmdline_user_args()[0].substr(0, 0).length()) + _bf_prog())
+		_flame_ramp(float(DevArgs.all()[0].substr(0, 0).length()) + _bf_prog())
 		_flame.visible = true
 	if _flame_t > 0.0:
 		_flame_t -= delta
@@ -1227,7 +1227,7 @@ func enable_lights(shadows: bool, night := false) -> void:
 			# Roof/bumper spot pods add reach to the main beam instead of being two more 105 m lights of their own.
 			beam.spot_range = POD_BEAM_RANGE
 			beam.light_energy *= 1.3
-	if Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--nodust") and stage.kind() == "dry":
+	if Settings.fx_level() >= 1 and not DevArgs.has("--nodust") and stage.kind() == "dry":
 		_make_headlight_dust(lamp, night)
 	if LightHalo.enabled():
 		for i in mounts.size():
@@ -1326,7 +1326,7 @@ func _update_beam_cones(level: float) -> void:
 		return
 	var kind := stage.kind() if stage != null else "dry"
 	var air := 0.95 if kind == "rain" else (0.8 if kind == "snow" else (0.30 if stage != null and stage.tod > 0 else 0.20))
-	var k := 1.0 if OS.get_cmdline_user_args().has("--cone") else smoothstep(0.12, 0.7, level) * air
+	var k := 1.0 if DevArgs.has("--cone") else smoothstep(0.12, 0.7, level) * air
 	_beam_cone_mat.set_shader_parameter("k", k)
 	# A beam too faint to see (clear air in a daytime lights-on) is not drawn at all: it is two long blended cones across the view.
 	var drawn := k > 0.03
@@ -2251,12 +2251,12 @@ func cockpit(show: bool) -> void:
 			_screen_cracks = WindscreenCracks.new()
 			_screen_cracks.setup(_cockpit["screen"])
 			(_cockpit["root"] as Node3D).add_child(_screen_cracks)
-			if OS.get_cmdline_user_args().has("--crack"):
+			if DevArgs.has("--crack"):
 				_screen_hits = [Vector3(0.35, 0.45, 12.0), Vector3(0.72, 0.3, 9.0), Vector3(0.55, 0.7, 16.0)]
 			_screen_cracks.set_hits(_screen_hits)
 			var wx_kind := stage.kind() if stage != null else "dry"
-			var demo_rain := OS.get_cmdline_user_args().has("--glassrain")
-			var demo_dust := OS.get_cmdline_user_args().has("--glassdust")
+			var demo_rain := DevArgs.has("--glassrain")
+			var demo_dust := DevArgs.has("--glassdust")
 			var rain_amt := 1.0 if (wx_kind == "rain" or demo_rain) else (0.35 if wx_kind == "snow" else 0.0)
 			var dust_amt := 0.62 if ((wx_kind == "dry" or demo_dust) and not demo_rain) else 0.0
 			if (rain_amt > 0.0 or dust_amt > 0.0) and bool(Settings.g("glass_fx")):
@@ -2919,7 +2919,7 @@ func _update_driver(delta: float) -> void:
 			_flick_t = -1.0
 			_flick_kind = 0
 			reach = 0.0
-			_flick_next = 0.8 if OS.get_cmdline_user_args().has("--flick") else randf_range(18.0, 40.0)
+			_flick_next = 0.8 if DevArgs.has("--flick") else randf_range(18.0, 40.0)
 	if flick != null:
 		flick.rotation.x = lerpf(flick.rotation.x, 0.5 if _flick_up else -0.5, 1.0 - exp(-delta * 18.0))
 	var cap: MeshInstance3D = _cockpit.light_button
@@ -3069,7 +3069,7 @@ func _sync_visual(delta: float) -> void:
 	_update_backfire(delta)
 	_update_beam_dust()
 	_update_wake(delta)
-	if is_player and OS.get_cmdline_user_args().has("--crowndemo") and Engine.get_process_frames() % 12 == 5:
+	if is_player and DevArgs.has("--crowndemo") and Engine.get_process_frames() % 12 == 5:
 		spray(22.0)
 	if _smoke:
 		_smoke_t -= delta

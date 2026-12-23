@@ -64,12 +64,13 @@ func _ready() -> void:
 	governor = PerfGovernor.new()
 	add_child(governor)
 	if _shot.is_empty():
-		if not Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--autotest")) and not FileAccess.file_exists("user://autotest_request.txt"):
+		if not Array(DevArgs.all()).any(func(a: String) -> bool: return a.begins_with("--autotest")) and not FileAccess.file_exists("user://autotest_request.txt"):
 			await _start_attract(randi() % Catalog.stages().size(), true)
 		_title()
 		_autotest_boot()
 		if not _at_running and not _at_cli and not AutoTest.load_state().get("active", false):
-			governor.run_self_check()
+			var title_page := _menu_page
+			governor.run_self_check(func() -> bool: return _menu_page == title_page)
 	else:
 		Unlock.force_full = true   # dev screenshots can show any car or stage
 		_run_shot()
@@ -77,12 +78,16 @@ func _ready() -> void:
 
 # --- world ------------------------------------------------------------------------------------------
 
-func _clear_race() -> void:
+func _thaw_renderer() -> void:
 	if _results_frozen:
 		_results_frozen = false
 		if governor:
 			governor.set_process(true)
 		Settings.apply()   # restore the chosen frame rate and render scale
+
+
+func _clear_race() -> void:
+	_thaw_renderer()
 	if race:
 		race.queue_free()
 		race = null
@@ -94,11 +99,15 @@ func _clear_race() -> void:
 var _results_frozen := false
 
 
-func _freeze_results_world(r: Race) -> void:
+## `page` is the menu page the results were on: once the player has moved on to another menu with the race still loaded (the
+## unlock card, the next championship round) only the world stops, because a menu at 20 fps feels broken.
+func _freeze_results_world(r: Race, page: int) -> void:
 	if r == null or not is_instance_valid(r) or r != race or _results_frozen:
 		return
-	_results_frozen = true
 	r.process_mode = Node.PROCESS_MODE_DISABLED
+	if page != _menu_page:
+		return
+	_results_frozen = true
 	if governor:
 		governor.set_process(false)
 	Engine.max_fps = 20
@@ -366,7 +375,7 @@ func _start_race() -> void:
 		_:
 			entrants = Game.champ_entrants
 			entrants[0]["car"] = Game.car_index
-	if OS.get_cmdline_user_args().has("--gridinfo"):
+	if DevArgs.has("--gridinfo"):
 		print("GRID ", entrants.map(func(e): return "%s:%s%s" % [Catalog.cars()[int(e["car"])]["id"], Catalog.class_name_of(int(e["car"])), "/L%d" % int(e["livery"]) if e.has("livery") else ""]))
 	race = Race.new()
 	race.autopilot = _shot.get("autopilot", false)
@@ -385,7 +394,7 @@ func _start_race() -> void:
 		sp.setup(race, race.player.global_position)   # a ring of light sweeps the ground at the start
 		sp.speed = 85.0
 		sp.max_radius = 260.0
-	if (bool(Settings.g("motes")) or OS.get_cmdline_user_args().has("--motes")) and Settings.fx_level() >= 1 and race.stage.kind() == "dry":
+	if (bool(Settings.g("motes")) or DevArgs.has("--motes")) and Settings.fx_level() >= 1 and race.stage.kind() == "dry":
 		var mt := Motes.new()
 		mt.setup(race.camera, Color(race.stage.wx.key).lerp(Color.WHITE, 0.35))
 		if int(Settings.g("season")) == 4:
@@ -395,14 +404,14 @@ func _start_race() -> void:
 		get_tree().process_frame.connect(func() -> void:
 			if is_instance_valid(race) and race.player and race.player.has_glass_weather():
 				race.player._screen_weather.set_frost(fv))
-	if OS.get_cmdline_user_args().has("--bolt"):
+	if DevArgs.has("--bolt"):
 		get_tree().create_timer(0.5).timeout.connect(func() -> void:
 			if is_instance_valid(race) and race.stage:
 				var bolt: LightningBolt = race.stage._spawn_bolt(0.12)
 				if bolt != null:
 					bolt.set_process(false)   # dev: hold the bolt still for a render
 					bolt._mat.albedo_color = Color(1, 1, 1, 1))
-	if OS.get_cmdline_user_args().has("--dolly"):
+	if DevArgs.has("--dolly"):
 		race.camera.dev_air = 1.0
 	if _arg_float("--turn=", -1.0) >= 0.0:
 		var tv := _arg_float("--turn=", 0.0)
@@ -428,14 +437,14 @@ func _start_race() -> void:
 						best2 = d2
 						bq = pl["pos"]
 			print("FINDKIND rel dx=%.1f dz=%.1f ground_y_rel=%.1f dist=%.1f" % [bq.x - pp2.x, bq.y - pp2.z, race.stage.track.terrain.height(bq) - pp2.y, best2]))
-	if OS.get_cmdline_user_args().has("--househero") or _arg_str("--freecam=") != "":
+	if DevArgs.has("--househero") or _arg_str("--freecam=") != "":
 		get_tree().create_timer(0.35).timeout.connect(func() -> void:
 			if not is_instance_valid(race):
 				return
 			var fc := Camera3D.new()
 			race.add_child(fc)
 			var pp: Vector3 = race.player.global_position
-			if OS.get_cmdline_user_args().has("--househero"):
+			if DevArgs.has("--househero"):
 				var best := INF
 				var bp := Vector2.ZERO
 				for pl in race.stage.scenery.placements:
@@ -471,7 +480,7 @@ func _start_race() -> void:
 				sc._mat.set_shader_parameter("center", pc))
 	if _arg_float("--minimap=", -1.0) >= 0.0:
 		Settings.set_value("hud_minimap", int(_arg_float("--minimap=", 1.0)))   # dev preview
-	if OS.get_cmdline_user_args().has("--butterflies"):
+	if DevArgs.has("--butterflies"):
 		var bf := Butterflies.new()
 		bf.setup(race, race.player)   # dev preview
 	if _arg_float("--backlit=", 0.0) > 0.0:
@@ -494,7 +503,7 @@ func _start_race() -> void:
 		if _shot.has("lat"):
 			race.player.place_at(float(at), float(_shot["lat"]))
 	_apply_post()
-	if not race.autopilot and not _shot.has("path") and DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--nowarm"):
+	if not race.autopilot and not _shot.has("path") and DisplayServer.get_name() != "headless" and not DevArgs.has("--nowarm"):
 		await ShaderWarmup.run(race.camera)   # compile the rarely used effect shaders now, behind the loading screen
 	var burn: CanvasLayer = null
 	if not race.autopilot and not _shot.has("path") and DisplayServer.get_name() != "headless":
@@ -620,7 +629,7 @@ func _apply_look(m: ShaderMaterial) -> void:
 
 func _apply_post() -> void:
 	var m := post.material as ShaderMaterial
-	post.visible = not OS.get_cmdline_user_args().has("--nopost")   # dev: raw 3D picture (for reading back depth values)
+	post.visible = not DevArgs.has("--nopost")   # dev: raw 3D picture (for reading back depth values)
 	var ts := int(Settings.g("tilt_shift"))
 	var h := float(DisplayServer.window_get_size().y)
 	if h <= 0.0:
@@ -684,7 +693,12 @@ func _apply_post() -> void:
 
 # --- menu helpers -------------------------------------------------------------------------------
 
+var _menu_page := 0   # counts menu pages, so something started on one page can tell when the player has left it
+
+
 func _clear_menu() -> void:
+	_menu_page += 1
+	_thaw_renderer()
 	_back = Callable()
 	if menu.has_meta("tabs"):
 		menu.remove_meta("tabs")
@@ -952,6 +966,7 @@ func _unlock_card(back: Callable, reason := "") -> void:
 	_clear_menu()
 	_back = back
 	var v := _center_box()
+	Unlock.forget_answer()
 	v.add_child(PaperTheme.tag("Unlock the full game", 40))
 	if reason != "":
 		v.add_child(_note(reason))
@@ -1313,7 +1328,7 @@ func _process(delta: float) -> void:
 	if _look_t < 1.0:
 		_look_t = minf(1.0, _look_t + delta / 1.6)   # crossfade between colour looks when the weather or light changes
 		(post.material as ShaderMaterial).set_shader_parameter("lut_mix", _look_t)
-	_jolt = 1.0 if OS.get_cmdline_user_args().has("--jolt") else maxf(0.0, _jolt - delta * 3.2)   # dev: --jolt holds the effect for a render
+	_jolt = 1.0 if DevArgs.has("--jolt") else maxf(0.0, _jolt - delta * 3.2)   # dev: --jolt holds the effect for a render
 	(post.material as ShaderMaterial).set_shader_parameter("chroma", (_blur + _jolt * 0.6) if Settings.fx_level() >= 2 else 0.0)
 	if not _hero_art and (_jolt > 0.0 or _jolt_was):
 		(post.material as ShaderMaterial).set_shader_parameter("vignette", _vig_base + _jolt * 0.2)
@@ -1367,7 +1382,7 @@ func _process(delta: float) -> void:
 	(post.material as ShaderMaterial).set_shader_parameter("glare_uv", glare_uv)
 	var hz := 0.0
 	var hy := 0.45
-	if race != null and race.stage != null and race.camera != null and not race.attract and race.stage.kind() == "dry" and (OS.get_cmdline_user_args().has("--haze")):
+	if race != null and race.stage != null and race.camera != null and not race.attract and race.stage.kind() == "dry" and (DevArgs.has("--haze")):
 		var fwd: Vector3 = -race.camera.global_basis.z
 		var flat := Vector3(fwd.x, 0.0, fwd.z).normalized()
 		var hp: Vector3 = race.camera.global_position + flat * 900.0
@@ -1463,7 +1478,7 @@ func _autotest_boot() -> void:
 	if AutoTest.note_crash_if_any(st, GameLog.prev_unclean, GameLog.prev_text):
 		AutoTest.save_state(st)
 	var flag := ""
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a == "--autotest" or a.begins_with("--autotest="):
 			flag = a.substr(11) if a.length() > 11 else "full"
 			_at_cli = true
@@ -1500,18 +1515,20 @@ func _autotest_resume_prompt(st: Dictionary) -> void:
 	lbl.add_theme_color_override("font_color", PaperTheme.INK)
 	lbl.position = Vector2(48, 640)
 	menu.add_child(lbl)
-	var cancel := false
-	var btn := _button("Cancel the test", func(): cancel = true, 300)
+	var cancel := [false]   # an array, because a lambda only gets a copy of a plain local
+	var btn := _button("Cancel the test", func(): cancel[0] = true, 300)
 	btn.position = Vector2(48, 580)
 	menu.add_child(btn)
 	for k in range(6, 0, -1):
 		lbl.text = "An automatic test was interrupted (%d of %d done). Resuming in %d..." % [done, total, k]
 		await get_tree().create_timer(1.0).timeout
-		if cancel:
+		if not is_instance_valid(lbl):
+			return   # the player went to another menu: do not start a test over it (it is offered again next launch)
+		if cancel[0]:
 			break
 	lbl.queue_free()
 	btn.queue_free()
-	if cancel:
+	if cancel[0]:
 		_autotest_finish(st, true)
 	else:
 		_autotest_run(st)
@@ -3080,10 +3097,10 @@ func _stage_details(location: int, reverse := false) -> void:
 	drawer.offset_left = 0
 	refresh_all.call()
 	fn.focus_closed.call()
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with("--drawer="):
 			fn.open.call(a.substr(9))
-	if not OS.get_cmdline_user_args().has("--nohero"):
+	if not DevArgs.has("--nohero"):
 		fn.hero.call()
 
 
@@ -3482,10 +3499,10 @@ func _champ_intro() -> void:
 			_title()
 	refresh_all.call()
 	fn.focus_closed.call()
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with("--drawer="):
 			fn.open.call(a.substr(9))
-	if Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--nohero"):
+	if Settings.fx_level() >= 1 and not DevArgs.has("--nohero"):
 		var loading_tag := PaperTheme.tag("Loading live preview…", 18)
 		loading_tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 		loading_tag.offset_top = 30
@@ -4100,8 +4117,6 @@ func _on_race_finished(result: Dictionary) -> void:
 		race.set_overlay_visible(false)
 	_last_result = result
 	Haptics.stop()
-	var finished_race := race
-	get_tree().create_timer(18.0).timeout.connect(func(): _freeze_results_world(finished_race))
 	match Game.mode:
 		Game.Mode.TIME_TRIAL:
 			_tt_results(result)
@@ -4110,6 +4125,9 @@ func _on_race_finished(result: Dictionary) -> void:
 		_:
 			Game.record_champ_round(result["rows"])
 			_champ_results(result)
+	var finished_race: WeakRef = weakref(race)
+	var page := _menu_page
+	get_tree().create_timer(18.0).timeout.connect(func(): _freeze_results_world(finished_race.get_ref() as Race, page))
 
 
 func _results_back() -> void:
@@ -4348,7 +4366,7 @@ func _champ_results(r: Dictionary) -> void:
 # --- automated screenshots (development) -------------------------------------------------------------
 
 func _parse_args() -> void:
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with("--shot="):
 			Game.no_save = true
 			_shot["path"] = a.substr(7)
@@ -4468,7 +4486,7 @@ func _lineup() -> void:
 	mat.set_shader_parameter("fibre", Stage.fibre_tex())
 	var cars := Catalog.cars()
 	var pick := ""
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with("--cars="):
 			pick = a.substr(7)
 	if pick != "":
@@ -4513,13 +4531,13 @@ func _lineup() -> void:
 func _run_soak(list: Array) -> void:
 	var secs := _arg_float("--soakfor=", 300.0)
 	for si in list:
-		Game.mode = Game.Mode.RACE if (Catalog.stages()[si].has("rx") or OS.get_cmdline_user_args().has("--grid")) else Game.Mode.TIME_TRIAL
+		Game.mode = Game.Mode.RACE if (Catalog.stages()[si].has("rx") or DevArgs.has("--grid")) else Game.Mode.TIME_TRIAL
 		Game.stage_index = si
 		await _start_race()
 		var res := {}
 		race.finished.connect(func(r): res["r"] = r)
 		var frames := 0
-		if OS.get_cmdline_user_args().has("--teleport"):
+		if DevArgs.has("--teleport"):
 			race.player.place_at(race.stage.track.finish_s - 70.0, 0.0)
 		while res.is_empty() and frames < 30 * 1500:
 			await get_tree().process_frame
@@ -4527,7 +4545,7 @@ func _run_soak(list: Array) -> void:
 		print("SOAK stage=%d finished=%s after %d frames" % [si, str(not res.is_empty()), frames])
 		if not res.is_empty():
 			_on_race_finished(res["r"])
-		if OS.get_cmdline_user_args().has("--manualcam"):
+		if DevArgs.has("--manualcam"):
 			race.autopilot = false   # like a real player: the orbit camera runs behind the results page
 		var t0 := Time.get_ticks_msec()
 		var n := 0
@@ -4537,7 +4555,7 @@ func _run_soak(list: Array) -> void:
 			n += 1
 			if float(n) / 30.0 - last_log >= _arg_float("--soakevery=", 30.0):
 				last_log = float(n) / 30.0
-				if OS.get_cmdline_user_args().has("--soakshots"):
+				if DevArgs.has("--soakshots"):
 					get_viewport().get_texture().get_image().save_png("/tmp/soak_%d_%03d.png" % [si, int(last_log)])
 				var pl: Car = race.player
 				print("SOAK stage=%d t=%ds nodes=%d objs=%d mem=%.0fMB orbit=%.0f race_t=%.0f player s=%.0f v=%.1f pos=%s cam=%s fps=%d draw=%d prims=%d" % [si, int(last_log), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(Performance.get_monitor(Performance.OBJECT_COUNT)), Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, race._orbit_t, race.race_time, pl.s, pl.v_long, str(pl.global_position.snapped(Vector3.ONE * 0.1)), str(race.camera.global_position.snapped(Vector3.ONE * 0.1)), int(Performance.get_monitor(Performance.TIME_FPS)), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))])
@@ -4548,18 +4566,18 @@ func _run_bench() -> void:
 	_shot["autopilot"] = true
 	Engine.max_fps = 0
 	var list: Array = range(Catalog.stages().size())
-	if OS.get_cmdline_user_args().has("--mini"):
+	if DevArgs.has("--mini"):
 		list = [0, 13, 24]
-	elif OS.get_cmdline_user_args().has("--quick"):
+	elif DevArgs.has("--quick"):
 		list = range(0, Catalog.stages().size(), 4)
 		list.append(35)
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with("--only="):
 			list = [int(a.substr(7))]
 		elif a == "--rx":
 			list = Catalog.rallycross_indices()
 	Game.circuit_laps = 3
-	if OS.get_cmdline_user_args().has("--hazards"):
+	if DevArgs.has("--hazards"):
 		Game.mode = Game.Mode.TIME_TRIAL
 		for si in list:
 			Game.stage_index = si
@@ -4573,31 +4591,31 @@ func _run_bench() -> void:
 			print("HAZ %s joker=[%.0f-%.0f] hay_chicanes=%s |%s" % [Catalog.stages()[si]["id"], tr.joker.s0, tr.joker.s1, str(tr.joker_chicane_stations().map(func(x): return roundi(x))), hz])
 		get_tree().quit()
 		return
-	if OS.get_cmdline_user_args().has("--soak"):
+	if DevArgs.has("--soak"):
 		await _run_soak(list)
 		get_tree().quit()
 		return
-	if OS.get_cmdline_user_args().has("--rxbump"):
+	if DevArgs.has("--rxbump"):
 		await _run_rxbump(list)
 		return
-	if OS.get_cmdline_user_args().has("--rxcheck"):
+	if DevArgs.has("--rxcheck"):
 		await _run_rxcheck(list)
 		get_tree().quit()
 		return
-	if OS.get_cmdline_user_args().has("--rxaccel"):
+	if DevArgs.has("--rxaccel"):
 		await _run_rxaccel(list)
 		get_tree().quit()
 		return
-	if OS.get_cmdline_user_args().has("--rxwall"):
+	if DevArgs.has("--rxwall"):
 		await _run_rxwall(list)
 		get_tree().quit()
 		return
-	if OS.get_cmdline_user_args().has("--rxgrind"):
+	if DevArgs.has("--rxgrind"):
 		await _run_rxgrind(list)
 		get_tree().quit()
 		return
 	for si in list:
-		for m in ([Game.Mode.TIME_TRIAL] if (si == 35 or OS.get_cmdline_user_args().has("--ttonly")) else ([Game.Mode.TIME_TRIAL] if Catalog.stages()[si].has("rx") and not OS.get_cmdline_user_args().has("--grid") else ([Game.Mode.RACE] if Catalog.stages()[si].has("rx") else [Game.Mode.TIME_TRIAL, Game.Mode.RACE]))):
+		for m in ([Game.Mode.TIME_TRIAL] if (si == 35 or DevArgs.has("--ttonly")) else ([Game.Mode.TIME_TRIAL] if Catalog.stages()[si].has("rx") and not DevArgs.has("--grid") else ([Game.Mode.RACE] if Catalog.stages()[si].has("rx") else [Game.Mode.TIME_TRIAL, Game.Mode.RACE]))):
 			Game.mode = m
 			Game.stage_index = si
 			var t0 := Time.get_ticks_msec()
@@ -4620,12 +4638,12 @@ func _run_bench() -> void:
 			while res.is_empty() and frames < 30 * 1500:
 				await get_tree().process_frame
 				frames += 1
-				if OS.get_cmdline_user_args().has("--spikes"):
+				if DevArgs.has("--spikes"):
 					var now_us := Time.get_ticks_usec()
 					if frames > 10 and now_us - last_us > 35000:
 						print("SPIKE %.0f ms at t=%.1f s=%.0f lap=%d nodes=%d" % [(now_us - last_us) / 1000.0, race._race_time_for_bench(), race.player.s, race.player.lap, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))])
 					last_us = now_us
-				if OS.get_cmdline_user_args().has("--calib"):
+				if DevArgs.has("--calib"):
 					# Car pace: time to cover 500 m -> 2000 m of the reference stage at full autopilot skill.
 					if calib_a < 0.0 and race.player.s >= 500.0:
 						calib_a = race._race_time_for_bench()
@@ -4633,7 +4651,7 @@ func _run_bench() -> void:
 						print("CALIB %s %.2f" % [Catalog.cars()[Game.car_index]["id"], race._race_time_for_bench() - calib_a])
 						get_tree().quit()
 						return
-				if OS.get_cmdline_user_args().has("--rxbounce"):
+				if DevArgs.has("--rxbounce"):
 					var bp: Car = race.player
 					var gh_now: float = race.stage.track.surface_height(bp.pos, bp.s, bp.lat)
 					if absf(gh_now - bounce_gh) > 0.10 and frames > 5:
@@ -4645,7 +4663,7 @@ func _run_bench() -> void:
 							print("RXAIR s=%.0f lat=%.1f lap=%d v=%.1f vy=%.2f" % [bp.s, bp.lat, bp.lap, bp.v_long, bp.vy])
 						bounce_air = bp.airborne
 				var jt: Dictionary = race.stage.track.joker
-				if OS.get_cmdline_user_args().has("--jokerlog") and not jt.is_empty() and race.player.laps_total > 0:
+				if DevArgs.has("--jokerlog") and not jt.is_empty() and race.player.laps_total > 0:
 					var jp: Car = race.player
 					var jb := race.stage.track.joker_band(jp.s)
 					if not is_nan(jb.x) and jp.lat >= jb.x - 0.5 and jp.lat <= jb.y + 0.5 and jp.s > float(jt.s0) and jp.s < float(jt.s1):
@@ -4662,13 +4680,13 @@ func _run_bench() -> void:
 					if prev_s < b and ps >= b and ps - prev_s < 30.0 and sec.has(lp):
 						sec[lp][1] = race._race_time_for_bench()
 					prev_s = ps
-				if frames % 30 == 0 and OS.get_cmdline_user_args().has("--rxstuck") and race.player.lap >= 1 and absf(race.player.v_long) < 1.5 and race.player.s > 20.0:
+				if frames % 30 == 0 and DevArgs.has("--rxstuck") and race.player.lap >= 1 and absf(race.player.v_long) < 1.5 and race.player.s > 20.0:
 					var ps: Car = race.player
 					print("RXSTUCK t=%ds lap=%d s=%.0f lat=%.1f v=%.1f y=%.2f airborne=%s on_road=%s steer=%.2f thr=%.2f brk=%.2f walls=%s" % [frames / 30, ps.lap, ps.s, ps.lat, ps.v_long, ps.y, str(ps.airborne), str(ps.on_road), ps.steer, ps.throttle, ps.brake, race.stage.track.barriers_at(ps.s, signf(ps.lat)).map(func(b): return "%s:%.1f" % [b.kind, race.stage.track.barrier_wall(b, ps.s)])])
-				if frames % 8 == 0 and OS.get_cmdline_user_args().has("--rxtrace") and Catalog.stages()[si].has("rx") and race.player.s > _arg_float("--rxlo=", 1250.0) and race.player.s < _arg_float("--rxhi=", 1480.0):
+				if frames % 8 == 0 and DevArgs.has("--rxtrace") and Catalog.stages()[si].has("rx") and race.player.s > _arg_float("--rxlo=", 1250.0) and race.player.s < _arg_float("--rxhi=", 1480.0):
 					var pl: Car = race.player
 					print("RXPROGRESS t=%ds lap=%d gate=%d s=%.0f lat=%.1f v=%.1f joker=%s on_road=%s steer=%.2f thr=%.2f brk=%.2f gear=%d rpm=%.0f wl=%s wg=%s y=%.2f air=%s slip=%.2f acc=%.2f surf=%.2f grade=%.3f patch=%s h=%.2f tang=%.2f walls=%s hw=%.1f" % [frames / 30, pl.lap, int(race._circuit_progress[pl].gate), pl.s, pl.lat, pl.v_long, pl.joker_taken, pl.on_road, pl.steer, pl.throttle, pl.brake, pl.gear, pl.rpm, pl.wheel_load, pl.wheel_grip, pl.y, pl.airborne, pl.slip, pl.longitudinal_accel, pl.surface, race.stage.track.grade_along(pl.pos, pl.s, pl.lat, pl.fwd()), pl.patch_kind, pl.h, race.stage.track.heading_at(pl.track_i), race.stage.track.barriers_at(pl.s, signf(pl.lat)).map(func(b): return "%s:%.1f" % [b.kind, race.stage.track.barrier_wall(b, pl.s)]), race.stage.track.road_half_width(pl.s)])
-			if OS.get_cmdline_user_args().has("--jokerlog") and jokers.has("y"):
+			if DevArgs.has("--jokerlog") and jokers.has("y"):
 				var ys: Array = jokers["y"]
 				var d2 := 0.0
 				var maxvy := 0.0
@@ -4688,7 +4706,7 @@ func _run_bench() -> void:
 				continue
 			var r: Dictionary = res["r"]
 			var rows: Array = r["rows"]
-			if OS.get_cmdline_user_args().has("--gridinfo"):
+			if DevArgs.has("--gridinfo"):
 				print("FIELD ", rows.map(func(x): return "%s:%s=%.1f" % [x["name"], Catalog.cars()[maxi(int(x["car"]), 0)]["id"], float(x["time"])]))
 			if race.stage.track.rx:
 				var laps_log: Array = race._lap_log[race.player]
@@ -4710,7 +4728,7 @@ func _run_bench() -> void:
 ## Dev: show the results screen with made-up finishing order (--pos=N sets where "You" finish, --final ends the championship).
 func _fake_results(champ_mode: bool) -> void:
 	var want := 1
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with("--pos="):
 			want = int(a.substr(6))
 	var ents := Game.make_entrants(5)
@@ -4734,7 +4752,7 @@ func _fake_results(champ_mode: bool) -> void:
 		Game.champ_points = {}
 		for i in ents.size():
 			Game.champ_points[ents[i]["name"]] = (ents.size() - i) * 3
-		Game.champ_round = Game.champ_total_rounds() - 1 if OS.get_cmdline_user_args().has("--final") else 2
+		Game.champ_round = Game.champ_total_rounds() - 1 if DevArgs.has("--final") else 2
 		Game.no_save = true
 		Game.record_champ_round(rows)
 		_champ_results(res)
@@ -4744,7 +4762,7 @@ func _fake_results(champ_mode: bool) -> void:
 
 func _run_shot() -> void:
 	var view: String = _shot.get("view", "race")
-	if OS.get_cmdline_user_args().has("--steppertest"):
+	if DevArgs.has("--steppertest"):
 		var seen: Array = []
 		var row := _choice("Test", ["A", "B", "C"], 0, func(i): seen.append(i))
 		menu.add_child(row)
@@ -4803,7 +4821,7 @@ func _run_shot() -> void:
 		var at_s: float = _shot.get("at", 232.0)
 		sp.place_at(at_s, float(_shot.get("lat", -4.77)))
 		sp.h += deg_to_rad(_arg_float("--hdg=", 0.0))
-		if OS.get_cmdline_user_args().has("--props"):
+		if DevArgs.has("--props"):
 			print("STUCK car pos=", sp.pos, " tang=", race.stage.track.tang[sp.track_i])
 			var xs: Array = []
 			for o in race.stage.scenery.props_near(sp.pos):
@@ -4814,7 +4832,7 @@ func _run_shot() -> void:
 			for f in race.stage.track.features:
 				if absf(float(f.s) - sp.s) < 60.0:
 					print("STUCK feature ", f)
-		var mode_rev := OS.get_cmdline_user_args().has("--reverse")
+		var mode_rev := DevArgs.has("--reverse")
 		for k in int(_arg_float("--frames=", 240.0)):
 			sp.throttle = 0.0 if mode_rev else 1.0
 			sp.brake = 1.0 if mode_rev else 0.0
@@ -4916,7 +4934,7 @@ func _run_shot() -> void:
 		await get_tree().process_frame
 		frames += 1
 	print("SHOT fps_avg=%.1f frames=%d draws=%d objs=%d" % [frames / t, frames, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))])
-	if race and OS.get_cmdline_user_args().has("--kinds"):
+	if race and DevArgs.has("--kinds"):
 		var cnt := {}
 		for pl in race.stage.scenery.placements:
 			cnt[pl["kind"]] = cnt.get(pl["kind"], 0) + 1
@@ -4944,7 +4962,7 @@ func _run_shot() -> void:
 			pp = Vector3(cen.x, race.stage.track.elev[0], cen.y)
 			hgt = maxf(box.size.x, box.size.y) * 0.62 * float(_shot.get("zoom", 1.0))
 		oc.position = pp + Vector3(hgt * float(_shot.get("ox", 0.35)), hgt, hgt * float(_shot.get("oz", 0.35)))
-		if OS.get_cmdline_user_args().has("--aligned") and not _shot.has("overview"):
+		if DevArgs.has("--aligned") and not _shot.has("overview"):
 			# Straight down with the road's sideways direction as screen "up", so a lane lies left to right.
 			var ai := race.stage.track.index_at(race.player.s)
 			var an: Vector2 = race.stage.track.nrm[ai]
@@ -4955,13 +4973,13 @@ func _run_shot() -> void:
 			oc.look_at(pp)
 		oc.current = true
 		await get_tree().process_frame
-	if OS.get_cmdline_user_args().has("--party") and race and race.stage.rx_props:
+	if DevArgs.has("--party") and race and race.stage.rx_props:
 		race.stage.rx_props.celebrate()
 		await get_tree().create_timer(2.6).timeout
-	if OS.get_cmdline_user_args().has("--lights") and race and race.stage.rx_props:
+	if DevArgs.has("--lights") and race and race.stage.rx_props:
 		race.stage.rx_props.set_start_lights(4)
 		await get_tree().process_frame
-	if OS.get_cmdline_user_args().has("--heli") and race:
+	if DevArgs.has("--heli") and race:
 		var hc: Helicopter = race.stage.helicopter
 		hc._begin(race.player.s + 60.0)
 		for k in 20:
@@ -4973,7 +4991,7 @@ func _run_shot() -> void:
 		hcam.look_at(hc.global_position)
 		hcam.current = true
 		await get_tree().process_frame
-	if OS.get_cmdline_user_args().has("--conetest") and race and race.stage.rx_props:
+	if DevArgs.has("--conetest") and race and race.stage.rx_props:
 		var rp: RxProps = race.stage.rx_props
 		print("CONETEST cones=", rp.cones.size())
 		var cone: Dictionary = rp.cones[0]
@@ -4983,7 +5001,7 @@ func _run_shot() -> void:
 		var n0 := rp.knock_cones(race.player)
 		await get_tree().create_timer(0.8).timeout
 		print("CONETEST hit=", n0, " moved=", (cone.node as Node3D).position.distance_to(Vector3(cone.pos.x, cone.y, cone.pos.y)), " rest=", cone.rest)
-	if OS.get_cmdline_user_args().has("--atboard") and race and not race.stage.debug_board.is_empty():
+	if DevArgs.has("--atboard") and race and not race.stage.debug_board.is_empty():
 		var bc: Vector3 = race.stage.debug_board[0]
 		var bn: Vector3 = race.stage.debug_board[1]
 		var bcam := Camera3D.new()
@@ -4993,7 +5011,7 @@ func _run_shot() -> void:
 		bcam.look_at(bc)
 		bcam.current = true
 		await get_tree().process_frame
-	if OS.get_cmdline_user_args().has("--jokermap") and race:
+	if DevArgs.has("--jokermap") and race:
 		var jm := JokerMock.new()
 		jm.track = race.stage.track
 		jm.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -5002,14 +5020,14 @@ func _run_shot() -> void:
 		add_child(jl)
 		jl.add_child(jm)
 		await get_tree().process_frame
-	if OS.get_cmdline_user_args().has("--atarch") and race and not race.stage.arch_stations.is_empty():
+	if DevArgs.has("--atarch") and race and not race.stage.arch_stations.is_empty():
 		race.player.place_at(float(race.stage.arch_stations[0]) - 24.0, 0.0)
 		race.camera.snap()
 		await get_tree().process_frame
-	if OS.get_cmdline_user_args().has("--jokerinfo") and race:
+	if DevArgs.has("--jokerinfo") and race:
 		var jt: Dictionary = race.stage.track.joker
 		print("JOKERINFO s0=", jt.s0, " s1=", jt.s1, " len=", race.stage.track.length)
-	if OS.get_cmdline_user_args().has("--atchicane") and race:
+	if DevArgs.has("--atchicane") and race:
 		for f in race.stage.track.features:
 			if f["type"] == "chicane" and str(f.get("kind", "")) == "tyre":
 				print("TCHICANE s=", f["s"])
@@ -5018,12 +5036,12 @@ func _run_shot() -> void:
 				break
 		await get_tree().process_frame
 	if race:
-		for ia in OS.get_cmdline_user_args():
+		for ia in DevArgs.all():
 			if ia.begins_with("--introat="):
 				race._intro_t = float(ia.substr(10)) * Race.INTRO_LEN
 				race._intro_camera(0.0)
 				await get_tree().process_frame
-	if OS.get_cmdline_user_args().has("--lodstats") and race and race.stage.scenery:
+	if DevArgs.has("--lodstats") and race and race.stage.scenery:
 		var cnt := {}
 		for pl in race.stage.scenery.placements:
 			var kk := "%s|%d" % [pl["kind"], pl["var"]]
@@ -5040,7 +5058,7 @@ func _run_shot() -> void:
 			total += tris * int(cnt[kk])
 			print("LOD ", kk, " count=", cnt[kk], " tris_each=", tris, " total=", tris * int(cnt[kk]))
 		print("LOD total_placed_tris=", total)
-	if OS.get_cmdline_user_args().has("--perf") and race:
+	if DevArgs.has("--perf") and race:
 		await get_tree().create_timer(1.0).timeout
 		await RenderingServer.frame_post_draw
 		print("PERF draw_calls=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
@@ -5056,7 +5074,7 @@ func _run_shot() -> void:
 		print("LIGHTS level=", race.stage.headlight_level, " n=", race.player._lights.size())
 		for lt in race.player._lights:
 			print("  ", lt.get_class(), " vis=", lt.visible, " energy=", (lt as Light3D).light_energy, " in_tree=", lt.is_inside_tree(), " broken=", lt.get_meta("broken", false))
-	if OS.get_cmdline_user_args().has("--hero") and race:
+	if DevArgs.has("--hero") and race:
 		await _hero_setup()
 	if _shot.has("skyyaw") and race:
 		# Debug: look at the sky from the player's position (yaw 0 = along +Z, degrees).
@@ -5064,7 +5082,7 @@ func _run_shot() -> void:
 		sc.fov = 75
 		race.add_child(sc)
 		sc.global_position = race.player.global_position + Vector3(0, 3.0, 0)
-		if OS.get_cmdline_user_args().has("--rainbow") and race.stage:
+		if DevArgs.has("--rainbow") and race.stage:
 			race.stage.rainbow_force = 1.0
 			var Ls: Vector3 = race.stage.key_light.global_basis.z
 			_shot["skyyaw"] = rad_to_deg(atan2(-Ls.x, -Ls.z))
@@ -5076,31 +5094,31 @@ func _run_shot() -> void:
 		if _shot.has("skyt") and race.stage:
 			race.stage.update(float(_shot["skyt"]), race.player.global_position, 100.0, race.player.s, null)
 		await get_tree().process_frame
-	if OS.get_cmdline_user_args().has("--kinds") and race:
+	if DevArgs.has("--kinds") and race:
 		var kc := {}
 		for pl in race.stage.scenery.placements:
 			kc[pl["kind"]] = int(kc.get(pl["kind"], 0)) + 1
 		print("KINDS ", kc)
-	if OS.get_cmdline_user_args().has("--landing") and race:
+	if DevArgs.has("--landing") and race:
 		get_tree().create_timer(0.4).timeout.connect(func() -> void:
 			if is_instance_valid(race):
 				race._shockwave(race.player.global_position + race.player.fwd3() * 0.0, 1.0))
-	if OS.get_cmdline_user_args().has("--scuff") and race:
+	if DevArgs.has("--scuff") and race:
 		var rs2: Vector2 = race.player.right_axis()
 		for q in 4:
 			race.stage.add_scuff(race.player.pos + rs2 * 2.4 + race.player.fwd() * (q * 1.6 - 2.0), -rs2, 6.0 + q * 3.0, Color("#c8553d"), race.player.y)
-	if OS.get_cmdline_user_args().has("--stones") and race:
+	if DevArgs.has("--stones") and race:
 		var rs: Vector2 = race.player.right_axis()
 		race.stage.knock_stones(race.player.pos + rs * 2.5, -rs, 14.0, race.player.y)
 		for q in 80:
 			race.stage._stones_step(0.02)
-	if OS.get_cmdline_user_args().has("--tyres") and race and race.stage.rx_props:
+	if DevArgs.has("--tyres") and race and race.stage.rx_props:
 		var rr: Vector2 = race.player.right_axis()
 		race.stage.rx_props.knock_tyres(race.player.pos + rr * 3.0, -rr, 14.0, race.player.y)
 		await get_tree().create_timer(1.2).timeout
 		for tt in race.stage.rx_props.tyres:
 			print("TYRE pos=", (tt.node as Node3D).global_position, " rest=", tt.rest, " player=", race.player.global_position)
-	if OS.get_cmdline_user_args().has("--fw") and race and race.stage.rx_props:
+	if DevArgs.has("--fw") and race and race.stage.rx_props:
 		var pp3: Vector3 = race.player.global_position
 		for q in 3:
 			race.stage.rx_props._spawn_firework(pp3 + Vector3(40.0 + q * 6.0, 22.0 + q * 3.0, -14.0 + q * 14.0))
@@ -5115,7 +5133,7 @@ func _run_shot() -> void:
 		img.resize(tw, int(tw * 9.0 / 16.0), Image.INTERPOLATE_LANCZOS)
 	img.save_png(_shot["path"])
 	print("SHOT saved ", _shot["path"])
-	if OS.get_cmdline_user_args().has("--depthpass") and race:
+	if DevArgs.has("--depthpass") and race:
 		# Dev: a second capture of the same frame with linear depth, for offline rendering mock-ups.
 		Engine.time_scale = 0.0
 		post.visible = false
@@ -5168,7 +5186,7 @@ func _hero_setup() -> void:
 		race.add_child(fill)
 		fill.look_at_from_position(cam.global_position + Vector3(0, 3, 0), aim)
 	race.set_overlay_visible(false)
-	if OS.get_cmdline_user_args().has("--heroanchors"):
+	if DevArgs.has("--heroanchors"):
 		# Where the car's lamps and wheels land in the picture (for HeroFx's pixel-space layout): the 1920x1080 frame.
 		await get_tree().process_frame
 		var vs := Vector2(get_viewport().get_visible_rect().size)
@@ -5195,7 +5213,7 @@ func _hero_setup() -> void:
 	m.set_shader_parameter("bloom_px", 22.0 * float(DisplayServer.window_get_size().y) / 1080.0)
 	m.set_shader_parameter("bloom_cut", _arg_float("--herocut=", 0.85))
 	m.set_shader_parameter("vignette", 0.35)
-	if OS.get_cmdline_user_args().has("--herotitle"):
+	if DevArgs.has("--herotitle"):
 		var title := Label.new()
 		title.text = "Paper Rally"
 		title.add_theme_font_override("font", PaperTheme.font())
@@ -5215,14 +5233,14 @@ func _hero_setup() -> void:
 
 
 func _arg_str(prefix: String) -> String:
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with(prefix):
 			return a.substr(prefix.length())
 	return ""
 
 
 func _arg_float(prefix: String, fallback: float) -> float:
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with(prefix):
 			return float(a.substr(prefix.length()))
 	return fallback
@@ -5233,7 +5251,7 @@ func _arg_float(prefix: String, fallback: float) -> float:
 func _run_rxbump(list: Array) -> void:
 	Game.mode = Game.Mode.TIME_TRIAL
 	var only := ""
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with("--rxs="):
 			only = a.substr(6)
 	for si in list:
@@ -5288,7 +5306,7 @@ func _run_rxbump(list: Array) -> void:
 			var jl_line := ""
 			for k in mini(8, jf.size()):
 				jl_line += " [s=%.0f lat=%.1f bump=%+.2f]" % [jf[k][1], jf[k][2], jf[k][3]]
-			if OS.get_cmdline_user_args().has("--jokerprof"):
+			if DevArgs.has("--jokerprof"):
 				var prof := ""
 				var ps2 := 368.0
 				while ps2 < 392.0:
@@ -5305,7 +5323,7 @@ func _run_rxbump(list: Array) -> void:
 				print("JOKERBANK ", bprof)
 				print("JOKERFEAT ", str(tr.features.filter(func(f): return absf(float(f.get("s", -999.0)) - 377.0) < 40.0)), " stations=", str(tr.joker_chicane_stations()), " jk=", str([tr.joker.s0, tr.joker.s1]))
 			print("JOKERBUMP ", Catalog.stages()[si]["name"], " rms=%.3f n=%d" % [sqrt(sumsq / maxf(cnt, 1)), jf.size()], jl_line)
-		if OS.get_cmdline_user_args().has("--rxprof"):
+		if DevArgs.has("--rxprof"):
 			var s0 := _arg_float("--rxlo=", 140.0)
 			if s0 > tr.length - 20.0:
 				var seam := ""
@@ -5325,7 +5343,7 @@ func _run_rxbump(list: Array) -> void:
 			for lt in range(-9, 10):
 				line3 += " %d:%.2f" % [lt, _surf(tr, s0 + 10.0, float(lt))]
 			print("RXPROF across at s=", s0 + 10.0, line3, " half_w=", tr.road_half_width(s0 + 10.0))
-		if OS.get_cmdline_user_args().has("--rxfine"):
+		if DevArgs.has("--rxfine"):
 			for lat: float in [-3.0, 0.6, 3.0]:
 				var sharp := ""
 				var s2 := 4.0
@@ -5386,7 +5404,7 @@ func _run_rxcheck(list: Array) -> void:
 								wp = "s=%.0f lat=%.1f" % [s, lat]
 					lat += 2.0
 			s += 4.0
-		for a in OS.get_cmdline_user_args():
+		for a in DevArgs.all():
 			if a.begins_with("--rxs="):
 				var ss := float(a.substr(6))
 				var ii := tr.index_at(ss)
@@ -5395,7 +5413,7 @@ func _run_rxcheck(list: Array) -> void:
 					var q: Vector2 = tr.pts[ii] + tr.nrm[ii] * (tr.road_extent(ss) + off)
 					line += " +%.0f:%.1f" % [off, tr.terrain.height(q)]
 				print(line)
-		if OS.get_cmdline_user_args().has("--rxnodes"):
+		if DevArgs.has("--rxnodes"):
 			var stack: Array = [race.stage]
 			while not stack.is_empty():
 				var nd: Node = stack.pop_back()
@@ -5501,7 +5519,7 @@ func _run_rxcheck(list: Array) -> void:
 						worst_f = kk * far_edge
 						where_f = tr.dist[ji]
 			print("RXFOLD %s lane %.0f-%.0f (%.0f m) fold_samples=%d worst=%.2f at s=%.0f" % [Catalog.stages()[si].id, float(tr.joker.s0), float(tr.joker.s1), float(tr.joker.s1) - float(tr.joker.s0), folds, worst_f, where_f])
-		if not tr.joker.is_empty() and OS.get_cmdline_user_args().has("--rxband"):
+		if not tr.joker.is_empty() and DevArgs.has("--rxband"):
 			for sb in range(int(float(tr.joker.s0)) - 10, int(float(tr.joker.s1)) + 10, 8):
 				var bd := tr.joker_band(float(sb))
 				print("RXBAND %s s=%d hw=%.1f band=(%.1f,%.1f) on_road(lat=-8.2)=%s" % [Catalog.stages()[si].id, sb, tr.road_half_width(float(sb)), bd.x, bd.y, str(tr.on_road_at(float(sb), -8.2 * float(tr.joker.side) * -1.0))])
@@ -5511,7 +5529,7 @@ func _run_rxcheck(list: Array) -> void:
 			if absf(dh) > 0.3:
 				steps += " s=%.0f:%+.2f" % [tr.dist[sti], dh]
 		print("RXSTEP %s steps>0.3m/sample:%s" % [Catalog.stages()[si].id, steps])
-		for a in OS.get_cmdline_user_args():
+		for a in DevArgs.all():
 			if a.begins_with("--rxnear="):
 				var sn := float(a.substr(9))
 				var pn: Vector2 = tr.pts[tr.index_at(sn)]
@@ -5520,7 +5538,7 @@ func _run_rxcheck(list: Array) -> void:
 					if absf(tr.dist[oi] - sn) > 70.0 and tr.pts[oi].distance_to(pn) < 26.0:
 						out += " s=%.0f d=%.1f h=%.1f" % [tr.dist[oi], tr.pts[oi].distance_to(pn), tr.road_h_i(oi)]
 				print("RXNEAR2 %s s=%.0f h=%.1f width=%.1f others:%s" % [Catalog.stages()[si].id, sn, tr.road_h(sn), tr.road_half_width(sn) * 2.0, out])
-		for a in OS.get_cmdline_user_args():
+		for a in DevArgs.all():
 			if a.begins_with("--rxlat="):
 				var sl := float(a.substr(8))
 				var il := tr.index_at(sl)
@@ -5529,7 +5547,7 @@ func _run_rxcheck(list: Array) -> void:
 					var q: Vector2 = tr.pts[il] + tr.nrm[il] * float(latv)
 					line += " %d:%.1f(%.1f)" % [latv, tr.terrain.height(q), tr.surface_height(q, sl, float(latv))]
 				print(line)
-		if OS.get_cmdline_user_args().has("--rxgaps"):
+		if DevArgs.has("--rxgaps"):
 			for g in tr.joker_gaps():
 				var jb := tr.joker_band(float(g.s))
 				print("RXGAP %s s=%.0f gap_lat=%.1f band=(%.1f,%.1f)" % [Catalog.stages()[si].id, float(g.s), float(g.lat), jb.x, jb.y])
@@ -5637,8 +5655,8 @@ func _run_rxwall(list: Array) -> void:
 		var passed := 0
 		var s0 := _arg_float("--rxwall_s=", 30.0)
 		var one_only := false
-		for a in OS.get_cmdline_user_args():
-			if a.begins_with("--rxwall_s=") and not OS.get_cmdline_user_args().has("--rxwall_range"):
+		for a in DevArgs.all():
+			if a.begins_with("--rxwall_s=") and not DevArgs.has("--rxwall_range"):
 				one_only = true
 		var s_end := _arg_float("--rxwall_end=", tr.length - 30.0)
 		while s0 < s_end:

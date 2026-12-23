@@ -409,10 +409,10 @@ func _process(delta: float) -> void:
 	# Plants lean away from the player's car as it passes (read by paper.gdshader); not on Low, not in the attract loop.
 	if player != null and not attract and Settings.fx_level() >= 2:
 		player.push_beam_globals()
-	if player != null and not attract and Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--nopush"):
-		RenderingServer.global_shader_parameter_set("car_push", Vector4(player.position.x, player.position.z, clampf(player.speed() / 7.0, 0.0, 1.0), 60.0 if OS.get_cmdline_user_args().has("--pushtest") else 4.2))
+	if player != null and not attract and Settings.fx_level() >= 1 and not DevArgs.has("--nopush"):
+		RenderingServer.global_shader_parameter_set("car_push", Vector4(player.position.x, player.position.z, clampf(player.speed() / 7.0, 0.0, 1.0), 60.0 if DevArgs.has("--pushtest") else 4.2))
 		if OS.has_feature("android"):
-			stage.set_push(Vector4(player.position.x, player.position.z, clampf(player.speed() / 7.0, 0.0, 1.0), 60.0 if OS.get_cmdline_user_args().has("--pushtest") else 4.2))
+			stage.set_push(Vector4(player.position.x, player.position.z, clampf(player.speed() / 7.0, 0.0, 1.0), 60.0 if DevArgs.has("--pushtest") else 4.2))
 	if not attract:
 		_log_tick(dt)
 	_acc += dt
@@ -439,16 +439,17 @@ func _process(delta: float) -> void:
 				_update_circuit(c)
 				_update_joker(c)
 		_collide()
-		if state == State.RACING:
+		# The clock keeps running after the player finishes: rivals still on the road need their own, later times.
+		if state != State.COUNTDOWN:
 			race_time += FIXED
-			if not attract:
-				_update_recovery(FIXED)
+		if state == State.RACING and not attract:
+			_update_recovery(FIXED)
 		if _laps > 0:
 			_check_finish()
 	stage.refresh_snow_banks()
 	for c: Car in cars:
 		c.render_fraction = clampf(_acc / FIXED, 0.0, 1.0)
-	if sim_dt > 0.0 and OS.get_cmdline_user_args().has("--trace") and Engine.get_process_frames() % 10 == 0:
+	if sim_dt > 0.0 and DevArgs.has("--trace") and Engine.get_process_frames() % 10 == 0:
 		print("TRACE s=%.1f lat=%.2f v=%.1f y=%.2f air=%s steer=%.2f slip=%.2f h=%.2f" % [player.s, player.lat, player.v_long, player.y, player.airborne, player.steer, player.slip, player.h])
 	if skids:
 		skids.advance(dt)
@@ -960,7 +961,7 @@ func _update_joker(c: Car) -> void:
 	var travelled: float = c.pos.distance_to(st.get("pp", c.pos))
 	st["pp"] = c.pos
 	var band := tr.joker_band(c.s)
-	if OS.get_cmdline_user_args().has("--jokerdbg") and c == player and c.s > float(tr.joker.s0) - 20.0 and c.s < float(tr.joker.s1) + 20.0 and Engine.get_process_frames() % 20 == 0:
+	if DevArgs.has("--jokerdbg") and c == player and c.s > float(tr.joker.s0) - 20.0 and c.s < float(tr.joker.s1) + 20.0 and Engine.get_process_frames() % 20 == 0:
 		print("JD lap=%d s=%.1f lat=%.2f band=[%.2f,%.2f] adv=%.2f run=%.1f need=%.1f" % [c.lap, c.s, c.lat, band.x, band.y, advance, float(st.run), 0.5 * (float(tr.joker.s1) - float(tr.joker.s0))])
 	if not is_nan(band.x) and c.lat >= band.x and c.lat <= band.y and advance < 8.0 and travelled < 8.0:
 		st.run += maxf(advance, travelled)
@@ -1213,7 +1214,7 @@ func _collide() -> void:
 				if offset < 14.0 and (ref == "lane_out" or (ref == "road" and str(bar.kind) != "island")):
 					pen = ext + offset
 					pull_in = true
-			if pen > 4.0 and OS.get_cmdline_user_args().has("--rxwall"):
+			if pen > 4.0 and DevArgs.has("--rxwall"):
 				print("  BIGPEN pen=%.1f ext=%.2f offset=%.2f lat=%.2f wall=%.2f ref=%s s=%.1f" % [pen, ext, offset, c.lat, wall, str(bar.get("ref", "")), c.s])
 			if pen > 0.0:
 				# wn points inward when the car is beyond the wall: an outer wall pulls it back in, an island wall
@@ -1223,7 +1224,7 @@ func _collide() -> void:
 				var cp := _corner_support(c, -push)
 				var v_before := c.vel.length()
 				var hit := _apply_contact(c, push, cp, Vector2.ZERO, null)
-				if OS.get_cmdline_user_args().has("--rxgrind") and v_before - c.vel.length() > 0.4:
+				if DevArgs.has("--rxgrind") and v_before - c.vel.length() > 0.4:
 					print("  WALLHIT v %.1f -> %.1f vn=%.2f pen=%.2f ext=%.2f wall=%.2f lat=%.2f" % [v_before, c.vel.length(), hit, pen, ext, wall, c.lat])
 				c.vel *= 1.0 - 0.012 * clampf(hit / 6.0, 0.0, 1.0)   # only real impacts cost speed; scraping along does not
 				_touched[c] = true
@@ -1290,7 +1291,7 @@ func _collide() -> void:
 func _on_impact(c: Car, strength: float, at: Vector2 = Vector2.INF, paper := false, normal := Vector2.ZERO) -> void:
 	if strength < 1.5:
 		return
-	if OS.get_cmdline_user_args().has("--rxdebug") and c == player:
+	if DevArgs.has("--rxdebug") and c == player:
 		var near := ""
 		for o in stage.scenery.props_near(c.pos):
 			near += " %s@%.1f,%.1f r=%.1f" % [str(o[5]) if o.size() > 5 else "?", Vector2(o[0], o[1]).distance_to(c.pos), o[2], float(o[2])]
@@ -1684,7 +1685,7 @@ func _update_hud() -> void:
 	if mode != Game.Mode.TIME_TRIAL:
 		var pos := _positions().find(player) + 1
 		var lap := mini(int(_circuit_progress[player].completed) + 1, _laps) if _laps > 0 else 0
-		var lap_text := "  Â·  Lap %d/%d" % [lap, _laps] if _laps > 0 else ""
+		var lap_text := "  ·  Lap %d/%d" % [lap, _laps] if _laps > 0 else ""
 		hud.set_position_text("P%d/%d%s" % [pos, cars.size(), lap_text])
 	hud.set_joker(not tr.joker.is_empty() and not attract and not _tt_circuit(), player.joker_taken, player.lap + 1 >= _laps)
 	stage.set_lap_wear(player.lap + 1)
@@ -1695,7 +1696,7 @@ func _update_hud() -> void:
 	if lost and touch.visible:
 		hud.show_hint("")
 	elif lost:
-		hud.show_hint("Return to track in %ds  Â·  Y / R to reset now" % seconds)
+		hud.show_hint("Return to track in %ds  ·  Y / R to reset now" % seconds)
 	elif wrong:
 		hud.show_hint("WRONG WAY")
 	else:

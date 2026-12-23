@@ -83,8 +83,13 @@ func _process(delta: float) -> void:
 
 ## Hidden first-launch benchmark: measure the attract demo at High, then Medium, and keep the best preset that
 ## holds the frame-rate target. Runs once (the result is saved).
-func run_self_check() -> void:
+## `still_idle` answers false once the player has left the title screen: loading a stage would spoil the measurement and a
+## preset picked in Settings must win, so the check gives up and tries again next launch.
+func run_self_check(still_idle: Callable) -> void:
 	if bool(Settings.g("benchmarked")) or DisplayServer.get_name() == "headless":
+		return
+	if str(Settings.g("preset")) != "medium":
+		Settings.set_value("benchmarked", true)   # not the shipped preset any more: the player has chosen
 		return
 	_bench_running = true
 	var old_fps := Engine.max_fps
@@ -101,6 +106,9 @@ func run_self_check() -> void:
 		var t_end := Time.get_ticks_msec() + 4500
 		while Time.get_ticks_msec() < t_end:
 			await get_tree().process_frame
+			if not still_idle.call():
+				_abandon_self_check(preset)
+				return
 			samples.append(Time.get_ticks_usec())
 		var times: Array = []
 		for i in range(1, samples.size()):
@@ -119,6 +127,14 @@ func run_self_check() -> void:
 	Settings.set_value("benchmarked", true)
 	Engine.max_fps = old_fps
 	Settings.apply()
+	_bench_running = false
+
+
+func _abandon_self_check(testing: String) -> void:
+	if str(Settings.g("preset")) == testing:
+		Settings.apply_preset("medium")   # untouched by the player: back to the shipped preset
+	else:
+		Settings.apply()
 	_bench_running = false
 
 

@@ -2181,7 +2181,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var digital := style.begins_with("concept_") or style in ["groups", "wrc", "rally1", "rally2"]
 	var gear_readout: Label3D
 	var speed_readout: Label3D
-	# Low roof prototypes need a smaller instrument pack to clear the sightline at 58Â°.
+	# Low roof prototypes need a smaller instrument pack to clear the sightline at 58°.
 	var dial_scale := clampf((cab_h - 0.42) * 1.8 + 0.66, 0.66, 1.0)
 	if style == "groups":
 		dial_scale *= 0.86

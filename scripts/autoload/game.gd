@@ -83,7 +83,7 @@ func make_entrants(count: int) -> Array:
 ## the slower the car is than its class average, the more its AI driver commits (clamped -6% / +12%).
 ## Mixed-class grids are deliberately left unbalanced.
 func class_balance(car_i: int) -> float:
-	if OS.get_cmdline_user_args().has("--nobalance"):
+	if DevArgs.has("--nobalance"):
 		return 1.0
 	var mean := Catalog.class_pace(Catalog.car_class(car_i))
 	return clampf(pow(Catalog.pace_time(car_i) / mean, 1.5), 0.94, 1.12)
@@ -196,7 +196,9 @@ func save() -> void:
 	cf.set_value("progress", "cups", cups)
 	cf.set_value("progress", "car_index", car_index)
 	cf.set_value("progress", "livery", livery)
-	cf.save(SAVE_PATH)
+	# Write a copy and swap it in: an app killed half way through a write must not lose every record and cup.
+	if cf.save(SAVE_PATH + ".new") == OK:
+		DirAccess.rename_absolute(SAVE_PATH + ".new", SAVE_PATH)
 
 
 func _load() -> void:

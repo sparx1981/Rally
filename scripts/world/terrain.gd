@@ -544,7 +544,7 @@ func conform_to_road(track: Track, hold := 0.0, ceiling := INF) -> void:
 	for k in total:
 		min_h = minf(min_h, h[k])
 		max_h = maxf(max_h, h[k])
-	if OS.get_cmdline_user_args().has("--rxlat=540"):
+	if DevArgs.has("--rxlat=540"):
 		var i5 := track.index_at(540.0)
 		for latv in [0.0, 4.0, 6.0]:
 			var q5: Vector2 = track.pts[i5] + track.nrm[i5] * latv

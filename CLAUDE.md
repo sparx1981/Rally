@@ -34,6 +34,8 @@ Read only the part of a big file you need (search first, then read a line range)
 - After any script change run `godot --headless --import` and make sure there is no `SCRIPT ERROR` / `Parse Error`.
 - Comments explain *why* in plain words. No dead code: delete it rather than comment it out.
 - New per-frame work must be cheap: no allocations or tree searches in `_process`; throttle with a timer when possible.
+- Read developer command-line switches through `DevArgs` (never `OS.get_cmdline_user_args()` in `scripts/`): it ignores them in
+  release builds, because some unlock everything, and is cheap enough to ask every frame.
 - Settings must be listed in `Settings` defaults or they will not load. Test-only switches are named for what they
   turn off and default to the shipped behaviour.
 - Never revert someone else's change (another assistant also edits this repo). Rebase on `origin/main` before pushing.

@@ -116,7 +116,7 @@ func _ready() -> void:
 	_next.custom_minimum_size.x = 170
 	_next.pressed.connect(_advance)
 	foot.add_child(_next)
-	for a in OS.get_cmdline_user_args():
+	for a in DevArgs.all():
 		if a.begins_with("--jstep="):
 			_t = float(STEPS[clampi(int(a.substr(8)), 0, STEPS.size() - 1)]["t"]) + 0.01
 	_set_step(_step_index())

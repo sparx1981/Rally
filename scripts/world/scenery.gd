@@ -505,7 +505,7 @@ func _place_gates(rng: RandomNumberGenerator) -> void:
 
 func _place_signage(rng: RandomNumberGenerator) -> void:
 	var w := track.width
-	if OS.get_cmdline_user_args().has("--boardtest"):
+	if DevArgs.has("--boardtest"):
 		# Dev: a row of every banner and billboard variant right beside the start, to inspect sponsor art.
 		for v in 6:
 			var jb := track.index_at(track.start_s + 14.0 + v * 9.0)

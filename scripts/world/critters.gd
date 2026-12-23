@@ -58,7 +58,7 @@ func setup(race: Node, mat: Material) -> void:
 		_snow_mesh = _build_snowman()
 	while _group_flags.size() < _events.size():
 		_group_flags.append(false)
-	if OS.get_cmdline_user_args().has("--critters"):       # dev preview: fire one event straight away
+	if DevArgs.has("--critters"):       # dev preview: fire one event straight away
 		_dev = true
 		_events = []
 

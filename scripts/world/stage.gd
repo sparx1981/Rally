@@ -85,7 +85,7 @@ var _road_ssr_defs := ""
 func _road_shader() -> Shader:
 	var rainy: bool = wx["kind"] == "rain" or bool(Settings.g("weather_turns"))
 	# A screen-reading road is absent from the opaque color/depth copies used by Depth effects.
-	var ssr: bool = str(Settings.g("preset")) == "ultra" and rainy and DepthFx.wanted() == 0 and not DepthFx.ink_wanted() and not OS.get_cmdline_user_args().has("--nossr")
+	var ssr: bool = str(Settings.g("preset")) == "ultra" and rainy and DepthFx.wanted() == 0 and not DepthFx.ink_wanted() and not DevArgs.has("--nossr")
 	var defs := ("#define SSR\n" if ssr else "") + "#define VERGE_BLEND\n"
 	if _road_ssr_shader == null or _road_ssr_defs != defs:
 		_road_ssr_shader = Shader.new()
@@ -376,7 +376,7 @@ func apply_settings() -> void:
 		m.set_shader_parameter("fibre_amount", 0.09 if detail else 0.0)
 	# Noise-blended variation (rotated second grain, tone patches): off on Low.
 	for m in [ground_mat, road_mat]:
-		m.set_shader_parameter("variation", 1.0 if Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--novar") else 0.0)
+		m.set_shader_parameter("variation", 1.0 if Settings.fx_level() >= 1 and not DevArgs.has("--novar") else 0.0)
 	road_mat.set_shader_parameter("rings", 1.0 if str(Settings.g("preset")) == "ultra" else 0.0)   # raindrop rings on puddles
 	var sh := int(Settings.g("shadows"))
 	_sync_key_shadow()
@@ -677,7 +677,7 @@ static func configure_local_light(lamp: Light3D) -> void:
 	lamp.distance_fade_begin = 70.
 	lamp.distance_fade_length = 18.
 	lamp.distance_fade_shadow = 22.
-	lamp.shadow_enabled = int(Settings.g("shadows")) >= 2 and not OS.has_feature("android") and not OS.get_cmdline_user_args().has("--phonelike") and not Settings.no_shadow_lights()
+	lamp.shadow_enabled = int(Settings.g("shadows")) >= 2 and not OS.has_feature("android") and not DevArgs.has("--phonelike") and not Settings.no_shadow_lights()
 	lamp.shadow_opacity = .68
 
 
@@ -708,7 +708,7 @@ func _update_wet_reflections(focus: Vector3) -> void:
 			if pts.size() == 8:
 				pts.resize(7)
 			pts.insert(slot, h)
-	if OS.get_cmdline_user_args().has("--lamptest"):   # dev: eight invented lamps around the car, to see the wet-road streaks
+	if DevArgs.has("--lamptest"):   # dev: eight invented lamps around the car, to see the wet-road streaks
 		pts.clear()
 		for k in 8:
 			var ang := float(k) * 0.785 + 0.3
@@ -857,7 +857,7 @@ func _uses_tarmac_base() -> bool:
 func _apply_road_relief(on: float) -> void:
 	var tar: bool = _uses_tarmac_base()
 	var rtex := "res://assets/textures/subcraft_fine_tarmac.png" if tar else "res://assets/textures/relief_gravel.png"
-	var have := on > 0.0 and ResourceLoader.exists(rtex) and not OS.get_cmdline_user_args().has("--norelieftex")
+	var have := on > 0.0 and ResourceLoader.exists(rtex) and not DevArgs.has("--norelieftex")
 	if have:
 		road_mat.set_shader_parameter("relief_tex", load(rtex))
 	var mud_tex := "res://assets/textures/relief_mud.png"
@@ -874,7 +874,7 @@ func _apply_road_relief(on: float) -> void:
 	road_mat.set_shader_parameter("relief_k", road_strength if have else 0.0)
 	road_mat.set_shader_parameter("parallax", 1.0 if Settings.fx_level() >= 2 else 0.0)
 	var ground_tex := "res://assets/textures/relief_sand.png" if str(def.get("loc_id", "")) in ["canyon", "arena"] or str(def.get("id", "")).begins_with("sandstone") else "res://assets/textures/relief_dirt.png"
-	var ghave := on > 0.0 and ResourceLoader.exists(ground_tex) and not OS.get_cmdline_user_args().has("--norelieftex")
+	var ghave := on > 0.0 and ResourceLoader.exists(ground_tex) and not DevArgs.has("--norelieftex")
 	if ghave:
 		ground_mat.set_shader_parameter("relief_tex", load(ground_tex))
 	ground_mat.set_shader_parameter("relief_k", 0.35 if ghave else 0.0)
@@ -889,7 +889,7 @@ func _apply_road_relief(on: float) -> void:
 			ptex = "relief_sand"
 			pstrength = 0.3
 		pm.set_shader_parameter("mud_parallax", 1.0 if pk == 1 and Settings.fx_level() >= 2 else 0.0)
-		if on > 0.0 and ptex != "" and not OS.get_cmdline_user_args().has("--norelieftex") and ResourceLoader.exists("res://assets/textures/%s.png" % ptex):
+		if on > 0.0 and ptex != "" and not DevArgs.has("--norelieftex") and ResourceLoader.exists("res://assets/textures/%s.png" % ptex):
 			pm.set_shader_parameter("relief_tex", load("res://assets/textures/%s.png" % ptex))
 			pm.set_shader_parameter("relief_k", pstrength)
 		else:
@@ -908,7 +908,7 @@ func _apply_relief() -> void:
 		var wl := PaperKit.lin(Color(def["pal"]["wall"]))
 		paper_mat.set_shader_parameter("wall_lin", Vector3(wl.r, wl.g, wl.b))
 	# Baked surface prints (tools/blender/make_textures.py), on from Medium effects up.
-	var surf_on := 1.0 if Settings.fx_level() >= 1 and not OS.get_cmdline_user_args().has("--nosurf") else 0.0
+	var surf_on := 1.0 if Settings.fx_level() >= 1 and not DevArgs.has("--nosurf") else 0.0
 	if surf_on > 0.0 and ResourceLoader.exists("res://assets/textures/surf_road.png"):
 		road_mat.set_shader_parameter("surf_tex", load("res://assets/textures/surf_road.png"))
 		road_mat.set_shader_parameter("decal_tex", load("res://assets/textures/fx_roaddecals.png"))
@@ -2512,7 +2512,7 @@ func _make_hazards() -> void:
 						post.position = Vector3(q.x, track.elev[j] - 0.6 + (h + 0.6) * 0.5, q.y)
 						add_child(post)
 	for pt in track.patches:
-		if pt.get("rx", false) or OS.get_cmdline_user_args().has("--nopatch"):
+		if pt.get("rx", false) or DevArgs.has("--nopatch"):
 			continue   # rallycross sectors are drawn by _make_rx_surfaces
 		var b := PaperKit.Builder.new(rng.randi())
 		var len_s: float = float(pt["s1"]) - float(pt["s0"])

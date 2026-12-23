@@ -25,9 +25,10 @@ All other cars, all other locations, Classic / Long / Marathon lengths, reverse 
   were not reachable; rebuild the same way if the plugin is ever updated.
 - The export uses the Gradle build (`gradle_build/use_gradle_build=true`). `tools/setup_android_build.sh` installs the template
   (not kept in git, about 200 MB) and patches it: Android Gradle Plugin 8.13.2, Gradle 8.14.3, Kotlin 2.2.21, compileSdk 36,
-  target API 35, JDK 21 allowed. min SDK is 24, target 35 (Play requires a recent target).
+  target API 36, JDK 21 allowed. min SDK is 24, target 36 (Play requires a recent target). It also sets
+  `enableOnBackInvokedCallback="false"`: apps that target Android 16 otherwise lose the Back call Godot 4.4 listens for.
 - `Unlock` (autoload) owns the purchase: product id `paper_rally_full_game`, local price from Play, restore on every start
-  (Play reports owned products), acknowledges the purchase (otherwise Play refunds after 3 days), pending payments grant nothing,
+  (Play reports owned products) and on every return to the app (cleared payments, promo codes), acknowledges the purchase (otherwise Play refunds after 3 days), pending payments grant nothing,
   and a refund removes a bought unlock the next time the game starts online. The debug-menu "Test unlock" is kept separate
   (`source = debug`) and is never removed by Play.
 - Purchases only work in a build installed from Google Play (internal testing counts). A sideloaded test APK shows

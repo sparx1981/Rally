@@ -19,4 +19,8 @@ sed -i "s/androidGradlePlugin: '[0-9.]*'/androidGradlePlugin: '8.13.2'/; s/compi
 # The template insists on JDK 17; a newer JDK builds the same Java 17 code, so the check is switched off.
 sed -i 's/if (JavaVersion.current() != versions.javaVersion) {/if (false) {/' android/build/build.gradle
 sed -i 's/gradle-8.2-bin.zip/gradle-8.14.3-bin.zip/' android/build/gradle/wrapper/gradle-wrapper.properties
+# Apps that target Android 16 no longer get the old Back call Godot 4.4 listens for, so Back would close the game instead of
+# pausing it or going up a menu. This switches the old behaviour back on.
+sed -i 's/android:appCategory="game"/android:appCategory="game"\n        android:enableOnBackInvokedCallback="false"/' android/build/AndroidManifest.xml
+grep -q enableOnBackInvokedCallback android/build/AndroidManifest.xml || { echo "Could not patch the Back setting"; exit 1; }
 echo "Installed the Android build template ($GODOT_VERSION)"
