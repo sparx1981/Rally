@@ -3085,7 +3085,6 @@ func _series_select() -> void:
 	carousel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	carousel.custom_minimum_size.y = 370
 	carousel.big = Vector2(350, 350)
-	carousel.small = Vector2(230, 270)
 	holder.add_child(carousel)
 	var nxt := _arrow_button(">", "R")
 	holder.add_child(nxt)

@@ -288,7 +288,7 @@ class Card:
 				badge.offset_top = 22
 				badge.rotation = deg_to_rad(-2.0)
 				badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				frame.add_child(badge)
+				mark.add_child(badge)   # not on the frame itself, which would stretch it right across the picture
 			if str(o.get("best", "")) != "":
 				var best := Label.new()
 				best.text = str(o.best)
@@ -387,21 +387,33 @@ class TapedCorners:
 		PaperCraft.tape(self, Vector2(size.x - 10, 8), 0.6, 56.0, 20.0)
 
 
-## Cards that slide past a centre point; the focused one is large. Left/right (and the shoulder
-## buttons) move through them, tapping a side card brings it to the centre.
+## Cards that slide past a centre point; the middle one is large. The row follows the finger, a flick carries it on past
+## several cards, and it always settles with one card in the middle. Left/right (and the shoulder buttons) move through
+## them, and tapping a side card brings it to the centre.
 class Carousel:
 	extends Control
 	signal chosen(index: int)
 	signal moved(index: int)
+	const DEADZONE := 14.0        # how far a finger may wander before a tap becomes a swipe
+	const GLIDE := 0.3            # seconds of travel a flick carries on for
+	const FLICK := 0.9            # cards a second: anything quicker always reaches the next card
+	const SPRING := 11.0          # how briskly the row settles
+	const SIDE := 0.72            # size of the side cards next to the middle one
+	const STEP_IN := 0.83         # middle card to the first side card, in card widths
+	const STEP_OUT := 0.68        # each side card to the next
 	var cards: Array[Card] = []
 	var selected := 0
-	var _pos := 0.0
-	var _target := 0.0
 	var big := Vector2(340, 330)
-	var small := Vector2(220, 250)
+	var _pos := 0.0               # which card is in the middle; between two whole numbers while the row is moving
+	var _target := 0.0
+	var _speed := 0.0             # cards a second
+	var _touching := false
+	var _dragging := false
+	var _was_swipe := false       # the press now ending was a swipe, so the card under the finger must not open
 	var _press_x := 0.0
-	var _tracking := false
-	var _block_taps_until := 0
+	var _grab := 0.0
+	var _track: Array[Vector2] = []   # the last few finger readings: time in seconds, x
+	var _laid := Vector3(INF, 0, 0)   # what the cards were last laid out for
 
 	func setup(items: Array, start: int) -> void:
 		clip_contents = true
@@ -409,6 +421,9 @@ class Carousel:
 			var c := Card.new().setup(items[i])
 			c.carousel = self
 			c.index = i
+			c.size = big
+			c.pivot_offset = big * 0.5
+			c.position = -big * 0.5
 			c.pressed.connect(_on_card_pressed.bind(i))
 			c.focus_entered.connect(_on_card_focus.bind(i))
 			var plane := Node2D.new()
@@ -422,14 +437,15 @@ class Carousel:
 
 	func _on_card_focus(i: int) -> void:
 		selected = i
-		_target += _wrap(float(i) - _target)
+		if not _dragging:
+			_target += _wrap(float(i) - _target)
 		moved.emit(i)
 
 	func _on_card_pressed(i: int) -> void:
-		if Time.get_ticks_msec() < _block_taps_until:
-			return   # the finger swiped across this card: it was a swipe, not a tap
+		if _was_swipe:
+			return
 		if i != selected:
-			cards[i].grab_focus()   # a tap on a side card brings it forward first
+			select(i)   # a tap on a side card brings it forward first
 		else:
 			chosen.emit(i)
 
@@ -439,27 +455,90 @@ class Carousel:
 		return fposmod(d + n * 0.5, n) - n * 0.5
 
 	func select(i: int) -> void:
-		i = posmod(i, cards.size())
-		cards[i].grab_focus()
+		var c := cards[posmod(i, cards.size())]
+		c.focus_mode = Control.FOCUS_ALL
+		c.grab_focus()
 
 	func _process(delta: float) -> void:
-		_pos = lerpf(_pos, _target, clampf(delta * 11.0, 0.0, 1.0))
-		_layout()
+		if not _touching:
+			# A critically damped spring: it takes over at the finger's own speed and never overshoots or depends on the frame rate.
+			var off := _pos - _target
+			if absf(off) < 0.001 and absf(_speed) < 0.01:
+				_pos = _target
+				_speed = 0.0
+			else:
+				var pull := _speed + SPRING * off
+				var fade := exp(-SPRING * delta)
+				_pos = _target + (off + pull * delta) * fade
+				_speed = (_speed - SPRING * pull * delta) * fade
+		if _laid != Vector3(_pos, size.x, size.y):
+			_layout()
 
 	## Swipes are read at viewport level so they work wherever the finger lands, including on top of a card
 	## (cards are buttons and swallow the press before the carousel itself would see it).
 	func _input(event: InputEvent) -> void:
-		if not is_visible_in_tree():
+		if not is_visible_in_tree() or cards.is_empty():
 			return
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed:
-				_tracking = get_global_rect().has_point(event.position)
-				_press_x = event.position.x
-			elif _tracking:
-				_tracking = false
-				if absf(event.position.x - _press_x) > 60.0:
-					_block_taps_until = Time.get_ticks_msec() + 300
-					select(selected + (1 if event.position.x < _press_x else -1))
+		if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			var press := event as InputEventMouseButton
+			if press.pressed:
+				if get_global_rect().has_point(press.position):
+					_take_hold(press.position.x)
+			elif _touching:
+				_let_go(press.position.x)
+		elif event is InputEventMouseMotion and _touching:
+			_drag((event as InputEventMouseMotion).position.x)
+
+	func _take_hold(x: float) -> void:
+		_touching = true
+		_dragging = false
+		_was_swipe = absf(_speed) > 1.0   # a touch that catches a moving row only stops it
+		_press_x = x
+		_grab = _pos
+		_speed = 0.0
+		_track.assign([Vector2(Time.get_ticks_msec() / 1000.0, x)])
+		# A button takes the focus the moment it is touched, which would send the row off before the finger has moved.
+		for i in cards.size():
+			if i != selected:
+				cards[i].focus_mode = Control.FOCUS_NONE
+
+	func _drag(x: float) -> void:
+		var now := Time.get_ticks_msec() / 1000.0
+		if not _dragging:
+			if absf(x - _press_x) < DEADZONE:
+				return
+			_dragging = true
+			_was_swipe = true
+			_press_x = x   # start from here, so the row does not jump by the dead zone
+			_grab = _pos
+			_track.clear()
+		_track.append(Vector2(now, x))
+		while _track.size() > 2 and now - _track[0].x > 0.1:
+			_track.pop_front()
+		_pos = _grab + (_press_x - x) / (big.x * STEP_IN)
+		var near := posmod(roundi(_pos), cards.size())
+		if near != selected:
+			select(near)
+
+	func _let_go(x: float) -> void:
+		if _dragging:
+			_drag(x)
+			var span := Time.get_ticks_msec() / 1000.0 - _track[0].x
+			if span > 0.008:
+				_speed = clampf((_track[0].y - x) / (span * big.x * STEP_IN), -22.0, 22.0)
+			var land := roundi(_pos + _speed * GLIDE)
+			var home := roundi(_grab)
+			if absf(_speed) > FLICK and land == home:
+				land += int(signf(_speed))
+			_target = float(land)
+		else:
+			_target = roundf(_grab)
+		_touching = false
+		_dragging = false
+		for c in cards:
+			c.focus_mode = Control.FOCUS_ALL
+		select(roundi(_target))
+		set_deferred("_was_swipe", false)   # the card's own "pressed" arrives straight after this, in the same event
 
 	func _unhandled_input(event: InputEvent) -> void:
 		if not is_visible_in_tree():
@@ -472,29 +551,23 @@ class Carousel:
 				select(selected + 1)
 				get_viewport().set_input_as_handled()
 
+	## The cards are drawn once at full size and only moved and scaled, so nothing is re-cut or re-lettered while the row slides.
 	func _layout() -> void:
-		var cx := size.x * 0.5
-		var cy := size.y * 0.5
+		_laid = Vector3(_pos, size.x, size.y)
+		var middle := size * 0.5
 		for i in cards.size():
 			var d := _wrap(float(i) - _pos)
 			var t := clampf(1.0 - absf(d), 0.0, 1.0)
-			var sz := small.lerp(big, t)
-			var dist := absf(d) * 266.0 if absf(d) <= 1.0 else 266.0 + (absf(d) - 1.0) * 216.0
-			var c := cards[i]
-			c.size = sz
-			c.pivot_offset = sz * 0.5
-			# Outer cards turn inward. Compress their face and slope the top edge
-			# toward the centre while keeping their vertical edges upright.
+			var reach := big.x * (absf(d) * STEP_IN if absf(d) <= 1.0 else STEP_IN + (absf(d) - 1.0) * STEP_OUT)
+			var plane := cards[i].get_parent() as Node2D
+			# Outer cards turn inward: their face narrows and its top edge slopes toward the centre while the sides stay upright.
 			var turn := clampf(d, -1.8, 1.8)
-			var face_width := 1.0 - minf(absf(turn) * 0.085, 0.16)
-			var center := Vector2(cx + signf(d) * dist, cy + (1.0 - t) * 10.0)
-			var plane := c.get_parent() as Node2D
-			plane.transform = Transform2D(Vector2(face_width, -0.035 * turn), Vector2.DOWN, center)
+			var grow := lerpf(SIDE, 1.0, t)
+			var face := 1.0 - minf(absf(turn) * 0.085, 0.16)
+			plane.transform = Transform2D(Vector2(face, -0.035 * turn) * grow, Vector2.DOWN * grow,
+				middle + Vector2(signf(d) * reach, (1.0 - t) * 10.0))
 			plane.z_index = 2 if t > 0.5 else 0
-			c.position = -sz * 0.5
-			c.base_alpha = lerpf(0.82, 1.0, t)
-			if c.tear and is_instance_valid(c.tear):
-				c.tear.position = Vector2(sz.x - c.tear.size.x - 6, sz.y - 22)
+			cards[i].base_alpha = lerpf(0.82, 1.0, t)
 
 
 ## A row of page dots under a carousel.
