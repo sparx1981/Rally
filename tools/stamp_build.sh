@@ -7,3 +7,9 @@ cat build_id.txt
 VER=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)
 IFS=. read -r V1 V2 V3 <<< "$VER"
 sed -i "s/^version\/code=.*/version\/code=$((V1 * 1000000 + V2 * 1000 + V3))/; s/^version\/name=.*/version\/name=\"$VER\"/" export_presets.cfg
+# The class that shakes a hand-held controller (tools/pad_motor) goes into the Android project afresh each time, so no build is without it.
+if [ -d android/build ]; then
+	rm -rf android/build/src/com/paperrally
+	cp -r tools/pad_motor/com/paperrally android/build/src/com/
+fi
+grep -q 'custom_features="pad_motor"' export_presets.cfg || { echo "export_presets.cfg has lost the pad_motor feature"; exit 1; }

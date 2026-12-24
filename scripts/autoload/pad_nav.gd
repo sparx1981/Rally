@@ -32,7 +32,7 @@ func _read() -> Vector2i:
 	var dy := 0
 	var ax := 0.0
 	var ay := 0.0
-	for d in Input.get_connected_joypads():
+	for d in Haptics.pad.devices():
 		dx += int(Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_RIGHT)) - int(Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_LEFT))
 		dy += int(Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_DOWN)) - int(Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_UP))
 		var x := Input.get_joy_axis(d, JOY_AXIS_LEFT_X)

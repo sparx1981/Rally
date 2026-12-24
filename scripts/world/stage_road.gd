@@ -513,14 +513,28 @@ func _make_joker_lane() -> void:
 		stage.add_child(mi)
 
 
+var _kerb_spans := PackedVector2Array()   # where the kerbs run, metres along the lap
+
+
+## Is a wheel of this car on a rumble strip?
+func on_kerb(car: Car) -> bool:
+	for span in _kerb_spans:
+		if car.s > span.x and car.s < span.y:
+			var in_from_edge := stage.track.road_half_width(car.s) - (absf(car.lat) + car.half_wid - 0.15)
+			return in_from_edge < 1.15 and in_from_edge > -1.4
+	return false
+
+
 ## Rumble strips on the inside of the marked corners: raised, domed red and white blocks with their own
 ## end faces and a darker edge, standing proud of the tarmac like real rumble kerbs.
 func _make_kerbs() -> void:
+	_kerb_spans.clear()
 	var b := PaperKit.Builder.new(33)
 	var made := false
 	for range_f: Array in stage.def.rx.get("kerbs", []):
 		var s0 := float(range_f[0]) * stage.track.length
 		var s1 := float(range_f[1]) * stage.track.length
+		_kerb_spans.append(Vector2(s0, s1))
 		var k := s0
 		var n := 0
 		while k < s1:

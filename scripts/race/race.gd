@@ -127,6 +127,7 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 		car.landed.connect(func(v): _on_landed(car, v))
 		if car.is_player and not attract:
 			car.compressed.connect(Sfx.suspension)
+			car.compressed.connect(func(v): Haptics.impulse(v * 0.8, 0.07))
 		car.splashed.connect(func(v): _on_splashed(car, v))
 		if car.is_player:
 			player = car
@@ -1303,6 +1304,7 @@ func _on_impact(c: Car, strength: float, at: Vector2 = Vector2.INF, paper := fal
 
 var _cheered := {}
 var _pass_prev := {}
+var _road_feel := RoadFeel.new()
 var _celebrated := false
 var _tyre_cool := {}   # car -> seconds before it can knock more tyres off a wall
 var _wall_time := {}   # car -> seconds pinned against a wall at low speed
@@ -1407,18 +1409,9 @@ func _feedback(dt: float) -> void:
 	var p := player
 	var sp := absf(p.v_long)
 	var sf := clampf(sp / 25.0, 0.0, 1.0)
-	var weak := 0.0
-	var strong := 0.0
 	var kind := stage.kind()
-	if p.on_road:
-		weak = sf * (0.12 if kind == "dry" else (0.08 if kind == "rain" else 0.05))
-	else:
-		weak = 0.2 + sf * 0.25
-		strong = sf * 0.45
-	strong = maxf(strong, p.slip * sf * 0.6)
-	if p.handbrake > 0.0 and sp > 5.0:
-		strong = maxf(strong, 0.3)
-	Haptics.rumble(weak, strong)
+	_road_feel.update(p, stage, dt)
+	Haptics.rumble(_road_feel.light, _road_feel.heavy)
 	Sfx.set_engine(p.acoustic_rpm, p.throttle if not p.frozen or state == State.COUNTDOWN else 0.0,
 		_last_view == ChaseCamera.COCKPIT, _voice != null and _voice.playing, p.speed())
 	var surf := "cobble" if stage.def.loc_id == "harbour" else kind

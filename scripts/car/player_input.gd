@@ -78,7 +78,7 @@ func controller_brake(devices: PackedInt32Array, gas := 0.0) -> float:
 
 func apply(car: Car, dt: float) -> void:
 	var s_axis := Input.get_axis("steer_left", "steer_right")
-	var pads := PackedInt32Array(Input.get_connected_joypads())
+	var pads := PackedInt32Array(Haptics.pad.devices())
 	var thr := maxf(Input.get_action_strength("accelerate"), controller_accelerator(pads))
 	var brk := Input.get_action_strength("brake")
 	var hb := Input.get_action_strength("handbrake")

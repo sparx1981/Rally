@@ -2,6 +2,8 @@ class_name SettingsPages
 extends RefCounted
 ## The settings page and the plain text pages beside it: what's new, the stage map and the debug log.
 
+const PAD_WAYS := [0, 2, 3]   # the settings in the order they are offered: whatever answers, by report, off (see PadMotor)
+
 var app: App
 
 
@@ -269,6 +271,18 @@ func _settings() -> void:
 			var vib_btn := app.menu_parts._button("Test", func(): Haptics.test(), 220)
 			vib_row.add_child(vib_btn)
 			list.add_child(vib_row)
+			list.add_child(app.menu_parts._choice("Razer Kishi feedback", ["Way 1", "Way 2", "Off"], PAD_WAYS.find(int(Settings.g("pad_way"))), func(i):
+				Settings.set_value("pad_way", PAD_WAYS[i])
+				Haptics.pad.taste()))
+			var pad_note := app.menu_parts._note(Haptics.pad.how())
+			var pad_clock := Timer.new()   # the line follows the controller while the page is open
+			pad_clock.autostart = true
+			pad_clock.timeout.connect(func(): pad_note.text = Haptics.pad.how())
+			pad_note.add_child(pad_clock)
+			list.add_child(pad_note)
+			list.add_child(app.menu_parts._note("For a Kishi without the Razer Nexus app. If you feel nothing with Way 1, try Way 2. Android asks once whether the game may use the controller."))
+			if Haptics.has_controller():
+				list.add_child(app.menu_parts._aligned_button("Copy controller report", func(): DisplayServer.clipboard_set(Haptics.pad.report())))
 			list.add_child(app.menu_parts._slider("Master volume", 0.0, 1.0, 0.05, float(Settings.g("master_vol")), func(v): Settings.set_value("master_vol", v), "%d%%", 100.0))
 			list.add_child(app.menu_parts._slider("Effects volume", 0.0, 1.0, 0.05, float(Settings.g("sfx_vol")), func(v): Settings.set_value("sfx_vol", v), "%d%%", 100.0))
 			list.add_child(app.menu_parts._slider("Engine volume", 0.0, 1.0, 0.05, float(Settings.g("engine_vol")), func(v): Settings.set_value("engine_vol", v), "%d%%", 100.0))
