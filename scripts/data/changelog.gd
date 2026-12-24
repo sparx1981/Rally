@@ -1,6 +1,17 @@
 class_name Changelog
 ## What's new, newest first. Each entry is a heading and a few short lines.
 const ENTRIES := [
+	{"title": "Five new concept cars", "lines": [
+		"Apex, Halo, Aurelia, Relay and Wedge each have a body of their own: open-wheeler, endurance car, finned prototype, sixties racer and bare-engined wedge."]},
+	{"title": "More detail on every car", "lines": [
+		"Sharper lines and print from outside, real cabins behind the windows, and dirt in layers instead of one colour.",
+		"Photo mode and the car park show ridged paper lenses with a foil bowl and bulb behind them.",
+		"Pace notes in the cockpit match the age of each car."]},
+	{"title": "Streams and palms", "lines": [
+		"Water crossings are shallow paper streams with cut banks, and palms are built from layers of cut leaves."]},
+	{"title": "Feel the road", "lines": [
+		"The Razer Kishi now shakes too. Gravel, mud, snow, tarmac, kerbs, slides, water and landings all feel different.",
+		"Settings > Audio & Haptics has a test button and a second way to try if the first does nothing."]},
 	{"title": "New engine sounds", "lines": [
 		"Every car now has one of the four engines from Paper Racers: flat four, five-cylinder, twin cam or modern rally.",
 		"You also hear the gearbox whine at speed, and the two nearest rivals from the side they are on."]},

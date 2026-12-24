@@ -27,8 +27,8 @@ static var _painted: Shader
 const FROST_RATE := 0.011   # per second while the car is slow: about a minute from clear glass to full frost (it was 0.03, under half a minute)
 
 
-## The glass shader for the current settings: painted drops, or drops that really bend the view ("glass_bend"), which costs a phone about
-## 10 ms a frame at full resolution.
+## The glass shader for the current settings: painted drops, or drops that really bend the view ("glass_bend"). Bending needs a copy of
+## the whole picture every frame, which is slow on a phone.
 static func shader_now() -> Shader:
 	var bending := preload("res://shaders/windscreen_weather.gdshader")
 	if bool(Settings.g("glass_bend")):
