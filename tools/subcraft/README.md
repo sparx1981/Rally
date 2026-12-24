@@ -18,5 +18,8 @@ python3 tools/subcraft/build_car_detail.py alder --cell 0 --subcraft /path/to/su
   (`has_detail`). Low turns it off, Medium reads one mip down. Cars without a `detail_cell` keep the procedural grime.
 * Compare with `tools/car_render.gd`: `--pbr` (the game's current look) against `--detail`, e.g.
   `--cars=alder --yaw=180 --dist=7.8 --pitch=10 --fov=62 --gloss --detail` for the Low chase camera.
+* Run `python3 tools/subcraft/fix_wing_wear.py` after a bake: Corner Wear also covers a spoiler from edge to edge.
+* The atlas holds data, not a see-through picture. Keep `process/fix_alpha_border=false` in `detail_atlas.png.import`, or Godot paints
+  over the other three channels wherever there are no scratches (alpha 0).
 * SubCraft's Edge Wear, Edge Chips, Chipped Edges, Top Dust and Ground Dirt masks saturate to almost all white on these
   card-built cars, so they are not used (see `MASKS` in the script).

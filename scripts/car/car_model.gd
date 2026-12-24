@@ -1357,16 +1357,17 @@ static func _print_number(b: PaperKit.Builder, number: int, face: Transform3D, h
 
 ## A wing plane in two parts: a fixed main plane and a separate rear flap behind a real slot, joined by hinge brackets. Each flap becomes
 ## its own mesh pivoting at the hinge line (see the "flaps" entry of build()'s result); Car tips it up under braking.
-## Corners are the same quad slab() takes: a, b = rear left/right, d, e = front right/left.
+## a, bb = rear left and right, d, e = front right and left. slab() prints the face that its corners run round anticlockwise as seen
+## from outside, so they are handed on mirrored: this way round the paint faces up and the bare card down.
 static func _split_slab(b: PaperKit.Builder, flaps: Array, a: Vector3, bb: Vector3, d: Vector3, e: Vector3, thick: float, col: Color) -> void:
 	var m1l := e.lerp(a, 0.60)
 	var m1r := d.lerp(bb, 0.60)
 	var m2l := e.lerp(a, 0.67)
 	var m2r := d.lerp(bb, 0.67)
-	b.slab(m1l, m1r, d, e, thick, col)
+	b.slab(m1r, m1l, e, d, thick, col)
 	var hinge := (m2l + m2r) * 0.5
 	var fb := PaperKit.Builder.new(70 + flaps.size())
-	fb.slab(a - hinge, bb - hinge, m2r - hinge, m2l - hinge, thick * 0.8, col.lightened(0.07))
+	fb.slab(bb - hinge, a - hinge, m2l - hinge, m2r - hinge, thick * 0.8, col.lightened(0.07))
 	flaps.append({"pos": hinge, "builder": fb})
 	var gap_mid_l := (m1l + m2l) * 0.5
 	var gap_mid_r := (m1r + m2r) * 0.5
@@ -1406,8 +1407,8 @@ static func _wing(b: PaperKit.Builder, P: Dictionary, L: float, W: float, top_y:
 			# Spoiler off the back of the roof (hatchbacks).
 			var rz := cab_r + float(P["back"])
 			var ry := top_y + cab_h
-			_split_slab(b, flaps, Vector3(W * 0.4, ry - 0.08, rz - 0.45), Vector3(-W * 0.4, ry - 0.08, rz - 0.45),
-				Vector3(-W * 0.4, ry, rz + 0.05), Vector3(W * 0.4, ry, rz + 0.05), 0.05, acc)   # mirrored in x so the paint faces up as before
+			_split_slab(b, flaps, Vector3(-W * 0.4, ry - 0.08, rz - 0.45), Vector3(W * 0.4, ry - 0.08, rz - 0.45),
+				Vector3(W * 0.4, ry, rz + 0.05), Vector3(-W * 0.4, ry, rz + 0.05), 0.05, acc)
 			return
 		"boot":
 			var bz := -L * 0.5 + 0.25

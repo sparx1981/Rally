@@ -1,6 +1,8 @@
 class_name Changelog
 ## What's new, newest first. Each entry is a heading and a few short lines.
 const ENTRIES := [
+	{"title": "Spoilers in their own colours", "lines": [
+		"Rear spoilers show their real paint again. Many looked beige and blotchy from behind."]},
 	{"title": "A new car park", "lines": [
 		"Choosing a car has a new page: a sharper car on a turntable, a row of car pictures, big arrows and a big Select button.",
 		"Stages, circuits and championships now follow your finger as you swipe, and a quick flick runs past several."]},

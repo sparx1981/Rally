@@ -141,7 +141,9 @@ maps in `marten_finish.png`. Re-bake them if Marten's UVs change. Wet roads and 
 channels in `assets/textures/subcraft_clay.png`.
 
 **After regenerating a glb** (export, then `optimize_cars.py`), run `python3 tools/subcraft/build_all.py --subcraft <subcraft-mcp>` (or
-`build_car_detail.py <id> --cell <n>`): the optimise step drops UVs and `detail_cell`, and this puts them back. `optimize_cars.py` also runs with
+`build_car_detail.py <id> --cell <n>`): the optimise step drops UVs and `detail_cell`, and this puts them back. Then run
+`tools/subcraft/fix_wing_wear.py`, which keeps the wear on spoilers to their edges. `tools/blender/flip_slabs.py --check` tells whether any
+wing was baked with its bare card side up. `optimize_cars.py` also runs with
 `pip install bpy` (tested with 5.3.1).
 
 ## Glass
