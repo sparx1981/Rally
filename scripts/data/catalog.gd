@@ -70,13 +70,20 @@ static func cars() -> Array:
 
 
 const LIVERY_NAMES := ["Works", "Privateer", "Heritage"]
+const ConceptLiveries := preload("res://scripts/car/concept_liveries.gd")
+
+
+static func livery_name(car: Dictionary, i: int) -> String:
+	return ConceptLiveries.title(car["style"], i) if ConceptLiveries.has(car["style"]) else LIVERY_NAMES[i]
 
 
 ## Heritage paint takes its palette and panel placement from period event programmes.
 ## The fictional cars keep their own race numbers and sponsor marks.
 static func livery(car: Dictionary, i: int) -> Dictionary:
-	var c := car.duplicate()
 	var style: String = car["style"]
+	if ConceptLiveries.has(style):
+		return ConceptLiveries.dressed(car, i)
+	var c := car.duplicate()
 	c["paint"] = "sweep"
 	match i % 3:
 		1:

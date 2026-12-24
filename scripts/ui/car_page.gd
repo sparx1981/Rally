@@ -334,7 +334,7 @@ func _show_car(drop: bool) -> void:
 	_name.add_theme_font_size_override("font_size", fits)
 	_kind.text = "%s  •  %s DRIVE" % [str(c["class"]).to_upper().replace("0S ", "0s "), DRIVES[c["drive"]]]
 	_desc.text = c["desc"]
-	_livery.text = str(Catalog.LIVERY_NAMES[Game.livery]).to_upper()
+	_livery.text = Catalog.livery_name(c, Game.livery).to_upper()
 	for key: String in _bars:
 		# Between the weakest and the strongest car there is, on a curve: the concept cars and buggies are so far ahead that a
 		# straight scale left every rally car with the same two or three blocks.

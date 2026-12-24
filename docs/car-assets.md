@@ -160,6 +160,11 @@ python3 tools/subcraft/bake_car_palettes.py /tmp/probe /tmp/shaded /tmp/done && 
 ```
 `tools/subcraft/bake_concepts.py` is now only for the two buggies.
 
+Their paint is in `scripts/car/concept_liveries.gd`, three designs per car (`Catalog.livery_name` gives the names). A design is a list of
+straight-edged shapes pushed through the car from above or from the side. `CarModel._flat_mesh` cuts the body-coloured triangles along them, so
+the baked shading, wear and dirt stay as they are and changing a design needs no new bake. The copy for beyond 40 m is made from the uncut body, or
+the slivers along the edges would go missing, and small panels there take one colour. Paper Racers has the same file.
+
 ## Glass
 
 `shaders/vehicle_glass.gdshader` is shared by every car: a deeper tint, a sun glint streak that keeps panes readable at chase-camera size, and printed

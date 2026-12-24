@@ -98,26 +98,6 @@ static func hull(b: PaperKit.Builder, stations: Array, colour: Color, x := 0.0, 
 				Vector3(0, 0, signf(-z)), CARBON)
 
 
-## A band painted along a rounded hull, so that it follows every curve: from `start` to `stop`, each (z, inner edge, outer edge).
-static func band(b: PaperKit.Builder, stations: Array, side: float, start: Vector3, stop: Vector3, colour: Color, steps := 14) -> void:
-	var fine := _smooth(stations)
-	var last := PackedVector3Array()
-	for j in steps + 1:
-		var at := start.lerp(stop, float(j) / steps)
-		var i := 0
-		while i < fine.size() - 2 and at.x < (fine[i + 1] as Vector4).x:
-			i += 1
-		var a: Vector4 = fine[i]
-		var s := a.lerp(fine[i + 1], clampf(inverse_lerp(a.x, (fine[i + 1] as Vector4).x, at.x), 0.0, 1.0))
-		var row := PackedVector3Array()
-		for x: float in [at.y, lerpf(at.y, at.z, 0.5), at.z]:
-			row.append(Vector3(side * x, s.y + s.w * sqrt(maxf(1.0 - pow(x / s.z, 2.0), 0.0)) + 0.007, at.x))
-		if j > 0:
-			for k in 2:
-				panel(b, last[k], row[k], row[k + 1], last[k + 1], Vector3(side * 0.3, 1, 0), colour)
-		last = row
-
-
 ## Two extra stations between each pair, on a smooth curve through them all.
 static func _smooth(stations: Array) -> Array:
 	var out := []
@@ -195,7 +175,8 @@ static func folds(b: PaperKit.Builder, rings: Array, colour: Color, sides: Array
 
 ## A flat piece standing along the car, cut to `outline` (z, y), `thick` wide.
 static func fin(b: PaperKit.Builder, x: float, outline: PackedVector2Array, thick: float, colour: Color) -> void:
-	b.card(outline, Transform3D(Basis(Vector3.BACK, Vector3.UP, Vector3.LEFT), Vector3(x, 0, 0)), colour, {"thick": thick, "edge": 0.010, "lip": 0.006})
+	b.card(outline, Transform3D(Basis(Vector3.BACK, Vector3.UP, Vector3.LEFT), Vector3(x, 0, 0)), colour,
+		{"thick": thick, "edge": 0.010, "lip": 0.006, "back": colour})   # painted on both sides
 
 
 ## One aerofoil across the car: a curved plane with a pale upper face, an accent stripe and a small upright flap behind.
@@ -329,9 +310,6 @@ static func _apex(b: PaperKit.Builder, front: PaperKit.Builder, rear: PaperKit.B
 			fin(b, side * (.70 + k * .085), PackedVector2Array([Vector2(.62 - k * .05, .22), Vector2(.56 - k * .05, .40 - k * .05), Vector2(.40 - k * .05, .43 - k * .05), Vector2(.34 - k * .05, .22)]), .014, DARK if k < 2 else accent)
 		b.box(Vector3(side * .80, .225, -.25), Vector3(.46, .026, 2.05), I, CARBON)
 		b.box(Vector3(side * 1.02, .245, -.25), Vector3(.018, .060, 1.90), I, stripe)
-		# Pinstripe from the nose to the canopy.
-		band(b, tub, side, Vector3(tip - .02, .022, .045), Vector3(1.10, .165, .215), stripe)
-		band(b, tub, side, Vector3(1.62, .215, .232), Vector3(1.10, .235, .252), DARK)
 		# Exposed exhausts sweep out of the waist and meet in one central pipe.
 		pipe(b, [Vector3(side * .34, .52, -1.22), Vector3(side * .36, .47, -1.62), Vector3(side * .20, .55, -2.02), Vector3(0, .62, -2.22)], .045, STEEL)
 		# Rear wing: planted on two swan necks that hang it from above.
@@ -363,14 +341,7 @@ static func _halo(b: PaperKit.Builder, front: PaperKit.Builder, rear: PaperKit.B
 		Vector4(.52, .51, .60, .085), Vector4(-.10, .515, .62, .085), Vector4(-.76, .52, .62, .10), Vector4(-1.05, .56, .60, .16)], paint, 0.0, .20, .70, Vector2(.52, -.76))
 	hull(b, [Vector4(-.98, .60, .60, .26), Vector4(-1.45, .60, .62, .24), Vector4(-2.02, .57, .62, .18), Vector4(-2.36, .54, .62, .13)], paint, 0.0, .30, .62)
 	slots(b, Vector3(0, .862, -1.16), Vector3(0, -.012, -.095), 8, .62, paint)
-	# A cream sash over the nose, edged in the stripe colour.
 	for side: float in [-1.0, 1.0]:
-		var line := [Vector2(.352, tip - .06), Vector2(.452, tip - .34), Vector2(.538, 1.45), Vector2(.597, .96)]
-		for j in 3:
-			var p: Vector2 = line[j]
-			var q: Vector2 = line[j + 1]
-			panel(b, Vector3(0, p.x, p.y), Vector3(0, q.x, q.y), Vector3(side * .13, q.x, q.y), Vector3(side * .13, p.x, p.y), Vector3.UP, accent)
-			panel(b, Vector3(side * .15, p.x, p.y), Vector3(side * .15, q.x, q.y), Vector3(side * .18, q.x - .001, q.y), Vector3(side * .18, p.x - .001, p.y), Vector3.UP, stripe)
 		guard(b, side, Vector2(.43, 1.525), [Vector4(-19, .80, .60, 1.22), Vector4(12, .70, .60, 1.29), Vector4(45, .625, .62, 1.32), Vector4(90, .565, .64, 1.33),
 			Vector4(135, .64, .62, 1.32), Vector4(176, .86, .58, 1.28)], .040, .19, paint)
 		guard(b, side, Vector2(.43, -1.525), [Vector4(4, .84, .58, 1.28), Vector4(45, .68, .60, 1.33), Vector4(90, .585, .60, 1.345), Vector4(135, .665, .60, 1.33),
@@ -455,18 +426,7 @@ static func _relay(b: PaperKit.Builder, front: PaperKit.Builder, rear: PaperKit.
 		var x := (k - 5) * .056
 		b.box(Vector3(x, .385, tip + .050), Vector3(.010, .17 * sqrt(maxf(1.0 - pow(x / .33, 2.0), .05)), .012), I, CHROME.darkened(.15))
 	b.card(PaperKit.circle(.050, 0, 0, 18), mouth.translated_local(Vector3(0, 0, .036)), stripe, {"thick": .014, "edge": .006, "lip": .004})
-	# Twin stripes and the race roundel, printed on the bonnet.
 	for side: float in [-1.0, 1.0]:
-		var line := [Vector2(.536, tip - .13), Vector2(.612, tip - .55), Vector2(.634, 1.42), Vector2(.622, 1.00)]
-		for j in 3:
-			var p: Vector2 = line[j]
-			var q: Vector2 = line[j + 1]
-			panel(b, Vector3(side * .045, p.x, p.y), Vector3(side * .045, q.x, q.y), Vector3(side * .125, q.x - .004, q.y), Vector3(side * .125, p.x - .006, p.y), Vector3.UP, accent)
-		var tail := [Vector2(.884, -1.02), Vector2(.888, -1.45), Vector2(.807, -1.95), Vector2(.690, -2.31)]
-		for j in 3:
-			var p: Vector2 = tail[j]
-			var q: Vector2 = tail[j + 1]
-			panel(b, Vector3(side * .045, p.x, p.y), Vector3(side * .045, q.x, q.y), Vector3(side * .115, q.x - .008, q.y), Vector3(side * .115, p.x - .003, p.y), Vector3.UP, accent)
 		# Leather straps hold the bonnet down.
 		for k in 9:
 			var a := PI * (.5 + side * (.06 + k * .042))
@@ -524,10 +484,6 @@ static func _wedge(b: PaperKit.Builder, front: PaperKit.Builder, rear: PaperKit.
 		b.box(Vector3.ZERO, Vector3(.26, .012, .30), Transform3D(Basis(Vector3.RIGHT, .345), Vector3(side * .78, .545, .335)), DARK)
 		for k in 3:
 			b.box(Vector3(0, .010, -.10 + k * .10), Vector3(.28, .014, .022), Transform3D(Basis(Vector3.RIGHT, .345), Vector3(side * .78, .545, .335)), accent)
-		panel(b, Vector3(side * 1.128, .40, .06), Vector3(side * 1.142, .33, -.72), Vector3(side * 1.128, .27, -.72), Vector3(side * 1.112, .33, .06), Vector3(side, 0, 0), accent)
-		# A chevron on the nose, cut from two colours.
-		panel(b, Vector3(0, .420, 1.72), Vector3(0, .392, 1.90), Vector3(side * .385, .490, 1.26), Vector3(side * .385, .512, 1.13), Vector3.UP, accent)
-		panel(b, Vector3(0, .385, 1.95), Vector3(0, .374, 2.02), Vector3(side * .385, .474, 1.36), Vector3(side * .385, .483, 1.31), Vector3.UP, stripe)
 		# Folded blades over the front wheels; the rear wheels stay bare.
 		guard(b, side, Vector2(.43, 1.525), [Vector4(28, .60, .80, 1.29), Vector4(66, .575, .80, 1.31), Vector4(112, .585, .80, 1.31), Vector4(158, .72, .84, 1.24)], .0, .10, paint, 4)
 		b.box(Vector3(side * 1.05, 1.012, 1.51), Vector3(.10, .010, .34), I, accent)

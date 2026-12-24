@@ -5,6 +5,7 @@ extends RefCounted
 ## card wheels. The dune buggy is a tube frame and the trophy truck has an open bed.
 
 const Concepts := preload("res://scripts/car/concept_coachwork.gd")
+const Liveries := preload("res://scripts/car/concept_liveries.gd")
 const Coachwork := preload("res://scripts/car/coachwork.gd")
 const Trim := preload("res://scripts/car/car_trim.gd")
 const PaceNotes := preload("res://scripts/car/pace_notes.gd")
@@ -164,10 +165,12 @@ static func _match_bounds(full: MeshInstance3D, lite: MeshInstance3D) -> void:
 
 static func _lod_node(source: ArrayMesh, mat: Material) -> MeshInstance3D:
 	var lm := _lod_mesh(source)
-	if lm == null:
-		return null
+	return null if lm == null else _far_node(lm, mat)
+
+
+static func _far_node(mesh: ArrayMesh, mat: Material) -> MeshInstance3D:
 	var n := MeshInstance3D.new()
-	n.mesh = lm
+	n.mesh = mesh
 	n.material_override = mat
 	n.visibility_range_begin = LOD_DISTANCE
 	return n
@@ -343,13 +346,16 @@ static func _split_caliper(source: Mesh) -> Array:
 ## with the vertex/normal/colour layout the generator produces. This flattens a glb mesh to exactly that.
 ## detail_cell >= 0 keeps the glb's TEXCOORD_0 and tags the vertices (UV2.x = 2 + cell) so paper.gdshader looks up that cell of the
 ## shared detail atlas (assets/cars/detail_atlas.png: wear, mud, dust and scratch masks baked in SubCraft, tools/subcraft).
-static func _flat_mesh(source: Mesh, coachwork: bool, detail_cell := -1,
-		palette := PackedColorArray(), extras: Array[ArrayMesh] = []) -> ArrayMesh:
+## A concept car's `design` is cut into its paint. `least` leaves out smaller triangles, as _lod_mesh does; that has to happen before the
+## paint is cut, or the slivers along every edge would go missing.
+static func _flat_mesh(source: Mesh, coachwork: bool, detail_cell := -1, palette := PackedColorArray(),
+		extras: Array[ArrayMesh] = [], design: Array[Liveries.Cut] = [], body := Color.WHITE, least := 0.0) -> ArrayMesh:
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var c := PackedColorArray()
 	var uv := PackedVector2Array()
 	var klass := PackedFloat32Array()
+	var shade := PackedFloat32Array()
 	var has_uv := detail_cell >= 0
 	for s in source.get_surface_count():
 		var a := source.surface_get_arrays(s)
@@ -358,6 +364,8 @@ static func _flat_mesh(source: Mesh, coachwork: bool, detail_cell := -1,
 		var pc: PackedColorArray = a[Mesh.ARRAY_COLOR] if a[Mesh.ARRAY_COLOR] != null else PackedColorArray()
 		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 		var order := idx if not idx.is_empty() else PackedInt32Array(range(pv.size()))
+		if least > 0.0:
+			order = _large_only(pv, pc, order, least)
 		var pu: PackedVector2Array = a[Mesh.ARRAY_TEX_UV] if a[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
 		var roles: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2] if a[Mesh.ARRAY_TEX_UV2] != null else PackedVector2Array()
 		if pu.size() != pv.size():
@@ -373,13 +381,24 @@ static func _flat_mesh(source: Mesh, coachwork: bool, detail_cell := -1,
 				tint = Color(clampf(tint.r + delta.r, 0.0, 1.0), clampf(tint.g + delta.g, 0.0, 1.0),
 					clampf(tint.b + delta.b, 0.0, 1.0), tint.a)
 			klass.append(0.1 if role > 0 and role <= palette.size() else k)
+			if not design.is_empty():
+				shade.append(clampf(roles[i].y, 0.0, 1.0) if role == 1 else -1.0)
 			v.append(pv[i])
 			n.append(pn[i])
 			c.append(tint)
 			if has_uv:
 				uv.append(pu[i])
+	if not design.is_empty():
+		var painted := Liveries.paint(design, body, v, n, c, shade, uv if has_uv else PackedVector2Array(), klass, 2.0 * least)
+		v = painted[0]
+		n = painted[1]
+		c = painted[2]
+		uv = painted[3]
+		klass = painted[4]
 	var baked_vertices := v.size()
-	for extra in extras:
+	for extra: ArrayMesh in extras:
+		if extra != null and least > 0.0:
+			extra = Pieces.area_lod(extra, least) as ArrayMesh
 		if extra == null or extra.get_surface_count() == 0:
 			continue
 		var part := extra.surface_get_arrays(0)
@@ -405,6 +424,16 @@ static func _flat_mesh(source: Mesh, coachwork: bool, detail_cell := -1,
 	if v.size() > 0:
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return m
+
+
+static func _large_only(points: PackedVector3Array, colours: PackedColorArray, order: PackedInt32Array, least: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for t in range(0, order.size(), 3):
+		var a := points[order[t]]
+		var twice := (points[order[t + 1]] - a).cross(points[order[t + 2]] - a).length()
+		if twice >= 2.0 * least or (not colours.is_empty() and colours[order[t]].a < 0.5):   # lit lenses always stay
+			out.append_array(order.slice(t, t + 3))
+	return out
 
 
 ## The close-up finish for one car (see car_trim.gd); lettering that belongs on the bumper goes into `bumper`, so it tears off with it.
@@ -466,13 +495,18 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 		# The player's own car always gets the fine finish; rivals only on Ultra.
 		if keep_detail or Settings.fx_level() >= 3:
 			extras.append(_fine_finish(bumper, car, number, meta))
-	mi.mesh = _flat_mesh(shell_src.mesh, true, cell, palette, extras)
+	var design: Array[Liveries.Cut] = []
+	if separated and Liveries.has(str(meta.style)):
+		design = Liveries.shapes(car)
+	var paint := Color(car["body"])
+	mi.mesh = _flat_mesh(shell_src.mesh, true, cell, palette, extras, design, paint)
 	mi.material_override = mat
 	body.add_child(mi)
 	var shell_lod_src := src.find_child("Shell_LOD1", true, false) as MeshInstance3D
 	var shell_lod: MeshInstance3D
 	if lod_enabled and not keep_detail and separated:
-		shell_lod = _lod_node(mi.mesh, mat)
+		shell_lod = _lod_node(mi.mesh, mat) if design.is_empty() else _far_node(
+			_flat_mesh(shell_src.mesh, true, cell, palette, extras, design, paint, LOD_MIN_AREA), mat)
 		if shell_lod != null:
 			mi.visibility_range_end = LOD_DISTANCE
 	elif lod_enabled and not keep_detail and shell_lod_src != null:
@@ -500,7 +534,7 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 		var bumper_extras: Array[ArrayMesh] = []
 		if separated and key == "br":
 			bumper_extras.append(bumper.mesh())
-		dn.mesh = _flat_mesh(part.mesh, true, cell, palette, bumper_extras)
+		dn.mesh = _flat_mesh(part.mesh, true, cell, palette, bumper_extras, design, paint)
 		dn.material_override = mat
 		body.add_child(dn)
 		detach[String(key)] = dn

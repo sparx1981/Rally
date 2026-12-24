@@ -268,6 +268,9 @@ static func prints(car: Dictionary, number: int) -> ArrayMesh:
 		b.card(PaperKit.rrect(.29, .23, .018, 0, -.115), face, Color("#e9e8db"),
 			{"thick": .006, "edge": 0., "lip": 0.})
 		CarModel._print_number(b, number, face.translated_local(Vector3(0, 0, .009)), .19, DARK)
+	if car.style == "concept_relay" and int(car.get("look", 0)) == 0:
+		# The bonnet roundel (concept_liveries.gd) carries the number as well.
+		CarModel._print_number(b, number, Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -PI * .5 + .05), Vector3(0, .645, 1.235)), .24, DARK)
 	if car.style == "scorpion":
 		b.box(Vector3(0, 1.716, -.28), Vector3(1.08, .044, .78), I, paint)
 	return b.mesh()
