@@ -66,7 +66,7 @@ func shot() -> Image:
 func show_car(c: Dictionary, num: int) -> void:
 	for ch in _holder.get_children():
 		ch.queue_free()
-	_holder.add_child(CarModel.build(c, num, _mat)["root"])
+	_holder.add_child(CarModel.build(c, num, _mat, true)["root"])
 
 
 ## A newly chosen car is set down on the stand.

@@ -6,6 +6,7 @@ extends RefCounted
 
 const Concepts := preload("res://scripts/car/concept_coachwork.gd")
 const Coachwork := preload("res://scripts/car/coachwork.gd")
+const Trim := preload("res://scripts/car/car_trim.gd")
 
 
 ## Shape table. Profiles are side views (z forward, y up) built from: L length, W width, low body
@@ -404,6 +405,21 @@ static func _flat_mesh(source: Mesh, coachwork: bool, detail_cell := -1,
 	return m
 
 
+## The close-up finish for one car (see car_trim.gd); lettering that belongs on the bumper goes into `bumper`, so it tears off with it.
+static func _fine_finish(bumper: PaperKit.Builder, car: Dictionary, number: int, meta: Dictionary) -> ArrayMesh:
+	var style := str(meta.style)
+	var fine := PaperKit.Builder.new(36)
+	if Concepts.handles(style) or style == "buggy":
+		Trim.open_rear(fine, car, number)
+		return fine.mesh()
+	var profile := shape(style)
+	var fold := _body_taper(style)
+	Trim.body(fine, car, profile, meta, fold.y)
+	_fold_overhang(fine, float(profile.L), fold)
+	Trim.bumper_name(bumper, car, profile, str(REAR_VARIANT.get(style, "")))
+	return fine.mesh()
+
+
 ## Same dictionary as the procedural build(), assembled from <id>.glb + <id>.json. Empty when not usable.
 static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_detail := false) -> Dictionary:
 	var id := String(car.get("id", ""))
@@ -442,6 +458,9 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 		_panel_hardware(tail, car, meta)
 		_rear_finish(tail, bumper, car, meta)
 		extras.append(tail.mesh())
+		# The player's own car always gets the fine finish; rivals only on Ultra.
+		if keep_detail or Settings.fx_level() >= 3:
+			extras.append(_fine_finish(bumper, car, number, meta))
 	mi.mesh = _flat_mesh(shell_src.mesh, true, cell, palette, extras)
 	mi.material_override = mat
 	body.add_child(mi)
@@ -1287,7 +1306,7 @@ static func livery_mesh(car: Dictionary, number: int) -> ArrayMesh:
 		b.box(Vector3(-.025,.022,.005),Vector3(.11,.012,.006),decal,acc)
 	var plate_y: float = y0 + p.tail * 0.60
 	var plate := Transform3D(Basis(Vector3.UP, PI), Vector3(0, plate_y, -L * 0.5 - 0.012))
-	_print_number(b, number, plate.translated_local(Vector3(0, 0, 0.034)), 0.086, ink)
+	Trim.plate(b, plate, W * 0.246, car, number)
 	# Lay the print against the folded bonnet, including the short Mini bonnet.
 	var rear_z := maxf(bon_end, cab_f)
 	var tip_z := L * 0.5 - 0.25

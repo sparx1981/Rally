@@ -586,6 +586,9 @@ func _apply_post() -> void:
 	m.set_shader_parameter("grain", 0.01 if bool(Settings.g("paper_detail")) else 0.0)
 	m.set_shader_parameter("highlight_roll", 1.0 if bonnet else 0.45)
 	m.set_shader_parameter("sharpen", 0.6 if Settings.fx_level() >= 2 else 0.0)
+	m.set_shader_parameter("car_sharpen", 0.6 if ts > 0 else 0.0)
+	_keep_car_sharp = ts > 0 and not bonnet and not depth_focus and race != null and not race.attract
+	m.set_shader_parameter("car_window", Vector4.ZERO)
 	_apply_look(m)
 	# Glow (Ultra): a cheap two-ring bloom on the brightest parts of the picture. Not used for the loading art, which sets its own.
 	if _hero_art:
@@ -955,6 +958,7 @@ func _rest_stage(on: bool) -> void:
 
 var governor: PerfGovernor
 var _blur := 0.0
+var _keep_car_sharp := false   # the lens blur is on and the view shows the player's car
 
 
 ## Mild radial speed blur (High quality only): the screen edges smear a little as the car gets quick.
@@ -986,6 +990,8 @@ func _process(delta: float) -> void:
 	_jolt_was = _jolt > 0.0
 	var pm := post.material as ShaderMaterial
 	pm.set_shader_parameter("shimmer", 0.0)   # exhaust heat shimmer removed
+	if _keep_car_sharp and race != null and not get_tree().paused:
+		pm.set_shader_parameter("car_window", CarFocus.window(race.camera, race.player, get_viewport().get_visible_rect().size))
 	# Brake-disc heat: only after hard braking, only over the player's wheels.
 	var heat := 0.0
 	if Settings.fx_level() >= 1 and race != null and not race.attract and race.player != null and race.camera != null:

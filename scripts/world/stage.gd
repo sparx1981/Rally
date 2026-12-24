@@ -1476,7 +1476,7 @@ func _sync_car_mat() -> void:
 			tunnel_parts._tunnel_finish.shader = paper_mat.shader
 		tunnel_parts._tunnel_lining_material()
 	_car_mat.set_shader_parameter("car_detail", 1.0 if Settings.fx_level() >= 1 else 0.0)   # SubCraft wear/mud/dust masks: off on Low
-	_car_mat.set_shader_parameter("car_detail_bias", 1.0 if Settings.fx_level() == 1 else 0.0)   # Medium reads one mip down (half resolution)
+	_car_mat.set_shader_parameter("car_detail_bias", [1.0, 0.5, 0.0, -0.7][Settings.fx_level()])   # Medium reads softer, cheaper mips; Ultra the sharpest
 	var finish_path := "res://assets/cars/marten_finish.png"
 	var finish_on := Settings.fx_level() >= 1 and ResourceLoader.exists(finish_path)
 	if finish_on and _car_mat.get_shader_parameter("fleet_finish_maps") == null:

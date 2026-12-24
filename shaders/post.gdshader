@@ -10,6 +10,8 @@ uniform float band = 0.36;
 uniform float ramp = 0.3;
 uniform float max_blur_px = 9.0;
 uniform float near_gain = 1.5;
+uniform vec4 car_window = vec4(0.0);   // the player's car on screen: centre, half size. It stays sharp wherever it sits (zero size = off)
+uniform float car_sharpen = 0.0;       // 0..1: the light sharpening below, on the car alone
 uniform float exposure = 1.0;
 uniform float contrast = 1.1;
 uniform float saturation = 0.97;
@@ -97,11 +99,16 @@ void fragment() {
 	}
 	vec3 col = texture(screen, suv).rgb;
 	float focus_w = 1.0;
+	float on_car = 0.0;
+	if (car_window.z > 0.0) {
+		vec2 cw = (uv - car_window.xy) / car_window.zw;
+		on_car = 1.0 - smoothstep(1.35, 2.2, length(cw * cw));   // a rounded box, soft at the edges
+	}
 	if (taps > 0) {
 		float sy = uv.y - focus_y;
 		float a = clamp((abs(sy) - band * 0.5) / ramp, 0.0, 1.0);
 		a = a * a * (3.0 - 2.0 * a) * 0.35 + a * 0.65;
-		float coc = min(a * (sy > 0.0 ? near_gain : 1.0), 1.0) * max_blur_px;
+		float coc = min(a * (sy > 0.0 ? near_gain : 1.0), 1.0) * max_blur_px * (1.0 - on_car);
 		focus_w = 1.0 - clamp(coc / (max_blur_px * 0.35), 0.0, 1.0);
 		if (coc > 0.5) {
 			vec3 acc = col;
@@ -120,12 +127,13 @@ void fragment() {
 			col = acc / wsum;
 		}
 	}
-	if (sharpen > 0.0 && focus_w > 0.0) {
+	float crisp = max(sharpen * focus_w, car_sharpen * on_car);
+	if (crisp > 0.0) {
 		vec2 px = SCREEN_PIXEL_SIZE;
 		vec3 nb = texture(screen, suv + vec2(px.x, 0.0)).rgb + texture(screen, suv - vec2(px.x, 0.0)).rgb
 			+ texture(screen, suv + vec2(0.0, px.y)).rgb + texture(screen, suv - vec2(0.0, px.y)).rgb;
 		vec3 detail = col - nb * 0.25;
-		col += clamp(detail, vec3(-0.08), vec3(0.08)) * sharpen * focus_w * 1.4;
+		col += clamp(detail, vec3(-0.08), vec3(0.08)) * crisp * 1.4;
 	}
 	if (chroma > 0.0) {
 		vec2 cd = uv - vec2(0.5);

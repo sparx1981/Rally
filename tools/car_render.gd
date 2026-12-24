@@ -10,6 +10,7 @@ func _ready() -> void:
 func _run() -> void:
 	var ids := "lince,vortex,stiletto".split(",")
 	var gloss := false
+	var near := false         # --near: the player's own car, with the fine trim and no distance meshes
 	var brake := false
 	var dist := 7.4
 	var yaw := -38.0
@@ -47,6 +48,8 @@ func _run() -> void:
 			livery = clampi(int(a.substr(9)), 0, Catalog.LIVERY_NAMES.size() - 1)
 		elif a.begins_with("--number="):
 			race_number = int(a.substr(9))
+		elif a == "--near":
+			near = true
 		elif a == "--gloss":
 			gloss = true   # switch on what the stage sets for cars (rim light, clear coat) so material differences are visible
 		elif a == "--procedural":
@@ -108,7 +111,7 @@ func _run() -> void:
 		fill.light_energy = 0.3
 		fill.rotation = Vector3(deg_to_rad(-25), deg_to_rad(40), 0)
 		vp.add_child(fill)
-		var m := CarModel.build(Catalog.livery(catalog[idx], livery), idx + 1 if race_number < 0 else race_number, mat)
+		var m := CarModel.build(Catalog.livery(catalog[idx], livery), idx + 1 if race_number < 0 else race_number, mat, near)
 		var root: Node3D = m["root"]
 		if id == "sandhopper" and OS.get_cmdline_user_args().has("--check-hopper"):
 			_check_hopper(m)

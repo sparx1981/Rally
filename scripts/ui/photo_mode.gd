@@ -98,6 +98,7 @@ func _apply() -> void:
 	post.set_shader_parameter("taps", 16 if _blur > 0.01 else 0)
 	post.set_shader_parameter("max_blur_px", 14.0 * _blur * h / 1080.0)
 	post.set_shader_parameter("focus_y", _focus)
+	post.set_shader_parameter("car_window", Vector4.ZERO)   # the photographer chooses the focus here
 	post.set_shader_parameter("tint", Vector3(1.0 + _warm, 0.99, 1.0 - _warm))
 
 
