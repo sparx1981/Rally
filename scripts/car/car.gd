@@ -803,11 +803,23 @@ func _update_brake_glow(delta: float) -> void:
 			bsp.modulate.a = a
 
 
+const SplashCard := preload("res://scripts/car/splash_card.gd")
+var _dirt_tones: Array[Color] = []
+
+
 func _make_dirt() -> void:
+	_dirt_tones = SplashCard.tones(stage)
+	if _mat is ShaderMaterial:
+		for m: ShaderMaterial in [_mat, _dirt_finish()]:
+			if m != null:
+				m.set_shader_parameter("dirt_col", _dirt_tones[0])
+				m.set_shader_parameter("dust_col", _dirt_tones[1])
+				m.set_shader_parameter("axles", Vector2(_wheel_base[0].z, _wheel_base[2].z))
 	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.30, 0.22, 0.14, 0.0)
+	m.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	for sx: float in [-1.0, 1.0]:
@@ -840,14 +852,16 @@ func _update_dirt(delta: float) -> void:
 	if _dirt_nodes.is_empty():
 		return
 	var amount := maxf(dirt, dust_film * 0.8)
-	_sync_dirt_shader(amount, Color(0.30, 0.22, 0.14).lerp(Color(0.82, 0.74, 0.58), dust_film / maxf(dust_film + dirt, 0.001)))
+	var wet := dirt / maxf(dust_film + dirt, 0.001)
+	_sync_dirt_shader(amount, wet)
 	var show := amount > 0.04 and Settings.fx_level() == 0
 	for n: MeshInstance3D in _dirt_nodes:
 		n.visible = show
 	if show:
-		var tone := Color(0.30, 0.22, 0.14).lerp(Color(0.82, 0.74, 0.58), dust_film / maxf(dust_film + dirt, 0.001))
 		var mat := _dirt_nodes[0].material_override as StandardMaterial3D
-		mat.albedo_color = Color(tone.r, tone.g, tone.b, clampf(amount, 0.0, 1.0) * 0.6)
+		if mat.albedo_texture == null:
+			mat.albedo_texture = SplashCard.picture(_dirt_tones[0], _dirt_tones[1])
+		mat.albedo_color.a = minf(amount * 1.2, 0.95)
 
 
 # --- Tyre smoke and exhaust backfires -----------------------------------------------------------------------
@@ -2636,23 +2650,28 @@ func _axle_forces(vl: float, thr: float, brk: float, hb: float, dt: float) -> fl
 
 
 var _dirt_shown := -1.0
-var _soil_tone := Color(0.30, 0.22, 0.14)
+var _wet_shown := -1.0
 
 
 ## The same mud and dust the splat decals show, also painted into the car paint so it spreads over the whole body.
-func _sync_dirt_shader(amount: float, tone := Color(0.30, 0.22, 0.14)) -> void:
-	if absf(amount - _dirt_shown) < 0.01 and _soil_tone.is_equal_approx(tone):
+## The material of the car's separately baked fittings, which carry their own copy of the dirt.
+func _dirt_finish() -> ShaderMaterial:
+	var key := "hopper_exterior" if _hopper_tail else "fleet_exterior"
+	return _mat.get_meta(key) if _mat.has_meta(key) else null
+
+
+func _sync_dirt_shader(amount: float, wet := 1.0) -> void:
+	if absf(amount - _dirt_shown) < 0.01 and absf(wet - _wet_shown) < 0.02:
 		return
 	_dirt_shown = amount
-	_soil_tone = tone
+	_wet_shown = wet
 	if _mat is ShaderMaterial:
 		_mat.set_shader_parameter("dirt", amount)
-		_mat.set_shader_parameter("dirt_col", Vector3(tone.r, tone.g, tone.b))
-		var key := "hopper_exterior" if _hopper_tail else "fleet_exterior"
-		if _mat.has_meta(key):
-			var finish: ShaderMaterial = _mat.get_meta(key)
+		_mat.set_shader_parameter("dirt_wet", wet)
+		var finish := _dirt_finish()
+		if finish != null:
 			finish.set_shader_parameter("dirt", amount)
-			finish.set_shader_parameter("dirt_col", Vector3(tone.r, tone.g, tone.b))
+			finish.set_shader_parameter("dirt_wet", wet)
 
 
 func step(dt: float) -> void:

@@ -1466,7 +1466,7 @@ func _sync_car_mat() -> void:
 		return
 	for u in paper_mat.shader.get_shader_uniform_list():
 		var nm: String = u["name"]
-		if nm in ["dirt", "dirt_col", "car_detail_tex", "car_detail", "car_detail_bias", "car_finish", "marten_finish_maps", "fleet_finish_maps"]:
+		if nm in ["dirt", "dirt_col", "dust_col", "dirt_wet", "axles", "car_detail_tex", "car_detail", "car_detail_bias", "car_finish", "marten_finish_maps", "fleet_finish_maps"]:
 			continue   # the cars' own mud, not the world's; the cars' own detail atlas
 		_car_mat.set_shader_parameter(nm, paper_mat.get_shader_parameter(nm))
 	if _car_mat.get_shader_parameter("car_detail_tex") == null and ResourceLoader.exists(CAR_DETAIL_ATLAS):
@@ -1490,13 +1490,13 @@ func _sync_car_mat() -> void:
 	for rival in _rival_materials:
 		rival.shader = _car_mat.shader
 		for u in _car_mat.shader.get_shader_uniform_list():
-			if u.name not in ["dirt", "dirt_col", "rub_extent", "rub_map"]:
+			if u.name not in ["dirt", "dirt_col", "dust_col", "dirt_wet", "axles", "rub_extent", "rub_map"]:
 				rival.set_shader_parameter(u.name, _car_mat.get_shader_parameter(u.name))
 		preload("res://scripts/car/hopper_exterior.gd").sync_finish(rival)
 	if _cockpit_mat != null:
 		for u in _car_mat.shader.get_shader_uniform_list():
 			var cn: String = u["name"]
-			if cn not in ["dirt","dirt_col","rub_extent","rub_map"]:
+			if cn not in ["dirt", "dirt_col", "dust_col", "dirt_wet", "axles", "rub_extent","rub_map"]:
 				_cockpit_mat.set_shader_parameter(cn, _car_mat.get_shader_parameter(cn))
 		_cockpit_mat.set_shader_parameter("craft_finish", preload("res://assets/textures/subcraft_cockpit_laminate.png"))
 		_cockpit_mat.set_shader_parameter("craft_finish_scale", 2.4)

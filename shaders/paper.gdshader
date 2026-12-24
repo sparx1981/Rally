@@ -31,7 +31,10 @@ uniform vec3 wall_lin : source_color = vec3(0.86, 0.77, 0.58);
 uniform float edge_sheen = 0.0;      // 0..1: card edges and bevels that face the light pick up a pale sheen, fading out with distance (Ultra)
 uniform float car_paint = 0.0;       // cars only: a clear-coat sheen on the paint (sky reflected at grazing angles, a tight sun glint); 0 = flat paper
 uniform float dirt : hint_range(0.0, 1.0) = 0.0;   // mud and dust thrown up onto the cars (set on the car material only)
-uniform vec3 dirt_col : source_color = vec3(0.36, 0.26, 0.17);
+uniform vec3 dirt_col : source_color = vec3(0.36, 0.26, 0.17);   // wet mud, in the stage's own colour
+uniform vec3 dust_col : source_color = vec3(0.78, 0.69, 0.54);   // the same soil dry and pale
+uniform vec2 axles = vec2(100.0);   // the front and rear axles along the body: mud lands thickest just behind each wheel
+uniform float dirt_wet : hint_range(0.0, 1.0) = 0.5;   // how much of what is on the car is wet mud rather than dust
 uniform float stone_relief = 0.0;  // dry-stone walls and bridge stones get a real relief of rounded blocks
 uniform float wet_stone = 0.0;     // rain: stone and cobbles darken and take a sheen of sky and lamp light
 uniform float flutter = 0.0;      // cloth flags: a travelling ripple that grows away from the pole
@@ -171,6 +174,25 @@ void vertex() {
 #endif
 }
 
+// Dirt in cut-paper layers: a haze of dust, dried mud with a pale edge, then dark wet mud in the thick of it. `soil` is how much of the
+// surface is covered. The pattern slants up and back, as a wheel throws it.
+vec3 soiled(vec3 c, float soil, vec3 p, sampler2D noise) {
+	vec2 q = vec2(p.z + p.x * 0.8 + p.y * 0.7, p.y * 1.25 - p.z * 0.3 + p.x * 0.35);
+	float broad = texture(noise, q * 0.30).r;
+	float fine = texture(noise, q * 1.45 + vec2(0.31, 0.17)).r;
+	float grit = texture(noise, q * 4.7 + vec2(0.07, 0.53)).r;
+	float thick = broad * 0.46 + fine * 0.34 + grit * 0.20;
+	float shore = mix(0.86, 0.20, soil);
+	// Dust: soft, everywhere the car is dirty, and thicker towards the mud.
+	c = mix(c, dust_col * (0.80 + 0.30 * grit), clamp(soil * 0.95 + (thick - shore) * 0.9, 0.0, 0.62) * min(soil * 6.0, 1.0));
+	vec3 crust = mix(dust_col, dirt_col, 0.34 + 0.26 * dirt_wet);
+	float dried = smoothstep(shore - 0.030, shore + 0.020, thick);
+	c = mix(c, crust * (0.82 + 0.30 * grit), dried * 0.88);
+	float wet = smoothstep(shore + 0.060, shore + 0.120, thick) * (0.25 + 0.65 * dirt_wet);
+	c = mix(c, mix(dirt_col, crust, 0.18) * (0.74 + 0.50 * fine), wet);
+	return c;
+}
+
 void fragment() {
 #ifdef DETAIL_BLEND
 #ifndef MODE_RENDER_DEPTH
@@ -180,6 +202,7 @@ void fragment() {
 #endif
 #endif
 	vec3 c = COLOR.rgb;
+	float soil = 0.0;   // cars only: how much of this spot is covered in mud and dust
 #ifdef HOPPER
 #ifdef HOPPER_EXTERIOR
 	vec4 finish_color = texture(hopper_color, UV);
@@ -215,10 +238,8 @@ void fragment() {
 		NORMAL_MAP = vec3(0.5, 0.5, 1.0);
 	}
 #ifdef HOPPER_EXTERIOR
-	float soil = part == 4.0 ? 0.0 : clamp(mud_mask * (0.45 * car_grime + dirt), 0.0, 0.80);
-	c = mix(c, dirt_col * 0.73, soil);
-	metal_mask = part == 3.0 ? 1.0 - soil : 0.0;
-	finish_color.a = mix(finish_color.a, 0.94, soil);
+	soil = part == 4.0 ? 0.0 : clamp(mud_mask * (0.45 * car_grime + dirt), 0.0, 0.80);
+	metal_mask = part == 3.0 ? 1.0 : 0.0;
 #endif
 #else
 #ifndef L4
@@ -265,10 +286,11 @@ void fragment() {
 		// Mud splashed up from the wheels: heavy low down and towards the back, thinning to flecks higher up.
 		float low = 1.0 - smoothstep(0.15, 0.95, obj_pos.y);
 		float back = 0.55 + 0.45 * smoothstep(1.2, -1.8, obj_pos.z);
-		float spl = texture(fibre, obj_pos.xz * 3.1 + obj_pos.yy * 1.7).r * 0.55 + texture(fibre, obj_pos.zy * 7.3).r * 0.45;
-		float k = 0.4 + 0.6 * low * back;
-		float cover = smoothstep(0.80 - 0.80 * dirt * k, 0.92 - 0.70 * dirt * k, spl) * min(1.0, dirt * 1.5);
-		c = mix(c, dirt_col * (0.8 + 0.4 * spl), clamp(cover * (0.55 + 0.45 * low), 0.0, 0.95));
+		float lamp = step(0.5, UV2.x) * step(0.35, UV2.y) * step(UV2.y, 0.45);
+		vec2 aft = axles - obj_pos.zz;
+		vec2 fan = smoothstep(vec2(0.10), vec2(0.38), aft) * (1.0 - smoothstep(vec2(0.45), vec2(1.25), aft + obj_pos.yy * 0.5));
+		float thrown = max(fan.x, fan.y) * (1.0 - smoothstep(0.35, 1.05, obj_pos.y));
+		soil = max(soil, clamp(dirt * (0.10 + 0.62 * low * back + 0.42 * thrown), 0.0, 0.92) * (1.0 - lamp));
 	}
 #endif
 	float stone_k = 0.0;
@@ -457,7 +479,7 @@ void fragment() {
 		finish_roughness = clamp(0.24 + road_film * 0.67 + cavity * 0.18 - edge * 0.05, 0.18, 0.70);
 		float painted = mk < 1.5 ? 1.0 : 0.4;
 		c *= 1.0 - cavity * (0.32 + 0.14 * painted);
-		c = mix(c, mix(vec3(0.30, 0.245, 0.185), dirt_col, 0.65), road_film * 0.38 * painted);
+		c = mix(c, mix(dirt_col, dust_col, 0.35), road_film * 0.38 * painted);
 		c *= 1.0 + edge * 0.095 * painted;
 	}
 	float metal_rust = 0.0;   // 0..1 rust bloom on bare metal (from the baked wear and scratch masks); dulls the mirror below
@@ -492,8 +514,8 @@ void fragment() {
 		}
 		float paint_k = (mk > 0.5 && mk < 1.5) ? 1.0 : 0.0;   // wear and scratches only on painted panels
 		c = mix(c, vec3(0.93, 0.9, 0.82), clamp(dm.r * 0.4 + dm.a * 0.16, 0.0, 0.5) * paint_k);   // primer showing through at the corners, pale scratches
-		c = mix(c, mix(dirt_col, vec3(0.8, 0.72, 0.6), 0.55), clamp(dust_d, 0.0, 0.35));
-		c = mix(c, dirt_col * vec3(0.9, 0.85, 0.8), clamp(mud_d, 0.0, 0.6));
+		c = mix(c, dust_col, clamp(dust_d, 0.0, 0.35));
+		soil = max(soil, clamp(mud_d, 0.0, 0.6));
 	}
 	if (!has_detail && car_grime > 0.0 && rim > 0.5 && UV2.x > 0.5 && COLOR.a > 0.5 && mk < 4.5 && mk != 4.0) {
 		// Spray from the tyres: densest low on the body, broken up by a slow noise so it looks splashed on, not painted.
@@ -501,9 +523,12 @@ void fragment() {
 		float splash = 0.55 + 0.45 * sin(obj_pos.x * 7.0 + obj_pos.z * 5.0 + sin(obj_pos.z * 11.0) * 1.7);
 		float rear_k = 0.7 + 0.3 * smoothstep(-1.0, 1.0, -obj_pos.z * 0.5);
 		float gr = low_k * splash * rear_k * car_grime * 0.5 * smoothstep(0.05, 0.2, dot(c, vec3(0.3, 0.55, 0.15)));   // dark tyres and trim stay clean
-		c = mix(c, dirt_col * vec3(0.9, 0.85, 0.8), clamp(gr, 0.0, 0.5));
+		soil = max(soil, clamp(gr, 0.0, 0.5));
 	}
 #endif
+	if (soil > 0.02) {
+		c = soiled(c, soil, obj_pos, fibre);
+	}
 	float ao_k = clamp((1.0 - COLOR.a) / 0.45, 0.0, 1.0) * step(0.5, COLOR.a);
 	c *= 1.0 - 0.52 * ao_k * ao_amount;   // baked creases, eaves and wall bases
 	c *= mix(vec3(1.0), wear_tint, step(0.3, COLOR.a) * step(COLOR.a, 0.5));   // weathering takes the stage's tint
@@ -529,7 +554,8 @@ void fragment() {
 	}
 	ALBEDO = c;
 #ifdef HOPPER
-	ROUGHNESS = finish_color.a;
+	metal_mask *= 1.0 - soil;
+	ROUGHNESS = mix(finish_color.a, 0.94, soil);
 	// The paper shader is diffuse. A soft grazing highlight separates brushed
 	// hardware from matte fabric without replacing the game's wrap lighting.
 	float edge = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.0);
