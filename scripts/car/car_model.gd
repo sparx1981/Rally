@@ -582,7 +582,8 @@ static func build_from_glb(car: Dictionary, number: int, mat: Material, keep_det
 	if meta.style in ["sandrail","scorpion"]:
 		e = [-.36,.68,-1.92]
 	elif str(meta.style).begins_with("concept_"):
-		e = [-.47,.45,-2.35]
+		var smoke: Vector3 = Concepts.Bodies.LAYOUT[meta.style].exhaust
+		e = [smoke.x,smoke.y,smoke.z]
 	elif meta.style != "buggy":
 		e[0] *= 1.0 - _body_taper(str(meta.style)).y
 		e[1] -= .015
@@ -651,17 +652,17 @@ class Suspension extends Node3D:
 			var side := signf(p.x)
 			for level: float in [-.12,.12]:
 				for fore: float in [-.27,.27]:
-					mounts.append(Vector3(side*.39,p.y+level+.08,p.z+fore))
+					mounts.append(Vector3(side*.39,p.y+level+.08,p.z+fore) if dune else Concepts.Bodies.arm_mount(side,p,level > 0.,fore))
 					ends.append(Vector3(-side*.12,level,0))
 			mounts.append(Vector3(side*.24,p.y-.05,p.z+.13))
 			ends.append(Vector3(-side*.1,-.06,.1))
 			if hopper and p.z < 0:
 				tops.append(Vector3(side*.33,1.06,-.86))
 			else:
-				tops.append(Vector3(side*.46,p.y+(.43 if dune else .19),p.z-.13))
+				tops.append(Vector3(side*.46,p.y+.43,p.z-.13) if dune else Vector3(side*.36,p.y+.07,p.z-.13))
 			var top: Vector3 = tops.back()
 			# Tie the upper eye into the chassis rail.
-			var rail := Vector3(side*.30,p.y+.10,top.z)
+			var rail := Vector3(side*(.30 if dune else .22),p.y+(.10 if dune else .02),top.z)
 			arms.set_instance_transform(20+tops.size()-1,link(rail,top))
 		pose(model.body.transform, model.wheels)
 
@@ -725,6 +726,8 @@ static func _assemble(car: Dictionary, number: int, mat: Material, keep_detail: 
 		Concepts.build(b, glazing, det, P, car)
 		for side: float in [-1,1]:
 			beams.append(Vector3(side*W*.30, ride+.16, L*.5+.04))
+		if Concepts.Bodies.LAYOUT.has(style):
+			beams = Concepts.Bodies.beams(style)
 	elif style == "buggy":
 		for side: float in [-1,1]:
 			beams.append(Vector3(side*W*0.22,y0+0.42,L*0.48+0.065))

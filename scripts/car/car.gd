@@ -261,8 +261,10 @@ func _make_rear_lamps() -> void:
 			lens = Rect2(xs*.46,1.11,.21,.06)
 			z = -2.072
 		elif str(stats.style).begins_with("concept_"):
-			lens = Rect2(xs*.67,.48,.42,.05)
-			z = -2.323
+			var layout: Dictionary = CarModel.Concepts.Bodies.LAYOUT[stats.style]
+			lens = layout.brake
+			lens.position.x *= xs
+			z = layout.brake_z
 		var bm := BoxMesh.new()
 		bm.size = Vector3(lens.size.x*0.83, lens.size.y*0.78, 0.024)
 		var b := MeshInstance3D.new()
@@ -1797,14 +1799,16 @@ func _loosen_trim(zone: String, x: float) -> void:
 	var flaps: Array = _model.get("flaps",[])
 	if not rear or _mounts.has("wing"):
 		return
-	if stats.style in ["concept_apex","concept_halo","concept_aurelia","concept_wedge"]:
+	var concept: Dictionary = CarModel.Concepts.Bodies.LAYOUT.get(stats.style,{})
+	if concept.has("wing"):
+		var box_of: AABB = concept.wing
 		var aero := LooseMount.new()
 		aero.wing = true
-		aero.pivot = Vector3(-side*.56,1.055,-1.98)
+		aero.pivot = Vector3(-side*box_of.end.x*.5,box_of.position.y+.05,box_of.get_center().z+.1)
 		aero.travel = side*.13
 		_wing_skin = PanelCut.new()
 		_wing_skin.blade = true
-		_wing_skin.bounds = AABB(Vector3(-1.12,.98,-2.32),Vector3(2.24,.30,.56))
+		_wing_skin.bounds = box_of
 		_wing_skin.material_override = (_body.get_child(0) as MeshInstance3D).material_override
 		_body.add_child(_wing_skin)
 		aero.node = _wing_skin
@@ -1882,7 +1886,7 @@ func _fail_components(zone: String, state: Dictionary, x: float, z: float) -> vo
 	if _wing_skin and _broken_tip==0. and not _wing_skin.has_meta("lost"):
 		var edge := _wing_skin.endplate_x
 		if str(stats.style).begins_with("concept_"):
-			edge = 1.043
+			edge = (CarModel.Concepts.Bodies.LAYOUT[stats.style].wing as AABB).end.x*.82
 		if is_finite(edge):
 			var tip := PanelCut.new()
 			tip.blade = true

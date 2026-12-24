@@ -1,4 +1,4 @@
-"""Bake added vehicles using sparx1981/Subcraft's portable --bake-low renderer.
+"""Bake the two buggies (the concept cars have their own: tools/blender/concept_shading.py) using sparx1981/Subcraft's portable --bake-low renderer.
 Preserves existing atlas cells; run after UV unwrap and before final palette bake.
 """
 import argparse
@@ -14,7 +14,7 @@ from bake_fleet_finish import export_batch, baked_image, hidden_window
 p = argparse.ArgumentParser()
 p.add_argument('subcraft', type=Path)
 p.add_argument('work', type=Path)
-fleet = 'apex,halo,aurelia,relay,wedge,scorpion,jackrabbit'.split(',')
+fleet = 'scorpion,jackrabbit'.split(',')
 p.add_argument('--cars', nargs='+', choices=fleet, default=fleet)
 a = p.parse_args()
 a.work.mkdir(parents=True, exist_ok=True)
@@ -52,7 +52,7 @@ for start in range(0, len(ids), 4):
     if image is None:
         raise RuntimeError('Subcraft bake timed out')
     for slot, car_id in enumerate(batch):
-        cell = 31 + fleet.index(car_id)
+        cell = 36 + fleet.index(car_id)
         tile = image.crop((1024 * (slot % 2), 1024 * (slot // 2), 1024 * (slot % 2 + 1), 1024 * (slot // 2 + 1))).resize((512, 512), Image.Resampling.LANCZOS)
         tile.save(a.work / (car_id + '-subcraft-finish.png'))
         xyz = np.asarray(tile, dtype=np.float32) / 255

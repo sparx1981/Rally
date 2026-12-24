@@ -1,6 +1,19 @@
 extends "res://scripts/car/hopper_exterior.gd"
 ## Each fixed fitting is baked into a single batch. The wheel face is
 ## instanced four times under the original, independently rotating pivots.
+## Bolt-on parts for each concept car: part, place (mirrored unless it is on the centre line), size and turn round the vertical.
+const CONCEPT_FITTINGS := {
+	"concept_apex": [["Outlet", Vector3(0, .62, -2.40), Vector3.ONE, 0.0], ["Fin", Vector3(1.052, .275, 2.14), Vector3(1.3, 1.1, 1.5), 0.0],
+		["Brace", Vector3(.918, .30, -.45), Vector3(1.0, .60, .60), PI * .5], ["Latch", Vector3(.18, 1.19, -2.07), Vector3(.9, .9, .9), 0.0]],
+	"concept_halo": [["Outlet", Vector3(.30, .42, -2.40), Vector3.ONE, 0.0], ["Cooler", Vector3(0, .535, -2.372), Vector3(1.30, .60, 1.2), 0.0],
+		["Brace", Vector3(1.236, .27, .28), Vector3(.9, .60, .60), PI * .5], ["Tow", Vector3(.62, .30, -2.34), Vector3(.8, .8, .8), 0.0]],
+	"concept_aurelia": [["Outlet", Vector3(0, .44, -2.39), Vector3(1.4, 1.4, 1.0), 0.0], ["Latch", Vector3(.36, .985, -2.10), Vector3(.9, .9, .9), 0.0],
+		["Cooler", Vector3(.80, .545, .606), Vector3(.38, .62, .5), PI], ["Tow", Vector3(.62, .30, -2.30), Vector3(.8, .8, .8), 0.0]],
+	"concept_relay": [["Outlet", Vector3(.86, .33, -1.02), Vector3(.7, .7, 1.0), 0.0], ["Vent", Vector3(0, .872, -1.60), Vector3(.62, .7, .9), 0.0]],
+	"concept_wedge": [["Outlet", Vector3(.20, .72, -2.31), Vector3(.8, .8, 1.0), 0.0], ["Cooler", Vector3(0, .50, -2.225), Vector3(.62, .80, 1.2), 0.0],
+		["Brace", Vector3(.44, .335, -2.24), Vector3(.7, .7, .7), 0.0], ["Latch", Vector3(.46, 1.085, -2.13), Vector3(.9, .9, .9), 0.0]],
+}
+
 var mounts: Array[Dictionary] = []
 var hub_style := "Rally"
 var hub_pose := Transform3D.IDENTITY
@@ -49,15 +62,11 @@ func configure(meta: Dictionary, profile: Dictionary, wheel: ArrayMesh, taper: f
 		mount("Tow",Vector3(0,.56,-1.82))
 		return
 	if concept:
-		for side: float in [-1,1]:
-			mount("Outlet",Vector3(.47*side,.45,-2.325))
-			if style != "concept_relay":
-				mount("Latch",Vector3(.56*side,.951,-2.054))
-			mount("Brace",Vector3(side*.977,.297,-.37),Vector3(1.22,.76,.67),Basis(Vector3.UP,-side*PI*.5))
-			mount("Cooler",Vector3(side*.988,.48,-.35),Vector3(.64,.87,.47),Basis(Vector3.UP,-side*PI*.5))
-			mount("Fin",Vector3(1.055*side,.30,half-.14),Vector3(1.5,1.21,1.64))
-		mount("Cooler",Vector3(0,.479,-2.229),Vector3(1.11,.87,1.40))
-		mount("Brace",Vector3(0,.343,-2.293),Vector3(1.72,.68,.6))
+		for item: Array in CONCEPT_FITTINGS[style]:
+			var at: Vector3 = item[1]
+			for side: float in ([-1.0,1.0] if at.x > 0.0 else [1.0]):
+				var turn := Basis(Vector3.UP,(-side if at.x > 0.0 else 1.0)*float(item[3]))
+				mount(item[0],Vector3(at.x*side,at.y,at.z),item[2],turn)
 		return
 	var ride: float = profile.ride
 	var rear := -half

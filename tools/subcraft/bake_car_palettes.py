@@ -161,6 +161,9 @@ def prepare_car(path, probe, output):
                     kept_indices = faces[kept].reshape(-1)
                     primitive["indices"] = append(doc, binary, kept_indices, "SCALAR",
                                                    accessor["componentType"], 34963)
+        # A material used by the graphics alone is empty now, and Godot refuses a mesh with an empty part.
+        mesh = doc["meshes"][node["mesh"]]
+        mesh["primitives"] = [p for p in mesh["primitives"] if doc["accessors"][p["indices"]]["count"] > 0]
     if len(print_tris) and removed < len(print_tris) * 0.88:
         raise ValueError(f"{path.stem}: only {removed} of {len(print_tris)} print triangles matched")
     if recoloured < 50:

@@ -146,6 +146,20 @@ channels in `assets/textures/subcraft_clay.png`.
 wing was baked with its bare card side up. `optimize_cars.py` also runs with
 `pip install bpy` (tested with 5.3.1).
 
+## The five concept cars
+
+`scripts/car/concept_bodies.gd` builds each one separately (Apex, Halo, Aurelia, Relay, Wedge); its `LAYOUT` table says where the exhaust, lamps,
+plate, number and breakable wing sit, and the rest of the game reads them from there. Paper Racers uses the same file. After changing one:
+
+```bash
+godot --headless --path . res://tools/export_cars_gltf.tscn -- --cars=31,32,33,34,35 --out=/tmp/raw
+python3 tools/blender/optimize_cars.py /tmp/raw /tmp/opt
+python3 tools/blender/concept_shading.py /tmp/opt /tmp/shaded     # corner shade and mud height (a ramp in the atlases, not a picture)
+CAR_PALETTE_OUT=/tmp/probe godot --headless --path . --script res://tools/subcraft/car_palette_probe.gd
+python3 tools/subcraft/bake_car_palettes.py /tmp/probe /tmp/shaded /tmp/done && cp /tmp/done/*.glb /tmp/done/*.json assets/cars/
+```
+`tools/subcraft/bake_concepts.py` is now only for the two buggies.
+
 ## Glass
 
 `shaders/vehicle_glass.gdshader` is shared by every car: a deeper tint, a sun glint streak that keeps panes readable at chase-camera size, and printed

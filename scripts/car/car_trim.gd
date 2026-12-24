@@ -3,6 +3,7 @@ extends RefCounted
 ## a registration plate and the car's name on its bumper. Everything is laid on the finished shell as flat paper strips, in the same
 ## frame as the body, and goes into the body's own mesh, so it costs triangles but no extra draw.
 
+const Bodies := preload("res://scripts/car/concept_bodies.gd")
 const Coachwork := preload("res://scripts/car/coachwork.gd")
 
 const STEEL := Color("#c3c1b8")
@@ -235,7 +236,9 @@ static func open_rear(b: PaperKit.Builder, car: Dictionary, number: int) -> void
 	var at := Vector3(0, 0.352, -2.315)
 	var lamp := Vector3(0.67, 0.48, -2.316)
 	var size := Vector2(0.424, 0.054)
-	if style in ["scorpion", "sandrail"]:
+	if Bodies.LAYOUT.has(style):
+		at = Bodies.LAYOUT[style].plate
+	elif style in ["scorpion", "sandrail"]:
 		at = Vector3(0, 0.50, -2.0)
 		lamp = Vector3(0.46, 1.11, -2.066)
 		size = Vector2(0.214, 0.064)
@@ -246,6 +249,8 @@ static func open_rear(b: PaperKit.Builder, car: Dictionary, number: int) -> void
 	var face := Transform3D(back, at)
 	b.box(Vector3(0, 0, 0.018), Vector3(0.47, 0.14, 0.028), face, INK)
 	plate(b, face, 0.43, car, number)
+	if Bodies.LAYOUT.has(style):
+		return   # their lamps come with their own frames
 	for side: float in [-1.0, 1.0]:
 		_surround(b, Transform3D(back, Vector3(lamp.x * side, lamp.y, lamp.z)), size, 0.011, 0.012, STEEL)
 

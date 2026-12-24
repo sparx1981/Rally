@@ -21,7 +21,7 @@ func _ready() -> void:
 			and a["rear_lenses"] == b["rear_lenses"] and a["flaps"].size() == b["flaps"].size() and a["head"].is_equal_approx(b["head"]) and a["length"] == b["length"]
 		for i in a["wheels"].size():
 			ok = ok and (a["wheels"][i] as Node3D).position.is_equal_approx((b["wheels"][i] as Node3D).position)
-		var from_glb: bool = vb.size() != va.size()
+		var from_glb: bool = (sb[Mesh.ARRAY_TEX_UV2] as PackedVector2Array)[0].x > 1.5   # only a baked car names its square in the atlas
 		var source_colors: PackedColorArray = sb[Mesh.ARRAY_COLOR]
 		for livery in Catalog.LIVERY_NAMES.size():
 			var tuned := Catalog.livery(car, livery)
