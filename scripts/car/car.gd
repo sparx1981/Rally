@@ -1037,7 +1037,16 @@ var _wake_pts: Array = []     # Vector3(x, z, time laid)
 var _wake_node: MeshInstance3D
 var _wake_mat: ShaderMaterial
 var _wake_clock := 0.0
+var _wake_trail := _empty_trail()
+const WAKE_POINTS := 28
+const WAKE_REACH := 11.0      # metres the oldest ring has spread by the time it fades
 var _wake_time := 0.0
+
+
+static func _empty_trail() -> PackedVector4Array:
+	var trail := PackedVector4Array()
+	trail.resize(WAKE_POINTS)
+	return trail
 
 
 ## A wake built from the path the car really took through the water: points are laid as it drives, and a shader turns
@@ -1052,7 +1061,7 @@ func _update_wake(delta: float) -> void:
 		if _wake_clock <= 0.0:
 			_wake_clock = 0.22
 			_wake_pts.append(Vector3(global_position.x, global_position.z, _wake_time))
-			if _wake_pts.size() > 28:
+			if _wake_pts.size() > WAKE_POINTS:
 				_wake_pts.remove_at(0)
 	while not _wake_pts.is_empty() and _wake_time - float((_wake_pts[0] as Vector3).z) > 6.0:
 		_wake_pts.remove_at(0)
@@ -1063,9 +1072,9 @@ func _update_wake(delta: float) -> void:
 	if _wake_node == null:
 		_wake_mat = ShaderMaterial.new()
 		_wake_mat.shader = preload("res://shaders/wake_trail.gdshader")
+		_wake_mat.render_priority = 3   # on top of the stream, which is drawn at 2
 		_wake_mat.set_shader_parameter("foam_tex", preload("res://assets/textures/fx_foam.png"))
 		var pm := PlaneMesh.new()
-		pm.size = Vector2(120, 120)
 		_wake_node = MeshInstance3D.new()
 		_wake_node.mesh = pm
 		_wake_node.material_override = _wake_mat
@@ -1073,15 +1082,18 @@ func _update_wake(delta: float) -> void:
 		_wake_node.top_level = true
 		add_child(_wake_node)
 	_wake_node.visible = true
-	_wake_node.global_position = Vector3(global_position.x, _water_level + 0.05, global_position.z)
-	var arr := PackedVector4Array()
-	for q in 28:
-		if q < _wake_pts.size():
-			var pt: Vector3 = _wake_pts[q]
-			arr.append(Vector4(pt.x, pt.y, _wake_time - pt.z, 0.0))
-		else:
-			arr.append(Vector4(0, 0, 99.0, 0))
-	_wake_mat.set_shader_parameter("trail", arr)
+	var newest: Vector3 = _wake_pts[-1]
+	var over := Rect2(newest.x, newest.y, 0.0, 0.0)
+	for q in _wake_pts.size():
+		var pt: Vector3 = _wake_pts[q]
+		over = over.expand(Vector2(pt.x, pt.y))
+		_wake_trail[q] = Vector4(pt.x, pt.y, _wake_time - pt.z, 0.0)
+	# Every pixel of the sheet works through the whole trail, so keep it just big enough for the widest ring.
+	over = over.grow(WAKE_REACH)
+	(_wake_node.mesh as PlaneMesh).size = over.size
+	_wake_node.global_position = Vector3(over.get_center().x, _water_level + 0.05, over.get_center().y)
+	_wake_mat.set_shader_parameter("laid", _wake_pts.size())
+	_wake_mat.set_shader_parameter("trail", _wake_trail)
 
 
 var _crown_drops: CPUParticles3D
@@ -1089,44 +1101,51 @@ var _crown_sheet: MeshInstance3D
 var _crown_tween: Tween
 
 
+const CROWN_OPEN := Vector3(3.1, 2.3, 3.6)   # wide enough to stand clear of the car, so the chase cameras see it
+const CROWN_TIME := 0.6
+
+
 ## The crown of a splash: a flared sheet of water thrown up around the nose, with bright droplets flying out of it.
 func _crown(v: float) -> void:
 	if Settings.fx_level() < 1:
 		return
-	var k := clampf(v / 24.0, 0.35, 1.2) * (0.7 if _low_view else 1.0)
+	var k := clampf(v / 16.0, 0.75, 1.25) * (0.85 if _low_view else 1.0)
 	if _crown_drops == null:
 		var p := CPUParticles3D.new()
 		p.one_shot = true
 		p.emitting = false
-		p.amount = 36
-		p.lifetime = 0.75
+		p.amount = 64
+		p.angle_max = 90.0   # snips of paper, each turned its own way
+		p.lifetime = 0.95
 		p.explosiveness = 1.0
 		p.local_coords = false
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
 		p.emission_ring_axis = Vector3(0, 1, 0)
-		p.emission_ring_radius = 1.0
-		p.emission_ring_inner_radius = 0.75
+		p.emission_ring_radius = 1.5
+		p.emission_ring_inner_radius = 1.0
 		p.emission_ring_height = 0.05
 		p.direction = Vector3(0, 1, 0)
-		p.spread = 32.0
+		p.spread = 42.0
 		p.gravity = Vector3(0, -13.0, 0)
 		var qm := QuadMesh.new()
-		qm.size = Vector2(0.13, 0.13)
+		qm.size = Vector2(0.12, 0.12)
 		var dm := StandardMaterial3D.new()
 		dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		dm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		dm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		dm.billboard_keep_scale = true
 		dm.albedo_color = Color(0.95, 0.98, 1.0, 0.95)
 		dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		dm.disable_fog = true
+		dm.render_priority = 4
 		qm.material = dm
 		p.mesh = qm
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		p.position = Vector3(0, 0.12, half_len * 0.55)
+		p.position = Vector3(0, 0.12, half_len * 0.25)
 		add_child(p)
 		_crown_drops = p
 		var cyl := CylinderMesh.new()
 		cyl.top_radius = 1.0
-		cyl.bottom_radius = 0.55
+		cyl.bottom_radius = 0.8
 		cyl.height = 0.8
 		cyl.radial_segments = 32
 		cyl.rings = 1
@@ -1135,20 +1154,23 @@ func _crown(v: float) -> void:
 		var sm := StandardMaterial3D.new()
 		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		sm.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
-		sm.albedo_texture = preload("res://assets/textures/fx_crown.png")   # Blender-baked lip of water fingers, streaks and flung droplets
+		sm.albedo_texture = preload("res://assets/textures/fx_crown.png")   # a cut-paper lip of water fingers and flung snips (tools/blender/make_fx.py)
 		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
 		sm.disable_fog = true
+		sm.render_priority = 4
+		sm.uv1_scale = Vector3(1.0, 2.0, 1.0)   # a cylinder's side is given only the top half of a picture
 		cyl.material = sm
 		var sh := MeshInstance3D.new()
 		sh.mesh = cyl
 		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		sh.position = Vector3(0, 0.1, half_len * 0.55)
+		sh.position = Vector3(0, 0.1, half_len * 0.25)
 		sh.visible = false
 		add_child(sh)
 		_crown_sheet = sh
-	_crown_drops.initial_velocity_min = 3.0 * k
-	_crown_drops.initial_velocity_max = 6.2 * k
+	_crown_drops.direction = Vector3(0.0, 1.0, v * 0.07)   # they travel with the car, not left standing behind it
+	_crown_drops.initial_velocity_min = 4.0 * k
+	_crown_drops.initial_velocity_max = 9.0 * k
 	_crown_drops.scale_amount_min = 0.7 * k
 	_crown_drops.scale_amount_max = 1.5 * k
 	_crown_drops.restart()
@@ -1157,13 +1179,15 @@ func _crown(v: float) -> void:
 	if _crown_tween != null and _crown_tween.is_valid():
 		_crown_tween.kill()
 	_crown_sheet.visible = true
-	_crown_sheet.scale = Vector3(0.5, 0.4, 0.5) * k
-	_crown_sheet.position.y = 0.06 + 0.4 * 0.4 * k   # stands on the water: the sheet grows upward, not both ways
-	mat.albedo_color.a = 0.9
+	_crown_sheet.scale = Vector3(1.8, 0.9, 2.4) * k
+	var surface := maxf(0.06, float(track.feature_at(s, "splash", 3.0).get("water_y", global_position.y)) - global_position.y)
+	_crown_drops.position.y = surface + 0.1
+	_crown_sheet.position.y = surface + 0.4 * 0.9 * k   # stands on the water: the sheet grows upward, not both ways
+	mat.albedo_color.a = 1.0
 	_crown_tween = create_tween().set_parallel(true)
-	_crown_tween.tween_property(_crown_sheet, "scale", Vector3(1.9, 1.5, 1.9) * k, 0.42).set_ease(Tween.EASE_OUT)
-	_crown_tween.tween_property(_crown_sheet, "position:y", 0.06 + 0.4 * 1.5 * k, 0.42).set_ease(Tween.EASE_OUT)
-	_crown_tween.tween_property(mat, "albedo_color:a", 0.0, 0.42)
+	_crown_tween.tween_property(_crown_sheet, "scale", CROWN_OPEN * k, CROWN_TIME).set_ease(Tween.EASE_OUT)
+	_crown_tween.tween_property(_crown_sheet, "position:y", surface + 0.4 * CROWN_OPEN.y * k, CROWN_TIME).set_ease(Tween.EASE_OUT)
+	_crown_tween.tween_property(mat, "albedo_color:a", 0.0, CROWN_TIME).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
 	_crown_tween.chain().tween_callback(func(): _crown_sheet.visible = false)
 
 

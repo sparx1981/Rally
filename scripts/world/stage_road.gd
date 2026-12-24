@@ -645,11 +645,10 @@ func _make_hazards() -> void:
 		match f["type"]:
 			"splash":
 				var wl := float(f.reach)
-				var stream := stage.bridge_parts._water_sheet(wl * 2.0, 3.6, Color("#7895a4"), i, stage.track.width * 0.5)
-				stream.position = Vector3(p.x, float(f["water_y"]), p.y)
-				stream.rotation.y = hd + PI * 0.5
+				var lie := Transform3D(Basis(Vector3.UP, hd + PI * 0.5), Vector3(p.x, float(f["water_y"]), p.y))
+				var stream := stage.bridge_parts._water_sheet(lie, wl * 2.0, 3.6, Color("#7895a4"), i, f)
 				stage.add_child(stream)
-				stage.bridge_parts._riverbanks(stream, wl * 2.0, 3.6, i, stage.track.width * 0.5 + 1.0)
+				stage.bridge_parts._ford_shores(stream, wl * 2.0, i)
 			"jump", "crest":
 				# Posts under the ramp edges so it reads as a built paper ramp.
 				for s_off in range(int(f["s0"]) + 2, int(f["s1"]), 3):

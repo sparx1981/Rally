@@ -94,39 +94,41 @@ def tread():
 
 
 def crown():
-    """Splash crown strip (u around the ring, v up): a sheet of water with a ragged lip of fingers, streaks and flung droplets."""
-    W, H = 256, 128
+    """Splash crown strip (u around the ring, v up), printed like cut paper: a pale blue sheet with a ragged lip of
+    fingers, a white cut rim, a foot of foam, and loose snips flung off the tips."""
+    W, H = 512, 128
     ys, xs = np.mgrid[0:H, 0:W]
     u = (xs + 0.5) / W
     v = 1.0 - (ys + 0.5) / H          # image row 0 = top of the sheet
     rng = np.random.default_rng(31)
+
     def periodic(n, seed):
-        r = np.random.default_rng(seed)
-        ph = r.random(6) * 6.28
-        return sum(np.sin(u * 6.2832 * (k + 1) * n / 3 + ph[k]) / (k + 1) for k in range(6))
-    lip = 0.52 + 0.07 * periodic(1.0, 3)
-    fingers = np.zeros_like(u)
-    for _ in range(13):
-        c = rng.random()
-        wdt = rng.uniform(0.012, 0.026)
-        hgt = rng.uniform(0.12, 0.34)
-        d = np.minimum(np.abs(u - c), 1.0 - np.abs(u - c))
-        fingers = np.maximum(fingers, hgt * np.exp(-(d / wdt) ** 2) * (1.0 - 0.3 * (d / wdt)))
-    top = lip + fingers
-    body = smooth(0.0, 0.05, top - v)
-    streak = 0.55 + 0.45 * np.clip(0.5 + 0.5 * np.sin(u * 6.2832 * 38 + 3.0 * periodic(2.0, 9)), 0, 1)
-    thin = 0.92 - 0.55 * smooth(0.0, 0.7, v / np.maximum(top, 0.1))   # thicker at the base, thinning towards the lip
-    a = body * streak * thin * smooth(0.0, 0.06, v)
-    for _ in range(46):                      # droplets flung off the tips
-        cx = rng.random()
-        cy = rng.uniform(0.35, 0.97)
-        r = rng.uniform(0.008, 0.02)
-        du = np.minimum(np.abs(u - cx), 1.0 - np.abs(u - cx)) * (W / H)
-        d = np.sqrt(du ** 2 + (v - cy) ** 2)
-        a = np.maximum(a, (1.0 - smooth(r * 0.6, r, d)) * 0.9)
-    a = np.clip(a, 0, 1)
-    shade = 0.78 + 0.22 * np.clip(v, 0, 1)
-    return np.stack([shade, shade, np.ones_like(a), a], -1)
+        ph = np.random.default_rng(seed).random(6) * 6.28
+        return sum(np.sin(u * 6.2832 * (k + 1) * n + ph[k]) / (k + 1) for k in range(6))
+
+    def sheet(lip, count, low, high):
+        top = lip + 0.05 * periodic(2, count)
+        for _ in range(count):
+            c, wide, tall = rng.random(), rng.uniform(0.012, 0.026), rng.uniform(low, high)
+            d = np.minimum(np.abs(u - c), 1.0 - np.abs(u - c))
+            top = np.maximum(top, (lip + tall) * np.clip(1.15 - (d / wide) ** 1.4, 0, 1))
+        return top
+    back, front = sheet(0.54, 21, 0.14, 0.40), sheet(0.30, 17, 0.08, 0.26)
+    rgb = np.stack([np.full_like(u, 0.66), np.full_like(u, 0.84), np.full_like(u, 0.88)], -1)
+    slips = smooth(0.80, 0.86, np.sin(u * 6.2832 * 30 + 1.5 * periodic(3, 9)))
+    rgb = rgb + slips[..., None] * 0.13
+    rgb = np.where((v < front)[..., None], np.array([0.80, 0.92, 0.93]), rgb)
+    rim = np.maximum((v > back - 0.055) & (v < back), (v > front - 0.045) & (v < front))
+    rgb = np.where((rim | (v < 0.10 + 0.03 * periodic(5, 4)))[..., None], np.array([0.97, 0.99, 0.98]), rgb)
+    a = smooth(-0.012, 0.012, back - v) * np.where(rim, 1.0, 0.82)
+    for _ in range(40):                      # snips of paper flung off the tips
+        cx, cy, r = rng.random(), rng.uniform(0.55, 0.96), rng.uniform(0.014, 0.034)
+        du = np.minimum(np.abs(u - cx), 1.0 - np.abs(u - cx)) * (W / H) * 0.5
+        d = du + np.abs(v - cy)
+        snip = 1.0 - smooth(r * 0.75, r, d)
+        rgb = np.where((snip > a)[..., None], np.array([0.97, 0.99, 0.98]), rgb)
+        a = np.maximum(a, snip)
+    return np.concatenate([np.clip(rgb, 0, 1), np.clip(a, 0, 1)[..., None]], -1)
 
 
 def foam():

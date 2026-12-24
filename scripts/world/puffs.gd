@@ -34,7 +34,7 @@ static func _curve(points: Array) -> Curve:
 static func make(kind: String, color: Color) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.mesh = mesh()
-	p.material_override = material(color, 1 if kind in ["spray", "splash"] else 0)
+	p.material_override = material(color, 4 if kind in ["spray", "splash"] else 0)   # water is drawn at 2 and would cover its own spray
 	p.anim_offset_min = 0.0
 	p.anim_offset_max = 0.99
 	p.local_coords = kind == "chimney"

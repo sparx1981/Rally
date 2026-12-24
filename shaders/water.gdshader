@@ -1,15 +1,14 @@
-// Short wind ripples ride on longer downstream swells. Fade the fine pattern
+// The sea. Short wind ripples ride on longer downstream swells. Fade the fine pattern
 // with its screen footprint to keep distant water stable in chase view.
 shader_type spatial;
-render_mode diffuse_lambert, specular_schlick_ggx, blend_mix;
+render_mode diffuse_lambert, specular_schlick_ggx;
+#include "res://shaders/water_rings.gdshaderinc"
 
 uniform vec4 paper_tint : source_color = vec4(1.0);
 uniform vec3 glint_dir = vec3(0.0, 1.0, 0.0);      // world direction towards the sun or moon
 uniform vec3 glint_col : source_color = vec3(1.0, 0.92, 0.74);
-uniform float glitter = 0.0;
-uniform float rain_k = 0.0;
-uniform vec3 shallow_col = vec3(-1.0);              // the printed colour of the water's edge: it fades to the bank instead of ending in a cut line                         // 0..1: raindrops pocking the surface                        // 0 off, 1 full: a path of cut-paper sparkles on the sea
-float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+uniform float glitter = 0.0;                       // 0 off, 1 full: a path of cut-paper sparkles on the sea
+uniform float rain_k = 0.0;                        // 0..1: raindrops pocking the surface
 varying vec2 sheet;
 varying vec3 across_view;
 varying vec3 downstream_view;
@@ -29,17 +28,7 @@ void fragment() {
 	NORMAL = normalize(NORMAL + downstream_view * slope + across_view * 0.036 * sin(p.x * 1.3 + swell));
 	float ring_w = 0.0;
 	if (rain_k > 0.0) {
-		// Raindrops: each grid cell takes a drop every second or so, drawn as an expanding ring that fades as it grows.
-		for (int layer = 0; layer < 2; layer++) {
-			vec2 g = p * (layer == 0 ? 1.3 : 2.1) + vec2(float(layer) * 7.3, 0.0);
-			vec2 cell = floor(g);
-			vec2 f = fract(g) - 0.5 - (vec2(h21(cell + 3.0), h21(cell + 9.0)) - 0.5) * 0.5;
-			float t = fract(TIME * 0.9 + h21(cell));
-			float on = step(1.0 - 0.55 * rain_k, h21(cell + 1.0 + floor(TIME * 0.9 + h21(cell))));
-			float r = t * 0.42;
-			float ring = (1.0 - smoothstep(0.0, 0.035, abs(length(f) - r))) * (1.0 - t) * on;
-			ring_w += ring;
-		}
+		ring_w = rain_rings(p, rain_k, TIME);
 		NORMAL = normalize(NORMAL + (downstream_view * 0.5 + across_view * 0.3) * ring_w * 0.35);
 	}
 	float sky = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
@@ -64,9 +53,6 @@ void fragment() {
 		ALBEDO += glint_col * fleck * glitter * 1.2;
 		EMISSION += glint_col * fleck * glitter * 0.9;
 	}
-	float sh = shallow_col.x < 0.0 ? 0.0 : 1.0 - smoothstep(0.02, 0.10, distance(COLOR.rgb, shallow_col));
-	ALPHA = 1.0 - 0.72 * sh;
-	ALBEDO = mix(ALBEDO, vec3(0.86, 0.90, 0.88), sh * 0.30);   // a pale wash where it thins out
 	SPECULAR = 0.32;
 	ROUGHNESS = 0.40;
 }

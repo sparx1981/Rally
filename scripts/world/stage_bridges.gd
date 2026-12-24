@@ -10,44 +10,98 @@ func _init(for_stage: Stage) -> void:
 	stage = for_stage
 
 
-## A cut-paper channel with pale shallows, a wandering deep seam and long facets.
-## Local Z follows the current for both the geometry and the moving ink marks.
-func _water_sheet(length: float, half_width: float, water: Color, seed_v: int, ford_half_road := 0.0) -> MeshInstance3D:
-	var b := PaperKit.Builder.new(seed_v)
-	var steps := maxi(2, ceili(length / 3.5))
-	var last := PackedVector3Array()
-	var shallows := water.lerp(Color("#b2b39a"), 0.48)
-	var depths := [shallows, water.lightened(0.06), water.darkened(0.22), water.darkened(0.17), water, shallows]
-	for i in steps + 1:
-		var z := length * (float(i) / steps - 0.5)
-		var section := PackedVector3Array()
-		for x: float in [-1.0, -0.68, -0.24, 0.26, 0.72, 1.0]:
-			var breadth := half_width
-			if ford_half_road > 0.0:
-				breadth = Track.ford_width(z, ford_half_road)
-			section.append(Vector3(Track.channel_x(z, x, breadth, seed_v), 0, z))
-		if i > 0:
-			for j in range(depths.size() - 1):
-				var c := PaperKit.lin(depths[j])
-				var d := PaperKit.lin(depths[j + 1])
-				b.quad4(last[j], last[j + 1], section[j + 1], section[j], Vector3.UP, c, d, d, c)
-		last = section
+const SHORE_DRESSED := 34.0   # metres either side of a ford that get stones and reeds
+const CHANNEL_CUTS: Array[float] = [-1.0, -0.72, -0.38, 0.0, 0.38, 0.72, 1.0]   # columns of the water mesh, bank to bank
+var _stream_mats := {}   # one material for each printed water colour
+
+
+## The water of a stream, river or ford, placed at xf. Local Z follows the current. Every point carries the real depth of
+## water beneath it, so the shader can thin the water out and tear its edge wherever the ground comes up to meet it.
+func _water_sheet(xf: Transform3D, length: float, half_width: float, water: Color, seed_v: int, ford := {}) -> MeshInstance3D:
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var idx := PackedInt32Array()
+	var cols := CHANNEL_CUTS.size()
+	var road_half := stage.track.width * 0.5
+	var z := -length * 0.5
+	var wet_before := false
+	while true:
+		var breadth := half_width if ford.is_empty() else Track.ford_width(z, road_half)
+		var row := v.size()
+		var wet := false
+		for cut in CHANNEL_CUTS:
+			var x := Track.channel_x(z, cut, breadth, seed_v)
+			var depth := _depth_at(xf * Vector3(x, 0.0, z), ford)
+			wet = wet or depth > -0.3
+			var drop := 0.0
+			if not ford.is_empty() and absf(cut) == 1.0 and depth > 0.03:   # a ford's outer edge lies down on the ground, so it never hangs in the air
+				drop = depth - 0.03
+				depth = 0.03
+			v.append(Vector3(x, -drop, z))
+			uv.append(Vector2(cut, depth))
+			uv2.append(Vector2(breadth, 0.0))
+		if row > 0 and (wet or wet_before):   # skip the stretches that lie wholly under the land
+			for j in cols - 1:
+				idx.append_array([row - cols + j, row - cols + j + 1, row + j + 1, row - cols + j, row + j + 1, row + j])
+		wet_before = wet
+		if z >= length * 0.5:
+			break
+		# Short steps where the road and its shores cross, long ones down the open channel.
+		z = minf(z + (1.2 if not ford.is_empty() and absf(z) < road_half + 14.0 else 3.5), length * 0.5)
+	var up := PackedVector3Array()
+	up.resize(v.size())
+	up.fill(Vector3.UP)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = up
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_TEX_UV2] = uv2
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	if not idx.is_empty():
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var mi := MeshInstance3D.new()
-	mi.mesh = b.mesh()
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/water.gdshader")
-	mat.render_priority = 3   # after the road's surface overlays (priority 1), or the gravel painted over a ford hides the water lying on it
-	mat.set_shader_parameter("rain_k", 1.0 if stage.kind() == "rain" else 0.0)
-	var sh_lin := PaperKit.lin(shallows)
-	mat.set_shader_parameter("shallow_col", Vector3(sh_lin.r, sh_lin.g, sh_lin.b))
-	stage._water_mats.append(mat)
-	mi.material_override = mat
+	mi.mesh = mesh
+	mi.material_override = _stream_mat(water)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.transform = xf
 	return mi
 
 
+## Metres of water over the ground, or over the road where a ford crosses it.
+func _depth_at(p: Vector3, ford: Dictionary) -> float:
+	var q := Vector2(p.x, p.z)
+	if not ford.is_empty():
+		var hit := stage.track.project(q, int(ford["i"]))
+		var lat := float(hit[2])
+		if absf(lat) <= stage.track.width * 0.5:
+			return p.y - stage.track.surface_height(q, float(hit[1]), lat) - Stage.ROAD_Y
+	return p.y - stage.track.terrain.height(q)
+
+
+func _stream_mat(water: Color) -> ShaderMaterial:
+	if _stream_mats.has(water):
+		return _stream_mats[water]
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/stream.gdshader")
+	mat.render_priority = 2   # after the road's surface overlays (priority 1), before the wake and spray (3 and 4)
+	var deep := PaperKit.lin(water).darkened(0.12)
+	var shallow := deep.lerp(Color(0.44, 0.76, 0.80), 0.62)
+	var mid := deep.lerp(shallow, 0.42)
+	mat.set_shader_parameter("deep", Vector3(deep.r, deep.g, deep.b))
+	mat.set_shader_parameter("mid", Vector3(mid.r, mid.g, mid.b))
+	mat.set_shader_parameter("shallow", Vector3(shallow.r, shallow.g, shallow.b))
+	mat.set_shader_parameter("rain_k", 1.0 if stage.kind() == "rain" else 0.0)
+	mat.set_shader_parameter("rich", 1.0 if Settings.fx_level() >= 2 else 0.0)
+	stage._water_mats.append(mat)
+	_stream_mats[water] = mat
+	return mat
+
+
 # Keep mesh edges and bank toes on exactly the same sampled curve.
-func _riverbanks(sheet: MeshInstance3D, length: float, width: float, seed_v: int, ford_gap := 0.0) -> void:
+func _riverbanks(sheet: MeshInstance3D, length: float, width: float, seed_v: int) -> void:
 	var b := PaperKit.Builder.new(seed_v)
 	var steps := maxi(2, ceili(length / 3.5))
 	var mud := PaperKit.lin(Color(stage.def["pal"]["ground2"]).lerp(Color(stage.def["pal"]["stone"]), 0.30).darkened(0.34))
@@ -60,19 +114,13 @@ func _riverbanks(sheet: MeshInstance3D, length: float, width: float, seed_v: int
 		var last := PackedVector3Array()
 		for i in steps + 1:
 			var z := length * (float(i) / steps - 0.5)
-			if absf(z) < ford_gap:
-				last.clear()
-				continue
-			var breadth := Track.ford_width(z,ford_gap-1.) if ford_gap > 0. else width
-			var edge := Track.channel_x(z, side, breadth, seed_v)
+			var edge := Track.channel_x(z, side, width, seed_v)
 			var spread := .5 + .5*sin(z*.27 + seed_v + side)
 			var outer := Vector3(edge + side * (5.1 + 1.7*spread), 0, z)
 			var world := sheet.transform * outer
 			outer.y = stage.track.terrain.height(Vector2(world.x, world.z)) - sheet.position.y - 0.15
 			var taper := smoothstep(0.0, 5.0, length * 0.5 - absf(z))
-			if ford_gap > 0:
-				taper *= smoothstep(ford_gap, ford_gap + 6.0, absf(z))
-			var ridge := ((1.12 if ford_gap == 0.0 else 0.66) + 0.20 * sin(z * 0.43 + side)) * taper
+			var ridge := (1.12 + 0.20 * sin(z * 0.43 + side)) * taper
 			# Short gravel bars build up on one bank, tapering back into the flow.
 			var shelf := pow(maxf(0, sin(z * 0.21 + seed_v % 9 + side * 2.0)), 3.0)
 			var toe := edge - side * (0.13 + shelf * 1.35)
@@ -109,6 +157,62 @@ func _riverbanks(sheet: MeshInstance3D, length: float, width: float, seed_v: int
 	sheet.add_child(turf_mesh)
 
 
+## A ford needs no built-up bank, since its edge lies on the ground: only stones and reeds, on the stretch near the road.
+func _ford_shores(sheet: MeshInstance3D, length: float, seed_v: int) -> void:
+	var b := PaperKit.Builder.new(seed_v)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var reedy: bool = stage.kind() != "snow" and not str(stage.def["loc_id"]) in ["canyon", "gorge"] and Settings.fx_level() >= 1
+	var clear := stage.track.width * 0.5 + 1.2
+	var reach := minf(length * 0.5, SHORE_DRESSED)
+	for side: float in [-1.0, 1.0]:
+		var z := -reach
+		while z < reach:
+			z += rng.randf_range(1.2, 2.6)
+			if absf(z) > clear and _bed(sheet.transform, Vector3(0.0, 0.0, z)) < -0.12:
+				_dress_bank(b, rng, sheet.transform, Vector3(Track.channel_x(z, side, Track.ford_width(z, clear), seed_v), 0.0, z), side, reedy)
+	var mesh := b.mesh()
+	if mesh.get_surface_count() == 0:
+		return
+	var shores := MeshInstance3D.new()
+	shores.mesh = mesh
+	shores.material_override = stage.paper_mat
+	shores.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shores.visibility_range_end = 110.0
+	sheet.add_child(shores)
+
+
+## Loose stones at the water's edge and clumps of cut-paper reeds behind them.
+func _dress_bank(b: PaperKit.Builder, rng: RandomNumberGenerator, xf: Transform3D, at: Vector3, side: float, reedy: bool) -> void:
+	var foot := at + Vector3(side * rng.randf_range(-0.7, 0.5), 0.0, rng.randf_range(-1.2, 1.2))
+	foot.y = _bed(xf, foot)
+	if foot.y > -0.6 and foot.y < 0.2 and rng.randf() < 0.75:
+		for k in rng.randi_range(1, 3):
+			var r := rng.randf_range(0.14, 0.34)
+			var spot := foot + Vector3(rng.randf_range(-0.6, 0.6), r * 0.30, rng.randf_range(-0.6, 0.6))
+			var lie := Transform3D(Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, -PI * 0.5), spot)
+			b.card(PaperKit.blob(r, 0.0, 0.0, 3, 0.16, rng.randi() % 999, 7), lie, Color(stage.def["pal"]["stone"]).lightened(rng.randf_range(0.05, 0.28)), {"thick": r * 0.8, "lip": 0.0, "edge": 0.012})
+	if not reedy or rng.randf() > 0.42:
+		return
+	var clump := at + Vector3(side * rng.randf_range(0.1, 0.9), 0.0, rng.randf_range(-1.2, 1.2))
+	clump.y = _bed(xf, clump)
+	if clump.y < -0.6 or clump.y > 0.15:
+		return
+	for k in rng.randi_range(4, 7):
+		var tall := rng.randf_range(0.7, 1.35)
+		var root := clump + Vector3(rng.randf_range(-0.4, 0.4), -0.05, rng.randf_range(-0.4, 0.4))
+		var turn := Basis(Vector3.UP, rng.randf() * PI) * Basis(Vector3.BACK, rng.randf_range(-0.28, 0.28))
+		var ink := Color("#cdd59a") if rng.randf() < 0.6 else Color("#e2cf9c")
+		b.card(PackedVector2Array([Vector2(-0.08, 0.0), Vector2(0.08, 0.0), Vector2(0.055, tall * 0.7), Vector2(0.0, tall)]), Transform3D(turn, root), ink, {"thick": 0.014, "lip": 0.0, "edge": 0.0})
+		if k % 3 == 0:   # a brown head on some stems
+			b.card(PaperKit.rect(0.12, 0.24, 0.0, tall * 0.82), Transform3D(turn, root), Color("#a67c5a"), {"thick": 0.07, "lip": 0.0, "edge": 0.0})
+
+
+## Height of the ground above the water's surface, at a point given in the water sheet's own frame.
+func _bed(xf: Transform3D, local: Vector3) -> float:
+	return -_depth_at(xf * Vector3(local.x, 0.0, local.z), {})
+
+
 ## Bridges and their rivers.
 func _make_bridges() -> void:
 	for br in stage.track.bridges:
@@ -127,9 +231,8 @@ func _make_bridges() -> void:
 		var along := e - a
 		var water := Color("#5d8fae") if stage.def["weather"].begins_with("dry") else Color("#5b7f90")
 		if not br.dry:
-			var river := _water_sheet(along.length(), br.channel, water, int(sc))
-			river.position = Vector3(mid.x, wy, mid.y)
-			river.rotation.y = atan2(along.x, along.y)
+			var lie := Transform3D(Basis(Vector3.UP, atan2(along.x, along.y)), Vector3(mid.x, wy, mid.y))
+			var river := _water_sheet(lie, along.length(), br.channel, water, int(sc))
 			stage.add_child(river)
 			_riverbanks(river, along.length(), br.channel, int(sc))
 		# Local frame at the centre of the deck: x along the road, z across it, y up.
