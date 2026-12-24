@@ -109,7 +109,7 @@ static func window(b: PaperKit.Builder, glazing: PaperKit.Builder, corners: Arra
 const ROOF_CROWN := 0.043
 
 
-static func cabin(b: PaperKit.Builder, glazing: PaperKit.Builder, style: String, cab: PackedVector2Array, width: float, paint: Color, belts: Color) -> void:
+static func cabin(b: PaperKit.Builder, glazing: PaperKit.Builder, style: String, cab: PackedVector2Array, width: float, paint: Color) -> void:
 	var cfg: Vector3 = SECTIONS.get(style,Vector3(.85,.075,.06))
 	var half := width*.5
 	var outline: Array[Vector3] = []
@@ -132,7 +132,6 @@ static func cabin(b: PaperKit.Builder, glazing: PaperKit.Builder, style: String,
 		var normal: Vector3 = ends[2]
 		panel(b,edge*mirror,edge,ridge,ridge*mirror,normal,paint)
 	var metal := Color("#ada99d")
-	var trim := Color("#49484a")
 	for s: float in [-1,1]:
 		var flip := Vector3(s,1,1)
 		panel(b,header*flip,rail*flip,ridge_r*flip,ridge_f*flip,Vector3.UP,paint)
@@ -145,58 +144,8 @@ static func cabin(b: PaperKit.Builder, glazing: PaperKit.Builder, style: String,
 			var lo := float(j)/count
 			var hi := float(j+1)/count
 			window(b,glazing,[sill_rear.lerp(sill_front,lo),sill_rear.lerp(sill_front,hi),upper_rear.lerp(upper_front,hi),upper_rear.lerp(upper_front,lo)],Vector3.RIGHT*s,paint,Vector2(.041,.085))
-		var seat := Vector3(s*half*.49,front.y+.10,lerpf(front.z,rear.z,.58))
-		var h := header.y-front.y
-		var recline := Transform3D(Basis(Vector3.RIGHT,-.17),seat)
-		var bucket := PackedVector2Array([Vector2(-.17,.03),Vector2(-.16,h*.39),Vector2(-.11,h*.51),Vector2(.11,h*.51),Vector2(.16,h*.39),Vector2(.17,.03)])
-		b.card(bucket,recline,trim,{"thick":.115,"lip":.012,"edge":.018})
-		for bolster: float in [-1,1]:
-			var edge := Vector3(bolster*.134,h*.26,.058)
-			rod(b,recline*edge,recline*(edge+Vector3(bolster*.026,h*.20,.04)),.027,trim.lightened(.14))
-		b.box(Vector3(0,h*.56,-.013),Vector3(width*.13,h*.20,.11),recline,trim.lightened(.1))
-		for strap: float in [-.05,.05]:
-			b.box(Vector3(strap,h*.24,.057),Vector3(.033,h*.4,.012),recline,belts)
 		rod(b,upper_rear*Vector3(.9,1,1)-Vector3.UP*.055,sill_front*Vector3(.81,1,1),.021,metal)
 		rod(b,upper_rear*Vector3(.9,1,1)-Vector3.UP*.055,sill_rear*mirror*.99,.023,metal)
-	b.box(Vector3(0,front.y+.045,front.z-.17),Vector3(width*.87,.1,.21),Transform3D(),trim)
-	b.box(Vector3(0,front.y+.02,(front.z+rear.z)*.5),Vector3(width*.93,.045,front.z-rear.z),Transform3D(),trim.darkened(.2))
-
-	# The deck under the windows is a flat slab, so give the cabin depth and things to look at: door cards with armrests,
-	# a raised centre tunnel with gear lever and handbrake, rubber floor mats, pedals, a dash hood, an extinguisher
-	# and a rear parcel shelf.
-	var floor_top := front.y + .045
-	var cabin_len := front.z - rear.z
-	var card_col := trim.lightened(.10)
-	var tunnel_col := trim.lightened(.05)
-	for s2: float in [-1, 1]:
-		var wall_x := s2 * (half - .04)
-		b.box(Vector3(wall_x, front.y + .045, (front.z + rear.z) * .5 + .02), Vector3(.03, .07, cabin_len - .34), Transform3D(), card_col)                 # door card, flush with the sill
-		b.box(Vector3(wall_x - s2 * .02, front.y + .06, front.z - .30), Vector3(.02, .035, .15), Transform3D(), metal.darkened(.25))                          # door pull
-		for k in 3:
-			b.box(Vector3(wall_x - s2 * .02, front.y + .032 + k * .014, rear.z + .5), Vector3(.01, .008, .13), Transform3D(), trim.darkened(.4))              # speaker slots
-		b.box(Vector3(s2 * half * .49, floor_top + .006, front.z - .66), Vector3(half * .72, .012, .95), Transform3D(), trim.lightened(.12))                  # floor mat
-		for rib in 6:
-			b.box(Vector3(s2 * half * .49, floor_top + .014, front.z - .30 - rib * .15), Vector3(half * .66, .006, .04), Transform3D(), trim.darkened(.25))   # mat ribs
-	b.box(Vector3(0, floor_top + .05, (front.z + rear.z) * .5), Vector3(.2, .1, cabin_len - .5), Transform3D(), tunnel_col)
-	b.box(Vector3(0, floor_top + .095, (front.z + rear.z) * .5 + .12), Vector3(.012, .12, .012), Transform3D(), metal)                                   # gear lever
-	b.box(Vector3(0, floor_top + .16, (front.z + rear.z) * .5 + .12), Vector3(.045, .045, .045), Transform3D(), trim.darkened(.5))                        # knob
-	b.box(Vector3(.065, floor_top + .1, (front.z + rear.z) * .5 - .12), Vector3(.025, .02, .22), Transform3D(), metal.darkened(.2))                      # handbrake
-	for k in 3:
-		b.box(Vector3(half * .48 - .07 + k * .07, floor_top + .02, front.z - .2 + k * 0.0), Vector3(.045 if k else .06, .012, .05), Transform3D().rotated(Vector3.RIGHT, -.5), metal)   # pedals
-	b.box(Vector3(half * .48, front.y + .13, front.z - .15), Vector3(.34, .05, .1), Transform3D(), trim.darkened(.25))                                       # instrument hood
-	b.box(Vector3(-half * .50, floor_top + .1, front.z - .42), Vector3(.075, .19, .075), Transform3D(), Color("#c23b2d"))                                    # extinguisher
-	b.box(Vector3(-half * .50, floor_top + .205, front.z - .42), Vector3(.05, .025, .05), Transform3D(), metal)
-	b.box(Vector3(0, front.y + .055, rear.z + .2), Vector3(width * .8, .03, .3), Transform3D(), trim.darkened(.1))                                         # parcel shelf
-
-	var wheel := Vector3(half*.48,front.y+.135,front.z-.32)
-	var wheel_top := Vector3(0,.89,-.46)
-	for k in 16:
-		var a := TAU*k/16.
-		var d := a+TAU/16.
-		rod(b,wheel+.112*(Vector3.RIGHT*cos(a)+wheel_top*sin(a)),wheel+.112*(Vector3.RIGHT*cos(d)+wheel_top*sin(d)),.012,trim)
-	for k in 3:
-		var a := TAU*k/3.-PI*.5
-		rod(b,wheel,wheel+.11*(Vector3.RIGHT*cos(a)+wheel_top*sin(a)),.012,metal)
 
 
 static func equipment(b: PaperKit.Builder, style: String, p: Dictionary, paint: Color, accent: Color) -> void:
@@ -250,13 +199,14 @@ static func equipment(b: PaperKit.Builder, style: String, p: Dictionary, paint: 
 
 ## Loft the bonnet from a narrow centre panel out over both wheel openings.
 ## Axle stations and deck corners are sampled exactly so the arch bead and bonnet print meet the skin.
-static func shell(b: PaperKit.Builder, style: String, p: Dictionary, deck: PackedVector2Array, paint: Color) -> void:
+## `opening` is the plan() of cabin.gd: the top is left open there, so the cabin can be sunk into the body.
+static func shell(b: PaperKit.Builder, style: String, p: Dictionary, deck: PackedVector2Array, paint: Color, opening: Dictionary) -> void:
 	var spec: Vector3 = SECTIONS.get(style,Vector3(.85,.075,.06))
 	var half: float = p.W*.5
 	var wz: float = p.L*.5-.8
 	var radius: float = p.wr+.075
 	var floor_y: float = p.ride+.05
-	var stations: Array[float] = []
+	var stations: Array[float] = [opening.back, opening.mid, opening.front]
 	for corner in deck:
 		stations.append(corner.x)
 	for s: float in [-1,1]:
@@ -269,6 +219,7 @@ static func shell(b: PaperKit.Builder, style: String, p: Dictionary, deck: Packe
 		for z in stations:
 			if absf(z-last_z)<.0001:
 				continue
+			var last_front := last_z
 			last_z=z
 			var y := deck[-1].y
 			for i in deck.size()-1:
@@ -286,7 +237,11 @@ static func shell(b: PaperKit.Builder, style: String, p: Dictionary, deck: Packe
 				Vector3(s*half*.81,lerpf(y,crest,.85),z),Vector3(s*half*.93,crest,z),
 				Vector3(s*half,maxf(arch+.009,crest-.065),z),Vector3(s*half,arch,z),
 				Vector3(s*half*.55,arch,z),Vector3(s*half*.55,floor_y,z),Vector3(0,floor_y,z)]
-			for i in row.size()-1:
+			var middle := (z + last_front) * .5
+			var open := 0
+			if middle > opening.back and middle < opening.front:
+				open = 2 if middle > opening.mid or opening.low_arch else 1
+			for i in range(open, row.size()-1):
 				if last.size():
 					var normal := Vector3.UP if i<4 else (xdir if i in [4,6] else Vector3.DOWN)
 					panel(b,last[i],row[i],row[i+1],last[i+1],normal,paint if i<5 else paint.darkened(.55))
