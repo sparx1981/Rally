@@ -127,18 +127,96 @@ def register(Prop, lin):
         return p
     B["tree_olive"] = olive
 
-    def palm():
-        p = Prop("tree_palm")
-        bark_trunk(p, lin, 0, 0, 6.4, 0.3, 0.2, "#8a6b48", 109, n=10, rings=9, lean=(0.04, 0.0), flare=0.3)
-        for yaw in (0.3, 0.3 + math.pi / 2):
-            pass
-            tx, ty = 0.25, 6.3
-            for k in range(7):
-                a = math.pi * (0.1 + 0.8 * k / 6.0)
-                card(p, leaf(tx, ty, 2.7, 0.32, a, droop=1.4), 0.03, "#4f8a3c" if k % 2 else "#3f7a33", yaw, (0, 0, 0.05 * (k % 3 - 1)))
-            card(p, blob(tx, ty - 0.2, 0.3, 0.3, 8, 0.1, 31), 0.1, "#6a4a2a", yaw)
+    # The game shows vertex colours without a display lift, so a printed colour lands darker than its swatch. The palm
+    # inks are picked light on purpose: on screen they read as mid and spring greens instead of near black.
+    PALM_TOP = ("#a4bd82", "#92b079", "#bccd92")
+    PALM_UNDER = "#7f9a6c"
+    PALM_DRY = ("#cfb991", "#bfa47c")
+
+    def frond(p, base, yaw, length, rise, drop, width, top, under, n=6, fold=0.34, snip=0.0):
+        """One folded paper frond: a creased strip that arches out from the crown, its two edges snipped into leaflets.
+
+        rise and drop shape the arch (metres per metre of length); fold is how far the edges hang below the crease.
+        Two sheets, the lighter print outside and the darker one beneath, so it holds up from every camera."""
+        dx, dz = math.cos(yaw), math.sin(yaw)
+
+        def rib(t):
+            t = min(t, 1.0)
+            r = length * (t - 0.16 * drop * t * t * t)
+            return Vector((base[0] + dx * r, base[1] + length * (rise * t - drop * t * t), base[2] + dz * r))
+
+        def edge(t, side):
+            w = width * math.sin(math.pi * (0.16 + 0.80 * min(t, 1.0))) ** 0.8
+            q = rib(t)
+            return Vector((q.x - dz * side * w, q.y - fold * w, q.z + dx * side * w))
+        for side in (-1, 1):
+            for k in range(n):
+                t0, t1 = k / n, (k + 1) / n
+                sweep = 0.75 / n
+                # the last leaflet closes to the point of the frond
+                q = [rib(t0), rib(t1), edge(t0 + sweep + 0.55 / n, side), edge(t0 + sweep * 0.62, side)]
+                if k == n - 1:
+                    q = [rib(t0), rib(1.0) + Vector((dx, -0.7 * drop, dz)) * (0.10 * length), edge(t0 + sweep * 0.62, side)]
+                elif snip and (k * 7 + side * 3) % 5 == 0:
+                    q[2] = q[2].lerp(rib(t1), snip)
+                nrm = (q[1] - q[0]).cross(q[-1] - q[0])
+                if nrm.y < 0:
+                    nrm = -nrm
+                nrm.normalize()
+                p._face([tuple(v) for v in q], lin(top), tuple(nrm))
+                p._face([tuple(v - nrm * 0.02) for v in q], lin(under), tuple(-nrm))
+
+    def palm_trunk(p, h, r0, r1, bend, yaw, segs, n=7):
+        """A trunk of stacked paper collars: each one flares a little over the next, on a gentle curve."""
+        dx, dz = math.cos(yaw), math.sin(yaw)
+
+        def at(t):
+            return bend * t * t * dx, h * t, bend * t * t * dz
+        for k in range(segs):
+            (x0, y0, z0), (x1, y1, z1) = at(k / segs), at((k + 1) / segs)
+            r = r0 + (r1 - r0) * k / segs
+            lo, hi = r * (1.45 if k == 0 else 0.86), r * 1.10
+            col = lin("#c4ad90" if k % 2 else "#ae9678")
+            tuck = 0.10 if k else 0.0   # each collar starts inside the one below, so no daylight shows between them
+            for j in range(n):
+                a0, a1 = math.tau * (j + 0.5 * (k % 2)) / n, math.tau * (j + 1 + 0.5 * (k % 2)) / n
+                am = (a0 + a1) / 2
+                p._face([(x0 + math.cos(a0) * lo, y0 - tuck, z0 + math.sin(a0) * lo), (x0 + math.cos(a1) * lo, y0 - tuck, z0 + math.sin(a1) * lo),
+                         (x1 + math.cos(a1) * hi, y1, z1 + math.sin(a1) * hi), (x1 + math.cos(a0) * hi, y1, z1 + math.sin(a0) * hi)],
+                        col, (math.cos(am), 0.0, math.sin(am)))
+        return at(1.0)
+
+    def coconut(p, c, r):
+        """Six points, eight facets."""
+        ring = [(c[0] + r, c[1], c[2]), (c[0], c[1], c[2] + r), (c[0] - r, c[1], c[2]), (c[0], c[1], c[2] - r)]
+        for i in range(4):
+            a, b = ring[i], ring[(i + 1) % 4]
+            out = ((a[0] + b[0]) / 2 - c[0], 0, (a[2] + b[2]) / 2 - c[2])
+            p._face([a, b, (c[0], c[1] + r, c[2])], lin("#b08f6c"), (out[0], r * 0.5, out[2]))
+            p._face([a, b, (c[0], c[1] - r, c[2])], lin("#8a6c50"), (out[0], -r * 0.5, out[2]))
+
+    def palm(name, seed, h, bend, crown, length):
+        """crown = (lower ring, upper ring) frond counts."""
+        r = random.Random(seed)
+        p = Prop(name)
+        lean = r.uniform(0, math.tau)
+        x, y, z = palm_trunk(p, h, 0.30, 0.19, bend, lean, 9 if h > 6 else 7)
+        top = (x, y + 0.05, z)
+        low, high = crown
+        for i in range(low):   # the wide drooping ring
+            frond(p, top, math.tau * (i + r.uniform(-0.16, 0.16)) / low, length * r.uniform(0.92, 1.08), 0.42 + r.uniform(-0.06, 0.08),
+                  0.98 + r.uniform(-0.08, 0.12), 0.66, PALM_TOP[i % 2], PALM_UNDER, 7, snip=0.45)
+        for i in range(high):   # the younger, lighter fronds that still stand up
+            frond(p, (x, y + 0.14, z), math.tau * (i + 0.5 + r.uniform(-0.15, 0.15)) / high, length * r.uniform(0.70, 0.82), 1.02 + r.uniform(-0.08, 0.10),
+                  1.02, 0.48, PALM_TOP[2 if i % 2 else 0], PALM_UNDER, 5)
+        for i in range(3):   # last year's fronds, dry and folded down against the trunk
+            frond(p, (x, y - 0.10, z), lean + 0.7 + i * 2.2, length * 0.62, -0.15, 1.30, 0.34, PALM_DRY[i % 2], "#a08a6a", 4, fold=0.5)
+        for i in range(4):
+            a = lean + 0.3 + i * 1.55
+            coconut(p, (x + math.cos(a) * 0.32, y - 0.20 - 0.08 * (i % 2), z + math.sin(a) * 0.32), 0.19)
         return p
-    B["tree_palm"] = palm
+    B["tree_palm"] = lambda: palm("tree_palm", 109, 6.5, 0.55, (8, 5), 3.0)
+    B["tree_palm_1"] = lambda: palm("tree_palm_1", 118, 5.0, 1.35, (7, 4), 2.8)
 
     # ---------------------------------------------------------------- shrubs and flowers
     def gorse():

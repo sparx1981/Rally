@@ -40,7 +40,7 @@ Preview: `LOC=meadow tools/scene_probe.tscn` (writes `<loc>_fence0..2.png`, `<lo
 ## Plants, hedges and extra buildings (tools/blender/make_flora.py)
 
 Built by `make_props.py` (it imports `make_flora.py`). Plants are crossed cut-out cards like the procedural ones and are mixed in
-as extra variants of the existing kinds through `Pieces.GLB_POOL` (tree: oak, willow, poplar, cypress, olive, palm; bush: gorse;
+as extra variants of the existing kinds through `Pieces.GLB_POOL` (tree: oak, willow, poplar, cypress, olive, palm in two shapes; bush: gorse;
 flowers: lavender, sunflower; bulrush: reeds; fern: bracken; cactus: saguaro, barrel, agave, prickly pear; tuft: scrub; rock:
 boulders). Harbour, cliffs, canyon and gorge use only the glb trees (`Pieces.GLB_ONLY`). `hedge_seg` is a 3 m hedge piece used by
 the `hedge` barrier kind (`Stage._make_barriers`). New buildings (inn, watchtower, stone_barn, dutch_barn, water_tower,

@@ -25,7 +25,8 @@ const VEHICLES := {
 const GLB_POOL := {
 	"tree": [["tree_oak", 0.55, 5.4, true, ["meadow", "autumn", "lakes", "moor"]], ["tree_willow", 0.5, 5.3, true, ["meadow", "autumn", "lakes"]],
 		["tree_poplar", 0.4, 8.6, true, ["meadow", "autumn", "harbour"]], ["tree_cypress", 0.4, 6.6, true, ["harbour", "cliffs", "canyon", "gorge"]],
-		["tree_olive", 0.5, 3.8, true, ["harbour", "cliffs", "canyon", "gorge"]], ["tree_palm", 0.35, 8.8, true, ["harbour", "cliffs", "canyon"]]],
+		["tree_olive", 0.5, 3.8, true, ["harbour", "cliffs", "canyon", "gorge"]], ["tree_palm", 0.35, 8.0, true, ["harbour", "cliffs", "canyon"]],
+		["tree_palm_1", 0.35, 6.4, true, ["harbour", "cliffs", "canyon"]]],
 	"bush": [["bush_gorse", 0.7, 1.3, true, ["moor", "cliffs", "meadow", "pinewood"]]],
 	"flowers": [["flowers_lavender", 0.7, 1.0, false, ["meadow", "cliffs", "autumn"]], ["flowers_sunflower", 0.6, 2.0, false, ["meadow", "autumn", "cliffs"]]],
 	"bulrush": [["bulrush_reeds", 0.5, 2.3, false, ["moor", "harbour"]]],
@@ -66,14 +67,17 @@ static func glb_pool(kind: String, region: String) -> Array:
 	return out
 
 
-## How many variants the library builds for a kind in a location: the procedural ones plus up to four glb plants.
+const MOST_PLANTS := 5
+
+
+## How many variants the library builds for a kind in a location: the procedural ones plus up to five glb plants.
 static func variant_count(kind: String, region: String, default_count: int) -> int:
 	var pool := glb_pool(kind, region)
 	if pool.is_empty():
 		return default_count
 	if GLB_ONLY.has(kind) and region in GLB_ONLY[kind]:
-		return mini(pool.size(), 4)
-	return default_count + mini(pool.size(), 4)
+		return mini(pool.size(), MOST_PLANTS)
+	return default_count + mini(pool.size(), MOST_PLANTS)
 
 
 static func _glb_variant(kind: String, variant: int, default_count: int, region: String) -> Dictionary:
