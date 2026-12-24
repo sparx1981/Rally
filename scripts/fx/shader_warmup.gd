@@ -9,7 +9,7 @@ const SHADERS := ["puff", "rain", "tyre_marks", "wake_trail", "windscreen_crack"
 
 
 ## Parents the quads to the camera (so they are always in view) and removes them after `frames` frames.
-static func run(camera: Camera3D, frames := 3) -> void:
+static func run(camera: Camera3D, car: Car = null, frames := 3) -> void:
 	if camera == null or not is_instance_valid(camera):
 		return
 	var w := ShaderWarmup.new()
@@ -31,9 +31,13 @@ static func run(camera: Camera3D, frames := 3) -> void:
 		mi.position = Vector3(-0.3 + 0.05 * n, 0.0, -1.2)
 		w.add_child(mi)
 		n += 1
-	GameLog.note("WARMUP", "%d effect shaders drawn for %d frames" % [n, frames])
+	if car != null:
+		car.warm_lamps(true)   # the lamps light the road, scenery and car with shaders of their own: compile those now too
+	GameLog.note("WARMUP", "%d effect shaders and the headlamps drawn for %d frames" % [n, frames])
 	var tree := camera.get_tree()
 	for i in frames:
 		await tree.process_frame
+	if car != null and is_instance_valid(car):
+		car.warm_lamps(false)
 	if is_instance_valid(w):
 		w.queue_free()

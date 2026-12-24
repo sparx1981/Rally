@@ -1,6 +1,9 @@
 class_name Changelog
 ## What's new, newest first. Each entry is a heading and a few short lines.
 const ENTRIES := [
+	{"title": "Smoother with headlights on", "lines": [
+		"The view from the driver's seat does far less work at dusk and night.",
+		"Switching the lights on no longer stops the game for so long."]},
 	{"title": "Turn the car round", "lines": [
 		"Draw a finger across the car when choosing one to see it from every side. Flick it and it keeps turning for a moment."]},
 	{"title": "Paint for the concept cars", "lines": [

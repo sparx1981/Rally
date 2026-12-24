@@ -448,7 +448,7 @@ func _start_race() -> void:
 			race.player.place_at(float(at), float(_shot["lat"]))
 	_apply_post()
 	if not race.autopilot and not _shot.has("path") and DisplayServer.get_name() != "headless" and not DevArgs.has("--nowarm"):
-		await ShaderWarmup.run(race.camera)   # compile the rarely used effect shaders now, behind the loading screen
+		await ShaderWarmup.run(race.camera, race.player)   # compile the rarely used effect shaders now, behind the loading screen
 	var burn: CanvasLayer = null
 	if not race.autopilot and not _shot.has("path") and DisplayServer.get_name() != "headless":
 		burn = _burn_start()   # the loading screen burns away to reveal the race

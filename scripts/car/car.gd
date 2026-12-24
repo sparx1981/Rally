@@ -231,6 +231,8 @@ var _wash_wet := 0.0
 var _rev_lamps: Array = []
 var _brake_light: OmniLight3D
 var _rev_light: OmniLight3D
+var _seated := false   # the view is from the driver's seat: see CockpitLamps
+var _seat_lamps := CockpitLamps.new()
 
 
 var _hopper_tail := false
@@ -773,6 +775,7 @@ func _make_disc_light() -> void:
 	_disc_light.visible = false
 	_disc_light.position = Vector3(0, 0.28, half_len * 0.55)
 	_body.add_child(_disc_light)
+	CockpitLamps.inside_only(_disc_light, _seated)
 
 
 func disc_heat() -> float:
@@ -1368,8 +1371,17 @@ func _update_beam_cones(level: float) -> void:
 	_beam_cone_mat.set_shader_parameter("k", k)
 	# A beam too faint to see (clear air in a daytime lights-on) is not drawn at all: it is two long blended cones across the view.
 	var drawn := k > 0.03
-	for cone in _beam_cones:
-		cone.visible = drawn and _lamp_power(cone) > .36
+	var shown := 0
+	for cone: MeshInstance3D in _beam_cones:
+		if not cone.has_meta("own_x"):
+			cone.set_meta("own_x", cone.position.x)
+		cone.position.x = float(cone.get_meta("own_x"))   # damage is told apart by which side a lamp is on
+		cone.visible = drawn and _lamp_power(cone) > .36 and not (_seated and shown > 0)
+		if cone.visible:
+			shown += 1
+			if _seated:
+				cone.position.x = 0.0   # from the seat the two beams in the air are one, down the middle
+	_beam_cone_mat.set_shader_parameter("boost", 1.8 if _seated else 1.0)
 
 
 ## Rally driving lamps: a pair of narrow, long-range spots with their own glow, for the cars that carry them.
@@ -1604,12 +1616,16 @@ func _apply_headlight_level(raw_level: float) -> void:
 			light.set_meta("full_energy", light.light_energy)
 		light.visible = level > 0.004 and not light.get_meta("broken", false) and bool(Settings.g("car_real_lights"))
 		light.light_energy = float(light.get_meta("full_energy")) * level * (_lamp_power(light) if light is SpotLight3D else 1.)
+	if _seated:
+		_seat_lamps.gather(_lights, _body)
+	else:
+		_seat_lamps.off()
 	var was_on := lights_on()
 	_last_level = level
 	_apply_test_switches()
 	_update_beam_cones(level)
 	_apply_halos()
-	if was_on != lights_on():
+	if was_on != lights_on() and not _warming:
 		headlights_changed.emit(lights_on())
 
 
@@ -1640,6 +1656,25 @@ func _apply_halos() -> void:
 		var power := _lamp_power(h) if h.has_meta("head") else 1.
 		h.visible = power>.12 and lights_on() and not own_headlight and not h.get_meta("broken", false)
 		h.scale = Vector3.ONE * lerpf(0.35, 1.0, k) * maxf(.001,power) * (0.32 if _close_look else 1.0)
+
+
+## Behind the loading screen: build the lamps and light them for a few frames, so that switching them on mid-race does not
+## stop the game while the phone works out how to draw everything they shine on.
+func warm_lamps(on: bool) -> void:
+	if not on:
+		_apply_headlight_level(_warm_from)
+		_warming = false
+		return
+	if _lights.is_empty() and stage != null:
+		enable_lights(false, stage.tod == 2)
+		_apply_headlight_level(0.0)
+	_warm_from = _last_level
+	_warming = true
+	_apply_headlight_level(1.0)
+
+
+var _warm_from := 0.0
+var _warming := false   # lit behind the loading screen only: nobody is told, and nothing is logged
 
 
 ## Sync the visible car to the physics state now (before the camera follows it), so fast-moving
@@ -2360,6 +2395,8 @@ func cockpit(show: bool) -> void:
 				_screen_weather.cold = wx_kind == "snow" or (stage != null and float(stage._winter) > 0.5)
 				_screen_weather.setup(_cockpit["screen"], rain_amt, dust_amt, dcol)
 				(_cockpit["root"] as Node3D).add_child(_screen_weather)
+		CockpitLamps.sort_layers(_body, _cockpit["root"], _cockpit["nose"])
+	_seated = show and not _cockpit.is_empty()
 	if not show and _has_pending:
 		_has_pending = false   # leaving the cockpit mid-reach: just let the lamps change
 		_apply_headlight_level(_pending_raw)
@@ -2389,6 +2426,10 @@ func cockpit(show: bool) -> void:
 			part.visible = exterior_visible and not part.has_meta("lost")
 	for i in _wheels.size():
 		(_wheels[i] as Node3D).visible = exterior_visible or (i < 2 and CarModel.has_open_wheels(stats["style"]))
+	for lamp: Variant in _lights + [_brake_light, _rev_light, _disc_light]:
+		CockpitLamps.inside_only(lamp, _seated)
+	if not _lights.is_empty():
+		_apply_headlight_level(_last_level)   # one beam from the seat, every lamp again from outside
 
 
 ## Where the driver's eyes are (for the cockpit camera).

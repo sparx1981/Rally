@@ -291,6 +291,7 @@ func _make_hud() -> void:
 	touch.lights_lit = player.lights_on()
 	touch.lights_pressed.connect(player.toggle_headlights)
 	player.headlights_changed.connect(func(on: bool):
+		GameLog.event("LIGHTS", "headlights %s" % ("on" if on else "off"))
 		touch.lights_lit = on
 		touch.queue_redraw())
 	hud.camera_pressed.connect(cycle_camera)
