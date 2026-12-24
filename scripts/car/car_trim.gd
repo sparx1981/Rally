@@ -19,16 +19,16 @@ const STROKES := {
 	"R": "000414231202|1220", "S": "23140312211001", "T": "0424|1410", "U": "04002024", "V": "041024", "W": "0400122024",
 	"X": "0024|0420", "Y": "041224|1210", "Z": "04240020",
 	"0": "01031423211001", "1": "031410", "2": "0314230020", "3": "042412211001", "4": "10140121", "5": "24040212211000",
-	"6": "231403011021221202", "7": "042410", "8": "120314231201102112", "9": "0110212314030222",
+	"6": "14020110211202", "7": "042410", "8": "120314231201102112", "9": "0110212314030222",
 }
 
 
-## Pen-stroke lettering centred on `face`. `height` is the capital height; the text is squeezed to fit `most`.
-static func write(b: PaperKit.Builder, face: Transform3D, text: String, height: float, most: float, ink: Color) -> void:
+## Pen-stroke lettering centred on `face`. `height` is the capital height; the text is squeezed to fit `most`. Alpha 0 makes it glow.
+static func write(b: PaperKit.Builder, face: Transform3D, text: String, height: float, most: float, ink: Color, alpha := 1.0) -> void:
 	var step := minf(height * 0.86, most / maxf(1.0, text.length()))
 	var unit := Vector2(step * 0.60 / 2.0, height / 4.0)
 	var pen := minf(height * 0.085, step * 0.12)
-	var colour := PaperKit.lin(ink)
+	var colour := PaperKit.lin(ink, alpha)
 	for i in text.length():
 		var left := (i - (text.length() - 1) * 0.5) * step - unit.x
 		for run: String in String(STROKES.get(text[i], "")).split("|", false):

@@ -2219,6 +2219,7 @@ func _install_damage() -> void:
 ## The in-car view rig (dashboard, wheel, rev needle), shown only in the cockpit camera.
 var _screen_cracks: WindscreenCracks
 var _screen_weather: WindscreenWeather
+var _pace_notes: CarModel.PaceNotes
 var _screen_hits: Array = []   # Vector3(u, v, power) per hit that cracked the windscreen
 
 
@@ -2269,6 +2270,11 @@ func cockpit(show: bool) -> void:
 	if show and _cockpit.is_empty():
 		_cockpit = CarModel.build_cockpit(stats, _model, stage.cockpit_material() if stage != null else _mat)
 		_body.add_child(_cockpit["root"])
+		if _cockpit.pace_at != Transform3D.IDENTITY:
+			_pace_notes = CarModel.PaceNotes.new()
+			_pace_notes.transform = _cockpit.pace_at
+			(_cockpit["root"] as Node3D).add_child(_pace_notes)
+			_pace_notes.setup(stats["style"], stats, stage.track.notes if stage != null else [], stage.cockpit_material() if stage != null else _mat)
 		if not (_cockpit["screen"] as Dictionary).is_empty():
 			_screen_cracks = WindscreenCracks.new()
 			_screen_cracks.setup(_cockpit["screen"])
@@ -3045,6 +3051,8 @@ func _sync_visual(delta: float) -> void:
 		if trip_display and distance != _trip_centikm:
 			_trip_centikm = distance
 			trip_display.text = "%.2f" % (distance * 0.01)
+			if _pace_notes != null:
+				_pace_notes.advance(s)
 		var speed_hand: Node3D = _cockpit["speed_hand"]
 		if speed_hand:
 			speed_hand.rotation.z = lerpf(2.2, -1.8, clampf(speed() * DISPLAY_KPH / 240.0, 0.0, 1.0))

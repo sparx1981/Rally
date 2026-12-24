@@ -7,6 +7,7 @@ extends RefCounted
 const Concepts := preload("res://scripts/car/concept_coachwork.gd")
 const Coachwork := preload("res://scripts/car/coachwork.gd")
 const Trim := preload("res://scripts/car/car_trim.gd")
+const PaceNotes := preload("res://scripts/car/pace_notes.gd")
 const Cabin := preload("res://scripts/car/cabin.gd")
 
 
@@ -2180,6 +2181,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var concept := style.begins_with("concept_")
 	var dash_z := minf(head.z + 0.55, float(P["cab_f"]) - 0.20)
 	var trip_display: Label3D
+	var pace_at := Transform3D.IDENTITY   # the co-driver's notes; open cars carry none
 	var flick_pivot: Node3D
 	# Fourth console control, on the driver side of the centre toggle.
 	var light_at := Vector3(.053, top_y + .045, dash_z - .222)
@@ -2406,12 +2408,14 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 			# A rolled trim strip and glovebox latch on the passenger side.
 			b.box(Vector3(-W * 0.23, top_y + 0.02, dash_z - 0.14), Vector3(W * 0.38, 0.016, 0.016), I, face_color)
 			b.box(Vector3(-W * 0.23, top_y - 0.012, dash_z - 0.15), Vector3(0.085, 0.027, 0.018), I, dark)
-		# Co-driver: tripmaster with a lit display, intercom box and the pace-note book on the dash.
-		b.box(Vector3(cx, top_y + 0.1, dash_z - 0.02), Vector3(0.24, 0.1, 0.08), I, Color("#26282c"))
-		b.box(Vector3(cx, top_y + 0.11, dash_z - 0.065), Vector3(0.18, 0.045, 0.01), I, PaperKit.CREAM if separate_cups else Color("#b8e0a0"), Color(-1, 0, 0), not separate_cups)
-		b.box(Vector3(cx - 0.17, top_y + 0.08, dash_z - 0.01), Vector3(0.08, 0.06, 0.06), I, Color("#3a3c40"))
+		# Co-driver: tripmaster with a lit display, intercom box and the pace notes beside them.
+		pace_at = PaceNotes.place(style, P, minf(cx * 0.72, dx - (0.42 if separate_cups else 0.58)), top_y + 0.09, dash_z)
+		var trip_x := maxf(pace_at.origin.x - 0.26, -W * 0.36)
+		b.box(Vector3(trip_x, top_y + 0.1, dash_z - 0.02), Vector3(0.24, 0.1, 0.08), I, Color("#26282c"))
+		b.box(Vector3(trip_x, top_y + 0.11, dash_z - 0.065), Vector3(0.18, 0.045, 0.01), I, PaperKit.CREAM if separate_cups else Color("#b8e0a0"), Color(-1, 0, 0), not separate_cups)
+		b.box(Vector3(trip_x - 0.15, top_y + 0.08, dash_z - 0.01), Vector3(0.08, 0.06, 0.06), I, Color("#3a3c40"))
 		trip_display = Label3D.new()
-		trip_display.position = Vector3(cx, top_y + 0.11, dash_z - 0.073)
+		trip_display.position = Vector3(trip_x, top_y + 0.11, dash_z - 0.073)
 		trip_display.rotation.y = PI
 		trip_display.font_size = 44
 		trip_display.pixel_size = 0.00065
@@ -2425,18 +2429,9 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		for xsign: float in [-1.0, 1.0]:
 			for ysign: float in [-1.0, 1.0]:
 				b.box(grille + Vector3(xsign * 0.096, ysign * 0.03, -0.009), Vector3(0.009, 0.009, 0.005), I, PaperKit.CREAM)
-		var notebook := Transform3D(Basis(Vector3.UP, 0.18), Vector3(cx + 0.05, top_y + 0.107, dash_z + 0.16))
-		b.box(Vector3.ZERO, Vector3(0.26, 0.024, 0.19), notebook, car["accent"])
-		b.box(Vector3(0, 0.016, 0), Vector3(0.245, 0.012, 0.178), notebook, PaperKit.CREAM)
-		for k in 3:
-			b.box(Vector3(-0.014 + 0.012 * k, 0.024, -0.05 + 0.046 * k), Vector3(0.14 - 0.02 * k, 0.003, 0.009), notebook, ink)
-			b.box(Vector3(-0.09 + k * 0.085, 0.022, 0.08), Vector3(0.018, 0.014, 0.038), notebook, dark)
+		PaceNotes.stand(b, pace_at, style, car)
 		if style in ["truck","patrol","suv"]:
-			var roller := Vector3(cx-.025,top_y+.113,dash_z+.06)
-			Coachwork.rod(b,roller-Vector3.RIGHT*.13,roller+Vector3.RIGHT*.13,.038,PaperKit.KRAFT)
-			for end: float in [-1,1]:
-				b.box(roller+Vector3(end*.137,-.017,0),Vector3(.016,.085,.078),I,ink)
-			var cable := Vector3(cx-.17,top_y+.055,dash_z-.065)
+			var cable := Vector3(trip_x-.15,top_y+.055,dash_z-.065)
 			for turn in 20:
 				var t := float(turn)/20.
 				var u := float(turn+1)/20.
@@ -2444,7 +2439,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 				var v1 := Vector3(.013*cos(u*TAU*4),-.11*u,.013*sin(u*TAU*4))
 				Coachwork.rod(b,cable+v0,cable+v1,.003,dark)
 		elif separate_cups:
-			var drum := Vector3(cx,top_y+.11,dash_z-.079)
+			var drum := Vector3(trip_x,top_y+.11,dash_z-.079)
 			for digit in 4:
 				b.box(drum+Vector3((digit-1.5)*.041,0,0),Vector3(.002,.042,.002),I,ink)
 		# Switch panel on the centre console: a row of coloured toggles and a big red kill switch.
@@ -2529,7 +2524,7 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 	var spec: Array = Interior.spec(style)
 	var lights_on: bool = hopper or concept or (trip_display != null and str(spec[0]) != "vintage" and str(spec[2]) not in ["wood", "wood_small", "bakelite"])
 	var lamp_scale := dial_scale if (hopper or concept) else 0.55
-	var strip := Vector3(0, 1.368, .531) if hopper else (Vector3(-head.x, top_y + 0.158, dash_z - 0.058) if trip_display != null else dial_pos)
+	var strip := Vector3(0, 1.368, .531) if hopper else (Vector3(trip_display.position.x, top_y + 0.158, dash_z - 0.058) if trip_display != null else dial_pos)
 	var leds := MultiMesh.new()
 	leds.transform_format = MultiMesh.TRANSFORM_3D
 	leds.use_colors = true
@@ -2855,4 +2850,4 @@ static func build_cockpit(car: Dictionary, model: Dictionary, mat: Material) -> 
 		var st: Vector2 = _cabin_outline(P, top_y)[2]
 		var hxs: float = (W * 0.84) * 0.5 - 0.015
 		screen = {"sides": side_panes, "canopy": concept, "o": Vector3(-hxs, sb.y, sb.x), "ex": Vector3(2.0 * hxs, 0, 0), "ey": Vector3(0, st.y - sb.y, st.x - sb.x), "head": head}
-	return {"last_gear": -1, "last_speed": -1, "pools": pools, "bar": -1, "flags": -1, "darkness": -1.0, "displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "dial_glow": dial_glow, "dial_n": dial_n, "glow_cols": glow_cols, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "flick": flick_pivot, "flick_at": Vector3(-0.15, top_y + 0.02, dash_z - 0.155), "light_at": light_at, "light_button": light_button, "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}
+	return {"last_gear": -1, "last_speed": -1, "pools": pools, "bar": -1, "flags": -1, "darkness": -1.0, "displays": displays, "rpm_readout": rpm_readout, "screen": screen, "root": root, "nose": nose, "nose_clip": nose_clip, "wheel": wheel, "rig": rig, "needle": npiv, "speed_hand": speed_mesh, "trip_display": trip_display, "pace_at": pace_at, "dial_glow": dial_glow, "dial_n": dial_n, "glow_cols": glow_cols, "map_glow": map_mat, "shift_leds": leds, "shift_halos": shift_halos, "warn_leds": warns, "flick": flick_pivot, "flick_at": Vector3(-0.15, top_y + 0.02, dash_z - 0.155), "light_at": light_at, "light_button": light_button, "warn_halos": warn_halos, "warn_cols": warn_cols, "gear_readout": gear_readout, "speed_readout": speed_readout}
