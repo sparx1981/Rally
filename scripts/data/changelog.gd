@@ -1,6 +1,8 @@
 class_name Changelog
 ## What's new, newest first. Each entry is a heading and a few short lines.
 const ENTRIES := [
+	{"title": "Turn the car round", "lines": [
+		"Draw a finger across the car when choosing one to see it from every side. Flick it and it keeps turning for a moment."]},
 	{"title": "Paint for the concept cars", "lines": [
 		"Apex, Halo, Aurelia, Relay and Wedge each have three designs of their own, from Hillclimb and Sunrise to Origami.",
 		"Tap the paint button on the car page to see them. Their fins and wing plates are now painted on both sides."]},
