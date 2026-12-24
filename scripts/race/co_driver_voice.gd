@@ -87,8 +87,7 @@ static func clip_gain_db(voice: String, call: String) -> float:
 
 func _ready() -> void:
 	finished.connect(func(): _quiet_until = Time.get_ticks_msec() + MIN_GAP_MS)
-	if AudioServer.get_bus_index("Voice") >= 0:
-		bus = "Voice"
+	bus = &"Voice"
 
 
 func setup(track: Track) -> void:
@@ -158,8 +157,10 @@ func stop_calls() -> void:
 		return
 	if _fade:
 		_fade.kill()
+	# The channel is faded, not the sound: see LoopPlayer for why. Nothing else speaks on this channel.
+	var channel := AudioServer.get_bus_index(&"Voice")
 	_fade = create_tween()
-	_fade.tween_property(self, "volume_db", -60.0, FADE_SECONDS)
+	_fade.tween_method(func(db: float) -> void: AudioServer.set_bus_volume_db(channel, db), AudioServer.get_bus_volume_db(channel), -60.0, FADE_SECONDS)
 	_fade.tween_callback(stop)
 
 
@@ -191,6 +192,7 @@ func call_ahead(station: float, speed: float) -> void:
 		_fade.kill()
 	stream = _pick_take(key, clip)
 	volume_db = linear_to_db(volume) + float(clip.gain_db)
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(&"Voice"), 0.0)
 	play()
 	call_started.emit(key, station, index)
 

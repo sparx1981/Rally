@@ -6,7 +6,7 @@ signal changed(key: String)
 
 const PATH := "user://settings.cfg"
 
-const AUDIO_KEYS := ["master_vol", "sfx_vol", "engine_vol", "pop_vol", "pop_set", "engine_set", "sound_set", "engine_depth", "engine_bark", "engine_pitch", "lift_flutter", "music_vol", "road_vol", "popup_vol", "haptics", "haptic_strength", "phone_vibration"]
+const AUDIO_KEYS := ["master_vol", "sfx_vol", "engine_vol", "pop_vol", "pop_set", "sound_set", "lift_flutter", "music_vol", "road_vol", "popup_vol", "haptics", "haptic_strength", "phone_vibration"]
 const GRAPHICS_EXTRA := ["fps", "show_fps", "season", "supersample", "speed_fx", "glass_fx", "visual_damage", "backlit", "motes", "light_halos", "drone_screen", "popups", "cockpit_fov"]
 var _defaults := {}
 const GRAPHICS_KEYS := ["render_scale", "shadows", "tilt_shift", "density", "draw_distance", "msaa", "particles", "paper_detail", "relief", "glow", "depth_fx", "car_gloss", "film_look", "ink_lines", "edge_sheen"]
@@ -39,7 +39,7 @@ var data := {
 	"auto_brake": 0, "track_assist": false, "hud_minimap": true, "hud_progress": true,
 	"touch_mode": 0, "tilt_sens": 1.0, "tilt_invert": false, "touch_controls": 0,
 	"haptics": true, "haptic_strength": 1.0, "phone_vibration": true,
-	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.8, "pop_set": 0, "engine_set": 0, "sound_set": 1, "engine_depth": 0.8, "engine_bark": 0.5, "engine_pitch": 1.0, "lift_flutter": 0.5, "music_vol": 0.5, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 4, "base_preset": "medium", "supersample": 1.0,
+	"master_vol": 0.8, "sfx_vol": 0.8, "engine_vol": 0.7, "pop_vol": 0.8, "pop_set": 0, "sound_set": 1, "lift_flutter": 0.5, "music_vol": 0.5, "road_vol": 1.0, "popup_vol": 0.0, "preset_rev": 4, "base_preset": "medium", "supersample": 1.0,
 	"codriver_on": true, "codriver_voice": "ellis", "codriver_detail": 0, "codriver_timing": 2, "codriver_volume": 0.5, "crossing_audio": true,
 }
 
@@ -216,20 +216,6 @@ func _setup_buses() -> void:
 			var i := AudioServer.bus_count - 1
 			AudioServer.set_bus_name(i, name)
 			AudioServer.set_bus_send(i, "Master")
-	# Test engine banks (audio/trial) play through their own bus so depth and level can be tuned live: it feeds the Engine bus.
-	if AudioServer.get_bus_index("EngineTest") == -1:
-		AudioServer.add_bus()
-		var ti := AudioServer.bus_count - 1
-		AudioServer.set_bus_name(ti, "EngineTest")
-		AudioServer.set_bus_send(ti, "Engine")
-		AudioServer.add_bus_effect(ti, AudioEffectLowShelfFilter.new())
-		var bark := AudioEffectDistortion.new()   # throttle "bark": harder drive under load adds midrange harmonics
-		bark.mode = AudioEffectDistortion.MODE_ATAN
-		bark.keep_hf_hz = 4000.0
-		bark.drive = 0.0
-		AudioServer.add_bus_effect(ti, bark)
-		AudioServer.add_bus_effect(ti, AudioEffectLowPassFilter.new())
-		AudioServer.set_bus_volume_db(ti, -13.4)   # these banks are far louder than the originals at the same slider
 	# Pace notes: +3 dB make-up gain into a limiter, so calls stay loud over the engine without ever
 	# clipping, whatever the volume slider or the clip's own level.
 	var voice_bus := AudioServer.get_bus_index("Voice")

@@ -21,6 +21,7 @@ code at run time (paper cards, cars, stages); there are almost no imported meshe
 | Settings, presets, test switches | `scripts/autoload/settings.gd` |
 | Car choice page / card row for stages and series | `scripts/ui/car_page.gd` (its pictures: `tools/car_page_art.gd`; run it again with `THUMBS=1` after changing how a car looks) / `scripts/ui/menu_cards.gd` |
 | Race flow, cameras, HUD hookup | `scripts/race/` (`race.gd`, `chase_camera.gd`) |
+| Sound: effects and tyres / engines (which car has which) / rivals / every loop that changes loudness | `scripts/autoload/sfx.gd` / `scripts/audio/engines.gd`, `engine_voice.gd` / `rival_engines.gd` / `loop_player.gd` |
 | Cars: physics and lights / body and cockpit build | `scripts/car/car.gd` / `scripts/car/car_model.gd`, `interior.gd` |
 | Stage: build order, materials, sky, lights, per-frame update | `scripts/world/stage.gd` |
 | Stage builders, one per subject | `scripts/world/stage_road.gd`, `stage_banks.gd` (snow and sand), `stage_barriers.gd`, `stage_bridges.gd`, `stage_tunnels.gd`, `stage_coast.gd`, `stage_roadside.gd` (arches, gantries, stands, service park), `stage_weather.gd`, `stage_debris.gd` |
@@ -42,6 +43,7 @@ in the helper it belongs to and keep state there unless several helpers need it.
   parent-class methods (`name`, `position`, `_arg_str` in main.gd, ...).
 - After any script change run `godot --headless --import` and make sure there is no `SCRIPT ERROR` / `Parse Error`.
 - Comments explain *why* in plain words. No dead code: delete it rather than comment it out.
+- Never change `volume_db` on a playing sound and never use 3D sound players: both can crash Godot 4.4. Use `LoopPlayer` and set `loud`.
 - New per-frame work must be cheap: no allocations or tree searches in `_process`; throttle with a timer when possible.
 - Read developer command-line switches through `DevArgs` (never `OS.get_cmdline_user_args()` in `scripts/`): it ignores them in
   release builds, because some unlock everything, and is cheap enough to ask every frame.

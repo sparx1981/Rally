@@ -109,7 +109,6 @@ var _body: Node3D
 var _wheels: Array = []
 var _spin := 0.0
 var _contact: MeshInstance3D
-var _rival_engine: RecordedEngine
 
 
 func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
@@ -156,8 +155,7 @@ func setup(car_stats: Dictionary, num: int, stg: Stage, mat: Material) -> void:
 		_make_brake_glow()
 	_make_rear_lamps()
 	if not is_player:
-		# AI engines are positional: you hear rivals close behind and alongside.
-		_rival_engine = RecordedEngine.new(self, stats.style, false, Vector3(0, 0.45, -half_len + 0.13))
+		add_to_group(RivalEngines.GROUP)   # you hear rivals close behind and alongside
 
 
 const SHADOW_DIVISIONS := 4
@@ -2856,8 +2854,6 @@ func _update_gear(vl: float, thr: float) -> void:
 
 func _process(delta: float) -> void:
 	_sync_visual(delta)
-	if _rival_engine:
-		_rival_engine.mix(acoustic_rpm, throttle, lerpf(0.29, 0.74, throttle))
 
 
 # Exact critically damped response for a held input. Keep this running outside

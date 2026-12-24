@@ -7,7 +7,7 @@ extends Node
 ## bus with AudioEffectRecord and saves user://audio_test_<label>.wav, then emits `finished(path)`.
 ##
 ## Scenes (join with +): idle, ramp, pull (launch + full-throttle upshifts + lift-off), lift (lift-offs from high revs).
-## Args:  --style=<car style> --engineset=0|1|2 --depth=0..1 --bark=0..1 --pitch=0.7..1.1 --flutter=0..1 --cockpit=0|1 --popset=0|1
+## Args:  --style=<car style> --flutter=0..1 --cockpit=0|1 --popset=0|1
 
 signal finished(path: String)
 
@@ -39,10 +39,6 @@ func _ready() -> void:
 	if quit_when_done:   # started from the command line: take everything from the arguments
 		scenes = _arg("--scene=", "pull").split("+")
 		_cockpit = _arg("--cockpit=", "0") == "1"
-		Settings.data["engine_set"] = int(_arg("--engineset=", "0"))
-		Settings.data["engine_depth"] = float(_arg("--depth=", "0.8"))
-		Settings.data["engine_pitch"] = float(_arg("--pitch=", "1.0"))
-		Settings.data["engine_bark"] = float(_arg("--bark=", "0.5"))
 		Settings.data["lift_flutter"] = float(_arg("--flutter=", "0.6"))
 		Settings.data["pop_set"] = int(_arg("--popset=", "0"))
 		Settings.data["pop_vol"] = 1.0
@@ -77,7 +73,9 @@ func _begin_scene() -> void:
 	_gear = 1
 	_rpm = 900.0
 	_thr = 0.0
-	Sfx.engine_start(style)   # fresh engine per scene
+	for car: Dictionary in Catalog.cars():
+		if car["style"] == style:
+			Sfx.engine_start(car)   # fresh engine per scene
 
 
 func _process(delta: float) -> void:

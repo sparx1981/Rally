@@ -21,7 +21,7 @@ var _main_rotor: Node3D
 var _tail_rotor: Node3D
 var _strobe: MeshInstance3D
 var _beam: SpotLight3D
-var _audio: AudioStreamPlayer3D
+var _audio: LoopPlayer
 var _t := 0.0
 var _night := false
 
@@ -127,12 +127,8 @@ func setup(t: Track, mat: Material, night: bool) -> void:
 		_beam.position = Vector3(0, -1.1, 2.2)
 		_beam.rotation = Vector3(-1.2, PI, 0)
 		add_child(_beam)
-	_audio = AudioStreamPlayer3D.new()
-	_audio.stream = _chop()
-	_audio.bus = "SFX" if AudioServer.get_bus_index("SFX") >= 0 else "Master"
-	_audio.unit_size = 26.0
-	_audio.max_distance = 260.0
-	_audio.volume_db = -3.0
+	_audio = LoopPlayer.new(_chop(), &"SFX")
+	_audio.process_mode = Node.PROCESS_MODE_INHERIT   # it hangs still and quiet while the game is paused
 	add_child(_audio)
 	visible = false
 
@@ -198,6 +194,9 @@ func update(dt: float, player_s: float) -> void:
 	_main_rotor.rotation.y += dt * 38.0
 	_tail_rotor.rotation.x += dt * 50.0
 	_strobe.visible = fmod(_t, 1.1) < 0.12
+	var camera := get_viewport().get_camera_3d()
+	if camera != null:
+		_audio.loud = linear_to_db(maxf(0.7 * _audio.place(global_position, camera, 26.0, 260.0), 0.0001))
 	if _beam:
 		_beam.visible = true
 
@@ -212,11 +211,10 @@ func _begin(player_s: float) -> void:
 	position = Vector3(track.pts[i].x, track.elev[i] + ALTITUDE, track.pts[i].y)
 	_heading = track.heading_at(i)
 	visible = true
-	_audio.play()
 
 
 func _end() -> void:
 	_flying = false
 	visible = false
-	_audio.stop()
+	_audio.loud = LoopPlayer.SILENT
 	_wait = GAP

@@ -149,7 +149,9 @@ scripts/world/puffs.gd      volumetric paper puff emitters (dust, smoke, spray, 
 scripts/race/ghost.gd       Time Trial ghost recording and playback
 scripts/ui/photo_mode.gd    photo mode
 audio/kenney/               CC0 recorded sounds
-audio/recorded/             engine, tyre and exhaust recordings prepared for the game
+audio/engines/              the four engines and the gearbox, shared with Paper Racers
+audio/recorded/             tyre and exhaust recordings prepared for the game
+scripts/audio/              engines (which car has which), rivals' engines, and the player for all changing loops
 scripts/car/                paper car model, arcade rally physics, AI driver, player input
 scripts/race/               race controller (fixed 120 Hz physics, collisions, timing), chase camera
 scripts/ui/                 paper UI theme, HUD with pace notes, touch controls
@@ -158,8 +160,8 @@ shaders/                    paper.gdshader, ground, road, post (tilt-shift + gra
 
 No image files are shipped: card prints, ground washes and fibre are procedural.
 
-**Sound.** Recorded engine loops crossfade by RPM and throttle. Rivals emit engine sound from
-their position. Wet and gravel tyre recordings blend with ground contact, and eligible turbo cars
+**Sound.** Every car has one of four engines shared with Paper Racers: nine loops in step, mixed by revs and
+throttle. The two nearest rivals are heard from the side they are on. Wet and gravel tyre recordings blend with ground contact, and eligible turbo cars
 use recorded exhaust pops on lift-off. See the [recording credits](audio/recorded/ATTRIBUTION.md).
 Tyre skid, impacts, landings, nature ambience and UI draw on Kenney's CC0 recordings. Snow, cobbles,
 water splashes, wind, paper flaps, bird flutters and crowd cheers are among the generated effects.

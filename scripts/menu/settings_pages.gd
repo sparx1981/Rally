@@ -276,11 +276,6 @@ func _settings() -> void:
 			list.add_child(app.menu_parts._slider("Road noise volume", 0.0, 1.0, 0.05, float(Settings.g("road_vol")), func(v): Settings.set_value("road_vol", v), "%d%%", 100.0))
 			list.add_child(app.menu_parts._slider("Scenery pop-up sound volume", 0.0, 1.0, 0.05, float(Settings.g("popup_vol")), func(v): Settings.set_value("popup_vol", v), "%d%%", 100.0))
 			list.add_child(app.menu_parts._slider("Exhaust pop volume", 0.0, 1.0, 0.05, float(Settings.g("pop_vol")), func(v): Settings.set_value("pop_vol", v), "%d%%", 100.0))
-			if RecordedEngine.has_trial_engines():
-				list.add_child(app.menu_parts._choice("Engine sound (test banks)", ["Original", "Celica 1989", "Citroën DS3"], int(Settings.g("engine_set")), func(i): Settings.set_value("engine_set", i)))
-				list.add_child(app.menu_parts._slider("Test engine depth", 0.0, 1.0, 0.05, float(Settings.g("engine_depth")), func(v): Settings.set_value("engine_depth", v), "%d%%", 100.0))
-				list.add_child(app.menu_parts._slider("Test engine pitch (lower = deeper)", 0.7, 1.1, 0.02, float(Settings.g("engine_pitch")), func(v): Settings.set_value("engine_pitch", v), "%d%%", 100.0))
-				list.add_child(app.menu_parts._slider("Test engine throttle bark",0.0, 1.0, 0.05, float(Settings.g("engine_bark")), func(v): Settings.set_value("engine_bark", v), "%d%%", 100.0))
 			if Sfx.has_trial_pops():
 				list.add_child(app.menu_parts._choice("Exhaust pop sound", ["Original", "Trial set (5 recorded)"], int(Settings.g("pop_set")), func(i):
 					Settings.set_value("pop_set", i)

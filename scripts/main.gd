@@ -1155,8 +1155,6 @@ func _parse_args() -> void:
 			Settings.data["car_gloss"] = float(a.substr(11))
 		elif a.begins_with("--edgesheen="):
 			Settings.data["edge_sheen"] = a.substr(12) == "1"
-		elif a.begins_with("--engineset="):
-			Settings.data["engine_set"] = int(a.substr(12))
 		elif a.begins_with("--autobrake="):
 			Settings.data["auto_brake"] = int(a.substr(12))
 		elif a.begins_with("--trackassist="):

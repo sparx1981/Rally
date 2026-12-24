@@ -37,25 +37,29 @@ func _expect(ok: bool, message: String) -> void:
 
 
 func _check_engine_audio() -> void:
-	for style: String in ["mini", "impreza", "quattro", "truck"]:
-		var player := Node.new()
-		add_child(player)
-		var engine := RecordedEngine.new(player, style, true)
-		engine.mix(2500.0, 0.5, 0.8)
-		var voices := engine._voices.duplicate()
-		_expect(voices.size() == 10 and voices.all(func(voice): return voice.playing and voice.playback_type == AudioServer.PLAYBACK_TYPE_STREAM),
-			style + " starts all power and overrun loops as direct streams")
-		engine.mix(3700.0, 0.0, 0.8)
-		_expect(voices[2].volume_db > -20.0 and voices[7].volume_db > voices[2].volume_db,
-			style + " plays the overrun bank while keeping the power bank audible")
-		engine.mix(6100.0, 1.0, 0.8)
-		# Each engine has its own loudness and pitch trim, so compare the layers with each other rather than with fixed numbers.
-		_expect(engine._voices == voices and voices[4].playing and voices[4].volume_db > voices[3].volume_db
-			and is_equal_approx(voices[4].pitch_scale, 6100.0 / 6400.0 * engine._pitch_mul) and voices[9].volume_db <= -79.0,
-			style + " brings in the high-RPM power recording after throttle reapplication")
-		engine.stop()
-		_expect(voices.all(func(voice): return not voice.playing), style + " stops every loop when the race ends")
-		player.free()
+	for stats: Dictionary in Catalog.cars():
+		_expect(Engines.PACKS.has(Engines.of(stats)), "%s has an engine" % stats.name)
+	for pack: String in Engines.PACKS:
+		var engine := EngineVoice.new()
+		add_child(engine)
+		engine.fit(pack)
+		var loops := engine.stream as AudioStreamSynchronized
+		_expect(loops.stream_count == 9 and range(9).all(func(i: int) -> bool: return loops.get_sync_stream(i).loop_end > 20000), pack + " has all nine loops")
+		engine.run(0.02, 900.0, 0.0, 0.58)
+		_expect(_loudest(loops) == 0, pack + " ticks over at rest")
+		engine._process(0.05)
+		_expect(engine.playing and is_zero_approx(engine.volume_db) and engine.heard(), pack + " starts by itself, and its mixer channel sets the loudness")
+		engine.run(0.02, 6900.0, 1.0, 0.58)
+		var flat_out := engine.loud
+		_expect(_loudest(loops) in [4, 5] and engine.pitch_scale > 1.6, pack + " pulls to the red line")
+		engine.run(0.02, 5000.0, 0.0, 0.58)
+		_expect(_loudest(loops) >= 6 and engine.loud < flat_out, pack + " is quieter with the throttle shut, on its own loops")
+		engine.loud = LoopPlayer.SILENT
+		for i in 40:
+			engine._process(0.05)
+		_expect(not engine.playing, pack + " rests once it has died away")
+		engine.free()
+	_check_rival_engines()
 	var car := Car.new()
 	car.stats = Catalog.cars()[0]
 	car.frozen = false
@@ -71,26 +75,64 @@ func _check_engine_audio() -> void:
 	car.free()
 
 
+func _loudest(loops: AudioStreamSynchronized) -> int:
+	var best := 0
+	for i in loops.stream_count:
+		if loops.get_sync_stream_volume(i) > loops.get_sync_stream_volume(best):
+			best = i
+	return best
+
+
+## Three rivals and two voices: the nearest two are heard, each from its own side.
+func _check_rival_engines() -> void:
+	var camera := Camera3D.new()
+	add_child(camera)
+	camera.make_current()
+	var cars: Array[Car] = []
+	for x: float in [-6.0, 9.0, 40.0]:
+		var car := Car.new()
+		car.stats = Catalog.cars()[cars.size() * 4]
+		car.set_process(false)
+		add_child(car)
+		car.position = Vector3(x, 0.0, 0.0)
+		car.acoustic_rpm = 5000.0
+		car.throttle = 1.0
+		car.add_to_group(RivalEngines.GROUP)
+		cars.append(car)
+	var rivals := RivalEngines.new()
+	add_child(rivals)
+	rivals._process(0.02)
+	_expect(cars[0] in rivals._cars and cars[1] in rivals._cars, "The two nearest rivals are heard")
+	_expect(rivals._voices[0]._panner.pan < -0.3 and rivals._voices[1]._panner.pan > 0.3 and rivals._voices[0].loud > -40.0, "Rivals are heard from the side they are on")
+	cars[0].free()
+	rivals._process(RivalEngines.CHOOSE_EVERY)
+	_expect(cars[2] in rivals._cars and rivals._voices[0].loud < rivals._voices[1].loud, "A voice goes on to the next car, quieter from further off")
+	rivals.free()
+	cars[1].free()
+	cars[2].free()
+	camera.free()
+
+
 func _check_surface_audio() -> void:
-	Sfx.engine_start("impreza")
+	Sfx.engine_start(Catalog.cars()[10])
 	Sfx.set_surface("dry", 19.0, 1.0, 0.52)
 	Sfx.set_skid(0.68, "dry")
 	for i in 12:
 		Sfx._process(1.0 / 60.0)
-	_expect(Sfx._gravel_roll.playing and Sfx._gravel_roll.volume_db > -8.0
-		and Sfx._gravel_scrub.playing and Sfx._gravel_scrub.volume_db > -8.0,
+	_expect(Sfx._gravel_roll.loud > -8.0
+		and Sfx._gravel_scrub.loud > -8.0,
 		"Gravel tyres have separate audible rolling and sliding recordings")
 	Sfx.set_skid(0.75, "rain")
 	Sfx.set_surface("rain", 19.0, 0.0, 0.36)
 	for i in 12:
 		Sfx._process(1.0 / 60.0)
-	_expect(Sfx._skid.volume_db > -8.0 and Sfx._gravel_scrub.volume_db <= -78.0,
+	_expect(Sfx._skid.loud > -8.0 and Sfx._gravel_scrub.loud <= -78.0,
 		"Wet road slides use tyre scrub instead of gravel")
 	Sfx.set_skid(0.0)
 	Sfx.set_surface("dry", 0.0, 0.0, 0.0)
 	for i in 12:
 		Sfx._process(1.0 / 60.0)
-	_expect(Sfx._skid.volume_db <= -78.0 and Sfx._gravel_roll.volume_db <= -78.0,
+	_expect(Sfx._skid.loud <= -78.0 and Sfx._gravel_roll.loud <= -78.0,
 		"Tyre loops fade at the end of a slide and when ground speed falls to zero")
 	Sfx.set_engine(5100.0, 0.90)
 	Sfx._process(1.0 / 60.0)

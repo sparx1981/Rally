@@ -213,7 +213,7 @@ func setup(stage_i: int, mode_v: int, entrants: Array, attract_v := false, tod :
 			_crossing_audio = load(CROSSING_AUDIO_SCRIPT).new()
 			add_child(_crossing_audio)
 			_crossing_audio.setup(tr, player.half_len - 0.78)
-		Sfx.engine_start(player.stats["style"])
+		Sfx.engine_start(player.stats)
 		# Intro flyover (after the HUD exists): any touch skips it.
 		if not Game.no_save and not autopilot and DisplayServer.get_name() != "headless":
 			_intro_t = 0.0
@@ -1420,7 +1420,7 @@ func _feedback(dt: float) -> void:
 		strong = maxf(strong, 0.3)
 	Haptics.rumble(weak, strong)
 	Sfx.set_engine(p.acoustic_rpm, p.throttle if not p.frozen or state == State.COUNTDOWN else 0.0,
-		_last_view == ChaseCamera.COCKPIT, _voice != null and _voice.playing)
+		_last_view == ChaseCamera.COCKPIT, _voice != null and _voice.playing, p.speed())
 	var surf := "cobble" if stage.def.loc_id == "harbour" else kind
 	var loose := 0.0
 	var supported := 0.0

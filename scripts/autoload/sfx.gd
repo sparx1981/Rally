@@ -1,7 +1,7 @@
 extends Node
 
 signal popped
-## Game audio. Engine banks, gravel and exhaust shots come from mechanically recorded sources.
+## Game audio. The engines are in scripts/audio; everything that goes round while its loudness changes is a LoopPlayer.
 ## Short effects combine recorded samples and synthesis.
 
 const RATE := 22050
@@ -15,44 +15,44 @@ const UI_CLICKS := [preload("res://audio/kenney/placement-a.ogg"), preload("res:
 const UI_FOCUS := preload("res://audio/kenney/rotate.ogg")
 const UI_TOGGLE := preload("res://audio/kenney/toggle.ogg")
 
+## The player's engine flat out (0..1), and its gearbox at full speed as a share of that.
+const ENGINE_LEVEL := 0.92
+const GEARBOX_LEVEL := 0.11
+const SHIFT_DIP := 0.12      # seconds the engine is off the throttle in an upshift
+
 const ANTILAG_STYLES := ["quattro", "t16", "integrale", "gt4", "impreza", "evo", "wrc", "rally1", "rally2"]
 
 var _streams := {}
 var _pool: Array[AudioStreamPlayer] = []
 var _pool_i := 0
-var _engine_style := ""
-var _engine_voice: RecordedEngine
-var _skid: AudioStreamPlayer
-var _gravel_scrub: AudioStreamPlayer
-var _skid_mud: AudioStreamPlayer    # sliding on mud / clay / dirt
-var _skid_sand: AudioStreamPlayer   # sliding on sand
-var _roll: AudioStreamPlayer
-var _gravel_roll: AudioStreamPlayer
+var _engine: EngineVoice
+var _gearbox: LoopPlayer
+var _engine_on := false
+var _skid: LoopPlayer
+var _gravel_scrub: LoopPlayer
+var _skid_mud: LoopPlayer    # sliding on mud / clay / dirt
+var _skid_sand: LoopPlayer   # sliding on sand
+var _gravel_roll: LoopPlayer
 var _amb: AudioStreamPlayer
 var _amb2: AudioStreamPlayer
 
 var _cabin_filter := AudioEffectLowPassFilter.new()
 var _rpm := 900.0
-var _prev_thr := 0.0
-var _flutter_cd := 0.0
-var _turbo_style := false
 var _thr := 0.0
-var _load := 0.0
+var _pull := 0.0                     # the throttle as the engine hears it: eased, and shut during an upshift
+var _road_speed := 0.0
 var _interior_mix := 0.0
 var _voice_duck := 0.0
 var _shift_time := 0.0
-var _shift_gain := 1.0
 var _in_cockpit := false
 var _co_driver_speaking := false
 var _antilag := false
 var _last_flap := 0.0
-var _roll_kind := ""
 var _surf_mix := {}                  # surface layer -> share of the wheels on it (0..1), set by the race each frame
 var _layers := {}                    # surface layer -> looping player
 var _layer_gain := {}                # surface layer -> smoothed share
 var _gravel_mix := 0.0
 var _rolling_speed := 0.0
-var _rolling_kind := ""
 var _gravel_contact := 0.0
 var _gravel_slip := 0.0
 var _scrub := 0.0
@@ -64,9 +64,9 @@ var _amb_env := ""
 var _skid_winter := false
 var _amb_kind := ""
 var _amb3: AudioStreamPlayer          # stadium announcer murmur
-var _cab_rain: AudioStreamPlayer      # rain on the roof, heard only from the cockpit
-var _cab_wipers: AudioStreamPlayer
-var _squeal: AudioStreamPlayer
+var _cab_rain: LoopPlayer             # rain on the roof, heard only from the cockpit
+var _cab_wipers: LoopPlayer
+var _squeal: LoopPlayer
 var _squeal_k := 0.0
 var _squeal_target := 0.0
 var _cab_k := 0.0
@@ -88,7 +88,7 @@ func _ready() -> void:
 	Settings.changed.connect(_on_setting)
 	_streams["impact"] = IMPACT_OGG
 	_streams["land"] = LAND_OGG
-	_streams["roll_wet"] = RecordedEngine.loop_from_file("wet_roll.wav")
+	_streams["roll_wet"] = _recorded_loop("wet_roll")
 	for i in 3:
 		_streams["pop_%d" % i] = load("res://audio/recorded/exhaust_pop_%d.wav" % i)
 	# Private audition pops (audio/trial is not in the public repo; absent files simply leave this option hidden).
@@ -110,14 +110,17 @@ func _ready() -> void:
 	var engine_bus := AudioServer.get_bus_index("Engine")
 	if engine_bus >= 0:
 		AudioServer.add_bus_effect(engine_bus, _cabin_filter)
-	_skid = _looping_player(SKID_OGG, "SFX")
-	_gravel_scrub = _looping_player(RecordedEngine.loop_from_file("gravel_scrub.wav"), "SFX")
-	_gravel_roll = _looping_player(RecordedEngine.loop_from_file("gravel_roll.wav"), "SFX")
-	_skid_mud = _looping_player(_el_ogg("skid_mud", true), "SFX")
-	_skid_sand = _looping_player(_el_ogg("skid_sand", true), "SFX")
-	_roll = AudioStreamPlayer.new()
-	_roll.bus = "SFX"
-	add_child(_roll)
+	_engine = EngineVoice.new()
+	add_child(_engine)
+	_gearbox = _loop_player(Engines.loop("gearbox"), &"Engine")
+	add_child(RivalEngines.new())
+	var skid: AudioStreamOggVorbis = SKID_OGG.duplicate()
+	skid.loop = true
+	_skid = _loop_player(skid)
+	_gravel_scrub = _loop_player(_recorded_loop("gravel_scrub"))
+	_gravel_roll = _loop_player(_recorded_loop("gravel_roll"))
+	_skid_mud = _loop_player(_el_ogg("skid_mud", true))
+	_skid_sand = _loop_player(_el_ogg("skid_sand", true))
 	_amb = AudioStreamPlayer.new()
 	_amb.bus = "SFX"
 	add_child(_amb)
@@ -132,8 +135,6 @@ func _ready() -> void:
 func _on_setting(key: String) -> void:
 	if key == "sound_set":
 		_apply_sound_set()
-	if (key == "engine_set" or key == "sound_set") and _engine_voice != null and _engine_style != "":
-		engine_start(_engine_style)
 
 
 func _exit_tree() -> void:
@@ -258,28 +259,25 @@ func _apply_sound_set() -> void:
 		_streams[k] = st if st != null else _orig_streams[k]
 	var players := {"skid": [_skid, "skid_tarmac"], "gravel_roll": [_gravel_roll, "roll_gravel"], "gravel_scrub": [_gravel_scrub, "skid_gravel"]}
 	for key: String in players:
-		var pl: AudioStreamPlayer = players[key][0]
-		if pl == null:
-			continue
+		var pl: LoopPlayer = players[key][0]
 		if not _orig_players.has(key):
 			_orig_players[key] = pl.stream
 		var st2: AudioStream = _el_ogg(players[key][1], true) if on else null
-		var playing := pl.playing
 		pl.stream = st2 if st2 != null else _orig_players[key]
-		if playing:
-			pl.play()
 
 
-func _looping_player(src: AudioStream, bus: String) -> AudioStreamPlayer:
-	var st: AudioStream = src.duplicate()
-	if st is AudioStreamOggVorbis:
-		(st as AudioStreamOggVorbis).loop = true
-	var p := AudioStreamPlayer.new()
-	p.stream = st
-	p.bus = bus
-	p.volume_db = -80.0
+func _loop_player(sound: AudioStream, group := &"SFX") -> LoopPlayer:
+	var p := LoopPlayer.new(sound, group)
 	add_child(p)
 	return p
+
+
+func _recorded_loop(file: String) -> AudioStreamWAV:
+	var sound := load("res://audio/recorded/%s.wav" % file) as AudioStreamWAV
+	sound.loop_begin = 0
+	sound.loop_end = roundi(sound.get_length() * sound.mix_rate)
+	sound.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	return sound
 
 
 ## One exhaust pop/backfire bang. The only place a pop is heard, so the Audio setting really silences them.
@@ -304,7 +302,7 @@ func exhaust_pop(gain_db := 0.0) -> void:
 ## Menu / loading-screen music (a private test track in audio/trial; absent in the public repo, then nothing plays).
 const MUSIC_OGG := "res://audio/music/menu_music.ogg"   # the shipped menu track (ElevenLabs Music), looped
 const MUSIC_PATH := "res://audio/trial/menu_music.mp3"
-var _music: AudioStreamPlayer
+var _music: LoopPlayer
 var _music_wanted := false
 var audio_test := false   # an engine test is recording: keep the music out of it
 var _music_gain := 0.0   # 0..1, eased toward the wanted state every frame so a missed call can never leave it stuck off
@@ -325,48 +323,16 @@ func _music_tick(delta: float) -> void:
 	if _music == null:
 		if not has_music():
 			return
-		_music = AudioStreamPlayer.new()
-		_music.bus = "Music"
 		if ResourceLoader.exists(MUSIC_OGG):
 			var ost := (load(MUSIC_OGG) as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
 			ost.loop = true
-			_music.stream = ost
+			_music = _loop_player(ost, &"Music")
 		else:
 			var st := load(MUSIC_PATH) as AudioStreamMP3
 			st.loop = true
-			_music.stream = st
-		_music.volume_db = -60.0
-		add_child(_music)
+			_music = _loop_player(st, &"Music")
 	_music_gain = move_toward(_music_gain, 1.0 if want else 0.0, delta / (1.5 if want else 0.8))
-	if _music_gain > 0.0:
-		if not _music.playing:
-			_music.play()
-		_music.volume_db = linear_to_db(maxf(_music_gain, 0.001))
-	elif _music.playing:
-		_music.stop()
-
-
-## Depth for the test engine banks: a low shelf up and a low-pass that follows the revs (bright harmonics roll off, the rumble stays).
-func _tune_trial_engine() -> void:
-	var bus := AudioServer.get_bus_index("EngineTest")
-	if bus < 0:
-		return
-	var depth := clampf(float(Settings.g("engine_depth")), 0.0, 1.0)
-	var shelf := AudioServer.get_bus_effect(bus, 0) as AudioEffectLowShelfFilter
-	var bark := AudioServer.get_bus_effect(bus, 1) as AudioEffectDistortion
-	var lp := AudioServer.get_bus_effect(bus, 2) as AudioEffectLowPassFilter
-	if shelf:
-		shelf.cutoff_hz = 200.0   # phone speakers barely reproduce the octave below this, so the weight has to live up here
-		shelf.gain = db_to_linear(depth * 4.5)
-	if bark:
-		# Opening the throttle drives the saturation harder (midrange bark, plus harmonics of the bass that read as depth on small speakers).
-		bark.drive = clampf(float(Settings.g("engine_bark")) * (0.10 + 0.55 * _load), 0.0, 0.9)
-		bark.post_gain = -2.5 * bark.drive
-	if lp:
-		# Depth darkens idle and low revs (where the weight is) but lets the top end back in as the revs climb, so a pull still sizzles.
-		var base := 19000.0 * pow((200.0 + _rpm * 0.3) / 19000.0, depth)
-		var open_top := 19000.0 * pow(0.4, depth)
-		lp.cutoff_hz = lerpf(base, maxf(base, open_top), smoothstep(1800.0, 5000.0, _rpm))
+	_music.loud = linear_to_db(_music_gain) if _music_gain > 0.001 else LoopPlayer.SILENT
 
 
 static func has_trial_pops() -> bool:
@@ -450,23 +416,18 @@ func cheer() -> void:
 	play("cheer", -9.0, _rng.randf_range(0.95, 1.05))
 
 
-func engine_start(style: String) -> void:
-	_engine_style = style
-	if _engine_voice:
-		_engine_voice.stop()
-	_engine_voice = RecordedEngine.new(self, style, true)
+func engine_start(car: Dictionary) -> void:
+	_engine.fit(Engines.of(car))
+	_engine_on = true
 	var starter := _el_once("engine_start")
 	if starter != null:
 		_play_stream(starter, -9.0)
-	_antilag = style in ANTILAG_STYLES
-	_turbo_style = RecordedEngine.FAMILIES.get(style, "turbo") == "turbo" or _antilag
-	_prev_thr = 0.0
-	_flutter_cd = 0.0
+	_antilag = car["style"] in ANTILAG_STYLES
 	_rpm = 900.0
 	_thr = 0.0
-	_load = 0.0
+	_pull = 0.0
+	_road_speed = 0.0
 	_shift_time = 0.0
-	_shift_gain = 1.0
 	_pop_cd = 0.0
 	_recent_load = 0.0
 	_rolling_speed = 0.0
@@ -475,56 +436,41 @@ func engine_start(style: String) -> void:
 	_scrub = 0.0
 	_scrub_target = 0.0
 	_pebble_t = 0.0
-	if not _skid.playing:
-		_skid.play()
-	_gravel_scrub.volume_db = -80.0
-	_gravel_scrub.play()
-	_gravel_roll.volume_db = -80.0
-	_gravel_roll.play()
-	for sp: AudioStreamPlayer in [_skid_mud, _skid_sand]:
-		sp.volume_db = -80.0
-		sp.play()
 
 
 func engine_stop() -> void:
-	if _engine_voice:
+	if _engine_on:
 		var stopper := _el_once("engine_stop")
 		if stopper != null:
 			_play_stream(stopper, -10.0)
-		_engine_voice.stop()
-	_engine_voice = null
+	_engine_on = false
 	_in_cockpit = false
 	_co_driver_speaking = false
 	_interior_mix = 0.0
 	_voice_duck = 0.0
 	_cabin_filter.cutoff_hz = 19000.0
-	_skid.stop()
-	_gravel_scrub.stop()
-	_gravel_roll.stop()
-	_skid_mud.stop()
-	_skid_sand.stop()
-	for pl: AudioStreamPlayer in _layers.values():
-		pl.stop()
+	for loop: LoopPlayer in [_engine, _gearbox, _skid, _gravel_scrub, _gravel_roll, _skid_mud, _skid_sand] + _layers.values():
+		loop.loud = LoopPlayer.SILENT
 	_layer_gain.clear()
-	_roll_kind = ""
 
 
-func set_engine(rpm: float, throttle: float, in_cockpit := false, co_driver_speaking := false) -> void:
+func set_engine(rpm: float, throttle: float, in_cockpit := false, co_driver_speaking := false, road_speed := 0.0) -> void:
 	_rpm = rpm
+	_road_speed = road_speed
 	_thr = throttle
 	_in_cockpit = in_cockpit
 	if co_driver_speaking != _was_codriver:
 		_was_codriver = co_driver_speaking
 		var hs := _el_once("headset_on" if co_driver_speaking else "headset_off")
-		if hs != null and _engine_voice != null:
+		if hs != null and _engine_on:
 			_play_stream(hs, -14.0)
 	_co_driver_speaking = co_driver_speaking
 
 
 func engine_shift(upshift := true) -> void:
-	if _engine_voice != null:
+	if _engine_on:
 		if upshift:
-			_shift_time = 0.072
+			_shift_time = SHIFT_DIP
 		play("gear", -12.0 if upshift else -15.0, _rng.randf_range(0.94, 1.08))
 
 
@@ -536,7 +482,6 @@ func set_skid(amount: float, kind := "dry") -> void:
 ## Ground contact drives a separate recorded gravel layer underneath the base surface.
 func set_surface(kind: String, speed: float, gravel_contact: float, slip: float, mix := {}) -> void:
 	_surf_mix = mix
-	_rolling_kind = kind
 	_rolling_speed = speed
 	_gravel_contact = gravel_contact
 	_gravel_slip = slip
@@ -548,7 +493,7 @@ func _mix_surface(delta: float) -> void:
 	var roll_gain := pow(k, 0.58) * road_vol
 	var tyre_duck := 3.0 * _voice_duck
 	_gravel_mix = move_toward(_gravel_mix, _gravel_contact, delta * 6.0)
-	_gravel_roll.volume_db = linear_to_db(maxf(0.0001, roll_gain * _gravel_mix * (0.82 + minf(_gravel_slip, 0.5) * 0.20))) - tyre_duck
+	_gravel_roll.loud = linear_to_db(maxf(0.0001, roll_gain * _gravel_mix * (0.82 + minf(_gravel_slip, 0.5) * 0.20))) - tyre_duck
 	_gravel_roll.pitch_scale = 0.76 + k * 0.48
 	# One looping layer per surface, faded by how many of the wheels are on it, so crossing from tarmac to dirt to a bridge blends.
 	for name: String in LAYER_LEVEL.keys():
@@ -556,45 +501,33 @@ func _mix_surface(delta: float) -> void:
 			continue
 		var share: float = move_toward(float(_layer_gain.get(name, 0.0)), float(_surf_mix.get(name, 0.0)) * (1.0 - _gravel_mix * 0.6), delta * 5.0)
 		_layer_gain[name] = share
-		var pl: AudioStreamPlayer = _layers.get(name)
-		if pl == null:
+		var layer: LoopPlayer = _layers.get(name)
+		if layer == null:
 			if share <= 0.001:
 				continue
-			pl = AudioStreamPlayer.new()
-			pl.bus = "SFX"
-			pl.stream = _streams["roll_" + name]
-			pl.volume_db = -80.0
-			add_child(pl)
-			_layers[name] = pl
-		if share <= 0.001 and pl.playing:
-			pl.stop()
-			continue
-		if share > 0.001 and not pl.playing:
-			pl.play()
-		pl.volume_db = linear_to_db(maxf(0.0001, roll_gain * float(LAYER_LEVEL[name]) * share)) - tyre_duck
-		pl.pitch_scale = 0.8 + k * 0.4
+			layer = _loop_player(_streams["roll_" + name])
+			_layers[name] = layer
+		layer.loud = linear_to_db(maxf(0.0001, roll_gain * float(LAYER_LEVEL[name]) * share)) - tyre_duck
+		layer.pitch_scale = 0.8 + k * 0.4
 	_scrub = move_toward(_scrub, _scrub_target, delta * (14.0 if _scrub_target > _scrub else 6.0))
 	var winter := _scrub_kind == "snow"
 	if winter != _skid_winter and int(Settings.g("sound_set")) == 1:
 		_skid_winter = winter
 		var alt := _el_ogg("skid_snow" if winter else "skid_tarmac", true)
 		if alt != null:
-			var was := _skid.playing
 			_skid.stream = alt
-			if was:
-				_skid.play()
 	# Sliding sounds follow the surface under the wheels: tarmac squeal, gravel scrub, mud slop or sand hiss.
 	var mud_share := clampf(float(_surf_mix.get("skid_mud", 0.0)), 0.0, 1.0)
 	var sand_share := clampf(float(_surf_mix.get("skid_sand", 0.0)), 0.0, 1.0)
 	var other := clampf(1.0 - mud_share - sand_share, 0.0, 1.0)
 	var tyre_gain := _scrub * (1.0 - _gravel_mix) * other * (0.26 if winter else 0.95)
-	_skid_mud.volume_db = linear_to_db(maxf(0.0001, _scrub * mud_share * 0.9)) - tyre_duck
+	_skid_mud.loud = linear_to_db(maxf(0.0001, _scrub * mud_share * 0.9)) - tyre_duck
 	_skid_mud.pitch_scale = 0.9 + k * 0.25
-	_skid_sand.volume_db = linear_to_db(maxf(0.0001, _scrub * sand_share * 0.9)) - tyre_duck
+	_skid_sand.loud = linear_to_db(maxf(0.0001, _scrub * sand_share * 0.9)) - tyre_duck
 	_skid_sand.pitch_scale = 0.9 + k * 0.25
-	_skid.volume_db = linear_to_db(maxf(0.0001, tyre_gain)) - tyre_duck
+	_skid.loud = linear_to_db(maxf(0.0001, tyre_gain)) - tyre_duck
 	_skid.pitch_scale = (0.72 if winter else 0.84) + _scrub * 0.28
-	_gravel_scrub.volume_db = linear_to_db(maxf(0.0001, _scrub * _gravel_mix * (1.0 - mud_share - sand_share) * 0.90)) - tyre_duck
+	_gravel_scrub.loud = linear_to_db(maxf(0.0001, _scrub * _gravel_mix * (1.0 - mud_share - sand_share) * 0.90)) - tyre_duck
 	_gravel_scrub.pitch_scale = 0.85 + k * 0.32
 	_pebble_t -= delta
 	if _gravel_mix > 0.1 and _gravel_slip > 0.16 and _rolling_speed > 6.0 and _pebble_t <= 0.0:
@@ -654,29 +587,16 @@ func set_ambience(kind: String, env := "") -> void:
 				_amb3.play()
 
 
-func _loop_player(file: String) -> AudioStreamPlayer:
-	var st := _el_ogg(file, true)
-	if st == null:
-		return null
-	var pl := AudioStreamPlayer.new()
-	pl.bus = "SFX"
-	pl.stream = st
-	pl.volume_db = -80.0
-	add_child(pl)
-	pl.play()
-	return pl
-
-
 ## New-sound-set extras that run every frame: thunder in the rain, rain and wipers inside the cabin, brake squeal.
 func _el_extras(delta: float) -> void:
 	_bump_cd -= delta
 	_shutter_cd -= delta
-	if int(Settings.g("sound_set")) != 1 or _engine_voice == null:
+	if int(Settings.g("sound_set")) != 1 or not _engine_on:
 		if _cab_rain != null:
-			_cab_rain.volume_db = -80.0
-			_cab_wipers.volume_db = -80.0
+			_cab_rain.loud = LoopPlayer.SILENT
+			_cab_wipers.loud = LoopPlayer.SILENT
 		if _squeal != null:
-			_squeal.volume_db = -80.0
+			_squeal.loud = LoopPlayer.SILENT
 		return
 	var raining := _amb_kind == "rain"
 	if raining:
@@ -687,21 +607,20 @@ func _el_extras(delta: float) -> void:
 			if th != null:
 				_play_stream(th, _rng.randf_range(-20.0, -13.0), _rng.randf_range(0.85, 1.1))
 		if _cab_rain == null:
-			_cab_rain = _loop_player("rain_roof")
-			_cab_wipers = _loop_player("wipers")
+			_cab_rain = _loop_player(_el_ogg("rain_roof", true))
+			_cab_wipers = _loop_player(_el_ogg("wipers", true))
 		_cab_k = move_toward(_cab_k, _interior_mix, delta * 3.0)
-		if _cab_rain != null:
-			_cab_rain.volume_db = linear_to_db(maxf(0.0001, _cab_k * 0.5))
-			_cab_wipers.volume_db = linear_to_db(maxf(0.0001, _cab_k * 0.28))
+		_cab_rain.loud = linear_to_db(maxf(0.0001, _cab_k * 0.5))
+		_cab_wipers.loud = linear_to_db(maxf(0.0001, _cab_k * 0.28))
 	elif _cab_rain != null:
 		_cab_k = 0.0
-		_cab_rain.volume_db = -80.0
-		_cab_wipers.volume_db = -80.0
+		_cab_rain.loud = LoopPlayer.SILENT
+		_cab_wipers.loud = LoopPlayer.SILENT
 	if _squeal == null and _squeal_target > 0.01:
-		_squeal = _loop_player("brake_squeal")
+		_squeal = _loop_player(_el_ogg("brake_squeal", true))
 	if _squeal != null:
 		_squeal_k = move_toward(_squeal_k, _squeal_target, delta * (8.0 if _squeal_target > _squeal_k else 4.0))
-		_squeal.volume_db = linear_to_db(maxf(0.0001, _squeal_k * 0.32)) - 3.0 * _voice_duck
+		_squeal.loud = linear_to_db(maxf(0.0001, _squeal_k * 0.32)) - 3.0 * _voice_duck
 		_squeal.pitch_scale = 0.9 + _squeal_k * 0.2
 
 
@@ -751,24 +670,23 @@ func shutter(db := -16.0) -> void:
 func _process(delta: float) -> void:
 	_music_tick(delta)
 	_el_extras(delta)
-	if _engine_voice == null:
+	if not _engine_on:
 		return
-	if int(Settings.g("engine_set")) > 0:
-		_tune_trial_engine()
-	_load = lerpf(_load, _thr, 1.0 - exp(-delta * (10.0 if _thr > _load else 8.0)))
+	var changing := _shift_time > 0.0
+	_pull = move_toward(_pull, 0.0 if changing else _thr, delta * (14.0 if changing else 9.0))
 	_interior_mix = move_toward(_interior_mix, float(_in_cockpit), delta * 7.0)
 	_voice_duck = move_toward(_voice_duck, float(_co_driver_speaking), delta * (18.0 if _co_driver_speaking else 4.0))
 	_cabin_filter.cutoff_hz = lerpf(19000.0, 3400.0, _interior_mix)
 	_shift_time = maxf(0.0, _shift_time - delta)
-	_shift_gain = 1.0 - 0.35 * smoothstep(0.0, 0.072, _shift_time)
-	var idle_level := lerpf(0.72, 1.0, smoothstep(1000.0, 2500.0, _rpm))
-	var gain := idle_level * _shift_gain * db_to_linear(-1.5 - 3.5 * _voice_duck + _interior_mix)
-	_engine_voice.mix(_rpm, _load, gain)
+	var gain := ENGINE_LEVEL * db_to_linear(_interior_mix - 3.5 * _voice_duck)
+	_engine.run(delta, _rpm, _pull, gain * (0.5 if changing else 1.0))
+	var fast := clampf(_road_speed / 40.0, 0.0, 1.2)
+	_gearbox.pitch_scale = clampf(0.45 + _rpm / Engines.REDLINE * 0.7 + fast * 0.35, 0.3, 2.0)
+	_gearbox.loud = linear_to_db(maxf(gain * GEARBOX_LEVEL * float(Engines.PACKS[_engine.pack]["gears"]) * fast * (0.55 + 0.45 * _pull), 0.0001))
 	_mix_surface(delta)
 	# Allow a short high-load window for gradual releases on an analog trigger.
 	_pop_cd -= delta
 	_recent_load = 0.65 if _thr >= 0.60 and _rpm > 3600.0 else maxf(0.0, _recent_load - delta)
-	_prev_thr = _thr
 	if _antilag and _recent_load > 0.0 and _thr < 0.24 and _rpm > 3000.0 and _pop_cd <= 0.0:
 		_recent_load = 0.0
 		_pop_cd = 0.44

@@ -8,12 +8,10 @@ repeatable renders, objective numbers and a second opinion from Gemini, which ca
 | Tool | What it does |
 | --- | --- |
 | `tools/audio_scene.gd/.tscn` | Scripted driving scenes (`idle`, `ramp`, `pull`, `lift`, join with `+`) played through the real `Sfx` autoload. |
-| `tools/render_audio.sh` | Renders a scene to WAV offline (Godot movie writer -> AVI -> ffmpeg), deterministic, no speakers. `tools/render_audio.sh out.wav pull gt4 1 0.8 --bark=0.5 --pitch=1.0` |
+| `tools/render_audio.sh` | Renders a scene to WAV offline (Godot movie writer -> AVI -> ffmpeg), deterministic, no speakers. `tools/render_audio.sh out.wav pull gt4` |
 | `tools/audio_metrics.py` | Octave-band tonal balance of candidates vs a reference (whole clip, quiet quarter, loud quarter). |
 | `tools/audio_judge.py` | Sends the reference and candidate WAVs (loudness-matched) to Gemini with a fixed rubric; returns scores + suggested control changes as JSON. Key from `$GEMINI_API_KEY` or `$GEMINI_API_KEY_FILE`; never commit a key. |
 | Settings > Audio > "Record engine test" | Plays the same scenes on the device and saves `audio_test_<set>.wav` (Downloads if allowed, else app storage) so phone/PC audio can go through the same judge. |
-
-Test-bank controls (all live in Audio settings, test banks only): depth, pitch (lower = deeper), throttle bark. "Turbo flutter on lift-off" applies to turbo cars and the test banks.
 
 ## How to use it
 
@@ -36,5 +34,13 @@ Test-bank controls (all live in Audio settings, test banks only): depth, pitch (
 
 * Reference clips are Epidemic Sound recordings (private, git-ignored `audio/trial/`, scratch folders). Sending them to a
   third-party AI service is a licensing question to check before regular use.
-* Phone speakers barely reproduce the octave below ~150 Hz, so "depth" on a phone has to come from harmonics at 150-500 Hz;
-  that is why the depth control shelves at 200 Hz and the bark stage adds low harmonics. Not yet verified on the S-series speaker.
+* Phone speakers barely reproduce the octave below ~150 Hz, so "depth" on a phone has to come from harmonics at 150-500 Hz.
+
+## Engines
+
+The four engines in `audio/engines/` come from Paper Racers (`tools/engines.py` there makes them) and `scripts/audio/engines.gd` says
+which car has which. Change them there first, then copy them here, so that both games keep the same sounds. The 17 older voices in
+`audio/el/engine/` and the engine loops in `audio/recorded/` are no longer used and are left out of the app by `export_presets.cfg`.
+
+Set `loud` on a `LoopPlayer` for anything whose loudness changes while it plays. Never change `volume_db` on a playing sound and never
+use Godot's 3D sound players: in Godot 4.4 both can stop the game with a memory fault (`scripts/audio/loop_player.gd` says why).

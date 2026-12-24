@@ -1,6 +1,9 @@
 class_name Changelog
 ## What's new, newest first. Each entry is a heading and a few short lines.
 const ENTRIES := [
+	{"title": "New engine sounds", "lines": [
+		"Every car now has one of the four engines from Paper Racers: flat four, five-cylinder, twin cam or modern rally.",
+		"You also hear the gearbox whine at speed, and the two nearest rivals from the side they are on."]},
 	{"title": "Spoilers in their own colours", "lines": [
 		"Rear spoilers show their real paint again. Many looked beige and blotchy from behind."]},
 	{"title": "A new car park", "lines": [
