@@ -3,8 +3,18 @@
 // glass axes projected into the camera.
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
+//DEFINES
 
+// PAINTED: drops, mist and frost take their colour from the sky instead of bending the picture behind them. Reading that picture makes a
+// phone copy the whole screen in the middle of the frame, which cost more than everything else in the cockpit view.
+#ifdef PAINTED
+uniform vec3 air = vec3(0.6, 0.65, 0.7);     // the colour of the sky near the horizon, as it shows on screen
+vec3 sky_tint(vec2 uv) { return air * mix(1.0, 0.62, smoothstep(0.35, 0.7, uv.y)); }
+#define BEHIND_GLASS(uv, lod) sky_tint(uv)
+#else
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+#define BEHIND_GLASS(uv, lod) textureLod(screen_tex, uv, lod).rgb   // a macro: the screen can only be read inside fragment()
+#endif
 uniform float spd01 = 0.0;      // 0 standing, 1 flat out: at speed the air carries drops up and outwards along the glass
 uniform vec2 glass = vec2(1.2, 0.5);        // width, height of the glass (m)
 uniform vec3 ex_dir = vec3(1.0, 0.0, 0.0);  // across the glass, model space
@@ -158,7 +168,7 @@ void fragment() {
 	vec3 col = vec3(0.0);
 	float alpha = 0.0;
 	if (dust > 0.0) {
-		vec3 blur = textureLod(screen_tex, SCREEN_UV, 3.0).rgb;
+		vec3 blur = BEHIND_GLASS(SCREEN_UV, 3.0);
 		float film = fbm(P * 9.0) * 0.8 + 0.3 * fbm(P * 40.0) + 0.12;
 		film = smoothstep(0.30, 0.95, film) * dust * (1.0 - clean);
 		float lum = dot(blur, vec3(0.3, 0.55, 0.15));
@@ -168,7 +178,7 @@ void fragment() {
 		over(col, alpha, dusty, clamp(film * 0.68 + speck * 0.4, 0.0, 0.9) * (1.0 - clean));
 	}
 	if (rain > 0.0) {
-		vec3 blur = textureLod(screen_tex, SCREEN_UV, 2.5).rgb;
+		vec3 blur = BEHIND_GLASS(SCREEN_UV, 2.5);
 		float mist = smoothstep(0.35, 0.8, fbm(P * 22.0)) * 0.30 * rain * (1.0 - clean);
 		over(col, alpha, blur, mist);
 		// Drops lie in the plane of the glass: the field is evaluated in glass coordinates, and the bend it causes
@@ -184,14 +194,23 @@ void fragment() {
 		vec2 grad;
 		float hgt = dropHeight(pg, wet, grad);
 		vec2 shift = -(ex_s * grad.x + ey_s * grad.y) * (glass.y * 0.0011);
-		vec3 rc = texture(screen_tex, SCREEN_UV + shift).rgb;
+#ifdef PAINTED
+		// A drop is a tiny lens: it shows the sky at its foot and the dark ground at its crown, and is clearest in the middle.
+		float slope = length(grad);
+		float tip = grad.y / max(slope, 0.0001) * smoothstep(0.5, 5.0, slope);
+		vec3 rc = air * (0.80 - 0.42 * tip);
+		float clear = mix(0.35, 1.0, smoothstep(1.0, 9.0, slope));
+#else
+		vec3 rc = BEHIND_GLASS(SCREEN_UV + shift, 0.0);
+		const float clear = 1.0;
+#endif
 		float glint = max(0.0, dot(normalize(grad + vec2(0.0001)), vec2(-0.6, 0.8))) * smoothstep(0.0, 0.3, hgt) * 0.22;
 		float cover = max(smoothstep(0.015, 0.09, hgt), smoothstep(6.0, 40.0, length(grad)));
-		over(col, alpha, rc * 1.02 + glint, cover * 0.8 * (1.0 - clean));
+		over(col, alpha, rc * 1.02 + glint, cover * clear * 0.8 * (1.0 - clean));
 	}
 	if (frost > 0.0) {
 		// Frost grows inward from the rim: crystals are ridged noise lines, thicker and whiter where the ice is deeper.
-		vec3 blurf = textureLod(screen_tex, SCREEN_UV, 3.5).rgb;
+		vec3 blurf = BEHIND_GLASS(SCREEN_UV, 3.5);
 		float rim = min(min(st.x, 1.0 - st.x) * glass.x * 1.4, st.y * glass.y * 2.2);   // metres from the glass edge
 		if (side) { rim = border * 2.2; }
 		vec2 q = P * 14.0;
@@ -216,7 +235,7 @@ void fragment() {
 	if (side) {
 		alpha *= mix(.16, .84, 1.-smoothstep(.015,.28,border));
 		float grazing = 1.-abs(dot(normalize(cross(dFdx(VERTEX),dFdy(VERTEX))), VIEW));
-		vec3 reflection = textureLod(screen_tex, vec2(SCREEN_UV.x, .94-SCREEN_UV.y*.8), 4.).rgb;
+		vec3 reflection = BEHIND_GLASS(vec2(SCREEN_UV.x, .94-SCREEN_UV.y*.8), 4.);
 		over(col, alpha, reflection, .025 + .09*grazing*grazing);
 		over(col, alpha, vec3(.075,.068,.06), .58*(1.-smoothstep(.004,.018,border)));
 		edge = smoothstep(0.,.004,border);

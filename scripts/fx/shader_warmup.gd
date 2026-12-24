@@ -19,7 +19,7 @@ static func run(camera: Camera3D, frames := 3) -> void:
 	quad.size = Vector2(0.04, 0.04)
 	var n := 0
 	for id: String in SHADERS:
-		var sh := load("res://shaders/%s.gdshader" % id) as Shader
+		var sh: Shader = WindscreenWeather.shader_now() if id == "windscreen_weather" else load("res://shaders/%s.gdshader" % id)
 		if sh == null:
 			continue
 		var m := ShaderMaterial.new()

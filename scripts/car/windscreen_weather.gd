@@ -22,7 +22,21 @@ var _dust_level := 0.0
 var _wet := 0.0
 var cold := false          # a snow or winter stage: the glass frosts over when the car is slow and clears as it warms up
 var _frost := 0.55
+var _air_t := 0.0          # seconds until the sky colour on the glass is read again
+static var _painted: Shader
 const FROST_RATE := 0.011   # per second while the car is slow: about a minute from clear glass to full frost (it was 0.03, under half a minute)
+
+
+## The glass shader for the current settings: painted drops, or drops that really bend the view ("glass_bend"), which costs a phone about
+## 10 ms a frame at full resolution.
+static func shader_now() -> Shader:
+	var bending := preload("res://shaders/windscreen_weather.gdshader")
+	if bool(Settings.g("glass_bend")):
+		return bending
+	if _painted == null:
+		_painted = Shader.new()
+		_painted.code = bending.code.replace("//DEFINES", "#define PAINTED")
+	return _painted
 
 
 func setup(screen: Dictionary, rain_amount: float, dust_amount: float, dust_color: Color) -> void:
@@ -72,7 +86,7 @@ func setup(screen: Dictionary, rain_amount: float, dust_amount: float, dust_colo
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh = am
-	_mat.shader = preload("res://shaders/windscreen_weather.gdshader")
+	_mat.shader = shader_now()
 	_mat.render_priority = 9
 	_mat.set_shader_parameter("glass", Vector2(w, h))
 	_mat.set_shader_parameter("ex_dir", ex.normalized())
@@ -90,6 +104,11 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_clock += delta
+	_air_t -= delta
+	if _air_t <= 0.0 and car != null and car.stage != null:
+		_air_t = 0.5
+		var sky := car.stage.env.fog_light_color
+		_mat.set_shader_parameter("air", Vector3(sky.r, sky.g, sky.b))
 	_mat.set_shader_parameter("clock", _clock)
 	if rain > 0.0:
 		# wetness builds when it rains and the runners stream faster the faster the car goes

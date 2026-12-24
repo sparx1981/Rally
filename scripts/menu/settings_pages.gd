@@ -195,6 +195,7 @@ func _settings() -> void:
 			list.add_child(app.menu_parts._choice("Speed effects (wider view, shake)", ["Off", "On"], 1 if Settings.g("speed_fx") else 0, func(i): Settings.set_value("speed_fx", i == 1)))
 			list.add_child(app.menu_parts._choice("Visual car damage (bodywork)", ["Off", "On"], 1 if Settings.g("visual_damage") else 0, func(i): Settings.set_value("visual_damage", i == 1)))
 			list.add_child(app.menu_parts._choice("Windscreen rain & dust", ["Off", "On"], 1 if Settings.g("glass_fx") else 0, func(i): Settings.set_value("glass_fx", i == 1)))
+			list.add_child(app.menu_parts._choice("Windscreen drops", ["Painted (fast)", "Bend the view (slow)"], 1 if Settings.g("glass_bend") else 0, func(i): Settings.set_value("glass_bend", i == 1)))
 			_next_race_note(list)
 			list.add_child(app.menu_parts._choice("Backlit paper", ["Off", "On"], 1 if Settings.g("backlit") else 0, func(i): Settings.set_value("backlit", i == 1)))
 			list.add_child(app.menu_parts._choice("Drifting dust and pollen", ["Off", "On"], 1 if Settings.g("motes") else 0, func(i): Settings.set_value("motes", i == 1)))
