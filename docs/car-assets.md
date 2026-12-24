@@ -164,3 +164,10 @@ python3 tools/subcraft/bake_car_palettes.py /tmp/probe /tmp/shaded /tmp/done && 
 
 `shaders/vehicle_glass.gdshader` is shared by every car: a deeper tint, a sun glint streak that keeps panes readable at chase-camera size, and printed
 demister lines on rear-facing panes (`demister` uniform, 0 hides them).
+
+## Lamps and windows close to
+
+Photo mode and the car choice page put real lenses over the lamps and paper-cut reflections in the windows (`scripts/car/showcase.gd`,
+`shaders/lamp_glass.gdshader`, `shaders/showcase_glass.gdshader`). A race never loads them. Where each lamp is comes from `assets/cars/lenses.json`,
+written by `tools/blender/find_lamps.py`: run it again after baking a car whose lamps have moved. Lamps that have been hit keep the plain look, and
+the glow round each lamp draws in so that it does not hide the glass.

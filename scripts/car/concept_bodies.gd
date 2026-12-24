@@ -252,7 +252,7 @@ static func lamps(b: PaperKit.Builder, style: String) -> void:
 				b.card(PaperKit.rrect(size.x + 0.03, size.y + 0.03, size.y * 0.34, 0, -(size.y + 0.03) * 0.5), face, DARK, {"thick": 0.04, "edge": 0.008, "lip": 0.0})
 				if size.y > 0.12:
 					for k in 3:
-						_bowl(b, face.translated_local(Vector3((k - 1) * size.x * 0.31, 0, 0.022)), size.y * (0.40 - 0.05 * k))
+						_bowl(b, face.translated_local(Vector3((k - 1) * side * size.x * 0.31, 0, 0.022)), size.y * (0.40 - 0.05 * k))
 					b.box(Vector3(0, -size.y * 0.46, 0.026), Vector3(size.x * 0.9, 0.010, 0.008), face, LENS, Color(-1, 0, 0), true)
 				else:
 					b.box(Vector3(0, 0, 0.023), Vector3(size.x * 0.92, size.y * 0.74, 0.008), face, Color("#6d7378"))

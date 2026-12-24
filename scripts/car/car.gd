@@ -1499,6 +1499,53 @@ func _build_beam_dust(lamp: Vector3, night: bool, count: int) -> CPUParticles3D:
 	return p
 
 
+## Detailed lamps and windows for photo mode (see Showcase), and away with them again.
+## The glow round each lamp draws in, or it would hide the very glass it comes from.
+func show_glass() -> MeshInstance3D:
+	_look_close(true)
+	return Showcase.dress(_model, String(stats.id), _last_level, _pushed_in)
+
+
+func hide_glass(glass: MeshInstance3D) -> void:
+	_look_close(false)
+	Showcase.undress(_model, glass)
+
+
+func _look_close(on: bool) -> void:
+	_close_look = on
+	for h: MeshInstance3D in _halos:
+		(h.material_override as StandardMaterial3D).billboard_keep_scale = on   # without this a glow is always drawn at full size
+	_apply_halos()
+	_aim_upper_lamps(half_len if on else -1.0)
+
+
+## Lamps above the bonnet shine on it from close by and burn it out in a photograph: there they shine from the nose, at `from`, instead.
+## Below nothing puts them back.
+func _aim_upper_lamps(from: float) -> void:
+	for node in _lights:
+		var beam := node as SpotLight3D
+		if beam == null:
+			continue
+		if from > 0.0 and beam.position.z < half_len - 0.10:
+			beam.set_meta("own_z", beam.position.z)
+			beam.position.z = from + 0.05
+		elif from < 0.0 and beam.has_meta("own_z"):
+			beam.position.z = beam.get_meta("own_z")
+			beam.remove_meta("own_z")
+
+
+## How far damage has moved the body near a spot on it.
+func _pushed_in(at: Vector3) -> Vector3:
+	if _pristine_shell.is_empty():
+		return Vector3.ZERO
+	var now: PackedVector3Array = (_body.get_child(0) as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var nearest := 0
+	for i in mini(now.size(), _pristine_shell.size()):
+		if _pristine_shell[i].distance_squared_to(at) < _pristine_shell[nearest].distance_squared_to(at):
+			nearest = i
+	return now[nearest] - _pristine_shell[nearest]
+
+
 ## The HUD follows the actual lamps, including during a reach.
 func lights_on() -> bool:
 	return _last_level > 0.0
@@ -1568,6 +1615,7 @@ func _apply_headlight_level(raw_level: float) -> void:
 
 var _last_level := 0.0
 var _ground_view := false
+var _close_look := false
 
 
 ## From the cockpit, bonnet or low camera the car's own lamp halos sit right at the lens: they would blind the player, and
@@ -1591,7 +1639,7 @@ func _apply_halos() -> void:
 		var own_headlight := h.has_meta("head") and _ground_view
 		var power := _lamp_power(h) if h.has_meta("head") else 1.
 		h.visible = power>.12 and lights_on() and not own_headlight and not h.get_meta("broken", false)
-		h.scale = Vector3.ONE * lerpf(0.35, 1.0, k) * maxf(.001,power)
+		h.scale = Vector3.ONE * lerpf(0.35, 1.0, k) * maxf(.001,power) * (0.32 if _close_look else 1.0)
 
 
 ## Sync the visible car to the physics state now (before the camera follows it), so fast-moving

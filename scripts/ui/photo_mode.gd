@@ -23,6 +23,7 @@ var _touches := {}
 var _pinch := 0.0
 var _restore_tap := Vector2.INF
 var _hidden_by_user := false
+var _glass: MeshInstance3D       # the lamps and windows as they look close to
 
 
 func setup(c: Camera3D, t: Node3D, p: ShaderMaterial) -> void:
@@ -31,6 +32,8 @@ func setup(c: Camera3D, t: Node3D, p: ShaderMaterial) -> void:
 	post = p
 	_yaw = t.global_rotation.y + PI * 0.80
 	_dist = (t as Car).half_len * 4.2 if t is Car else 9.0
+	if t is Car:
+		_glass = (t as Car).show_glass()
 	_position_camera()
 
 
@@ -141,6 +144,11 @@ func _save() -> void:
 	(_toast.get_child(0) as Label).text = "Saved: " + shown if saved else "The photo could not be saved. Is the phone's storage full?"
 	_toast.visible = true
 	Sfx.click()
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_glass):
+		(target as Car).hide_glass(_glass)
 
 
 func _close() -> void:
