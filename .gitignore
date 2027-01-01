@@ -10,3 +10,4 @@ audio/trial/
 build_id.txt
 android/build/
 android/.build_version
+android/.template_zip

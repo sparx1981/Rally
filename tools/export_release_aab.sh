@@ -18,4 +18,7 @@ for i in 1 2 3 4 5 6; do   # Maven Central sometimes answers 429: just retry
   "$GODOT" --headless --export-release Android "$out" && [ -s "$out" ] && break
   sleep 40
 done
-[ -s "$out" ] && echo "Built $out" || { echo "Export failed"; exit 1; }
+[ -s "$out" ] || { echo "Export failed"; exit 1; }
+# Play refuses updates whose 64-bit libraries are not lined up for 16 KB pages, and the stock Godot 4.4.1 ones are not.
+python3 tools/check_16kb.py "$out" || { mv "$out" "$out.not-16kb"; exit 1; }
+echo "Built $out"

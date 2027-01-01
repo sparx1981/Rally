@@ -80,7 +80,9 @@ in the helper it belongs to and keep state there unless several helpers need it.
 2. Bump `config/version` in `project.godot` (one step per build sent to the owner).
 3. Commit with a plain description of what changed and why.
 4. Push the working branch (`wip/shadow-proxy` at present). Push to `main` **only when the owner says so**.
-5. `tools/setup_android_build.sh` (once per checkout: installs the Gradle build template Google Play Billing needs), then
+5. `tools/build_engine_16kb.sh` (once per machine: the stock 4.4.1 engine library is not lined up for 16 KB pages, which
+   Google Play requires; the release script refuses such a bundle), then
+   `tools/setup_android_build.sh` (once per checkout: installs the Gradle build template Google Play Billing needs), then
    `tools/stamp_build.sh`, then `godot --headless --export-debug Android build/PaperRally-<version>-test.apk`.
    Maven Central sometimes answers 429 (too many requests) in the cloud container: just run the export again.
 6. Tell the owner what to test on the phone and which benchmark to run.
