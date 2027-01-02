@@ -546,9 +546,10 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 	var cool := int(sc.get("cool", 0))
 	if cool > 0:
 		GameLog.note("TEST", "cooling down for %d s" % cool)
-		for _c in cool:
+		for c in cool:
 			if _at_cancel:
 				break
+			_at_banner.text = "Letting the phone cool: %s left" % _clock(cool - c)
 			await app.get_tree().create_timer(1.0).timeout
 	# Then wait for the battery to cool to a steady start temperature (when the phone reports it), up to a limit, so runs are comparable.
 	var t_now := float(AutoTest.device_temp().get("batt", -1.0))
@@ -556,14 +557,22 @@ func _autotest_scenario(sc: Dictionary) -> Dictionary:
 		GameLog.note("TEST", "waiting for the phone to cool: %.1f C, target %.1f C, up to %d s" % [t_now, AutoTest.COOL_TARGET_C, AutoTest.COOL_MAX_S])
 		var waited := 0
 		while waited < AutoTest.COOL_MAX_S and not _at_cancel:
-			await app.get_tree().create_timer(5.0).timeout
-			waited += 5
-			t_now = float(AutoTest.device_temp().get("batt", -1.0))
-			if t_now <= AutoTest.COOL_TARGET_C:
-				break
+			# The screen is blank while this runs: without a message it looks as if the test has stopped.
+			_at_banner.text = "Cooling the phone: %.1f C, waiting for %.1f C. Carries on within %s" % [
+				t_now, AutoTest.COOL_TARGET_C, _clock(AutoTest.COOL_MAX_S - waited)]
+			await app.get_tree().create_timer(1.0).timeout
+			waited += 1
+			if waited % 5 == 0:   # reading the battery temperature every second is not worth it
+				t_now = float(AutoTest.device_temp().get("batt", -1.0))
+				if t_now <= AutoTest.COOL_TARGET_C:
+					break
 		res["cooled_s"] = waited
 		GameLog.note("TEST", "cool wait over after %d s at %.1f C" % [waited, t_now])
 	return res
+
+
+static func _clock(seconds: int) -> String:
+	return "%d:%02d" % [int(seconds / 60.0), seconds % 60]
 
 
 ## Looks at what is really on screen every second or two. Returns the problems it saw ("blank", "frozen", "glitch",
